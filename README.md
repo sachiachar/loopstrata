@@ -26,6 +26,10 @@ such layer. It's built for tasks (one goal, run to completion), its API has no a
 and it pins Substrate 1.0.0. This layer is smaller, keeps no database (git holds the intent and
 Substrate the live state), and covers agents that serve requests as well as tasks.
 
+kagent, an open-source agent platform, already runs agents on Substrate, with much of this design
+built ([LANDSCAPE.md](LANDSCAPE.md)). So the plan starts by trying it, and agent-layer's own part
+may shrink to what no project has: Orgs and their Knowledge ([CONTROLLER.md](CONTROLLER.md)).
+
 ## Archetypes: how an agent runs
 
 | Archetype | Lifecycle | Reached by | Examples |
@@ -92,6 +96,18 @@ sandboxes only) change the cluster, the last two through `ateapi`.
 
 ## Plan
 
+0. **Spike: kagent on Substrate**, locally on kind, free. It passes when:
+   - a kagent Agent (Go ADK) answers through kagent's A2A gateway as a signed-in Casdoor user;
+   - its model calls reach the AI Gateway and its tool calls the MCP Gateway, which accept them
+     as that user. If they need a token for their own audience, an exchange step in front of
+     them (Rossoctl's AuthBridge pattern) does it;
+   - no model or API key is in the sandbox: credentials come from its EgressPolicy;
+   - a suspended session resumes with its conversation;
+   - kagent's Substrate fork (`v1.1.0-rc.1`) passes the cluster checks in COMPATIBILITY.md on
+     LKE 1.37.
+
+   If it passes, agents are kagent's, and agent-layer is the [Org and Knowledge controller](CONTROLLER.md).
+   If not, agent-layer builds its own Agent part, as below.
 1. **v1:** `service` with `native`: `agentctl deploy` and `rollback`, `agent-proxy`, one egress profile.
    This is what the 30-minute demo needs.
 2. **v2:** `task` with `harness`, and `session` with the identity shim and `idle-reaper`.
