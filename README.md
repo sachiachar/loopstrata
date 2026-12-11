@@ -39,8 +39,8 @@ may shrink to what no project has: Orgs and their Knowledge ([CONTROLLER.md](CON
 | `task` | Given a goal, runs to completion and leaves a result | `agentctl run`; the result is read back | A coding agent, a research report |
 | `scheduled` | A task started by a schedule or a webhook | A CronJob or `agent-proxy`'s `/trigger` | A nightly order audit, triage of a new ticket |
 
-Running generated code isn't an archetype. It's a tool behind the MCP Gateway (a code sandbox),
-granted to an agent like any other tool.
+Running generated code isn't an archetype. It's a tool, `code.run`, behind the MCP Gateway (see
+[Tools and the code sandbox](#tools-and-the-code-sandbox)).
 
 ## Runtimes: what it's written in
 
@@ -70,16 +70,74 @@ runtime: native
 image: registry.example.com/agent@sha256:...   # the runtime's base image plus this agent's code
 port: 8080                    # where the agent listens inside the sandbox
 limits: { cpu: "1", memory: 1Gi }
-egress: acme-agent            # a named egress profile: AI and MCP Gateways, Casdoor, Langfuse
+egress: [acme-agent]          # egress profiles: the hosts its sandbox may reach
+tools: [orders.get_order_status, ragflow.ragflow_retrieval]   # what it needs; the tool policy grants
 idle: never                   # session and task: suspend after this long without traffic
 settings:                     # free-form, given to the agent as AGENT_SETTINGS (JSON, ≤ 30 KiB)
   model: claude-haiku-4-5
   instructions: prompt.md
 ```
 
-Tool rights aren't in this file. They stay in the platform's tool policy, enforced by the MCP
-Gateway. A `task` adds `goal:` and `result: /workspace/out`; a `scheduled` agent adds
+The file says what the agent needs; it grants nothing. Hosts come from egress profiles, and tool
+rights from the platform's tool policy, both owned by the security owner. A `task` adds `goal:` and `result: /workspace/out`; a `scheduled` agent adds
 `schedule: "0 2 * * *"` or `trigger: webhook`. See [examples/](examples/).
+
+## Egress profiles
+
+An egress profile is a named list of hosts in git, owned by the security owner (CODEOWNERS). An
+agent names profiles; it can't list hosts itself, so reaching a new host is a reviewed change to a
+profile. Hosts are written with the platform's settings (`${mcp_gateway_host}`), so the same
+profile works on every platform. A rule can add a credential outside the sandbox: the agent's own
+Casdoor client credential is added this way.
+
+```yaml
+name: acme-agent
+rules:
+  - https: { hosts: ["${ai_gateway_host}", "${mcp_gateway_host}"] }
+  - https: { hosts: ["${idp_host}"] }
+    credential: { header: Authorization, prefix: "Basic ", secret: agent-${agent}/basic }
+  - https: { hosts: ["${langfuse_host}"] }
+```
+
+`agentctl` turns an agent's profiles into one Substrate egress policy per sandbox (see
+[ARCHITECTURE.md](ARCHITECTURE.md#from-egress-profile-to-egress-policy)). Everything else is
+refused, including other pods in the cluster. Most agents need only `acme-agent`: everything they
+do goes through the two gateways.
+
+## Tools and the code sandbox
+
+Tools are reached only through the MCP Gateway, which checks the user's token, the agent and the
+role on every call. Who may use what is written once, in the platform's tool policy
+(`policies/tools.yaml`). `agent.yaml`'s `tools:` lists what the agent needs. `agentctl deploy` stops
+when the policy doesn't grant all of it, instead of the agent failing on a user's first question.
+
+Running generated code is one such tool, `code.run`:
+
+1. The agent calls `code.run` with the code, through the shim and the MCP Gateway, as the user.
+2. The gateway checks that this agent and role were granted `code.run`, and forwards the call.
+3. The code sandbox names a sandbox after the user, the agent and the session, runs the code
+   isolated (no files, environment or processes of the agent's), and returns its output.
+
+So the agent's egress profile doesn't name the sandbox: it's behind the MCP Gateway like every
+tool. What the **generated code** may reach is the sandbox's own allow-list, separate from the
+agent's, and set in the tool policy:
+
+```yaml
+tools:
+  code.run: { roles: [analyst], write: false, sandbox: { hosts: [], keep: session, timeout: 30s } }
+agents:
+  analyst: { tools: [orders.get_order_status, code.run] }
+```
+
+The code sandbox can run on either backend; the agent's side doesn't change:
+
+| Backend | Limits | Fits |
+|---|---|---|
+| `spin-code-sandbox` on Akamai Functions | 30 s a run, under 96 MB of memory, Python or TypeScript | Short calculations over data the agent passes in |
+| A Substrate actor per user and session, gVisor (planned) | The `limits:` given; files kept while suspended | Long jobs, libraries such as pandas, files across turns |
+
+An agent that is itself a coding `task` (a harness) needs no code tool: it already runs in its own
+sandbox, and its egress profiles say what it may reach, for example `git-github` for the clone.
 
 ## The pieces
 

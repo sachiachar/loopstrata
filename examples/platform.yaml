@@ -1,0 +1,10 @@
+# The platform's addresses, read by agentctl. No secrets: credentials stay in Kubernetes Secrets.
+atespace: acme
+domain: example.net
+ai_gateway_host: ai-gateway.example.net
+mcp_gateway_host: mcp-gateway.example.net
+idp_host: auth.example.net
+idp_issuer: https://auth.example.net
+langfuse_host: langfuse.example.net
+secrets_namespace: agent-secrets       # where the agents' credential Secrets live
+tool_policy: policies/tools.yaml       # who is granted which tool (the security owner's)

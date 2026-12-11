@@ -77,9 +77,64 @@ flowchart TB
 | `scheduled` | Same | As `task` | As `task` | A CronJob or `/trigger` runs `agentctl run` |
 
 Actors that `agent-proxy` reaches on the agent's port, not 80, go through the router's `CONNECT`
-port (8444). Each actor's egress policy is the agent's egress profile. The agent's Casdoor client
-secret is injected by the egress gateway (`replaceHeaders` on the token request's `Authorization`
-header), so it never enters the sandbox.
+port (8444). Each actor gets an egress policy built from the agent's egress profiles (next section).
+
+## From egress profile to egress policy
+
+`agentctl` builds the policy when it creates an actor, and again on `agentctl sync-egress` after a
+profile changes:
+
+1. **Collect** the profiles the agent names, from git.
+2. **Fill in** `${...}` from `platform.yaml`, and `${agent}` with the agent's name.
+3. **Check**, and refuse to deploy on any failure:
+   - every host is a hostname: no IP addresses, no `localhost`, nothing under `.svc` or
+     `.cluster.local` unless the profile is marked `internal: true` by the security owner;
+   - no wildcard (`*.example.com`) on a rule that adds a credential, since every matching host
+     would receive it;
+   - `https` only; plain `http` is allowed only with `internal: true`;
+   - every credential's Secret exists in the agents' secrets namespace.
+4. **Merge** the rules into one list. The same host in two profiles with different credentials is
+   an error.
+5. **Translate** each rule into Substrate's `EgressRule`:
+
+   | Profile | Substrate egress policy |
+   |---|---|
+   | `https: { hosts, ports }` | `https: { hostnames, ports }` (port 443 unless given) |
+   | `credential: { header, prefix, secret: <name>/<key> }` | `effects.replace_headers: { header, prefix, credential_uri: ate-secret://k8s.io/default/<secrets namespace>/<name>/<key> }` |
+   | `http: { hosts }` (`internal` only) | `http: { hostnames }` |
+
+6. **Apply** it with `CreateActorEgressPolicy` on a new actor, or `UpdateActorEgressPolicy` on
+   every running actor of the agent.
+
+Substrate's egress gateway then terminates each HTTPS connection, checks its hostname against the
+policy, and adds the credential when the request carries that header. Everything else is
+refused. Because it matches names rather than addresses, gateways behind a CDN's shared
+addresses can be allowed precisely, which a Kubernetes NetworkPolicy can't do. For the credential
+to be read, the Secret's namespace must be granted to the atespace in Substrate's
+`k8s-credential-provider-namespace-policy`, limited to Secrets labelled
+`agent-layer.io/credential: "true"`.
+
+## Running generated code
+
+```mermaid
+sequenceDiagram
+    participant A as agent (sandbox)
+    participant S as identity shim
+    participant M as MCP Gateway
+    participant C as code sandbox
+    A->>S: code.run(code, input) to 127.0.0.1/mcp
+    S->>M: the same call, with the user's token exchanged for the MCP Gateway
+    M->>M: user, agent and role granted code.run? (tool policy)
+    M->>C: run, as this user and agent, in this session
+    C->>C: own sandbox and allow-list
+    C-->>M: output
+    M-->>S: output
+    S-->>A: output
+```
+
+The agent's egress profile never names the code sandbox, and the code never runs in the agent's
+sandbox. The data the code works on is what the agent passes in: anything the user may see, since
+the agent fetched it with the user's token.
 
 ## Deploying a service
 

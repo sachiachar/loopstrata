@@ -35,6 +35,15 @@ The layer runs without them, with less.
 | A front end | AskSachi, or anything that sends the user's token for audience `agent-<name>` | Users reaching `service` and `session` agents |
 | METIS 1.0.0b4 | Beta | Multi-turn evals from traces |
 
+## Tools and the code sandbox
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| A tool policy with per-agent grants | The demo's `policies/tools.yaml` | `agentctl deploy` checks that `tools:` is granted | Format exists; the check is new |
+| `sandbox:` settings per tool in that policy | New | The generated code's own host allow-list, how long its data is kept, its time limit | Not built: the code tool reads one allow-list from its configuration today |
+| Code sandbox on Akamai Functions | `spinframework/spin-code-sandbox` 0.1.0, Spin 4.0.2, a Rust front component | `code.run`: 30 s a run, under 96 MB | Tested (spike 8 in the demo) |
+| Code sandbox as a Substrate actor | — | Long jobs, files across turns | Planned |
+
 ## Archetypes and runtimes
 
 | Runtime | `service` | `session` | `task` | `scheduled` | Needs |
@@ -55,7 +64,7 @@ If a Substrate release changes one of these, the layer has to change too.
 |---|---|
 | `ateapi`: atespaces, ActorTemplates, actors (create, resume, suspend, delete), snapshot tags | Everything `agentctl` and `agent-proxy` do |
 | `ateapi` JWT authentication and per-atespace authorization (`authz.bootstrapOwners`) | Only the deploy workflow and `agent-proxy` may change actors |
-| Egress policies: HTTPS rules, `replaceHeaders` with `credentialUri` | The egress profile; the agent's client credential kept outside the sandbox |
+| Egress policies (`Create`/`UpdateActorEgressPolicy`): `https` and `http` rules with hostnames, `replace_headers` with `credential_uri` | Egress profiles; the agent's client credential kept outside the sandbox; a changed profile applied to running actors |
 | Kubernetes Secrets credential provider and its namespace policy | Where that credential is read from |
 | `atenet-router`: `ate-target-actor`, the `CONNECT` port (8444), `ingressAllowedSPIFFEIDs` | `agent-proxy` reaching an agent's port; only the proxy may connect |
 | Wake-up probe (`/readyz`) | Knowing an actor is ready; waking it on the next request |
