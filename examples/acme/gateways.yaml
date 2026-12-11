@@ -6,11 +6,15 @@ metadata: { name: shared-ai }
 spec:
   provider: akamai-ai-api-manager
   url: https://ai-gateway.example.net
-  deployment: { project: demoagent-ai-gateway, environment: main, batch: 60s }
+  deployment:
+    project: demoagent-ai-gateway
+    environment: main
+    batch: 60s
+    credential: { name: gateways, key: deploy-key }
   accepts: { issuer: identity, audience: ai-gateway }
   providers:
-    - { name: anthropic, url: "https://api.anthropic.com", credential: { secret: ai-providers/anthropic } }
-    - { name: in-house, url: "https://models.internal.example.net/v1", credential: { secret: ai-providers/in-house } }
+    - { name: anthropic, url: "https://api.anthropic.com", credential: { name: ai-providers, key: anthropic } }
+    - { name: in-house, url: "https://models.internal.example.net/v1", credential: { name: ai-providers, key: in-house } }
   firewall: { prompt: block, answer: block }
   defaults: { perUser: { requestsPerMinute: 20 } }
   tracing: { openTelemetry: true }
@@ -21,8 +25,12 @@ metadata: { name: shared-mcp }
 spec:
   provider: akamai-ai-api-manager
   url: https://mcp-gateway.example.net
-  deployment: { project: demoagent-mcp-gateway, environment: main, batch: 60s }
+  deployment:
+    project: demoagent-mcp-gateway
+    environment: main
+    batch: 60s
+    credential: { name: gateways, key: deploy-key }
   accepts: { issuer: identity, audience: mcp-gateway }
   protocol: "2026-07-28"
-  backends: { tunnel: { secret: mcp-gateway/tunnel } }
+  backends: { tunnel: { credential: { name: gateways, key: tunnel-token } } }
   tracing: { openTelemetry: true }

@@ -3,12 +3,22 @@ apiVersion: agent-layer.io/v1alpha1
 kind: Platform
 metadata: { name: default }
 spec:
-  identity: { provider: casdoor, issuer: https://auth.example.net }
+  identity:
+    provider: casdoor
+    issuer: https://auth.example.net
+    credential: { name: providers, key: casdoor-admin }
   gateways: { ai: shared-ai, mcp: shared-mcp }   # the default AIGateway and MCPGateway
-  knowledge: { provider: ragflow, url: https://ragflow.example.net }
-  observability: { provider: langfuse, url: https://langfuse.example.net }
+  knowledge:
+    provider: ragflow
+    url: https://ragflow.example.net
+    credential: { name: providers, key: ragflow-api-key }
+  observability:
+    provider: langfuse
+    url: https://langfuse.example.net
+    credential: { name: providers, key: langfuse-admin }
   runtime: { provider: substrate, sandboxClass: gvisor }
   agents: { domain: agents.example.net }
   frontEnds:
     - name: asksachi
       audience: "agent-{agent}-{org}"
+      registration: https://agents.example.net/registry

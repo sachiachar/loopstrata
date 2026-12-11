@@ -5,7 +5,8 @@ The resources live in git and Argo CD applies them, so only Argo CD changes the 
 controller turns them into an identity provider's organizations and clients, knowledge bases,
 gateway policy, and Substrate sandboxes.
 
-Full examples for one customer, Acme, are in [examples/acme/](examples/acme/).
+Full examples for one customer, Acme, are in [examples/acme/](examples/acme/). How the kinds relate
+is in [DATA-MODEL.md](DATA-MODEL.md), and every field in [REFERENCE.md](REFERENCE.md).
 
 ## The kinds at a glance
 
@@ -82,9 +83,16 @@ spec:
   identity:
     provider: casdoor                         # casdoor | keycloak | entra (one driver each)
     issuer: https://auth.example.net
+    credential: { name: providers, key: casdoor-admin }   # Secrets in the controller's namespace
   gateways: { ai: shared-ai, mcp: shared-mcp }   # the default AIGateway and MCPGateway
-  knowledge: { provider: ragflow, url: https://ragflow.example.net }
-  observability: { provider: langfuse, url: https://langfuse.example.net }
+  knowledge:
+    provider: ragflow
+    url: https://ragflow.example.net
+    credential: { name: providers, key: ragflow-api-key }
+  observability:
+    provider: langfuse
+    url: https://langfuse.example.net
+    credential: { name: providers, key: langfuse-admin }
   runtime:
     provider: substrate
     sandboxClass: gvisor
@@ -109,15 +117,18 @@ metadata: { name: shared-ai }
 spec:
   provider: akamai-ai-api-manager
   url: https://ai-gateway.example.net
-  deployment: { project: demoagent-ai-gateway, environment: main }   # the driver's own settings
-  accepts: { issuer: identity, audience: ai-gateway }                # identity tokens only
+  deployment:                                 # the driver's own settings
+    project: demoagent-ai-gateway
+    environment: main
+    credential: { name: gateways, key: deploy-key }
+  accepts: { audience: ai-gateway }           # the Platform's identity tokens, for this audience
   providers:                                  # where models are served; their keys stay here
     - name: anthropic
       url: https://api.anthropic.com
-      credential: { secret: ai-providers/anthropic }   # copied into the gateway's variables
+      credential: { name: ai-providers, key: anthropic }   # copied into the gateway's variables
     - name: in-house
       url: https://models.internal.example.net/v1
-      credential: { secret: ai-providers/in-house }
+      credential: { name: ai-providers, key: in-house }
   firewall:                                   # Firewall for AI, on every prompt and answer
     prompt: block
     answer: block
@@ -138,11 +149,14 @@ metadata: { name: shared-mcp }
 spec:
   provider: akamai-ai-api-manager
   url: https://mcp-gateway.example.net
-  deployment: { project: demoagent-mcp-gateway, environment: main }
-  accepts: { issuer: identity, audience: mcp-gateway }
+  deployment:
+    project: demoagent-mcp-gateway
+    environment: main
+    credential: { name: gateways, key: deploy-key }
+  accepts: { audience: mcp-gateway }
   protocol: "2026-07-28"                      # MCP version it serves (stateless)
   backends:
-    tunnel: { secret: mcp-gateway/tunnel }    # how it reaches APIs inside the cluster
+    tunnel: { credential: { name: gateways, key: tunnel-token } }   # how it reaches APIs in the cluster
   tracing: { openTelemetry: true }
 ```
 
@@ -204,7 +218,7 @@ spec:
       credential:
         header: Authorization
         prefix: "Basic "
-        secret: "{agent}-client/basic"         # per agent, created by the controller
+        secret: { name: "{agent}-client", key: basic }   # per agent, created by the controller
     - https: { hosts: ["${observability.url}"] }
 ```
 
@@ -362,7 +376,7 @@ Per archetype:
 | Archetype | Adds | Not allowed |
 |---|---|---|
 | `service` | — | `idle`, `schedule`, `task` |
-| `session` | `idle: 15m` (suspend after), `retain: 7d` (delete suspended sessions after) | `schedule`, `task` |
+| `session` | `idle: 15m` (suspend after), `retain: 168h` (delete suspended sessions after) | `schedule`, `task` |
 | `task` | `task: { result: /workspace/out, retain: 24h }` | `expose.frontEnds` other than starting runs |
 | `scheduled` | `schedule: { cron: "0 2 * * *", goal: "..." }` or `schedule: { webhook: true }`; runs act as the agent itself | `expose.frontEnds` |
 

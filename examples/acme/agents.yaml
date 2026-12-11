@@ -33,7 +33,7 @@ spec:
   needs: { tools: [orders.get_order_status, code.run], models: [claude-sonnet-5-5] }
   egress: [acme-agent]
   idle: 15m
-  retain: 7d
+  retain: 168h
   expose:
     frontEnds: [asksachi]
     card: { description: "Analyses your orders with Python." }
@@ -65,4 +65,4 @@ spec:
   needs: { tools: [knowledge-policies.search], models: [claude-haiku-4-5] }
   egress: [acme-agent]
   schedule: { cron: "0 2 * * *", goal: "Check yesterday's refunds against the refund policy; report exceptions." }
-  task: { result: /workspace/out, retain: 7d }
+  task: { result: /workspace/out, retain: 168h }
