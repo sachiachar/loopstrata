@@ -1,0 +1,12 @@
+# A shared, always-on support agent: the 30-minute demo's supportagent.
+name: supportagent
+archetype: service
+runtime: native
+image: registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+limits: { cpu: "1", memory: 1Gi }
+egress: acme-agent
+idle: never
+settings:
+  model: claude-haiku-4-5
+  instructions: prompt.md
