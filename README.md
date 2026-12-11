@@ -21,6 +21,8 @@ whose redesign runs agents on Substrate.
 | Read | For |
 |---|---|
 | [API.md](API.md) | The kinds, what each becomes, who writes it; [examples/acme/](examples/acme/) |
+| [DATA-MODEL.md](DATA-MODEL.md) | How the kinds relate, shared types, derived names, how references are checked |
+| [REFERENCE.md](REFERENCE.md) | Every field, rule and status, generated from [schema/model.py](schema/model.py) with the CRDs in [crds/](crds/) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the controller, Substrate and the platform work together |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | What it needs, and which versions |
 | [LANDSCAPE.md](LANDSCAPE.md) | Similar open-source projects, kagent among them |

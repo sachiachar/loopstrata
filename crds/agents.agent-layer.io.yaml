@@ -1,0 +1,367 @@
+# Generated from schema/model.py by schema/generate.py: edit there.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agents.agent-layer.io
+spec:
+  group: agent-layer.io
+  names:
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+    shortNames:
+    - ag
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Archetype
+      type: string
+      jsonPath: .spec.archetype
+    - name: Runtime
+      type: string
+      jsonPath: .spec.runtime
+    - name: Revision
+      type: string
+      jsonPath: .status.revisions.current.number
+    - name: Ready
+      type: string
+      jsonPath: .status.conditions[?(@.type=="Ready")].status
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: 'An agent: how it runs, what it''s written in, what it needs, and how it''s released and reached.'
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            description: The agent.
+            properties:
+              archetype:
+                type: string
+                description: How it runs.
+                enum:
+                - service
+                - session
+                - task
+                - scheduled
+              runtime:
+                type: string
+                description: What it's written in.
+                enum:
+                - native
+                - pydantic-ai
+                - langgraph
+                - adk
+                - openai-agents
+                - claude-agent-sdk
+                - harness
+              image:
+                type: string
+                description: Its image, by digest.
+                pattern: ^[^\s@]+@sha256:[a-f0-9]{64}$
+              port:
+                type: integer
+                description: Where it listens in its sandbox.
+                minimum: 1024
+                maximum: 65535
+                default: 8080
+              resources:
+                type: object
+                description: Its sandbox's limits.
+                properties:
+                  cpu:
+                    x-kubernetes-int-or-string: true
+                    anyOf:
+                    - type: integer
+                    - type: string
+                      pattern: ^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$
+                    description: CPU.
+                    default: '1'
+                  memory:
+                    x-kubernetes-int-or-string: true
+                    anyOf:
+                    - type: integer
+                    - type: string
+                      pattern: ^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$
+                    description: Memory.
+                    default: 1Gi
+                default: {}
+              settings:
+                type: object
+                description: Given to the agent as `AGENT_SETTINGS` (JSON, at most 30 KiB). Free-form.
+                x-kubernetes-preserve-unknown-fields: true
+              needs:
+                type: object
+                description: What it needs. Checked against the AccessPolicy; grants nothing.
+                properties:
+                  tools:
+                    type: array
+                    description: Operations.
+                    items:
+                      type: string
+                      description: 'An operation: `<tool>.<operation>`.'
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?\.[a-z][a-z0-9_]*$
+                      maxLength: 128
+                    maxItems: 256
+                    x-kubernetes-list-type: set
+                  models:
+                    type: array
+                    description: Models.
+                    items:
+                      type: string
+                      description: A name.
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                      maxLength: 63
+                    maxItems: 256
+                    x-kubernetes-list-type: set
+                default: {}
+              egress:
+                type: array
+                description: EgressProfiles; the Org's `defaultEgress` if none.
+                items:
+                  type: string
+                  description: A name.
+                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                  maxLength: 63
+                maxItems: 256
+                x-kubernetes-list-type: set
+              idle:
+                type: string
+                description: '`session`: suspend a sandbox after this long without a message. A Go duration: `30s`,
+                  `15m`, `168h`.'
+                pattern: ^([0-9]+(s|m|h))+$
+              retain:
+                type: string
+                description: '`session`: delete a suspended sandbox after this long. A Go duration: `30s`, `15m`,
+                  `168h`.'
+                pattern: ^([0-9]+(s|m|h))+$
+              task:
+                type: object
+                description: '`task` and `scheduled`: a run''s result.'
+                properties:
+                  result:
+                    type: string
+                    description: The folder holding the result.
+                    pattern: ^/workspace(/.*)?$
+                    default: /workspace/out
+                  retain:
+                    type: string
+                    description: 'How long a finished run is kept. A Go duration: `30s`, `15m`, `168h`.'
+                    pattern: ^([0-9]+(s|m|h))+$
+                    default: 24h
+              schedule:
+                type: object
+                description: '`scheduled`: what starts a run. Runs act as the agent itself.'
+                properties:
+                  cron:
+                    type: string
+                    description: A cron schedule, in UTC.
+                    pattern: ^(\S+\s+){4}\S+$
+                  webhook:
+                    type: boolean
+                    description: Started by `agent-proxy`'s `/trigger/<org>/<agent>`.
+                  goal:
+                    type: string
+                    description: The run's goal.
+                    maxLength: 4096
+                    minLength: 1
+                required:
+                - goal
+                x-kubernetes-validations:
+                - rule: has(self.cron) != (has(self.webhook) && self.webhook)
+                  message: 'a schedule sets exactly one of cron and webhook: true'
+              release:
+                type: object
+                description: '`service` and `session`: how a new revision takes over.'
+                properties:
+                  gate:
+                    type: object
+                    description: The eval gate a revision must pass before it gets traffic.
+                    properties:
+                      cases:
+                        type: string
+                        description: A ConfigMap of eval cases, in the Org's namespace.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      minPass:
+                        type: integer
+                        description: The share of cases that must pass, in percent.
+                        minimum: 1
+                        maximum: 100
+                        default: 100
+                    required:
+                    - cases
+              expose:
+                type: object
+                description: '`service` and `session`: who reaches it.'
+                properties:
+                  frontEnds:
+                    type: array
+                    description: The Platform's front ends it's registered with.
+                    items:
+                      type: string
+                      description: A name.
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                      maxLength: 63
+                    maxItems: 256
+                    x-kubernetes-list-type: set
+                  card:
+                    type: object
+                    description: Its A2A card.
+                    properties:
+                      description:
+                        type: string
+                        description: What it does, for people.
+                        maxLength: 1024
+                      skills:
+                        type: array
+                        description: Its skills.
+                        items:
+                          type: object
+                          description: A skill.
+                          properties:
+                            name:
+                              type: string
+                              description: Its name.
+                            description:
+                              type: string
+                              description: What it does.
+                          required:
+                          - name
+                        maxItems: 256
+            required:
+            - archetype
+            - runtime
+            - image
+            x-kubernetes-validations:
+            - rule: self.runtime != 'harness' || self.archetype in ['task', 'scheduled']
+              message: the harness runtime runs only tasks
+            - rule: '!has(self.idle) || self.archetype == ''session'''
+              message: idle is for session agents
+            - rule: '!has(self.retain) || self.archetype == ''session'''
+              message: retain is for session agents; tasks set task.retain
+            - rule: '!has(self.task) || self.archetype in [''task'', ''scheduled'']'
+              message: task is for task and scheduled agents
+            - rule: has(self.schedule) == (self.archetype == 'scheduled')
+              message: a scheduled agent has a schedule, and only it
+            - rule: '!has(self.release) || self.archetype in [''service'', ''session'']'
+              message: release is for service and session agents
+            - rule: '!has(self.expose) || self.archetype in [''service'', ''session'']'
+              message: expose is for service and session agents
+          status:
+            type: object
+            description: The agent's state.
+            properties:
+              observedGeneration:
+                type: integer
+                description: The generation of the spec the status describes.
+              conditions:
+                type: array
+                description: The kind's conditions; `Ready` sums them up.
+                items:
+                  type: object
+                  description: A condition, as Kubernetes defines it (metav1.Condition).
+                  properties:
+                    type:
+                      type: string
+                      description: 'The condition, in CamelCase: `Ready`, `IdentityReady`, ...'
+                    status:
+                      type: string
+                      description: Whether it holds.
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    reason:
+                      type: string
+                      description: Why, in CamelCase.
+                    message:
+                      type: string
+                      description: Why, for people.
+                    lastTransitionTime:
+                      type: string
+                      description: When the status last changed (RFC 3339).
+                    observedGeneration:
+                      type: integer
+                      description: The generation of the spec it was computed from.
+                  required:
+                  - type
+                  - status
+                maxItems: 256
+              endpoint:
+                type: string
+                description: 'Where it''s reached: `https://<agents domain>/<org>/<agent>`.'
+              identityClient:
+                type: string
+                description: 'Its client in the identity provider: `agent-<agent>-<org>`.'
+              missingGrants:
+                type: array
+                description: Why `Granted` is false.
+                items:
+                  type: string
+                  description: An operation or Model in `needs` that the AccessPolicy doesn't grant.
+                maxItems: 256
+              revisions:
+                type: object
+                description: Its revisions.
+                properties:
+                  current:
+                    type: object
+                    description: The revision serving.
+                    properties:
+                      number:
+                        type: integer
+                        description: Its number, counting from 1.
+                      image:
+                        type: string
+                        description: Its image.
+                      since:
+                        type: string
+                        description: When it started serving (RFC 3339).
+                  candidate:
+                    type: object
+                    description: A revision being released.
+                    properties:
+                      number:
+                        type: integer
+                        description: Its number.
+                      image:
+                        type: string
+                        description: Its image.
+                      gate:
+                        type: string
+                        description: The gate's result.
+                        enum:
+                        - Pending
+                        - Running
+                        - Passed
+                        - Failed
+              sandboxes:
+                type: object
+                description: '`session` and `task`: its sandboxes.'
+                properties:
+                  running:
+                    type: integer
+                    description: Running.
+                  suspended:
+                    type: integer
+                    description: Suspended.
+        required:
+        - spec
+        x-kubernetes-validations:
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 30
+          message: an Agent's name is a DNS label of at most 30 characters (it names clients and sandboxes)

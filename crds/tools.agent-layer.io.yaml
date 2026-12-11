@@ -1,0 +1,216 @@
+# Generated from schema/model.py by schema/generate.py: edit there.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: tools.agent-layer.io
+spec:
+  group: agent-layer.io
+  names:
+    kind: Tool
+    listKind: ToolList
+    plural: tools
+    singular: tool
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Acts as
+      type: string
+      jsonPath: .spec.actsAs
+    - name: Published
+      type: string
+      jsonPath: .status.conditions[?(@.type=="Published")].status
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: 'A capability published on the Org''s MCPGateway as `<tool>.<operation>`: a business API''s
+          operations, an MCP server, a Knowledge''s search or the code sandbox.'
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            description: The tool.
+            properties:
+              description:
+                type: string
+                description: 'What it does: models read it to choose tools.'
+                maxLength: 1024
+                minLength: 1
+              backend:
+                type: object
+                description: 'What serves it: exactly one.'
+                properties:
+                  openapi:
+                    type: object
+                    description: A business API, from its OpenAPI document.
+                    properties:
+                      url:
+                        type: string
+                        description: The OpenAPI document; operations are its operationIds.
+                        pattern: ^https?://[^\s]+$
+                    required:
+                    - url
+                  mcp:
+                    type: object
+                    description: An existing MCP server.
+                    properties:
+                      url:
+                        type: string
+                        description: Its address.
+                        pattern: ^https?://[^\s]+$
+                    required:
+                    - url
+                  knowledge:
+                    type: object
+                    description: A Knowledge's search. Set by the controller only.
+                    properties:
+                      name:
+                        type: string
+                        description: The Knowledge.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                    required:
+                    - name
+                  codeSandbox:
+                    type: object
+                    description: The code sandbox.
+                    properties:
+                      runtime:
+                        type: string
+                        description: Where code runs.
+                        enum:
+                        - akamai-functions
+                        - substrate
+                      language:
+                        type: string
+                        description: The language.
+                        enum:
+                        - python
+                        - typescript
+                        default: python
+                      hosts:
+                        type: array
+                        description: What the generated code may reach; nothing if empty.
+                        items:
+                          type: string
+                          description: A hostname.
+                          pattern: ^(\*\.)?[a-z0-9.-]+$
+                        maxItems: 256
+                        x-kubernetes-list-type: set
+                      keep:
+                        type: string
+                        description: 'How long its data is kept: `none`, or for one conversation.'
+                        enum:
+                        - none
+                        - session
+                        default: none
+                      timeout:
+                        type: string
+                        description: 'A run''s time limit. A Go duration: `30s`, `15m`, `168h`.'
+                        pattern: ^([0-9]+(s|m|h))+$
+                        default: 30s
+                    required:
+                    - runtime
+                    x-kubernetes-validations:
+                    - rule: self.runtime != 'akamai-functions' || duration(self.timeout) <= duration('30s')
+                      message: on akamai-functions a run is stopped at 30s
+                x-kubernetes-validations:
+                - rule: '[has(self.openapi), has(self.mcp), has(self.knowledge), has(self.codeSandbox)].filter(x,
+                    x).size() == 1'
+                  message: a backend sets exactly one of openapi, mcp, knowledge and codeSandbox
+              actsAs:
+                type: string
+                description: 'Whose identity the backend sees: the user''s, or the agent''s own (the same for every
+                  user).'
+                enum:
+                - user
+                - agent
+                default: user
+              operations:
+                type: object
+                description: The operations published, by name.
+                additionalProperties:
+                  type: object
+                  description: An operation.
+                  properties:
+                    description:
+                      type: string
+                      description: Overrides the backend's description.
+                      maxLength: 1024
+                    write:
+                      type: boolean
+                      description: It changes something. Information only, for now.
+                      default: false
+                maxProperties: 512
+                minProperties: 1
+                x-kubernetes-validations:
+                - rule: self.all(k, k.matches('^[a-z][a-z0-9_]*$'))
+                  message: operation names are snake_case
+            required:
+            - description
+            - backend
+            - operations
+          status:
+            type: object
+            description: The tool's state.
+            properties:
+              observedGeneration:
+                type: integer
+                description: The generation of the spec the status describes.
+              conditions:
+                type: array
+                description: The kind's conditions; `Ready` sums them up.
+                items:
+                  type: object
+                  description: A condition, as Kubernetes defines it (metav1.Condition).
+                  properties:
+                    type:
+                      type: string
+                      description: 'The condition, in CamelCase: `Ready`, `IdentityReady`, ...'
+                    status:
+                      type: string
+                      description: Whether it holds.
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    reason:
+                      type: string
+                      description: Why, in CamelCase.
+                    message:
+                      type: string
+                      description: Why, for people.
+                    lastTransitionTime:
+                      type: string
+                      description: When the status last changed (RFC 3339).
+                    observedGeneration:
+                      type: integer
+                      description: The generation of the spec it was computed from.
+                  required:
+                  - type
+                  - status
+                maxItems: 256
+              found:
+                type: array
+                description: The operations the backend offers.
+                items:
+                  type: string
+                  description: An operation's name.
+                maxItems: 256
+        required:
+        - spec
+        x-kubernetes-validations:
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')
+          message: 'a Tool''s name is a DNS label: no dots, which separate tool and operation'
