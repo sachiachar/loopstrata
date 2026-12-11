@@ -19,7 +19,8 @@ The layer doesn't work without these.
 | Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Casdoor **4.34.0** | Users' tokens, the shim's exchanges, the injected client credential | Exchange tested in the demo; basic auth with injection not tested |
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call | Tested in the demo |
-| Deploy identity | GitHub Actions OIDC (`id-token: write`), trusted by `ateapi` as a JWT issuer | Who may deploy, per atespace | Checked in Substrate's docs |
+| Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
+| The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating sandboxes and egress policies | Checked in Substrate's docs |
 
 On Akamai Cloud this means **standard LKE 1.37**. LKE Enterprise offers 1.36 at most today, so it
 can't run Substrate yet.
@@ -30,17 +31,30 @@ The layer runs without them, with less.
 
 | Dependency | Version | For |
 |---|---|---|
-| Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Installing Substrate, the layer and the egress profiles from git |
 | Langfuse | Server 4.x (4.38 tested), Python SDK 4.16.0 | Traces; without it, OpenTelemetry export only |
 | A front end | AskSachi, or anything that sends the user's token for audience `agent-<name>` | Users reaching `service` and `session` agents |
 | METIS 1.0.0b4 | Beta | Multi-turn evals from traces |
+
+## The gateway driver: Akamai AI and API Manager
+
+What the `akamai-ai-api-manager` driver needs to render and deploy an AIGateway or MCPGateway.
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| One project per gateway, with a deployable environment | Existing: `demoagent-ai-gateway`, `demoagent-mcp-gateway` | Where each rendered configuration is deployed | Used by the demo |
+| A deploy key for both projects | — | The controller deploys; today the gateway workflow does | Used by the demo's workflow |
+| The demo's configuration generator | `acme/ai-and-api-manager/generate.py` | Rendering, from the resources instead of `policies/tools.yaml` | Exists; reading resources is new |
+| Compatibility date 2026-11-06 or later | — | MCP 2026-07-28 (stateless): two requests per tool call instead of five | Tested locally (the demo's spike 3) |
+| A tunnel to the cluster | The demo's tunnel | The MCP Gateway reaching business APIs and the knowledge base inside the cluster | Used by the demo |
+| A response header carrying the configuration's hash | New | Knowing the deployed version (`Deployed`) | Not built |
+| Time to deploy | Not measured | `GatewaysReady` waits for it | The demo's spike 3 left it open |
 
 ## Tools and the code sandbox
 
 | Dependency | Version | Why | Status |
 |---|---|---|---|
-| A tool policy with per-agent grants | The demo's `policies/tools.yaml` | `agentctl deploy` checks that `tools:` is granted | Format exists; the check is new |
-| `sandbox:` settings per tool in that policy | New | The generated code's own host allow-list, how long its data is kept, its time limit | Not built: the code tool reads one allow-list from its configuration today |
+| AccessPolicy with per-agent grants | Today's `policies/tools.yaml`, as a resource | The controller checks an Agent's `needs` are granted | Format exists; the resource and the check are new |
+| A Tool's `codeSandbox` settings | New | The generated code's own host allow-list, how long its data is kept, its time limit | Not built: the code tool reads one allow-list from its configuration today |
 | Code sandbox on Akamai Functions | `spinframework/spin-code-sandbox` 0.1.0, Spin 4.0.2, a Rust front component | `code.run`: 30 s a run, under 96 MB | Tested (spike 8 in the demo) |
 | Code sandbox as a Substrate actor | — | Long jobs, files across turns | Planned |
 
@@ -62,8 +76,8 @@ If a Substrate release changes one of these, the layer has to change too.
 
 | Feature | Used for |
 |---|---|
-| `ateapi`: atespaces, ActorTemplates, actors (create, resume, suspend, delete), snapshot tags | Everything `agentctl` and `agent-proxy` do |
-| `ateapi` JWT authentication and per-atespace authorization (`authz.bootstrapOwners`) | Only the deploy workflow and `agent-proxy` may change actors |
+| `ateapi`: atespaces, ActorTemplates, actors (create, resume, suspend, delete), snapshot tags | Everything the controller and `agent-proxy` do |
+| `ateapi` authentication and per-atespace authorization (`authz.bootstrapOwners`) | Only the controller and `agent-proxy` may change actors |
 | Egress policies (`Create`/`UpdateActorEgressPolicy`): `https` and `http` rules with hostnames, `replace_headers` with `credential_uri` | Egress profiles; the agent's client credential kept outside the sandbox; a changed profile applied to running actors |
 | Kubernetes Secrets credential provider and its namespace policy | Where that credential is read from |
 | `atenet-router`: `ate-target-actor`, the `CONNECT` port (8444), `ingressAllowedSPIFFEIDs` | `agent-proxy` reaching an agent's port; only the proxy may connect |

@@ -1,0 +1,14 @@
+# The platform: which identity provider, gateways, knowledge base, tracing and runtime, and where.
+apiVersion: agent-layer.io/v1alpha1
+kind: Platform
+metadata: { name: default }
+spec:
+  identity: { provider: casdoor, issuer: https://auth.example.net }
+  gateways: { ai: shared-ai, mcp: shared-mcp }   # the default AIGateway and MCPGateway
+  knowledge: { provider: ragflow, url: https://ragflow.example.net }
+  observability: { provider: langfuse, url: https://langfuse.example.net }
+  runtime: { provider: substrate, sandboxClass: gvisor }
+  agents: { domain: agents.example.net }
+  frontEnds:
+    - name: asksachi
+      audience: "agent-{agent}-{org}"

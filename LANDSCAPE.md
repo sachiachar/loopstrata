@@ -22,7 +22,7 @@ kind (only the vendor's page describes it), and
 keeps an agent's knowledge as a ConfigMap of markdown files.
 
 **None ties a retrieval knowledge base, or an identity provider's organization, to its agents.**
-That's the part agent-layer adds (see [CONTROLLER.md](CONTROLLER.md)).
+That's the part agent-layer adds (see [API.md](API.md)).
 
 ## kagent, compared with agent-layer's design
 
@@ -32,7 +32,7 @@ client, actor templates and actor JWTs. Most of agent-layer's design already exi
 
 | agent-layer | kagent |
 |---|---|
-| `agent.yaml` | Agent (with AgentTemplate) |
+| Agent | Agent (with AgentTemplate) |
 | Runtime (`native`, frameworks, `harness`) | Harness: Go ADK, Python ADK, Codex, Claude, or your own |
 | Egress profile, credential added outside the sandbox | EgressPolicy, with Secret, external-provider or actor-JWT credentials |
 | `agent-proxy` | A2A gateway, `/agents/{namespace}/{name}` |
@@ -51,9 +51,8 @@ Where it differs from the rules agent-layer keeps:
 
 ## What to do with this
 
-1. **Spike kagent before building agent-layer's Agent part** (see the README's plan).
-2. **Build only what none of them has:** Org and Knowledge ([CONTROLLER.md](CONTROLLER.md)), wiring
-   the identity provider, the knowledge base, the gateways and tracing to whichever Agent
-   implementation is used.
-3. **If kagent fails on identity**, put an exchange step in front of the gateways, in the pattern of
-   Rossoctl's AuthBridge, or fall back to agent-layer's own Agent design (README, ARCHITECTURE.md).
+agent-layer builds its own API ([API.md](API.md)): kagent's Substrate line is a month old and its
+open issues touch what the demo shows (sign-in, waking a suspended agent, traces). Compare again
+when kagent 1.1.0 is final, runs on a Substrate it didn't install (#3942), and fixes #3785, #3758
+and #3854. If kagent's Agent becomes the better runtime then, agent-layer's Org, Knowledge, Tool,
+AccessPolicy and gateway kinds can wire to it instead, as none of the projects above has them.

@@ -1,23 +1,20 @@
 # How agent-layer works with Substrate
 
-The layer decides what should run, where requests go and who may act; Substrate runs it. The
-platform around them (identity, the gateways, tracing) is unchanged: the layer only connects
-agents to it.
+The controller decides what should run, where requests go and who may act; Substrate runs it.
+The platform around them (identity, the knowledge base, the gateways, tracing) is configured by the
+controller from the same resources, so a new agent or customer needs no change anywhere else.
 
 ## The picture
 
 ```mermaid
 flowchart TB
-    subgraph git["git"]
-        yaml["agents/&lt;name&gt;/agent.yaml"]
-    end
+    git[("git<br/>Org · Agent · Tool · Knowledge<br/>AccessPolicy · EgressProfile<br/>AIGateway · MCPGateway · Model")]
+    argo["Argo CD"]
     user(["Signed-in user<br/>AskSachi or another front end"])
-    ci(["GitHub workflow<br/>self-hosted runner · OIDC token"])
 
     subgraph layer["agent-layer"]
-        ctl["agentctl<br/>deploy · run · rollback"]
+        ctl["controller"]
         proxy["agent-proxy<br/>checks the user's token,<br/>picks or starts the sandbox"]
-        reaper["idle-reaper"]
     end
 
     subgraph substrate["Agent Substrate"]
@@ -35,13 +32,14 @@ flowchart TB
         idp["Casdoor"]
         aigw["AI Gateway"]
         mcpgw["MCP Gateway"]
+        kb["RAGFlow"]
         lf["Langfuse"]
     end
 
-    yaml --> ci --> ctl
-    ctl -- "create, resume, suspend, delete" --> api
-    reaper -- suspend --> api
-    proxy -- "start a session actor" --> api
+    git --> argo -- "resources" --> ctl
+    ctl -- "templates, actors,<br/>egress policies, suspend" --> api
+    ctl -- "organizations and clients · datasets ·<br/>projects · gateway configuration" --> platform
+    proxy -- "start a session or run" --> api
     user --> proxy -- "mTLS, ate-target-actor" --> router --> shim --> agent
     agent -- "127.0.0.1" --> shim
     shim --> egress
@@ -49,6 +47,7 @@ flowchart TB
     egress --> aigw
     egress --> mcpgw
     egress --> lf
+    mcpgw --> kb
     api --- store
 ```
 
@@ -56,7 +55,9 @@ flowchart TB
 
 | Concern | agent-layer | Substrate | Platform |
 |---|---|---|---|
-| What an agent is | `agent.yaml`: archetype, runtime, settings | — | — |
+| What an agent is | The Agent: archetype, runtime, settings | — | — |
+| Customers, their tools and knowledge | Org, Tool, Knowledge: kept in the identity provider, the knowledge base and the gateways | — | Casdoor, RAGFlow |
+| Gateway configuration | Rendered from Models, Tools and AccessPolicies; deployed | — | The gateways enforce it |
 | Sandboxes | Which to create and when | Isolation (gVisor), limits, scheduling on workers | — |
 | State across idle time | When to suspend (`idle:`) | Suspend, resume, snapshots in Object Storage | — |
 | Getting a request to an agent | Which actor (`agent-proxy`) | Routing by `ate-target-actor`; waking a suspended actor | — |
@@ -64,7 +65,7 @@ flowchart TB
 | Acting as the user | The identity shim (RFC 8693 exchange) | — | Casdoor issues the tokens |
 | Model and tool access | — | — | AI Gateway, Firewall for AI, MCP Gateway, tool rights |
 | Whose data it is | — | — | The business API |
-| Who may deploy | GitHub OIDC token from the deploy workflow | `ateapi` checks it, per atespace | — |
+| Who may deploy | Review in git (CODEOWNERS on AccessPolicy and EgressProfile); Argo CD applies | `ateapi` admits only the controller and `agent-proxy` | — |
 | Traces | The shim adds `traceparent` | — | Langfuse |
 
 ## How each archetype maps to Substrate
@@ -73,19 +74,18 @@ flowchart TB
 |---|---|---|---|---|
 | `service` | One per agent version: image, limits, `AGENT_SETTINGS` | `<agent>--<version>`; two while a new version is gated | Never | `agent-proxy` sends to the oldest ready version |
 | `session` | Same, plus a warm snapshot tag | `<agent>--s-<hash of user and session>`, created from the tag on the first message | After `idle:` | `agent-proxy` by session id; the router wakes it |
-| `task` | Same | `<agent>--t-<run id>`, one per run | When done; deleted after retention | `agentctl run` starts it, reads `/status` and `/result` |
-| `scheduled` | Same | As `task` | As `task` | A CronJob or `/trigger` runs `agentctl run` |
+| `task` | Same | `<agent>--t-<run id>`, one per run | When done; deleted after `retain` | `agent-proxy` starts it for a person, reads `/status` and `/result` |
+| `scheduled` | Same | As `task` | As `task` | The controller on `schedule.cron`, or `agent-proxy`'s `/trigger` |
 
 Actors that `agent-proxy` reaches on the agent's port, not 80, go through the router's `CONNECT`
 port (8444). Each actor gets an egress policy built from the agent's egress profiles (next section).
 
 ## From egress profile to egress policy
 
-`agentctl` builds the policy when it creates an actor, and again on `agentctl sync-egress` after a
-profile changes:
+The controller builds the policy when it creates an actor, and again when a profile changes:
 
 1. **Collect** the profiles the agent names, from git.
-2. **Fill in** `${...}` from `platform.yaml`, and `${agent}` with the agent's name.
+2. **Fill in** `${...}` from the Platform and the Org's gateways, and `{agent}` with the agent's name.
 3. **Check**, and refuse to deploy on any failure:
    - every host is a hostname: no IP addresses, no `localhost`, nothing under `.svc` or
      `.cluster.local` unless the profile is marked `internal: true` by the security owner;
@@ -124,7 +124,7 @@ sequenceDiagram
     participant C as code sandbox
     A->>S: code.run(code, input) to 127.0.0.1/mcp
     S->>M: the same call, with the user's token exchanged for the MCP Gateway
-    M->>M: user, agent and role granted code.run? (tool policy)
+    M->>M: user, agent and role granted code.run? (AccessPolicy)
     M->>C: run, as this user and agent, in this session
     C->>C: own sandbox and allow-list
     C-->>M: output
@@ -136,29 +136,32 @@ The agent's egress profile never names the code sandbox, and the code never runs
 sandbox. The data the code works on is what the agent passes in: anything the user may see, since
 the agent fetched it with the user's token.
 
-## Deploying a service
+## Releasing a service
 
 ```mermaid
 sequenceDiagram
-    participant F as Facilitator
-    participant W as deploy workflow
+    participant D as Agent's team
+    participant G as git + Argo CD
+    participant C as controller
     participant A as ateapi
-    participant P as agent-proxy
-    participant G as eval gate
-    F->>W: agentctl deploy supportagent
-    W->>A: template supportagent--v2, actor supportagent--v2, egress policy
-    W->>A: resume, wait for /readyz
-    W->>G: gate against supportagent--v2 (named directly)
+    participant E as eval gate
+    D->>G: commit the Agent with a new image
+    G->>C: Agent changed
+    C->>C: identity, grants, gateways ready?
+    C->>A: template and warm snapshot for revision 2, actor supportagent--v2
+    C->>A: resume, wait for /readyz
+    C->>E: gate against supportagent--v2 (named directly)
     alt gate passes
-        W->>A: delete supportagent--v1
-        Note over P: v2 is now the oldest ready version: it gets the traffic
+        C->>A: delete supportagent--v1
+        Note over C: v2 now takes the traffic (agent-proxy sends to the oldest ready revision)
     else gate fails
-        W->>A: delete supportagent--v2
-        Note over P: v1 never stopped serving
+        C->>A: delete supportagent--v2
+        Note over C: v1 never stopped serving, and GatePassed is false, with the failures
     end
 ```
 
-No state is kept outside git and Substrate: `agentctl status` reads `ateapi`.
+No state is kept outside git and Substrate: the Agent's status is read from `ateapi`. To roll back,
+revert the commit.
 
 ## Starting a session
 
@@ -169,7 +172,7 @@ No state is kept outside git and Substrate: `agentctl status` reads `ateapi`.
 3. It forwards the message through the router. A suspended actor is woken first.
 4. The shim records the user, refuses a token for anyone else, and does the exchanges for the
    agent's calls.
-5. `idle-reaper` suspends the actor after `idle:`. Its files are kept for the next message.
+5. The controller suspends the actor after `idle`. Its files are kept for the next message.
 
 ## What the agent must provide
 

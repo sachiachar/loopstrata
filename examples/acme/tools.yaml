@@ -1,0 +1,23 @@
+# Acme's orders API, as tools: the API sees the user's identity and decides whose data it is.
+apiVersion: agent-layer.io/v1alpha1
+kind: Tool
+metadata: { name: orders, namespace: acme }
+spec:
+  description: Acme's orders, returns and refunds.
+  backend: { openapi: { url: "http://orders.acme.svc:8080/openapi.json" } }
+  actsAs: user
+  operations:
+    get_order_status: {}
+    create_return_label: { write: true }
+    issue_refund: { write: true }
+---
+# Running generated Python, isolated, with no network.
+apiVersion: agent-layer.io/v1alpha1
+kind: Tool
+metadata: { name: code, namespace: acme }
+spec:
+  description: Runs Python over data you pass in.
+  backend:
+    codeSandbox: { runtime: akamai-functions, language: python, hosts: [], keep: session, timeout: 30s }
+  actsAs: user
+  operations: { run: {} }

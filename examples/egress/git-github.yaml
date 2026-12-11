@@ -1,9 +1,0 @@
-# Egress profile for coding tasks: GitHub, for the clone and the pull request. The token is added
-# outside the sandbox; the harness sends `Authorization: Bearer placeholder`.
-name: git-github
-rules:
-  - https: { hosts: ["github.com", "api.github.com"] }
-    credential:
-      header: Authorization
-      prefix: "Bearer "
-      secret: agent-${agent}/github-token

@@ -1,0 +1,12 @@
+# Acme's policies: the controller keeps the dataset in step with git and publishes the Tool
+# knowledge-policies (operation: search).
+apiVersion: agent-layer.io/v1alpha1
+kind: Knowledge
+metadata: { name: policies, namespace: acme }
+spec:
+  description: Acme's return, refund and shipping policies.
+  sources:
+    - git: { repo: "https://github.com/example/acme-knowledge", path: policies, ref: main }
+  embedding: { model: qwen3-embedding-0-6b }
+  chunking: { method: naive, tokens: 512 }
+  refresh: 1h
