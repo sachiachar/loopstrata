@@ -5,7 +5,8 @@ runtime: native
 image: registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
 port: 8080
 limits: { cpu: "1", memory: 1Gi }
-egress: acme-agent
+egress: [acme-agent]
+tools: [orders.get_order_status, orders.create_return_label, ragflow.ragflow_retrieval]
 idle: never
 settings:
   model: claude-haiku-4-5

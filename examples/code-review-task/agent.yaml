@@ -4,7 +4,7 @@ archetype: task
 runtime: harness
 image: registry.example.com/harness-claude-code@sha256:0000000000000000000000000000000000000000000000000000000000000000
 limits: { cpu: "2", memory: 4Gi }
-egress: acme-coder            # the gateways, Casdoor, Langfuse and the git host
+egress: [acme-agent, git-github]   # git-github: github.com, for the clone and the PR
 idle: 30m
 goal: "Review the open pull request and write your findings to /workspace/out/review.md."
 result: /workspace/out
