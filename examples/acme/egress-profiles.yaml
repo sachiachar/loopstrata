@@ -1,0 +1,19 @@
+# The security owner's: what sandboxes may reach. ${...} are the Platform's addresses; {agent} the Agent.
+apiVersion: agent-layer.io/v1alpha1
+kind: EgressProfile
+metadata: { name: acme-agent }
+spec:
+  rules:
+    - https: { hosts: ["${gateways.ai}", "${gateways.mcp}"] }
+    - https: { hosts: ["${identity.issuer}"] }
+      credential: { header: Authorization, prefix: "Basic ", secret: "{agent}-client/basic" }
+    - https: { hosts: ["${observability.url}"] }
+---
+# For coding tasks: GitHub, for the clone and the pull request. The token is added outside the sandbox.
+apiVersion: agent-layer.io/v1alpha1
+kind: EgressProfile
+metadata: { name: git-github }
+spec:
+  rules:
+    - https: { hosts: ["github.com", "api.github.com"] }
+      credential: { header: Authorization, prefix: "Bearer ", secret: "{agent}-github/token" }

@@ -1,34 +1,40 @@
 # agent-layer
 
-A thin layer over [Agent Substrate](https://github.com/agent-substrate/substrate) that runs the
-common kinds of AI agent from one file each. You describe an agent in `agent.yaml`: what kind it
-is (its **archetype**), what it's written in (its **runtime**), and its settings. The layer turns
-that into Substrate templates, actors, snapshots and egress policies.
+A Kubernetes API and controller, over [Agent Substrate](https://github.com/agent-substrate/substrate),
+for running the common kinds of AI agent for several customers. You describe a customer (**Org**),
+what its agents may do (**Tools**, **Knowledge**, an **AccessPolicy**) and its **Agents** as
+resources in git. Argo CD applies them, and the controller turns them into an identity provider's
+organizations and clients, knowledge bases, the AI and MCP Gateways' configuration, and Substrate
+sandboxes.
 
 Every agent gets the same guarantees, whatever its framework:
-- it acts only as the signed-in user, with identity tokens, and holds no model or API keys;
+- it acts only as the signed-in user (or, when nobody asked, as itself), with identity tokens, and
+  holds no model or API keys;
 - it reaches its model only through the AI Gateway and its tools only through the MCP Gateway
   (Akamai AI and API Manager);
-- it can reach only the hosts its egress profile names;
+- it can reach only the hosts its egress profiles name;
 - each request is one Langfuse trace.
 
 **Status: design.** Nothing is built yet. It grows out of the 30-minute demo,
-whose redesign runs agents on Substrate. [ARCHITECTURE.md](ARCHITECTURE.md) shows how the layer and
-Substrate work together; [COMPATIBILITY.md](COMPATIBILITY.md) lists what it needs and which versions.
+whose redesign runs agents on Substrate.
+
+| Read | For |
+|---|---|
+| [API.md](API.md) | The kinds, what each becomes, who writes it; [examples/acme/](examples/acme/) |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How the controller, Substrate and the platform work together |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | What it needs, and which versions |
+| [LANDSCAPE.md](LANDSCAPE.md) | Similar open-source projects, kagent among them |
 
 ## Why a layer
 
 Substrate runs sandboxes: it schedules, isolates, suspends, resumes and snapshots them, and
-controls where they may connect. It doesn't know what an agent is. Something has to decide which
-actor a user's request goes to, when to start or suspend one, how to deploy a new version safely,
-and how a framework agent acts as the user. Google's [AX](https://github.com/google/ax) is one
-such layer. It's built for tasks (one goal, run to completion), its API has no authentication yet,
-and it pins Substrate 1.0.0. This layer is smaller, keeps no database (git holds the intent and
-Substrate the live state), and covers agents that serve requests as well as tasks.
-
-kagent, an open-source agent platform, already runs agents on Substrate, with much of this design
-built ([LANDSCAPE.md](LANDSCAPE.md)). So the plan starts by trying it, and agent-layer's own part
-may shrink to what no project has: Orgs and their Knowledge ([CONTROLLER.md](CONTROLLER.md)).
+controls where they may connect. It doesn't know what an agent, a customer or a knowledge base is.
+Something has to decide which sandbox a user's request goes to, when to start or suspend one, how
+to release a new version safely, how a framework agent acts as the user, and how the identity
+provider, the knowledge base and the gateways learn about a new agent. Google's
+[AX](https://github.com/google/ax) and kagent are such layers for agents alone; none of the
+projects in [LANDSCAPE.md](LANDSCAPE.md) ties in customers' identity or knowledge. kagent is worth
+comparing again once it's stable.
 
 ## Archetypes: how an agent runs
 
@@ -36,8 +42,8 @@ may shrink to what no project has: Orgs and their Knowledge ([CONTROLLER.md](CON
 |---|---|---|---|
 | `service` | Always on, keeps no state between requests, shared by all users | A2A (`/message:send`) through `agent-proxy` | supportagent, retailagent |
 | `session` | One sandbox per user conversation; keeps state; suspended when idle, woken by the next message | The same, with the session choosing the sandbox | An analyst with a notebook, a shopping assistant with a cart |
-| `task` | Given a goal, runs to completion and leaves a result | `agentctl run`; the result is read back | A coding agent, a research report |
-| `scheduled` | A task started by a schedule or a webhook | A CronJob or `agent-proxy`'s `/trigger` | A nightly order audit, triage of a new ticket |
+| `task` | Given a goal, runs to completion and leaves a result | Started through `agent-proxy` by a person; the result is read back | A coding agent, a research report |
+| `scheduled` | A task started by a schedule or a webhook, acting as the agent itself | The controller, or `agent-proxy`'s `/trigger` | A nightly order audit, triage of a new ticket |
 
 Running generated code isn't an archetype. It's a tool, `code.run`, behind the MCP Gateway (see
 [Tools and the code sandbox](#tools-and-the-code-sandbox)).
@@ -61,55 +67,41 @@ holds that user's token and refuses any other user's. In a shared `service`, a f
 must pass the request's id through so the shim can match calls to users; `native` passes the token
 itself.
 
-## agent.yaml
+## The API in short
+
+| Kind | Who writes it | Says |
+|---|---|---|
+| Platform, AIGateway, MCPGateway | Platform team | Which identity provider, gateways, knowledge base, tracing and runtime, and where |
+| Org | Platform team | A customer: its users' organization and roles |
+| EgressProfile, AccessPolicy | Security owner | Which hosts sandboxes may reach; who may use which tool and model |
+| Model, Tool, Knowledge | Platform team, API owners, content owners | What agents could use |
+| Agent | Agent's team | An agent: archetype, runtime, image, settings, what it needs |
 
 ```yaml
-name: supportagent
-archetype: service            # service | session | task | scheduled
-runtime: native
-image: registry.example.com/agent@sha256:...   # the runtime's base image plus this agent's code
-port: 8080                    # where the agent listens inside the sandbox
-limits: { cpu: "1", memory: 1Gi }
-egress: [acme-agent]          # egress profiles: the hosts its sandbox may reach
-tools: [orders.get_order_status, ragflow.ragflow_retrieval]   # what it needs; the tool policy grants
-idle: never                   # session and task: suspend after this long without traffic
-settings:                     # free-form, given to the agent as AGENT_SETTINGS (JSON, ≤ 30 KiB)
-  model: claude-haiku-4-5
-  instructions: prompt.md
+apiVersion: agent-layer.io/v1alpha1
+kind: Agent
+metadata: { name: supportagent, namespace: acme }
+spec:
+  archetype: service
+  runtime: native
+  image: registry.example.com/agent@sha256:...
+  needs:                        # checked against the AccessPolicy; grants nothing
+    tools: [orders.get_order_status, knowledge-policies.search]
+    models: [claude-haiku-4-5]
+  egress: [acme-agent]
+  release: { gate: { cases: supportagent-gate } }
+  expose: { frontEnds: [asksachi] }
 ```
 
-The file says what the agent needs; it grants nothing. Hosts come from egress profiles, and tool
-rights from the platform's tool policy, both owned by the security owner. A `task` adds `goal:` and `result: /workspace/out`; a `scheduled` agent adds
-`schedule: "0 2 * * *"` or `trigger: webhook`. See [examples/](examples/).
-
-## Egress profiles
-
-An egress profile is a named list of hosts in git, owned by the security owner (CODEOWNERS). An
-agent names profiles; it can't list hosts itself, so reaching a new host is a reviewed change to a
-profile. Hosts are written with the platform's settings (`${mcp_gateway_host}`), so the same
-profile works on every platform. A rule can add a credential outside the sandbox: the agent's own
-Casdoor client credential is added this way.
-
-```yaml
-name: acme-agent
-rules:
-  - https: { hosts: ["${ai_gateway_host}", "${mcp_gateway_host}"] }
-  - https: { hosts: ["${idp_host}"] }
-    credential: { header: Authorization, prefix: "Basic ", secret: agent-${agent}/basic }
-  - https: { hosts: ["${langfuse_host}"] }
-```
-
-`agentctl` turns an agent's profiles into one Substrate egress policy per sandbox (see
-[ARCHITECTURE.md](ARCHITECTURE.md#from-egress-profile-to-egress-policy)). Everything else is
-refused, including other pods in the cluster. Most agents need only `acme-agent`: everything they
-do goes through the two gateways.
+An Agent says what it **needs**; it grants nothing. Hosts come from EgressProfiles and rights
+from the AccessPolicy, both the security owner's. Every kind is in [API.md](API.md).
 
 ## Tools and the code sandbox
 
 Tools are reached only through the MCP Gateway, which checks the user's token, the agent and the
-role on every call. Who may use what is written once, in the platform's tool policy
-(`policies/tools.yaml`). `agent.yaml`'s `tools:` lists what the agent needs. `agentctl deploy` stops
-when the policy doesn't grant all of it, instead of the agent failing on a user's first question.
+role on every call. A Tool says what a capability is (a business API's operations, an MCP server,
+a Knowledge's search, the code sandbox); the AccessPolicy says who may use it. The controller
+stops an Agent whose `needs` aren't granted, instead of it failing on a user's first question.
 
 Running generated code is one such tool, `code.run`:
 
@@ -120,21 +112,24 @@ Running generated code is one such tool, `code.run`:
 
 So the agent's egress profile doesn't name the sandbox: it's behind the MCP Gateway like every
 tool. What the **generated code** may reach is the sandbox's own allow-list, separate from the
-agent's, and set in the tool policy:
+agent's, set on the Tool:
 
 ```yaml
-tools:
-  code.run: { roles: [analyst], write: false, sandbox: { hosts: [], keep: session, timeout: 30s } }
-agents:
-  analyst: { tools: [orders.get_order_status, code.run] }
+kind: Tool
+metadata: { name: code, namespace: acme }
+spec:
+  backend:
+    codeSandbox: { runtime: akamai-functions, language: python, hosts: [], keep: session, timeout: 30s }
+  actsAs: user
+  operations: { run: {} }
 ```
 
 The code sandbox can run on either backend; the agent's side doesn't change:
 
 | Backend | Limits | Fits |
 |---|---|---|
-| `spin-code-sandbox` on Akamai Functions | 30 s a run, under 96 MB of memory, Python or TypeScript | Short calculations over data the agent passes in |
-| A Substrate actor per user and session, gVisor (planned) | The `limits:` given; files kept while suspended | Long jobs, libraries such as pandas, files across turns |
+| `akamai-functions`: spin-code-sandbox on Akamai Functions | 30 s a run, under 96 MB of memory, Python or TypeScript | Short calculations over data the agent passes in |
+| `substrate`: a Substrate actor per user and session, gVisor (planned) | The resources given; files kept while suspended | Long jobs, libraries such as pandas, files across turns |
 
 An agent that is itself a coding `task` (a harness) needs no code tool: it already runs in its own
 sandbox, and its egress profiles say what it may reach, for example `git-github` for the clone.
@@ -143,30 +138,20 @@ sandbox, and its egress profiles say what it may reach, for example `git-github`
 
 | Piece | Does |
 |---|---|
-| `agentctl` | `deploy`, `status`, `run`, `rollback`, `remove`. Reads `agent.yaml` and calls Substrate's API (`ateapi`) with the CI job's GitHub OIDC token. It runs in a GitHub workflow on a self-hosted runner, never from a laptop |
-| `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox, and connects to it through Substrate's router |
+| The controller | Reconciles every kind: the identity provider, the knowledge base, the gateways (renders and deploys their configuration), Substrate (templates, sandboxes, egress policies), releases with the gate, and suspends idle `session` and `task` sandboxes |
+| `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router |
 | Identity shim | Inside every sandbox: the token exchange and forwarding to the gateways |
 | Runtime images | One per runtime: the wrapper, the shim, OpenTelemetry export |
-| `idle-reaper` | Suspends `session` and `task` sandboxes after `idle:`; Substrate doesn't do this by itself |
 
-Argo CD installs all of them, with Substrate. Only Argo CD, `agentctl` and `agent-proxy` (session
-sandboxes only) change the cluster, the last two through `ateapi`.
+Argo CD installs all of them, with Substrate, and applies the resources from git. Only Argo CD, the
+controller and `agent-proxy` (sessions and runs only) change the cluster, the last two through
+Substrate's API (`ateapi`).
 
 ## Plan
 
-0. **Spike: kagent on Substrate**, locally on kind, free. It passes when:
-   - a kagent Agent (Go ADK) answers through kagent's A2A gateway as a signed-in Casdoor user;
-   - its model calls reach the AI Gateway and its tool calls the MCP Gateway, which accept them
-     as that user. If they need a token for their own audience, an exchange step in front of
-     them (Rossoctl's AuthBridge pattern) does it;
-   - no model or API key is in the sandbox: credentials come from its EgressPolicy;
-   - a suspended session resumes with its conversation;
-   - kagent's Substrate fork (`v1.1.0-rc.1`) passes the cluster checks in COMPATIBILITY.md on
-     LKE 1.37.
-
-   If it passes, agents are kagent's, and agent-layer is the [Org and Knowledge controller](CONTROLLER.md).
-   If not, agent-layer builds its own Agent part, as below.
-1. **v1:** `service` with `native`: `agentctl deploy` and `rollback`, `agent-proxy`, one egress profile.
-   This is what the 30-minute demo needs.
-2. **v2:** `task` with `harness`, and `session` with the identity shim and `idle-reaper`.
+1. **v1, what the 30-minute demo needs:** Platform, AIGateway, MCPGateway, Org, EgressProfile,
+   Model, Tool (OpenAPI), Knowledge, AccessPolicy, and Agent with `service` and `native`: identity,
+   grants, gateways, revisions, the gate, `agent-proxy`.
+2. **v2:** `session` and `task` (with `harness`), the identity shim, the code sandbox as a Tool.
 3. **v3:** one framework runtime (Pydantic AI or ADK), then `scheduled`.
+4. **Later:** compare with kagent again once its Substrate line is stable ([LANDSCAPE.md](LANDSCAPE.md)).
