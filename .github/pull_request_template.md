@@ -1,0 +1,36 @@
+<!-- Keep it short and plain. Write "None" where nothing applies, and don't delete a heading: reviewers, people and agents alike, look for each one. -->
+
+## What and why
+
+<!-- What is different once this is merged, and which problem it solves. Link the issue: "Fixes #12". -->
+
+## Where to look
+
+<!-- The files that matter, most important first, and what to check in each. Name what can be skipped, such as generated files. -->
+
+| File | What to check |
+|---|---|
+|  |  |
+
+## What could go wrong
+
+<!-- What this could break, and who would notice. Say if resources, drivers or commands that work today need a change. -->
+
+**Security:** <!-- Does it change who an agent acts as, its rights, its keys, what it can reach, or what keeps Orgs apart? How? -->
+
+## Tested
+
+<!-- The exact commands and their results. Then what you did NOT test: reviewers rely on it. -->
+
+- Ran:
+- Not tested:
+
+## Before you ask for a review
+
+- [ ] It does one thing, and I've read the whole diff.
+- [ ] Each new rule has a test, including what it must refuse.
+- [ ] The docs match, and `uv run python src/schema/generate.py --check` passes.
+- [ ] It holds no secrets, and no real customer's data.
+- [ ] Each commit is signed off ([why](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md#signing-off-your-commits)).
+
+**AI used:** <!-- "No", or which tool and for what. -->
