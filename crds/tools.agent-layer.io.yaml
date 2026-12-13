@@ -30,8 +30,9 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
-        description: 'A capability published on the Org''s MCPGateway as `<tool>.<operation>`: a business API''s
-          operations, an MCP server, a Knowledge''s search or the code sandbox.'
+        description: 'A capability published on the Org''s tool gateway: `<tool>.<operation>` in these resources,
+          `<tool>__<operation>` to models: a business API''s operations, an MCP server, a Knowledge''s search or
+          the code sandbox.'
         properties:
           apiVersion:
             type: string
@@ -60,6 +61,40 @@ spec:
                         type: string
                         description: The OpenAPI document; operations are its operationIds.
                         pattern: ^https?://[^\s]+$
+                      credential: &id001
+                        type: object
+                        description: A key the gateway adds, for a backend that doesn't take the caller's token.
+                        properties:
+                          header:
+                            type: string
+                            description: The header.
+                            pattern: ^[A-Za-z0-9-]+$
+                            default: Authorization
+                            maxLength: 128
+                          prefix:
+                            type: string
+                            description: Put before the key.
+                            default: 'Bearer '
+                          secret:
+                            type: object
+                            description: The key, in the Org's namespace.
+                            properties:
+                              name:
+                                type: string
+                                description: The Secret's name. In an EgressProfile it may contain `{agent}`, the
+                                  Agent using the profile.
+                                pattern: ^[-a-z0-9{}]+$
+                                maxLength: 253
+                              key:
+                                type: string
+                                description: The key in the Secret.
+                                pattern: ^[-._a-zA-Z0-9]+$
+                                maxLength: 253
+                            required:
+                            - name
+                            - key
+                        required:
+                        - secret
                     required:
                     - url
                   mcp:
@@ -70,6 +105,7 @@ spec:
                         type: string
                         description: Its address.
                         pattern: ^https?://[^\s]+$
+                      credential: *id001
                     required:
                     - url
                   knowledge:
@@ -85,21 +121,14 @@ spec:
                     - name
                   codeSandbox:
                     type: object
-                    description: The code sandbox.
+                    description: Generated code, run by the provider in `use.code`.
                     properties:
-                      runtime:
-                        type: string
-                        description: Where code runs.
-                        enum:
-                        - akamai-functions
-                        - substrate
                       language:
                         type: string
-                        description: The language.
-                        enum:
-                        - python
-                        - typescript
+                        description: The language, one the driver offers.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                         default: python
+                        maxLength: 63
                       hosts:
                         type: array
                         description: What the generated code may reach; nothing if empty.
@@ -118,14 +147,10 @@ spec:
                         default: none
                       timeout:
                         type: string
-                        description: 'A run''s time limit. A Go duration: `30s`, `15m`, `168h`.'
+                        description: 'A run''s time limit; the driver has a longest one. A Go duration: `30s`, `15m`,
+                          `168h`.'
                         pattern: ^([0-9]+(s|m|h))+$
                         default: 30s
-                    required:
-                    - runtime
-                    x-kubernetes-validations:
-                    - rule: self.runtime != 'akamai-functions' || duration(self.timeout) <= duration('30s')
-                      message: on akamai-functions a run is stopped at 30s
                 x-kubernetes-validations:
                 - rule: '[has(self.openapi), has(self.mcp), has(self.knowledge), has(self.codeSandbox)].filter(x,
                     x).size() == 1'
@@ -133,35 +158,63 @@ spec:
               actsAs:
                 type: string
                 description: 'Whose identity the backend sees: the user''s, or the agent''s own (the same for every
-                  user).'
+                  user). A run nobody asked for can use only `agent` tools.'
                 enum:
                 - user
                 - agent
                 default: user
               operations:
                 type: object
-                description: The operations published, by name.
+                description: The operations published, by the backend's name for them.
                 additionalProperties:
                   type: object
                   description: An operation.
                   properties:
+                    backendName:
+                      type: string
+                      description: Its name at the backend, where that has a dot or another character not allowed
+                        here.
+                      maxLength: 128
+                      minLength: 1
                     description:
                       type: string
                       description: Overrides the backend's description.
                       maxLength: 1024
-                    write:
-                      type: boolean
-                      description: It changes something. Information only, for now.
-                      default: false
+                    effect:
+                      type: string
+                      description: 'What it does to the business: reads, changes something that can be undone, or
+                        changes something that can''t. When nobody asked, an `irreversible` one needs a person''s
+                        approval (AccessPolicy `approvals`).'
+                      enum:
+                      - read
+                      - reversible
+                      - irreversible
+                    undo:
+                      type: string
+                      description: The operation of this Tool that undoes it.
+                      pattern: ^[A-Za-z][A-Za-z0-9_-]*$
+                      maxLength: 63
+                  required:
+                  - effect
+                  x-kubernetes-validations:
+                  - rule: '!has(self.undo) || self.effect == ''reversible'''
+                    message: only a reversible operation has an undo
                 maxProperties: 512
                 minProperties: 1
                 x-kubernetes-validations:
-                - rule: self.all(k, k.matches('^[a-z][a-z0-9_]*$'))
-                  message: operation names are snake_case
+                - rule: self.all(k, size(k) <= 63 && k.matches('^[A-Za-z][A-Za-z0-9_-]*$'))
+                  message: 'operation names are letters, digits, _ and -: give others a name here, and theirs in
+                    backendName'
             required:
             - description
             - backend
             - operations
+            x-kubernetes-validations:
+            - rule: self.operations.all(k, !has(self.operations[k].undo) || self.operations[k].undo in self.operations)
+              message: undo names an operation of this Tool
+            - rule: '!((has(self.backend.openapi) && has(self.backend.openapi.credential)) || (has(self.backend.mcp)
+                && has(self.backend.mcp.credential))) || self.actsAs == ''agent'''
+              message: 'a backend given a key can''t tell users apart: it needs actsAs: agent'
           status:
             type: object
             description: The tool's state.
@@ -214,3 +267,5 @@ spec:
         x-kubernetes-validations:
         - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')
           message: 'a Tool''s name is a DNS label: no dots, which separate tool and operation'
+        - rule: self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 62)
+          message: '<tool>__<operation> is at most 64 characters: model APIs refuse longer names'

@@ -30,7 +30,8 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
-        description: Named hosts a sandbox may reach, and credentials added outside it. The security owner's.
+        description: Hosts a sandbox may reach besides the platform's own, and credentials added outside it. The
+          security owner's.
         properties:
           apiVersion:
             type: string
@@ -62,8 +63,8 @@ spec:
                           description: Hosts.
                           items:
                             type: string
-                            description: 'A hostname, `*.` and a domain, or `${...}`: a Platform or gateway address.'
-                            pattern: ^(\*\.)?[a-z0-9${}._-]+$
+                            description: A hostname, or `*.` and a domain.
+                            pattern: ^(\*\.)?[a-z0-9._-]+$
                             maxLength: 253
                           minItems: 1
                           maxItems: 32

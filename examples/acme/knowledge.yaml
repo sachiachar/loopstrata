@@ -7,6 +7,6 @@ spec:
   description: Acme's return, refund and shipping policies.
   sources:
     - git: { repo: "https://github.com/example/acme-knowledge", path: policies, ref: main }
-  embedding: { model: qwen3-embedding-0-6b }
-  chunking: { method: naive, tokens: 512 }
+  embeddingModel: qwen3-embedding-0-6b
+  config: { method: naive, tokens: 512 }       # RAGFlow's own settings
   refresh: 1h

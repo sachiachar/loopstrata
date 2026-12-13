@@ -50,28 +50,30 @@ spec:
                   items:
                     type: string
                     description: A role.
-                    pattern: ^[a-z][a-z0-9_-]*$
-                    maxLength: 63
+                    pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                    maxLength: 128
                   maxItems: 256
                   x-kubernetes-list-type: set
                 maxProperties: 512
                 x-kubernetes-validations:
-                - rule: self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?\.[a-z][a-z0-9_]*$'))
+                - rule: self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$'))
                   message: keys are <tool>.<operation>
-              agents:
+              sets:
                 type: object
-                description: For each Agent, by name, what it's granted.
-                additionalProperties: &id001
+                description: Rights several agents share, by a name of your choice. Agents name them; a set can't
+                  name another.
+                additionalProperties:
                   type: object
-                  description: What a principal is granted.
+                  description: Rights that agents share.
                   properties:
                     tools:
                       type: array
-                      description: Operations.
+                      description: 'Operations, none of them `irreversible`: an agent is granted those by name,
+                        so a set withholds them.'
                       items:
                         type: string
                         description: 'An operation: `<tool>.<operation>`.'
-                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?\.[a-z][a-z0-9_]*$
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$
                         maxLength: 128
                       maxItems: 256
                       x-kubernetes-list-type: set
@@ -85,9 +87,85 @@ spec:
                         maxLength: 63
                       maxItems: 256
                       x-kubernetes-list-type: set
+                    egress:
+                      type: array
+                      description: EgressProfiles.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                  x-kubernetes-validations:
+                  - rule: has(self.tools) || has(self.models) || has(self.egress)
+                    message: a set holds tools, models or egress
+                maxProperties: 64
+                x-kubernetes-validations:
+                - rule: self.all(k, size(k) <= 63 && k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))
+                  message: set names are DNS labels
+              agents:
+                type: object
+                description: For each Agent, by name, what it's granted and who may use it.
+                additionalProperties:
+                  type: object
+                  description: 'What an Agent is granted: its sets, and what''s listed here.'
+                  properties:
+                    sets:
+                      type: array
+                      description: Sets of this policy's `sets`.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 16
+                      x-kubernetes-list-type: set
+                    roles:
+                      type: array
+                      description: The roles that may use this Agent; every role of the Org if none. `agent-proxy`
+                        checks it.
+                      items:
+                        type: string
+                        description: A role.
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                        maxLength: 128
+                      minItems: 1
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    tools:
+                      type: array
+                      description: Operations.
+                      items:
+                        type: string
+                        description: 'An operation: `<tool>.<operation>`.'
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$
+                        maxLength: 128
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    models:
+                      type: array
+                      description: Models.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    egress:
+                      type: array
+                      description: EgressProfiles, besides the Org's `defaultEgress`, which needs no grant.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 256
+                      x-kubernetes-list-type: set
                     perUser:
                       type: object
-                      description: Per user of this agent; the AIGateway's defaults if none.
+                      description: Per user of this agent; the Org's `limits.perUser` if none.
                       properties:
                         requestsPerMinute:
                           type: integer
@@ -97,9 +175,9 @@ spec:
                           type: integer
                           description: Model tokens a day, prompt and answer.
                           minimum: 1
-                    budget:
+                    budget: &id001
                       type: object
-                      description: A daily ceiling for the agent, all users together.
+                      description: A daily ceiling, all users together.
                       properties:
                         modelTokensPerDay:
                           type: integer
@@ -114,7 +192,7 @@ spec:
                       - modelTokensPerDay
                       - then
                   x-kubernetes-validations:
-                  - rule: '!has(self.budget) || (has(self.models) && self.budget.then in self.models)'
+                  - rule: has(self.sets) || !has(self.budget) || (has(self.models) && self.budget.then in self.models)
                     message: a budget's fallback model is granted too
                 maxProperties: 512
                 x-kubernetes-validations:
@@ -122,12 +200,110 @@ spec:
                   message: keys are Agent names
               services:
                 type: object
-                description: For each platform service (the eval gate, the knowledge ingester), what it's granted.
-                additionalProperties: *id001
+                description: For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what
+                  it's granted.
+                additionalProperties:
+                  type: object
+                  description: What a platform service is granted.
+                  properties:
+                    tools:
+                      type: array
+                      description: Operations.
+                      items:
+                        type: string
+                        description: 'An operation: `<tool>.<operation>`.'
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$
+                        maxLength: 128
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    models:
+                      type: array
+                      description: Models.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    rate:
+                      type: object
+                      description: For the service as a whole.
+                      properties:
+                        requestsPerMinute:
+                          type: integer
+                          description: Requests a minute.
+                          minimum: 1
+                        modelTokensPerDay:
+                          type: integer
+                          description: Model tokens a day, prompt and answer.
+                          minimum: 1
+                    budget: *id001
+                  x-kubernetes-validations:
+                  - rule: '!has(self.budget) || (has(self.models) && self.budget.then in self.models)'
+                    message: a budget's fallback model is granted too
                 maxProperties: 512
                 x-kubernetes-validations:
                 - rule: self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))
                   message: keys are names
+              approvals:
+                type: object
+                description: 'Operations that need a person''s approval, call by call, when nobody asked: in a Loop
+                  or a scheduled run. An `irreversible` operation that isn''t listed is refused there.'
+                additionalProperties:
+                  type: object
+                  description: Who approves it.
+                  properties:
+                    by:
+                      type: array
+                      description: The roles that may approve.
+                      items:
+                        type: string
+                        description: A role.
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                        maxLength: 128
+                      minItems: 1
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    within:
+                      type: string
+                      description: 'Refused if nobody decides in this time. A Go duration: `30s`, `15m`, `168h`.'
+                      pattern: ^([0-9]+(s|m|h))+$
+                      default: 72h
+                  required:
+                  - by
+                maxProperties: 512
+                x-kubernetes-validations:
+                - rule: self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$'))
+                  message: keys are <tool>.<operation>
+              loops:
+                type: object
+                description: For each Loop that people start, by name, who may.
+                additionalProperties:
+                  type: object
+                  description: Who may start it.
+                  properties:
+                    startedBy:
+                      type: array
+                      description: The roles that may start it.
+                      items:
+                        type: string
+                        description: A role.
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                        maxLength: 128
+                      minItems: 1
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                  required:
+                  - startedBy
+                maxProperties: 512
+                x-kubernetes-validations:
+                - rule: self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))
+                  message: keys are Loop names
+            x-kubernetes-validations:
+            - rule: '!has(self.agents) || self.agents.all(a, !has(self.agents[a].sets) || (has(self.sets) && self.agents[a].sets.all(s,
+                s in self.sets)))'
+              message: an agent's sets are sets of this policy
           status:
             type: object
             description: The policy's state.
@@ -171,12 +347,66 @@ spec:
               hash:
                 type: string
                 description: The hash of the version the gateways enforce.
+              agents:
+                type: object
+                description: Each agent's rights in full, by its name.
+                additionalProperties:
+                  type: object
+                  description: What an agent may use, its sets included.
+                  properties:
+                    tools:
+                      type: array
+                      description: Operations.
+                      items:
+                        type: string
+                        description: 'An operation: `<tool>.<operation>`.'
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$
+                        maxLength: 128
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    models:
+                      type: array
+                      description: Models.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                    egress:
+                      type: array
+                      description: EgressProfiles, besides the Org's `defaultEgress`.
+                      items:
+                        type: string
+                        description: A name.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                      maxItems: 256
+                      x-kubernetes-list-type: set
+                maxProperties: 512
+              withheld:
+                type: array
+                description: 'Irreversible operations in a set, which it doesn''t grant: list them under the agents
+                  that need them.'
+                items:
+                  type: string
+                  description: '`<set>: <tool>.<operation>`.'
+                maxItems: 256
+              unenforceable:
+                type: array
+                description: 'Why `Enforceable` is false. Nothing is published then: the version before stays in
+                  force.'
+                items:
+                  type: string
+                  description: A setting, and the driver that can't enforce it.
+                maxItems: 256
               unknown:
                 type: array
                 description: 'References to nothing: allowed, reported.'
                 items:
                   type: string
-                  description: An operation, Model or Agent named but not found.
+                  description: An operation, Model, EgressProfile, role, Agent or Loop named but not found.
                 maxItems: 256
         required:
         - spec

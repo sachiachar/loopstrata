@@ -5,6 +5,4 @@ metadata: { name: acme }
 spec:
   displayName: Acme Retail
   roles: [customer, support_staff]
-  defaultEgress: [acme-agent]
-  gateways: { mcp: shared-mcp }
-  limits: { agents: 20, modelTokensPerDay: 50000000 }
+  limits: { agents: 20, modelTokensPerDay: 50000000, perUser: { requestsPerMinute: 20 } }

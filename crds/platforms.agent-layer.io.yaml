@@ -20,7 +20,7 @@ spec:
     additionalPrinterColumns:
     - name: Identity
       type: string
-      jsonPath: .spec.identity.provider
+      jsonPath: .spec.use.identity
     - name: Ready
       type: string
       jsonPath: .status.conditions[?(@.type=="Ready")].status
@@ -30,8 +30,7 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
-        description: Which identity provider, gateways, knowledge base, tracing and runtime this platform uses.
-          One, named `default`.
+        description: The providers this platform uses, and which one it uses for what. One, named `default`.
         properties:
           apiVersion:
             type: string
@@ -41,194 +40,130 @@ spec:
             type: object
           spec:
             type: object
-            description: The platform's providers.
+            description: The platform.
             properties:
-              identity:
+              providers:
                 type: object
-                description: The identity provider users sign in with.
-                properties:
-                  provider:
-                    type: string
-                    description: Its driver.
-                    enum:
-                    - casdoor
-                    - keycloak
-                    - entra
-                  issuer:
-                    type: string
-                    description: The OIDC issuer.
-                    pattern: ^https://[^\s]+$
-                  credential:
-                    type: object
-                    description: The administrator the driver signs in as, in the controller's namespace.
-                    properties:
-                      name:
-                        type: string
-                        description: The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent
-                          using the profile.
-                        pattern: ^[-a-z0-9{}]+$
-                        maxLength: 253
-                      key:
-                        type: string
-                        description: The key in the Secret.
-                        pattern: ^[-._a-zA-Z0-9]+$
-                        maxLength: 253
-                    required:
-                    - name
-                    - key
-                required:
-                - provider
-                - issuer
-                - credential
-              gateways:
-                type: object
-                description: The default gateways, for Orgs that name none.
-                properties:
-                  ai:
-                    type: string
-                    description: An AIGateway.
-                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
-                    maxLength: 63
-                  mcp:
-                    type: string
-                    description: An MCPGateway.
-                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
-                    maxLength: 63
-                required:
-                - ai
-                - mcp
-              knowledge:
-                type: object
-                description: The knowledge base.
-                properties:
-                  provider:
-                    type: string
-                    description: Its driver.
-                    enum:
-                    - ragflow
-                  url:
-                    type: string
-                    description: Its address.
-                    pattern: ^https?://[^\s]+$
-                  credential:
-                    type: object
-                    description: Its API key, in the controller's namespace.
-                    properties:
-                      name:
-                        type: string
-                        description: The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent
-                          using the profile.
-                        pattern: ^[-a-z0-9{}]+$
-                        maxLength: 253
-                      key:
-                        type: string
-                        description: The key in the Secret.
-                        pattern: ^[-._a-zA-Z0-9]+$
-                        maxLength: 253
-                    required:
-                    - name
-                    - key
-                required:
-                - provider
-                - url
-                - credential
-              observability:
-                type: object
-                description: Where traces go.
-                properties:
-                  provider:
-                    type: string
-                    description: Its driver.
-                    enum:
-                    - langfuse
-                  url:
-                    type: string
-                    description: Its address.
-                    pattern: ^https://[^\s]+$
-                  credential:
-                    type: object
-                    description: Its administrator, in the controller's namespace.
-                    properties:
-                      name:
-                        type: string
-                        description: The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent
-                          using the profile.
-                        pattern: ^[-a-z0-9{}]+$
-                        maxLength: 253
-                      key:
-                        type: string
-                        description: The key in the Secret.
-                        pattern: ^[-._a-zA-Z0-9]+$
-                        maxLength: 253
-                    required:
-                    - name
-                    - key
-                required:
-                - provider
-                - url
-                - credential
-              runtime:
-                type: object
-                description: What runs the sandboxes.
-                properties:
-                  provider:
-                    type: string
-                    description: Its driver.
-                    enum:
-                    - substrate
-                    default: substrate
-                  sandboxClass:
-                    type: string
-                    description: The sandbox technology.
-                    enum:
-                    - gvisor
-                    default: gvisor
-                  api:
-                    type: string
-                    description: Its API.
-                    pattern: ^https?://[^\s]+$
-                    default: https://api.ate-system.svc.cluster.local:443
-                default: {}
-              agents:
-                type: object
-                description: How agents are reached.
-                properties:
-                  domain:
-                    type: string
-                    description: '`agent-proxy`''s host: agents are at `https://<domain>/<org>/<agent>`.'
-                    pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
-                required:
-                - domain
-              frontEnds:
-                type: array
-                description: Front ends.
-                items:
+                description: Every product or service the platform uses, by a name of your choice.
+                additionalProperties:
                   type: object
-                  description: A front end users reach agents through.
+                  description: A product or service the platform uses. Every one has this same shape.
                   properties:
-                    name:
+                    driver:
                       type: string
-                      description: Its name, as Agents refer to it.
-                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
-                      maxLength: 63
+                      description: 'The driver that speaks to it. An open name, not a list: `<name>`, or `<domain>/<name>`
+                        for one made elsewhere.'
+                      pattern: ^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[a-z]([-a-z0-9]*[a-z0-9])?$
+                      maxLength: 128
+                    url:
+                      type: string
+                      description: 'Its address, if the driver can''t know it: https, or http for a Service in the
+                        cluster.'
+                      pattern: ^https?://[^\s]+$
+                      maxLength: 2048
+                    credential:
+                      type: object
+                      description: The Secret that signs in to it, in the controller's namespace. The driver says
+                        which keys it holds. For a service that serves models, the model gateway uses it, and agents
+                        never see it.
+                      properties:
+                        name:
+                          type: string
+                          description: The Secret's name.
+                          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                          maxLength: 253
+                      required:
+                      - name
                     audience:
                       type: string
-                      description: The audience it exchanges users' tokens for; `{agent}` and `{org}` are filled
-                        in.
-                      default: agent-{agent}-{org}
-                    registration:
-                      type: string
-                      description: Where agents are registered with it, if it keeps a list.
-                      pattern: ^https?://[^\s]+$
+                      description: 'For a gateway: the audience of the tokens it accepts; the provider''s name here
+                        if none.'
+                      maxLength: 253
+                      minLength: 1
+                    config:
+                      type: object
+                      description: The driver's own settings, checked against the schema the driver publishes. Never
+                        a secret.
+                      x-kubernetes-preserve-unknown-fields: true
                   required:
-                  - name
-                maxItems: 256
+                  - driver
+                  x-kubernetes-validations:
+                  - rule: '!has(self.url) || self.url.startsWith(''https://'') || self.url.matches(''^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$'')'
+                    message: 'http only for a Service in the cluster, `http://<service>.<namespace>.svc`: tokens
+                      travel over it'
+                maxProperties: 64
+                minProperties: 1
+                x-kubernetes-validations:
+                - rule: self.all(k, size(k) <= 63 && k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))
+                  message: provider names are DNS labels
+              use:
+                type: object
+                description: Which provider is used for what. One may serve several; leave out what you don't need.
+                properties:
+                  identity:
+                    type: string
+                    description: The identity provider users sign in with.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  models:
+                    type: string
+                    description: The gateway every model call goes through.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  tools:
+                    type: string
+                    description: The gateway every tool call goes through. Needed for Tools and Knowledge.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  knowledge:
+                    type: string
+                    description: The knowledge base. Needed for Knowledge.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  traces:
+                    type: string
+                    description: 'Where traces go: any store that takes OpenTelemetry. Evals with `conversations`
+                      need one their framework can read.'
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  code:
+                    type: string
+                    description: What runs generated code. Needed for Tools with a `codeSandbox`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  sandboxes:
+                    type: string
+                    description: What runs the agents; Substrate, at its usual address, if none.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  state:
+                    type: string
+                    description: The database of Loops' runs and people's decisions. Needed for Loops and approvals.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                required:
+                - identity
+                - models
             required:
-            - identity
-            - gateways
-            - knowledge
-            - observability
-            - agents
+            - providers
+            - use
+            x-kubernetes-validations:
+            - rule: '!has(self.use.identity) || self.use.identity in self.providers'
+              message: use.identity names one of the providers
+            - rule: '!has(self.use.models) || self.use.models in self.providers'
+              message: use.models names one of the providers
+            - rule: '!has(self.use.tools) || self.use.tools in self.providers'
+              message: use.tools names one of the providers
+            - rule: '!has(self.use.knowledge) || self.use.knowledge in self.providers'
+              message: use.knowledge names one of the providers
+            - rule: '!has(self.use.traces) || self.use.traces in self.providers'
+              message: use.traces names one of the providers
+            - rule: '!has(self.use.code) || self.use.code in self.providers'
+              message: use.code names one of the providers
+            - rule: '!has(self.use.sandboxes) || self.use.sandboxes in self.providers'
+              message: use.sandboxes names one of the providers
+            - rule: '!has(self.use.state) || self.use.state in self.providers'
+              message: use.state names one of the providers
           status:
             type: object
             description: The providers' state.
@@ -269,6 +204,33 @@ spec:
                   - type
                   - status
                 maxItems: 256
+              providers:
+                type: object
+                description: By the provider's name.
+                additionalProperties:
+                  type: object
+                  description: A provider's state.
+                  properties:
+                    ready:
+                      type: boolean
+                      description: Whether its driver accepts its settings and can reach it.
+                    message:
+                      type: string
+                      description: Why not.
+                    features:
+                      type: array
+                      description: What its driver can enforce, of the features in DRIVERS.md.
+                      items:
+                        type: string
+                        description: A feature.
+                      maxItems: 256
+                    deployedHash:
+                      type: string
+                      description: 'A gateway: the hash of the configuration that''s live, as it reports.'
+                    deployedAt:
+                      type: string
+                      description: 'A gateway: when that was deployed (RFC 3339).'
+                maxProperties: 512
         required:
         - spec
         x-kubernetes-validations:
