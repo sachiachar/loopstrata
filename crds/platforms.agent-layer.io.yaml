@@ -1,4 +1,4 @@
-# Generated from schema/model.py by schema/generate.py: edit there.
+# Generated from src/schema/model.py by src/schema/generate.py: edit there.
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -76,8 +76,8 @@ spec:
                       - name
                     audience:
                       type: string
-                      description: 'For a gateway: the audience of the tokens it accepts; the provider''s name here
-                        if none.'
+                      description: 'For a gateway, or a code sandbox reached directly: the audience of the tokens
+                        it accepts; the provider''s name here if none.'
                       maxLength: 253
                       minLength: 1
                     config:
@@ -112,7 +112,8 @@ spec:
                     maxLength: 63
                   tools:
                     type: string
-                    description: The gateway every tool call goes through. Needed for Tools and Knowledge.
+                    description: 'The gateway every tool call goes through, except to a code sandbox with `route:
+                      direct`. Needed for Tools, Knowledge and Memories.'
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
                   knowledge:
@@ -134,6 +135,17 @@ spec:
                   sandboxes:
                     type: string
                     description: What runs the agents; Substrate, at its usual address, if none.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  history:
+                    type: string
+                    description: Where conversations and runs are recorded, turn by turn, so that they outlive their
+                      sandbox. Needed for `session` and `task` Agents.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  memory:
+                    type: string
+                    description: Where what agents remember about each user is kept. Needed for Memories.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
                   state:
@@ -162,6 +174,10 @@ spec:
               message: use.code names one of the providers
             - rule: '!has(self.use.sandboxes) || self.use.sandboxes in self.providers'
               message: use.sandboxes names one of the providers
+            - rule: '!has(self.use.history) || self.use.history in self.providers'
+              message: use.history names one of the providers
+            - rule: '!has(self.use.memory) || self.use.memory in self.providers'
+              message: use.memory names one of the providers
             - rule: '!has(self.use.state) || self.use.state in self.providers'
               message: use.state names one of the providers
           status:

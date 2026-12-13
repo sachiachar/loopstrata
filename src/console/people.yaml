@@ -1,0 +1,6 @@
+# Who can sign in to the simulation, and their console roles. With a real platform, sign-in and these roles come
+# from the identity provider's groups. "*" is every Org.
+- { id: priya, name: Priya, email: priya@example.com, title: "Platform team", does: "Connects the platform, adds Orgs and models, keeps them healthy.", roles: [{ role: platform-team, orgs: ["*"] }] }
+- { id: ana, name: Ana, email: ana@example.com, title: "Agent's team", does: "Defines agents, releases them and fixes them.", roles: [{ role: agent-team, orgs: [acme] }] }
+- { id: sam, name: Sam, email: sam@example.com, title: "Security owner", does: "Decides what each agent may use, and who may use it.", roles: [{ role: security-owner, orgs: ["*"] }] }
+- { id: noor, name: Noor, email: noor@example.com, title: "API, content and process owner", does: "Connects business APIs as tools, and owns the documents and processes.", roles: [{ role: api-owner, orgs: [acme] }, { role: process-owner, orgs: [acme] }] }
