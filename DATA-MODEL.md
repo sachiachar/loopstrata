@@ -1,0 +1,355 @@
+# The data model
+
+How agent-layer's ten kinds relate, the types they share, the names derived from them, and how
+each reference is checked. Every field is in [REFERENCE.md](REFERENCE.md); what each kind is for
+is in [API.md](API.md). The schema's one source is [schema/model.py](schema/model.py), which
+generates the CRDs ([crds/](crds/)) and REFERENCE.md.
+
+## The entities and their relationships
+
+The ten kinds on one page are in [API.md](API.md#the-kinds-at-a-glance). Here they are in three parts, with
+their main fields. A box without fields is described in another part.
+
+### The platform and its customers
+
+```mermaid
+erDiagram
+    Platform ||--|{ Provider : lists
+    Provider ||--o{ Model : serves
+    Provider }o--o{ Org : "may be its own"
+
+    Platform {
+        name name "always default"
+        map providers
+        map use "which provider for what"
+    }
+    Provider {
+        name name "its key in the Platform"
+        driver driver "an open name"
+        url url
+        secret credential
+        object config "the driver's own"
+    }
+    Model {
+        name name
+        name provider
+        string upstream "its name there"
+        string api "the format"
+    }
+    Org {
+        name name "also its namespace"
+        list roles
+        list defaultEgress
+        map use "providers of its own"
+        object limits
+    }
+```
+
+An Org contains its Tools, Knowledge, Agents, Evals and Loops, and one AccessPolicy.
+
+### What an agent may do
+
+```mermaid
+erDiagram
+    AccessPolicy ||--o{ Grant : "has, per agent or service"
+    AccessPolicy ||--o{ Approval : requires
+    AccessPolicy ||--o{ Set : "shares rights in"
+    Grant }o--o{ Set : includes
+    Agent ||--o| Grant : "is given"
+    Grant }o--o{ EgressProfile : allows
+    Grant }o--o{ Model : allows
+    Grant }o--o{ Operation : allows
+    Approval ||--|| Operation : guards
+    Tool ||--|{ Operation : offers
+    Knowledge ||--|| Tool : publishes
+
+    AccessPolicy {
+        name name "always default"
+        map roles "operation to roles"
+        map sets "name to shared rights"
+        map agents "agent to grant"
+        map services "service to grant"
+        map approvals "operation to approvers"
+        map loops "loop to who may start it"
+    }
+    Agent {
+        name name
+        enum archetype "service, session, task"
+        image image "by digest"
+        object needs "tools, models"
+        map fallback "model to model"
+        list egress
+        object schedule "task only"
+        list evals
+    }
+    Set {
+        list tools "none irreversible"
+        list models
+        list egress
+    }
+    Grant {
+        list sets
+        list roles "who may use the agent"
+        list tools
+        list models
+        list egress
+        object perUser "limits"
+        object budget
+    }
+    EgressProfile {
+        name name
+        list rules "hosts, credential"
+        bool internal
+    }
+    Tool {
+        name name
+        enum backend "openapi, mcp, knowledge, codeSandbox"
+        enum actsAs "user, agent"
+        map operations
+    }
+    Operation {
+        name name
+        enum effect "read, reversible, irreversible"
+        name undo
+    }
+    Knowledge {
+        name name
+        list sources "git or bucket"
+        name embeddingModel
+        object config "the driver's own"
+    }
+```
+
+An Agent's `needs` and `egress` name the same operations, Models and EgressProfiles as its grant. They give
+it nothing: the controller checks that the grant covers them.
+
+### How agents are tested, and run as a process
+
+```mermaid
+erDiagram
+    Loop ||--|{ Stage : "runs in order"
+    Stage }o--|| Agent : "is a run of"
+    Agent }o--o{ Eval : "is tested by"
+    Loop }o--o{ Operation : "is measured by"
+    Eval }o--o{ Model : "plays and judges with"
+
+    Loop {
+        name name
+        string goal
+        list targets "operation, min or max"
+        enum trigger "cron, webhook, person"
+        list scope "with a priority"
+        object budget
+        object escalate "roles, within"
+        bool suspended
+    }
+    Stage {
+        name name
+        name agent
+        string goal
+        bool pause
+    }
+    Eval {
+        name name
+        enum type "cases, conversations"
+        list users "test users"
+        duration timeout
+    }
+```
+
+`Provider`, `Operation`, `Set`, `Grant`, `Approval` and `Stage` aren't kinds. A provider is one entry of the
+Platform's `providers`. An operation is one entry of a Tool's
+`operations`, named `<tool>.<operation>`. A grant is one entry of an AccessPolicy's `agents` or
+`services`, a set one of its `sets`, and an approval one of its `approvals`. A stage is one entry of a Loop's `stages`.
+
+**Scope.** Platform, Org, EgressProfile and Model are cluster-wide, shared by every
+Org. Tool, Knowledge, AccessPolicy, Agent, Eval and Loop are namespaced: their namespace is their
+Org, and they refer only to each other within it, or to cluster-wide kinds.
+
+## Rights, approvals and pauses
+
+Three things decide whether something happens, each with its own owner:
+
+| | Question | Set in | By | Enforced by |
+|---|---|---|---|---|
+| **Grant** | May this agent do it at all? | AccessPolicy `agents` | Security owner | The gateways, on every call |
+| **Approval** | Must a person agree to this call first? | AccessPolicy `approvals` | Security owner | The MCP Gateway, on every call |
+| **Pause** | Must a person accept this stage's result before the next? | Loop `stages[].pause` | Process owner | The controller |
+
+A Loop grants nothing and can't remove an approval; a pause only adds a check.
+
+What a call needs depends on whether a person asked for it:
+
+| | Someone asked (`service`, `session`, a task they started) | Nobody asked (an Agent with a `schedule`, a Loop's stage) |
+|---|---|---|
+| **Tools it can use** | Any it's granted | Only those with `actsAs: agent` |
+| **Role** | The user's role may use the operation | Not checked: there's no user |
+| **Grant** | The agent is granted it | The agent is granted it |
+| **`irreversible` operations** | The user asked for it | Each call needs an approval; refused if `approvals` doesn't list the operation |
+| **Whose data** | The business API checks the user | The business API checks the agent |
+
+A run of a Loop counts as "nobody asked" even when a person started it: it can wait for days, longer
+than their token lasts. An operation missing from `roles` can't be used for any user, so a Tool meant
+only for unattended runs is left out of it.
+
+## Common types
+
+| Type | Form | Used for |
+|---|---|---|
+| name | DNS label: `^[a-z]([-a-z0-9]*[a-z0-9])?$`, ≤ 63 characters | Every resource's name, and every reference to one |
+| role | Letters, digits and `. _ : / -`, as the identity provider has it | Org roles, AccessPolicy roles |
+| operation | `<tool>.<operation>`: a Tool's name, a dot, the operation (letters, digits, `_`, `-`). Models see `<tool>__<operation>`, at most 64 characters | Needs and grants |
+| duration | Go duration: `30s`, `15m`, `168h` (no days: CEL compares them with `duration()`) | Idle times, retention, refresh, batching |
+| quantity | Kubernetes quantity: `500m`, `2`, `1Gi` | Sandbox limits |
+| image@digest | `<registry>/<repo>@sha256:<64 hex>` | Agent images: never a tag |
+| driver | `<name>`, or `<domain>/<name>` for one made elsewhere | A provider's driver, an Eval's framework. Never a fixed list |
+| config | Free-form, checked against the schema the driver publishes | A provider's settings; a Knowledge's |
+| secret reference | `{ name, key }` | One value, in the Org's namespace: a git token, a backend's key. In an EgressProfile, `name` may contain `{agent}` |
+| credential | `{ name }`, a whole Secret | What a driver signs in with, in the controller's namespace. The driver says which keys it holds |
+| input | `{ type, description }` by snake_case name; `string`, `number` or `boolean` | What a run of a task or a Loop is given |
+| condition | Kubernetes' `metav1.Condition` | Every kind's status |
+
+**Limits.** Every list holds at most 256 items and every map at most 512 keys, unless the reference
+gives a smaller number. Kubernetes needs these bounds to accept CEL rules.
+
+## Names derived from the resources
+
+The controller derives these names, so it never stores a mapping:
+
+| Name | From | Example |
+|---|---|---|
+| Namespace, and the Org's place at each provider | The Org's name; `status.scopes` has what each provider calls it | `acme` |
+| An agent's identity client | `agent-<org>--<agent>`. Its id and audience are the provider's to choose: `status.identityClient`, `status.audience` | `agent-acme--my-agent` |
+| Its client credential's Secret | `<agent>-client`, in the Org's namespace | `my-agent-client` |
+| Its endpoint | `https://<agent-proxy's host>/<org>/<agent>` | `https://agents.example.net/acme/my-agent` |
+| A Knowledge's Tool, and its operation | `knowledge-<name>`, operation `search` | `knowledge-policies.search` |
+| A revision's sandbox | `<agent>--v<revision>`, and `-<n>` from the second replica | `my-agent--v3`, `my-agent--v3-2` |
+| A session's sandbox | `<agent>--s-<hash of user and session>` | `my-agent--s-7f3a9c` |
+| A run's sandbox | `<agent>--t-<run id>` | `my-agent--t-01jf2k` |
+| An eval run's sandbox | `<agent>--e-<run id>`, for the Agent tested | `my-agent--e-01jf2m` |
+| A Loop's webhook | `https://<agent-proxy's host>/trigger/<org>/loops/<loop>` | `https://agents.example.net/trigger/acme/loops/my-loop` |
+
+The name limits come from these: an Org's name is at most 25 characters and an Agent's at most 30, so
+`agent-<org>--<agent>` stays within 63. Neither may contain `--`, so no two agents share a client:
+with a single hyphen, agent `a-b` of Org `c` and agent `a` of Org `b-c` would. A Knowledge's name is at most 46, so `knowledge-<name>__search` stays within the
+64 characters model APIs take.
+
+## How references are checked
+
+Three layers, each catching what the one before can't:
+
+| Layer | When | Checks | On failure |
+|---|---|---|---|
+| **Schema** | When applied, by the API server | Types, patterns, required fields, enums, sizes | Refused |
+| **CEL rules** | When applied, by the API server | Consistency within one resource: an archetype's fields, exactly one backend, no wildcard host with a credential, one trigger, `use` naming a listed provider | Refused, with the rule's message |
+| **The controller** | While reconciling | The drivers: each is installed, its `config` is valid and it can enforce what's asked. References between resources: every name points at something, and every need is granted | Accepted, and a condition says what's missing |
+
+References between resources aren't refused when applied, because Argo CD applies a commit's
+resources in no guaranteed order. An Agent applied before its AccessPolicy would otherwise fail.
+It waits instead, with `Granted` false and the missing grants listed in `status.missingGrants`.
+
+| Reference | From | To | Missing means |
+|---|---|---|---|
+| `spec.providers.*.driver` | Platform | An installed driver | Platform not `DriversFound` |
+| `spec.providers.*.config` | Platform | The driver's schema | Platform not `ConfigValid` |
+| `spec.use` | Platform, Org | A provider whose driver serves that part | Platform refused by a rule, or not `DriversFound`; Org not `Ready` |
+| What a resource needs of a driver | AccessPolicy, Tool, Agent, Model | The driver's [features](DRIVERS.md#features) | AccessPolicy not `Enforceable`; Tool not `Published`; Agent not `RevisionReady`; Model not `Available` |
+| `spec.defaultEgress[]`, `spec.egress[]` | Org, Agent | EgressProfile | Agent not `RevisionReady` |
+| `spec.provider` | Model | A provider that serves models | Model not `Available` |
+| `spec.embeddingModel` | Knowledge | An embedding Model, granted to the service `knowledge-base` | Knowledge not `DatasetReady` |
+| `spec.fallback` | Agent | Models in its `needs`, both called in the same format | Agent refused by a rule, or not `GatewaysReady` |
+| `spec.roles` keys, grants' `tools[]` | AccessPolicy | Operations of the Org's Tools and Knowledge | Listed in `status.unknown`; the rest is published |
+| `spec.roles` values | AccessPolicy | The Org's `roles` | Listed in `status.unknown` |
+| `spec.agents[].sets[]` | AccessPolicy | The same policy's `sets` | Refused by a rule |
+| `spec.sets[].tools[]` | AccessPolicy | Operations that aren't `irreversible` | Not granted by the set; listed in `status.withheld` |
+| `spec.agents` keys | AccessPolicy | The Org's Agents | Listed in `status.unknown` |
+| `spec.approvals`, `spec.loops` | AccessPolicy | Operations, Loops and the Org's `roles` | Listed in `status.unknown` |
+| `spec.needs.tools[]`, `.models[]` | Agent | The AccessPolicy's grant for it | Agent not `Granted`; `status.missingGrants` |
+| `spec.egress[]` | Agent | The AccessPolicy's grant for it, or the Org's `defaultEgress` | Agent not `Granted`; `status.missingGrants` |
+| `spec.stages[].agent` | Loop | A `task` Agent without a `schedule`, that declares no input the Loop lacks | Loop not `AgentsReady`; `status.missing` |
+| `spec.targets[].operation` | Loop | A `read` operation with `actsAs: agent`, granted to the service `loop-runner` | Loop not `Granted`; `status.missing` |
+| `spec.escalate.to[]` | Loop | The Org's `roles` | Loop not `Granted`; `status.missing` |
+| A Loop | Loop | The Platform's `use.state` | Loop not `StateReady` |
+| `spec.evals[].name` | Agent | Eval, whose judge the Agent doesn't need and whose users' roles may use it | Agent not `GatePassed` if it blocks; otherwise its result is `Errored` |
+| `spec.cases.configMap`, `spec.conversations.specification` | Eval | A ConfigMap in the Org's namespace; a folder in git | Eval not `SourceReady` |
+| `spec.conversations.models` | Eval | Models in a format the framework speaks, granted to the service `eval-runner` | Eval not `Granted` |
+| `spec.users[].role` | Eval | The Org's `roles` | Eval not `Granted` |
+| `spec.backend.knowledge.name` | Tool | Knowledge | Set by the controller only |
+
+Two more checks apply to an Agent with a `schedule` (not `Granted` if they fail) and to a Loop's stages (the
+Loop isn't `Granted`): every tool needed has `actsAs: agent`, and every `irreversible` one has an
+entry in `approvals`.
+
+`schema/generate.py` runs the controller's reference checks over the examples, so they're
+consistent too; the tests run them over the agents, Evals and Loop in `schema/fixtures/`.
+It also refuses fields the schema doesn't have, which the API server would drop or refuse, depending on
+how they're applied.
+
+## Status
+
+Every kind's status has `observedGeneration` and `conditions`. The conditions are listed in the
+order the controller works through them, and `Ready` sums them up: it's true when the others are.
+Each kind's conditions are in [REFERENCE.md](REFERENCE.md). Other status fields report what the
+controller found or made: a gateway's live configuration, a Knowledge's document count, an Agent's
+revisions and sandboxes, a Loop's targets as last measured and its newest run. An unmet target doesn't
+make a Loop less `Ready`: `Ready` says it can run, `status.targets` whether it's achieving its goal.
+
+## Changes and deletion
+
+**Changes to an Agent** fall into two kinds:
+- **A new revision:** a change to `image`, `settings`, `resources` or `port`. It gets a
+  new template, a warm snapshot, and (for `service`) a candidate that must pass the Evals that block.
+- **Applied in place:** a change to `egress`, `needs`, `fallback`, `replicas`, `idle`, `retain`, `task`, `schedule`, `evals` or `card`.
+
+**Changes to an Eval** don't run it again by themselves: the next revision or its `cron` does.
+
+**Changes to a Loop** apply from its next run; the current one finishes with the Loop it started
+with. `suspended` is the exception: it stops the current run before its next stage.
+
+**Deletion.** Every kind has a finalizer, so the controller undoes what it made before the resource
+goes. Where something still depends on it, the finalizer holds the deletion, and the resource
+stays (marked for deletion, with a condition saying why) until the dependants are gone:
+
+| Deleting | Held while | Undoes |
+|---|---|---|
+| Org | It has Tools, Knowledge, Agents, Evals or Loops | Its namespace, and its place at each provider |
+| A provider, from the Platform | An Org or a Model names it (it stays in `status.providers`, with why) | Nothing: a deployed gateway stays, unmanaged |
+| EgressProfile | An Agent uses it | Nothing |
+| Model, Tool | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |
+| Knowledge | — | Its dataset and its Tool |
+| AccessPolicy | — | Every grant: agents of the Org lose `Granted` |
+| Agent | — | Its sandboxes and Secret; disables its identity client. Loops that use it lose `AgentsReady` |
+| Eval | An Agent lists it: a gate mustn't vanish unnoticed | Its reports |
+| Loop | — | Its current run, before the next stage; its records are kept as long as the `state` driver's `config` says |
+
+## Left out, on purpose
+
+| | Why not yet |
+|---|---|
+| **Sets shared by several Orgs** | An AccessPolicy's `sets` belong to one Org. Sharing them needs an owner above the Orgs, and no case has asked for it |
+| **Autonomy levels** on a Loop | Pauses and approvals say the same thing one step at a time. Levels are a shorthand worth having once several Loops differ in how far they're trusted |
+| **Loops that delegate to other Loops** | No application needs it. Until then a Loop escalates to people |
+| **Agents calling agents** | A Loop's stages cover a fixed order of work. Free calls between agents need their own grants and a rule for whose identity passes through |
+| **Approval by a rule**, with some sampled for a person | A person decides each one first. Their recorded decisions are what a rule could be checked against |
+| **Evals of `task` agents** | Their runs act as the agent, so there's no test user to keep them to test data. It needs business APIs with a test mode |
+| **Grading real conversations** | An Eval grades the conversations it simulates. Real ones need a sample, and consent to have a model read them |
+| **Approvals in a chat** | There the user asked. Confirming a write in the conversation is planned separately (the demo's Phase 2) |
+
+## Versions
+
+The API is `v1alpha1`: fields may change. Within it, changes are additive (new optional fields,
+new drivers, which need no change here at all), so existing resources stay valid. A breaking change comes with `v1beta1` and a
+conversion webhook.
+
+## Changing the model
+
+A new product needs no change to the model, only a driver: [DRIVERS.md](DRIVERS.md). Otherwise:
+
+1. Edit [schema/model.py](schema/model.py).
+2. Run `uv run --no-project --with pyyaml,jsonschema,cel-python python schema/generate.py`: it
+   rewrites the CRDs and REFERENCE.md, then checks the examples and every complete resource in the
+   docs.
+3. Run `uv run --no-project --with pyyaml,jsonschema,cel-python,pytest pytest schema`: each rule
+   must reject what it should. With `KUBEBUILDER_ASSETS` set ([test_apiserver.py](schema/test_apiserver.py)
+   says how), the same cases run on a real API server. Do that for every change to the schema: the API
+   server refuses schemas and rules that the local checks accept.
