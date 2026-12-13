@@ -1,7 +1,7 @@
 # The security owner's: who may use what, and what each agent is granted. A call needs the user's
 # role, the agent's grant, and the business API's agreement that the data is the user's. Acme has no
 # agents yet: each one's grant goes under `agents` when it's added.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: AccessPolicy
 metadata: { name: default, namespace: acme }
 spec:

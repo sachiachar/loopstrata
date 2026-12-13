@@ -1,21 +1,21 @@
 # Models agents may be granted. Their providers' keys stay on the gateway.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: claude-haiku-4-5 }
 spec: { provider: anthropic }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: claude-sonnet-5-5 }
 spec: { provider: anthropic }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: qwen3-14b-awq }
 spec: { provider: in-house }
 ---
 # For the knowledge base: it embeds documents and searches.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: qwen3-embedding-0-6b }
 spec: { provider: in-house, api: openai-embeddings }

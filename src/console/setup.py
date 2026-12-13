@@ -5,7 +5,7 @@ import drivers
 import model
 import references
 
-CONTROLLER_NAMESPACE = "agent-layer-system"
+CONTROLLER_NAMESPACE = "loopstrata-system"
 LABELS = {n: d["title"] for n, d in drivers.DRIVERS.items()}
 
 

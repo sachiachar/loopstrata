@@ -1,5 +1,5 @@
 # Test data for tests/schema/test_model.py, not an example to copy.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: service-agent, namespace: acme }
 spec:
@@ -16,7 +16,7 @@ spec:
     - { name: metis-eval, minPass: 80, cron: "0 4 * * 1" }
   card: { description: "Answers questions about your orders, returns and Acme's policies." }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: session-agent, namespace: acme }
 spec:
@@ -31,7 +31,7 @@ spec:
   retain: 168h
   card: { description: "Analyses your orders with Python." }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: task-agent, namespace: acme }
 spec:
@@ -43,7 +43,7 @@ spec:
   egress: [git-github]
   task: { result: /workspace/out, retain: 24h }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: scheduled-agent, namespace: acme }
 spec:
@@ -55,7 +55,7 @@ spec:
   schedule: { cron: "0 2 * * *", goal: "Check yesterday's refunds against the refund policy; report exceptions." }
   task: { result: /workspace/out, retain: 168h, timeout: 30m, attempts: 3 }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: first-stage, namespace: acme }
 spec:
@@ -64,7 +64,7 @@ spec:
   settings: { model: claude-sonnet-5-5, instructions: review.md }
   needs: { tools: [refunds.list_refunds, refunds.flag_refund, knowledge-policies.search], models: [claude-sonnet-5-5] }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: second-stage, namespace: acme }
 spec:

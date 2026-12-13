@@ -2,9 +2,9 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: loops.agent-layer.io
+  name: loops.loopstrata.org
 spec:
-  group: agent-layer.io
+  group: loopstrata.org
   names:
     kind: Loop
     listKind: LoopList

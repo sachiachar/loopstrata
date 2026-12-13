@@ -1,3 +1,5 @@
+<a href="README.md"><img src="src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Roadmap
 
 What exists today is the schema, its checks and a console over a simulated platform. These versions come next, in this

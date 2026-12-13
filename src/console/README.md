@@ -1,3 +1,5 @@
+<a href="../../README.md"><img src="static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # The console
 
 Set up the platform, define agents, follow their releases, stop them, and see who may do what, without knowing
@@ -101,7 +103,7 @@ Approvals, Loops' runs, notifications and replacing a model everywhere aren't in
 | `simulator.py` | Stands in for Argo CD, the controller and the cluster |
 | `seed.py`, `people.yaml` | What the simulation starts with |
 | `static/` | The pages: plain JavaScript modules, with nothing to build. `app.js` is the frame, `pages.js` most pages, `map.js` the picture of an Org, `traces.js` what agents did, `setup.js` the setup |
-| `static/theme.css`, `logo.svg`, `icon.svg` | The branding: every colour, the typeface and the mark. Change these files to change it |
+| `static/theme.css`, `logo.svg`, `icon.svg` | The branding: every colour, the typeface and the mark. Change these files to change it. The project's documents show `logo.svg` too |
 
 ## Test it
 

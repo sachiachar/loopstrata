@@ -1,5 +1,5 @@
 # Acme's orders API, as tools: the API sees the user's identity and decides whose data it is.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Tool
 metadata: { name: orders, namespace: acme }
 spec:
@@ -13,7 +13,7 @@ spec:
 ---
 # The same API for runs nobody asked for: it sees the agent's own identity and decides what that agent
 # may read or change. No role may use it, so no user reaches it through an agent.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Tool
 metadata: { name: refunds, namespace: acme }
 spec:
@@ -28,7 +28,7 @@ spec:
     reverse_refund: { effect: irreversible }
 ---
 # Running generated Python, isolated, with no network.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Tool
 metadata: { name: code, namespace: acme }
 spec:

@@ -1,6 +1,8 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # The API
 
-Loopstrata is a Kubernetes API, `agent-layer.io/v1alpha1`, and one controller that reconciles it.
+Loopstrata is a Kubernetes API, `loopstrata.org/v1alpha1`, and one controller that reconciles it.
 The resources live in git and Argo CD applies them, so only Argo CD changes the cluster, with one
 exception: a [Hold](#hold), which can only stop things. The
 controller turns them into an identity provider's organizations and clients, knowledge bases,
@@ -90,7 +92,7 @@ behind them.
 ## Platform
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Platform
 metadata: { name: default }
 spec:
@@ -229,7 +231,7 @@ state in `status.providers`.
 ## Org
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Org
 metadata: { name: acme }
 spec:
@@ -258,7 +260,7 @@ Status: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `Rea
 ## EgressProfile
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: EgressProfile
 metadata: { name: git-github }
 spec:
@@ -281,7 +283,7 @@ Status: `Valid`, and `usedBy` (how many Agents use it).
 ## Model
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: claude-haiku-4-5 }
 spec:
@@ -301,7 +303,7 @@ A Tool is something agents can do, published on the tool gateway. Resources call
 `<tool>.<operation>`; models see `<tool>__<operation>`, because model APIs refuse dots in names.
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Tool
 metadata: { name: orders, namespace: acme }
 spec:
@@ -414,7 +416,7 @@ Status: `Published` (the gateway carries it), and the operations found.
 ## Knowledge
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Knowledge
 metadata: { name: policies, namespace: acme }
 spec:
@@ -443,7 +445,7 @@ What agents remember about a user from one conversation to the next. (An agent's
 [history](#history); what's the same for everyone belongs in a Knowledge.)
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Memory
 metadata: { name: preferences, namespace: acme }
 spec:
@@ -509,7 +511,7 @@ Status: `StoreReady`, `ToolPublished`, `Ready`; how many users and memories it h
 The security owner's file: today's `policies/tools.yaml`, per Org.
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: AccessPolicy
 metadata: { name: default, namespace: acme }
 spec:
@@ -583,7 +585,7 @@ version's hash.
 ## Agent
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: my-agent, namespace: acme }
 spec:
@@ -722,7 +724,7 @@ A test of agents. There are two types, and an agent usually has both:
 | **Good for** | The gate | What single questions miss: pressure over several turns, consistency, unsupported claims |
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Eval
 metadata: { name: my-agent-conversations, namespace: acme }
 spec:
@@ -771,7 +773,7 @@ A business process that agents run and people oversee. It repeats its stages unt
 the budget is spent, or a person stops it.
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Loop
 metadata: { name: my-loop, namespace: acme }
 spec:
@@ -819,7 +821,7 @@ An emergency stop. Removing an agent through git takes a reviewed commit, and re
 gateway deploy. A Hold takes effect as soon as it's created:
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Hold
 metadata: { name: my-agent-stopped, namespace: acme }
 spec:

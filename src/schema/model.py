@@ -1,10 +1,10 @@
-"""agent-layer's data model: the one source for every kind's schema.
+"""Loopstrata's data model: the one source for every kind's schema.
 
 `python src/schema/generate.py` writes the CRDs (crds/) and the field reference (REFERENCE.md) from
 this file, and checks the examples against them. Edit here, never the generated files.
 """
 
-GROUP = "agent-layer.io"
+GROUP = "loopstrata.org"
 VERSION = "v1alpha1"
 
 # --- building blocks -------------------------------------------------------------------------
@@ -174,7 +174,7 @@ def status(desc, props):
     return obj(desc, base)
 
 
-RESERVED_NAMESPACES = "['default', 'agent-layer-system']"
+RESERVED_NAMESPACES = "['default', 'loopstrata-system']"
 
 # --- the kinds -------------------------------------------------------------------------------
 

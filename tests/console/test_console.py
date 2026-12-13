@@ -53,7 +53,7 @@ def p(tmp_path):
 
 
 def new_agent(**spec):
-    return {"apiVersion": "agent-layer.io/v1alpha1", "kind": "Agent", "metadata": {"name": "returns-helper", "namespace": "acme"},
+    return {"apiVersion": "loopstrata.org/v1alpha1", "kind": "Agent", "metadata": {"name": "returns-helper", "namespace": "acme"},
             "spec": {"archetype": "service", "image": "registry.example.com/agent@sha256:" + "a" * 64,
                      "needs": {"tools": ["orders.get_order_status"], "models": ["claude-haiku-4-5"]}, "evals": [{"name": "cases-eval", "blocks": True}], **spec}}
 
@@ -221,7 +221,7 @@ def test_who_can_do_what(p, role, agent, operation, yes, because):
 
 def test_the_console_gives_nobody_more_than_their_role(p):
     tree = p.console.repo.tree()
-    tree.put({"apiVersion": "agent-layer.io/v1alpha1", "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
+    tree.put({"apiVersion": "loopstrata.org/v1alpha1", "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
     p.console.repo.seed(tree, "Add Globex", {"name": "x", "email": "x@example.com"})
     p.sim.sync(tree.docs())
     other = new_agent()
@@ -246,7 +246,7 @@ def test_yaml_is_checked_as_it_is_typed(p):
     assert p.post("/drafts", {"edits": [{"yaml": text}]}) == {"errors": [], "warnings": [], "missing": [], "changes": []}
     assert "Line" in p.post("/drafts", {"edits": [{"yaml": "a: [1"}]})["errors"][0]
     assert "idle is for session agents" in p.post("/drafts", {"edits": [{"yaml": text + "  idle: 5m\n"}]})["errors"][0]
-    hold = "apiVersion: agent-layer.io/v1alpha1\nkind: Hold\nmetadata: { name: x, namespace: acme }\nspec: { org: true, reason: x, by: x }\n"
+    hold = "apiVersion: loopstrata.org/v1alpha1\nkind: Hold\nmetadata: { name: x, namespace: acme }\nspec: { org: true, reason: x, by: x }\n"
     assert p.post("/drafts", {"edits": [{"yaml": hold}]})["errors"] == ["A Hold isn't kept in git."]
 
 
@@ -280,7 +280,7 @@ def test_every_resource_can_be_read(p):
 
 # --- setting up from nothing ---
 
-API = "agent-layer.io/v1alpha1"
+API = "loopstrata.org/v1alpha1"
 PLATFORM = {"apiVersion": API, "kind": "Platform", "metadata": {"name": "default"}, "spec": {
     "providers": {"login": {"driver": "casdoor", "url": "https://login.example.com", "credential": {"name": "login"}},
                   "gateway": {"driver": "akamai-ai-api-manager", "url": "https://ai.example.com", "credential": {"name": "gateway"}, "config": {"project": "agents"}},

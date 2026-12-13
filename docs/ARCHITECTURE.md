@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # How Loopstrata works with Substrate
 
 The controller decides what should run, where requests go and who may act; Substrate runs it.
@@ -145,7 +147,7 @@ refused. Because it matches names rather than addresses, gateways behind a CDN's
 addresses can be allowed precisely, which a Kubernetes NetworkPolicy can't do. For the credential
 to be read, the Secret's namespace must be granted to the atespace in Substrate's
 `k8s-credential-provider-namespace-policy`, limited to Secrets labelled
-`agent-layer.io/credential: "true"`.
+`loopstrata.org/credential: "true"`.
 
 ## Running generated code
 
@@ -381,7 +383,7 @@ sequenceDiagram
 
 - **Nothing is repeated by itself.** A tool may have acted just before the crash, and a snapshot doesn't undo that. The
   agent is told that turn 12 was interrupted, so it can check before it acts again.
-- **The missing turns** travel in the A2A message's `metadata`, under `agent-layer.io/history`. The sandbox says which turn it
+- **The missing turns** travel in the A2A message's `metadata`, under `loopstrata.org/history`. The sandbox says which turn it
   saw last, so it gets only those after it. A runtime image adds them to the framework's own history.
 - **Without a snapshot,** because it crashed before it was ever suspended, the sandbox is made anew from the warm snapshot
   and gets the whole conversation.
@@ -411,7 +413,7 @@ None of this is built or tested.
 | A2A | `/.well-known/agent-card.json`, `/message:send` (`service`, `session`) |
 | `/status`, `/result` | `task`: running, done or failed; the result files |
 | `SIGTERM` | Its worker is going away. `service`: finish the requests it has, then exit. `session`, `task`: don't exit, since a process that has can't be suspended; tell `agent-proxy`, and go on ([why](#when-a-sandbox-crashes)) |
-| Missed turns | `session`: take those in a message's `agent-layer.io/history`, and say which turn it saw last |
+| Missed turns | `session`: take those in a message's `loopstrata.org/history`, and say which turn it saw last |
 | `AGENT_SETTINGS` | Read its settings from this variable (JSON) |
 | `MODEL_URL`, `MCP_URL` | Call these (the shim), never a gateway directly |
 | Traces | Sent as OpenTelemetry with its GenAI conventions, to `OTEL_EXPORTER_OTLP_ENDPOINT`. One root span per turn, the conversation as the session, and every MCP call recorded as a tool, knowledge searches included: METIS doesn't read Langfuse's `retriever` observations, so it would judge policy answers without the policy |
