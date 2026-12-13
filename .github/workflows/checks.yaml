@@ -1,10 +1,21 @@
-# What CONTRIBUTING.md asks for before a pull request, run on each one.
+# What CONTRIBUTING.md asks for before a pull request, run on each one that changes more than documents.
 name: Checks
 
 on:
   pull_request:
+    paths: &code                      # documents alone don't start it. The last pattern that matches a file decides
+      - src/**
+      - tests/**
+      - policies/**
+      - crds/**
+      - examples/**
+      - pyproject.toml
+      - uv.lock                       # so that Dependabot's updates are tested
+      - .github/workflows/checks.yaml
+      - "!**/*.md"
   push:
     branches: [main]
+    paths: *code
 
 permissions:
   contents: read
