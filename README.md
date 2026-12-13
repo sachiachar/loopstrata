@@ -1,3 +1,5 @@
+<p align="center"><img src="src/console/static/logo.svg" width="200" alt="Loopstrata's logo: a loop made of four layers"></p>
+
 # Loopstrata
 
 **Run business processes with AI agents, securely, on any platform.**
@@ -52,9 +54,6 @@ Each layer relies on the one below, so a Loop gets its agents' limits without do
 than its agents are allowed to. The name also nods to Substrate, the layer underneath. It names no vendor, because the
 products in each layer can be replaced.
 
-Loopstrata was called agent-layer. The API group (`agent-layer.io`) and the code still use the old name until they're
-renamed together.
-
 ## Why a layer
 
 Substrate runs sandboxes: it schedules, isolates, suspends, resumes and snapshots them, and
@@ -70,7 +69,7 @@ comparing again once it's stable.
 ## The least that runs an agent
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Platform
 metadata: { name: default }
 spec:
@@ -80,22 +79,22 @@ spec:
     anthropic: { driver: anthropic, credential: { name: anthropic } }
   use: { identity: login, models: gateway }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: claude-haiku-4-5 }
 spec: { provider: anthropic }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Org
 metadata: { name: acme }
 spec: { roles: [user] }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: AccessPolicy
 metadata: { name: default, namespace: acme }
 spec: { agents: { my-agent: { models: [claude-haiku-4-5] } } }
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: my-agent, namespace: acme }
 spec:
@@ -156,7 +155,7 @@ image passes the token itself.
 | Loop | Process owner | A business process: its goal and targets, its agents in order, when a person decides |
 
 ```yaml
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: my-agent, namespace: acme }
 spec:

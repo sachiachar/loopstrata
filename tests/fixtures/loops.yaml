@@ -1,5 +1,5 @@
 # Test data for tests/schema/test_model.py, not an example to copy.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Loop
 metadata: { name: example-loop, namespace: acme }
 spec:

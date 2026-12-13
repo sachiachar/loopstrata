@@ -1,6 +1,6 @@
 # What Acme's agents remember about each user, from one conversation to the next. The controller publishes
 # the Tool memory-preferences (operations: recall, remember, forget); nobody sees another user's.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Memory
 metadata: { name: preferences, namespace: acme }
 spec:

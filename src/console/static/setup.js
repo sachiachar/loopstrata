@@ -62,7 +62,7 @@ function wizard(key, at, { title, text, fresh, steps, final }) {
 
 const finish = (key, after) => (made) => { sessionStorage.removeItem(`setup:${key}`); ctx.me = null; go(made.every((c) => c.merged) ? after : made.length > 1 ? to("changes") : toChange(made[0].id)); };
 const card = (type, name, value, checked, onchange, title, text) => h("label", { cls: "pick" }, h("input", { type, name, value, checked, onchange }), h("div", {}, h("strong", {}, title), text && h("div", { cls: "small" }, text)));
-const doc = (kind, name, spec, ns) => ({ apiVersion: "agent-layer.io/v1alpha1", kind, metadata: ns ? { name, namespace: ns } : { name }, spec });
+const doc = (kind, name, spec, ns) => ({ apiVersion: "loopstrata.org/v1alpha1", kind, metadata: ns ? { name, namespace: ns } : { name }, spec });
 export const slug = (t, max = 25) => t.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").slice(0, max).replace(/-+$/, "");
 const summary = (rows) => h("dl", {}, rows.filter(([, v]) => v).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 
@@ -202,7 +202,7 @@ export async function orgWizard(at) {
     title: "Add an Org", text: "A customer, department or product whose agents and data are kept apart.", fresh: { displayName: "", name: "", named: false, roles: ["", ""], agents: "", tokens: "", rate: "" },
     steps: [
       { title: "Name", check: (s) => ({ ...(!s.displayName.trim() && { displayName: "Give it a name." }), ...(s.displayName.trim() && (!/^[a-z]([-a-z0-9]*[a-z0-9])?$/.test(name(s)) || name(s).length > 25 || name(s).includes("--")) && { name: "Start with a letter. Use lower case letters, digits and single hyphens, at most 25." }),
-          ...(taken.includes(name(s)) && { name: "There's already an Org with this name." }), ...((["default", "agent-layer-system"].includes(name(s)) || name(s).startsWith("kube-")) && { name: "Kubernetes keeps this name for itself." }) }),
+          ...(taken.includes(name(s)) && { name: "There's already an Org with this name." }), ...((["default", "loopstrata-system"].includes(name(s)) || name(s).startsWith("kube-")) && { name: "Kubernetes keeps this name for itself." }) }),
         view: (s, e, t) => [field("Name", (a) => h("input", { ...a, type: "text", maxLength: 100, value: s.displayName, placeholder: "Globex Travel", oninput: t.save((b) => { s.displayName = b.value; const short = b.form.querySelector("[name=short]"); if (short && !s.named) short.value = name(s); }) }), { hint: "As people know it.", error: e.displayName }),
           field("Short name", (a) => h("input", { ...a, name: "short", type: "text", maxLength: 25, value: name(s), spellcheck: false, oninput: t.save((b) => { s.name = b.value.trim(); s.named = !!s.name; }) }), { hint: "Used in addresses and as its namespace. It can't be changed later.", error: e.name })] },
       { title: "Roles", check: (s) => { const r = roles(s); return !r.length ? { 0: "Name at least one role." } : Object.fromEntries(s.roles.map((x, i) => [i, x.trim() && !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(x.trim()) ? "Letters, digits and . _ : / - only, without spaces." : x.trim() && s.roles.findIndex((y) => y.trim() === x.trim()) < i ? "It's already in the list." : ""]).filter(([, x]) => x)); },

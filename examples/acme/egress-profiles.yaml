@@ -2,7 +2,7 @@
 #
 # For coding tasks: GitHub, for the clone and the pull request. The token is added outside the sandbox;
 # {agent} is the Agent using the profile.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: EgressProfile
 metadata: { name: git-github }
 spec:

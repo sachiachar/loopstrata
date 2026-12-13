@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # The web console: scope, experience and operations
 
 **Status: release 1 is built, with stopping and going back from release 2, against a simulated platform** ([src/console/](../src/console/README.md)). The controller it

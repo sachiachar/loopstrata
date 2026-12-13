@@ -1,4 +1,4 @@
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Eval
 metadata: { name: cases-eval, namespace: acme }
 spec:
@@ -9,7 +9,7 @@ spec:
     - { name: intruder, role: customer, credential: { name: eval-users, key: intruder } }
   timeout: 10m
 ---
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Eval
 metadata: { name: metis-eval, namespace: acme }
 spec:

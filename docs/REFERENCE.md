@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Field reference
 
 Every kind's fields, rules and status, and [every driver](#drivers), generated from [src/schema/model.py](../src/schema/model.py)
@@ -28,7 +30,7 @@ given, and every map at most 512 keys.
 
 The providers this platform uses, and which one it uses for what. One, named `default`.
 
-`agent-layer.io/v1alpha1`, cluster. `kubectl get platforms` shows: Identity, Ready, Age.
+`loopstrata.org/v1alpha1`, cluster. `kubectl get platforms` shows: Identity, Ready, Age.
 
 ### Spec
 
@@ -90,7 +92,7 @@ Checked by the API server when the resource is applied (CEL).
 
 A customer. Its name is its namespace, and the name of what each provider keeps for it.
 
-`agent-layer.io/v1alpha1`, cluster. `kubectl get orgs` shows: Display name, Ready, Age.
+`loopstrata.org/v1alpha1`, cluster. `kubectl get orgs` shows: Display name, Ready, Age.
 
 ### Spec
 
@@ -121,7 +123,7 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `!(self.metadata.name in ['default', 'agent-layer-system']) && !self.metadata.name.startsWith('kube-')` | an Org's name becomes a namespace: not a reserved one |
+| metadata | `!(self.metadata.name in ['default', 'loopstrata-system']) && !self.metadata.name.startsWith('kube-')` | an Org's name becomes a namespace: not a reserved one |
 | metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 && !self.metadata.name.contains('--')` | an Org's name is a DNS label of at most 25 characters, without '--' |
 
 ### Status
@@ -137,7 +139,7 @@ Checked by the API server when the resource is applied (CEL).
 
 Hosts a sandbox may reach besides the platform's own, and credentials added outside it. The security owner's.
 
-`agent-layer.io/v1alpha1`, cluster. `kubectl get egressprofiles` shows: Internal, Used by, Age.
+`loopstrata.org/v1alpha1`, cluster. `kubectl get egressprofiles` shows: Internal, Used by, Age.
 
 ### Spec
 
@@ -181,7 +183,7 @@ Checked by the API server when the resource is applied (CEL).
 
 A model, at a provider's API. How an agent uses it is the Agent's to say, and no key is ever in a Model.
 
-`agent-layer.io/v1alpha1`, cluster. `kubectl get models` shows: Provider, Upstream, Age.
+`loopstrata.org/v1alpha1`, cluster. `kubectl get models` shows: Provider, Upstream, Age.
 
 ### Spec
 
@@ -210,7 +212,7 @@ Checked by the API server when the resource is applied (CEL).
 
 A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get tools` shows: Acts as, Published, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get tools` shows: Acts as, Published, Age.
 
 ### Spec
 
@@ -278,7 +280,7 @@ Checked by the API server when the resource is applied (CEL).
 
 Documents agents may search. The controller keeps a dataset in step with the sources and publishes the Tool `knowledge-<name>` with one operation, `search`.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get knowledges` shows: Documents, Ready, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get knowledges` shows: Documents, Ready, Age.
 
 ### Spec
 
@@ -327,7 +329,7 @@ Checked by the API server when the resource is applied (CEL).
 
 What agents remember about each user from one conversation to the next. The controller publishes the Tool `memory-<name>` with the operations `recall`, `remember` and `forget`, which reach only the memories of the user asking.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get memories` shows: Users, Entries, Ready, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get memories` shows: Users, Entries, Ready, Age.
 
 ### Spec
 
@@ -359,7 +361,7 @@ Checked by the API server when the resource is applied (CEL).
 
 Who may use which operation, and what each agent and service is granted, in one Org. One, named `default`. The security owner's.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get accesspolicies` shows: Published, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get accesspolicies` shows: Published, Age.
 
 ### Spec
 
@@ -434,7 +436,7 @@ Checked by the API server when the resource is applied (CEL).
 
 An agent: how it runs, what it needs, and how it's released and reached.
 
-`agent-layer.io/v1alpha1`, namespaced, short name `ag`. `kubectl get agents` shows: Archetype, Revision, Ready, Age.
+`loopstrata.org/v1alpha1`, namespaced, short name `ag`. `kubectl get agents` shows: Archetype, Revision, Ready, Age.
 
 ### Spec
 
@@ -552,7 +554,7 @@ Checked by the API server when the resource is applied (CEL).
 
 A test of agents: fixed questions with exact checks, or whole conversations graded by a model. Agents list the Evals that test them.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get evals` shows: Used by, Ready, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get evals` shows: Used by, Ready, Age.
 
 ### Spec
 
@@ -607,7 +609,7 @@ Checked by the API server when the resource is applied (CEL).
 
 A business process run by agents: its goal, how it's measured, its stages, and when a person decides. Grants nothing.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get loops` shows: Suspended, Last run, Ready, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get loops` shows: Suspended, Last run, Ready, Age.
 
 ### Spec
 
@@ -682,7 +684,7 @@ Checked by the API server when the resource is applied (CEL).
 
 An emergency stop for an Agent, a Loop or the whole Org. It lives outside git, takes effect at once, and can only stop things.
 
-`agent-layer.io/v1alpha1`, namespaced. `kubectl get holds` shows: Agent, Loop, Org, By, Reason, Age.
+`loopstrata.org/v1alpha1`, namespaced. `kubectl get holds` shows: Agent, Loop, Org, By, Reason, Age.
 
 ### Spec
 

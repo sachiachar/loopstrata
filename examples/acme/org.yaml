@@ -1,5 +1,5 @@
 # Acme Retail: a customer of the platform. Its users and their roles are managed in the identity provider.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Org
 metadata: { name: acme }
 spec:

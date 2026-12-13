@@ -116,7 +116,7 @@ def test_example_is_accepted(installed, doc):
 
 
 def hold(name, **spec):
-    return json.dumps({"apiVersion": "agent-layer.io/v1alpha1", "kind": "Hold", "metadata": {"name": name, "namespace": "acme"},
+    return json.dumps({"apiVersion": "loopstrata.org/v1alpha1", "kind": "Hold", "metadata": {"name": name, "namespace": "acme"},
                        "spec": {"agent": "task-agent", "reason": "a test", "by": "admin", **spec}})
 
 

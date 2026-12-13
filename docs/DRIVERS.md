@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Drivers
 
 Loopstrata reaches every outside product through a **driver**: the identity provider, the gateways, the
@@ -141,7 +143,7 @@ second one that works differently. Read on 13 Dec 2026; nothing has been run:
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
 2. **Write it,** once there's a controller: a Python package with the description and the part's operations, registered under the entry
-   point `agent_layer.drivers`. The controller loads the drivers installed in its image. A driver made elsewhere
+   point `loopstrata.drivers`. The controller loads the drivers installed in its image. A driver made elsewhere
    ships its description in that package.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a
    token for another audience, an agent without the grant, a host that isn't listed.
