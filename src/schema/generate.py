@@ -8,6 +8,7 @@ the schema, every CEL rule, the Platform's drivers and their settings, and the r
 resources (what the controller reports in conditions such as `Granted`).
 """
 import glob
+import html
 import os
 import re
 import sys
@@ -235,17 +236,20 @@ def resources_in(folder):
 
 
 def resources_in_docs():
-    """Complete resources (apiVersion and kind) in the docs' YAML blocks, which must be valid too."""
-    found = []
+    """Complete resources (apiVersion and kind) in the docs' YAML blocks and the website's, which must be valid too."""
+    found, blocks = [], []
     for f in sorted(glob.glob(os.path.join(ROOT, "*.md")) + glob.glob(os.path.join(ROOT, "docs", "*.md"))):
         if f.endswith("REFERENCE.md"):
             continue
-        for block in re.findall(r"```yaml\n(.*?)```", open(f).read(), re.S):
-            # The docs abbreviate digests as sha256:...; check them as a real digest.
-            block = block.replace("@sha256:...", "@sha256:" + "0" * 64)
-            for d in yaml.safe_load_all(block):
-                if isinstance(d, dict) and d.get("apiVersion") == API_VERSION and isinstance(d.get("spec"), dict):
-                    found.append((os.path.relpath(f, ROOT), d))
+        blocks += [(f, block) for block in re.findall(r"```yaml\n(.*?)```", open(f).read(), re.S)]
+    for f in sorted(glob.glob(os.path.join(ROOT, "site", "*.html"))):
+        # Every <pre> there is YAML, with tags in it for the colours.
+        blocks += [(f, html.unescape(re.sub(r"<[^>]+>", "", block))) for block in re.findall(r"<pre\b[^>]*>(.*?)</pre>", open(f).read(), re.S)]
+    for f, block in blocks:
+        # The docs abbreviate digests as sha256:...; check them as a real digest.
+        for d in yaml.safe_load_all(block.replace("@sha256:...", "@sha256:" + "0" * 64)):
+            if isinstance(d, dict) and d.get("apiVersion") == API_VERSION and isinstance(d.get("spec"), dict):
+                found.append((os.path.relpath(f, ROOT), d))
     return found
 
 
@@ -286,7 +290,7 @@ def main():
     if errors:
         print(f"{len(errors)} problem(s):", *errors, sep="\n  ")
         return 1
-    print(f"ok: {count} example resources and {len(in_docs)} in the docs are valid, and their references resolve")
+    print(f"ok: {count} example resources and {len(in_docs)} in the docs and the website are valid, and their references resolve")
     return 0
 
 

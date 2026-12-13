@@ -9,7 +9,7 @@ import yaml
 import drivers
 import model
 from checks import check_resource, revision_hash
-from generate import ROOT
+from generate import ROOT, resources_in_docs
 from references import check_references
 
 
@@ -528,3 +528,8 @@ def test_a_provider_used_for_the_wrong_part_is_reported(part):
         assert check_resource(d, "test") == []
     spec(docs, "Platform", "default")["use"][part] = "anthropic"
     assert any(f"can't be used for {part}" in e for e in check_references(docs))
+
+
+def test_the_websites_example_is_checked():
+    """Its tags are taken out first, so a change to the page's markup can't hide it from the check."""
+    assert [d["kind"] for where, d in resources_in_docs() if where == os.path.join("site", "index.html")] == ["Loop"]
