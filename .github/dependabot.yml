@@ -1,0 +1,21 @@
+# Dependabot opens pull requests for new versions, each Monday. checks.yaml tests them, and a person merges them.
+# It doesn't see the Kubernetes API server the tests use: change ENVTEST and its hash in checks.yaml by hand.
+version: 2
+updates:
+  - package-ecosystem: uv              # pyproject.toml and uv.lock
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }      # a bad release is often withdrawn within days. Security fixes don't wait
+    allow:
+      - dependency-type: all           # also what our dependencies bring with them
+    groups:
+      python:                          # small updates come together; a major version gets its own pull request
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions  # the actions in .github/workflows, fixed by commit
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ["*"]
