@@ -587,6 +587,7 @@ def test_a_request_in_progress_and_one_that_never_ended(p, lf):
     root = next(o for o in lf.kept if o["isRootObservation"] and sum(x["traceId"] == o["traceId"] for x in lf.kept) > 2)
     lf.kept.remove(root)
     steps = [o for o in lf.kept if o["traceId"] == root["traceId"]]
+    steps[0].update(level="ERROR", statusMessage="A step was refused earlier.")       # that isn't why it never ended
     for ago, state, took in ((60, "running", None), (1800, "stopped", .5)):
         for s in steps:
             s.update(startTime=stamp(time.time() - ago), endTime=stamp(time.time() - ago + .5))
