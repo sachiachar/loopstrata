@@ -1,21 +1,11 @@
-# What CONTRIBUTING.md asks for before a pull request, run on each one that changes more than documents.
+# What CONTRIBUTING.md asks for before a pull request. When only documents change, the tests are skipped.
+# main requires "Checks passed", which reports either way: a check that never starts would block the pull request.
 name: Checks
 
 on:
   pull_request:
-    paths: &code                      # documents alone don't start it. The last pattern that matches a file decides
-      - src/**
-      - tests/**
-      - policies/**
-      - crds/**
-      - examples/**
-      - pyproject.toml
-      - uv.lock                       # so that Dependabot's updates are tested
-      - .github/workflows/checks.yaml
-      - "!**/*.md"
   push:
     branches: [main]
-    paths: *code
 
 permissions:
   contents: read
@@ -25,7 +15,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before || 'HEAD^1' }}      # a pull request is checked out merged into main, its first parent
+        run: |
+          code=true                   # also when the two can't be compared
+          if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml ':!*.md'; then code=false; fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   checks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -53,3 +64,18 @@ jobs:
           echo "KUBEBUILDER_ASSETS=$RUNNER_TEMP/envtest" >> "$GITHUB_ENV"
       - name: Tests
         run: uv run pytest
+
+  passed:
+    name: Checks passed
+    needs: [changes, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CHANGES: ${{ needs.changes.result }}
+      CODE: ${{ needs.changes.outputs.code }}
+      CHECKS: ${{ needs.checks.result }}
+    steps:
+      - run: |
+          echo "What changed: $CHANGES. Code: $CODE. Checks: $CHECKS."
+          [ "$CHANGES" = success ] && { [ "$CHECKS" = success ] || { [ "$CODE" = false ] && [ "$CHECKS" = skipped ]; }; }
