@@ -1,5 +1,0 @@
-# Test data for schema/test_model.py, not an example to copy.
-apiVersion: agent-layer.io/v1alpha1
-kind: Hold
-metadata: { name: task-agent-stopped, namespace: acme }
-spec: { agent: task-agent, reason: "It opened forty pull requests in an hour.", by: admin, until: "2026-12-14T08:00:00Z" }

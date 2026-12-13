@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -13 98 98" fill="none" stroke-width="7">
+  <rect y="-13" width="98" height="98" rx="16" fill="#111A2E"/>
+  <defs>
+    <path id="back" d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40"/>
+    <path id="front" d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40"/>
+    <linearGradient id="g" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#17B583"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
+    <linearGradient id="g2" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#23BE89"/><stop offset=".35" stop-color="#159C72"/><stop offset=".65" stop-color="#159C72"/><stop offset="1" stop-color="#3AD195"/></linearGradient>
+    <linearGradient id="t" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#1B9CC9"/><stop offset="1" stop-color="#1CC7A5"/></linearGradient>
+    <linearGradient id="t2" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#1BA6C1"/><stop offset=".35" stop-color="#148A8A"/><stop offset=".65" stop-color="#148A8A"/><stop offset="1" stop-color="#1CB9B1"/></linearGradient>
+    <linearGradient id="b" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset="1" stop-color="#17AEDB"/></linearGradient>
+    <linearGradient id="b2" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2274E7"/><stop offset=".35" stop-color="#1F4FC0"/><stop offset=".65" stop-color="#1F4FC0"/><stop offset="1" stop-color="#1B96E0"/></linearGradient>
+    <linearGradient id="s" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#3A5478"/><stop offset="1" stop-color="#3A5478"/></linearGradient>
+    <linearGradient id="s2" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#3A5478"/><stop offset=".35" stop-color="#24374F"/><stop offset=".65" stop-color="#24374F"/><stop offset="1" stop-color="#3A5478"/></linearGradient>
+  </defs>
+  <g><use href="#back" y="18" stroke="url(#s2)"/><use href="#back" y="12" stroke="url(#b2)"/><use href="#back" y="6" stroke="url(#t2)"/><use href="#back" y="0" stroke="url(#g2)"/></g>
+  <g><use href="#front" y="18" stroke="url(#s)"/><use href="#front" y="12" stroke="url(#b)"/><use href="#front" y="6" stroke="url(#t)"/><use href="#front" y="0" stroke="url(#g)"/></g>
+</svg>

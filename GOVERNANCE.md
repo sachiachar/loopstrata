@@ -37,7 +37,7 @@ be removed by a two-thirds vote of the other maintainers.
 
 ## No vendor comes first
 
-Every provider is reached through the same [driver contract](DRIVERS.md), whoever makes it. A field that only
+Every provider is reached through the same [driver contract](docs/DRIVERS.md), whoever makes it. A field that only
 one vendor's product could use doesn't belong in the API, and a maintainer's employer gets no say that others don't have.
 
 ## Changing this document

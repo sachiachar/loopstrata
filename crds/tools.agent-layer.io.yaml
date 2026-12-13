@@ -1,4 +1,4 @@
-# Generated from schema/model.py by schema/generate.py: edit there.
+# Generated from src/schema/model.py by src/schema/generate.py: edit there.
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -31,8 +31,8 @@ spec:
       openAPIV3Schema:
         type: object
         description: 'A capability published on the Org''s tool gateway: `<tool>.<operation>` in these resources,
-          `<tool>__<operation>` to models: a business API''s operations, an MCP server, a Knowledge''s search or
-          the code sandbox.'
+          `<tool>__<operation>` to models: a business API''s operations, an MCP server, a Knowledge''s search, a
+          Memory or the code sandbox.'
         properties:
           apiVersion:
             type: string
@@ -119,6 +119,17 @@ spec:
                         maxLength: 63
                     required:
                     - name
+                  memory:
+                    type: object
+                    description: A Memory's operations. Set by the controller only.
+                    properties:
+                      name:
+                        type: string
+                        description: The Memory.
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 63
+                    required:
+                    - name
                   codeSandbox:
                     type: object
                     description: Generated code, run by the provider in `use.code`.
@@ -151,10 +162,19 @@ spec:
                           `168h`.'
                         pattern: ^([0-9]+(s|m|h))+$
                         default: 30s
+                      route:
+                        type: string
+                        description: 'How calls reach it: through the gateway in `use.tools`, or `direct`ly from
+                          the agent''s sandbox, which saves a hop. The provider in `use.code` then checks the user''s
+                          role and the agent''s grant itself, so its driver must be able to.'
+                        enum:
+                        - gateway
+                        - direct
+                        default: gateway
                 x-kubernetes-validations:
-                - rule: '[has(self.openapi), has(self.mcp), has(self.knowledge), has(self.codeSandbox)].filter(x,
+                - rule: '[has(self.openapi), has(self.mcp), has(self.knowledge), has(self.memory), has(self.codeSandbox)].filter(x,
                     x).size() == 1'
-                  message: a backend sets exactly one of openapi, mcp, knowledge and codeSandbox
+                  message: a backend sets exactly one of openapi, mcp, knowledge, memory and codeSandbox
               actsAs:
                 type: string
                 description: 'Whose identity the backend sees: the user''s, or the agent''s own (the same for every
@@ -215,6 +235,9 @@ spec:
             - rule: '!((has(self.backend.openapi) && has(self.backend.openapi.credential)) || (has(self.backend.mcp)
                 && has(self.backend.mcp.credential))) || self.actsAs == ''agent'''
               message: 'a backend given a key can''t tell users apart: it needs actsAs: agent'
+            - rule: '!has(self.backend.codeSandbox) || !has(self.backend.codeSandbox.route) || self.backend.codeSandbox.route
+                != ''direct'' || self.operations.all(k, self.operations[k].effect == ''read'')'
+              message: 'route: direct is for read operations only: the gateway is what holds a call for approval'
           status:
             type: object
             description: The tool's state.
