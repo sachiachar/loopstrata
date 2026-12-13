@@ -374,7 +374,7 @@ class Console:
     def _line(t, reads):
         """One line about a trace, from its steps so far."""
         return {**{k: t[k] for k in ("id", "org", "agent", "revision", "at", "took", "state", "by", "session")}, "person": bool(t["role"]),
-                "calls": {k: sum(s["kind"] == k for s in t["spans"]) for k in ("model", "tool")}, "why": next((s["detail"] for s in t["spans"] if s["state"] not in ("ok", "running")), "") or t.get("why", ""),
+                "calls": {k: sum(s["kind"] == k for s in t["spans"]) for k in ("model", "tool")}, "why": t.get("why") or next((s["detail"] for s in t["spans"] if s["state"] not in ("ok", "running")), ""),
                 "tokens": sum(sum(s["tokens"].values()) for s in t["spans"] if s["tokens"]), "question": t["question"] if reads else None}
 
     def _about(self, ns):
