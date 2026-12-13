@@ -1,4 +1,4 @@
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Loop
 metadata: { name: example-loop, namespace: acme }
 spec:

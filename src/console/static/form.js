@@ -81,7 +81,7 @@ export async function agentForm(org, { name, from }) {
     if (s.archetype === "service" && !given.has("archetype") && !creating) delete s.archetype;
     for (const e of s.evals || []) { if (e.minPass === 100) delete e.minPass; if (!e.blocks) delete e.blocks; }
     if (s.task && s.task.result === "/workspace/out" && s.task.retain === "24h" && !given.has("task")) delete s.task;
-    return { apiVersion: "agent-layer.io/v1alpha1", kind: "Agent", metadata: { name: agentName, namespace: org }, spec: s };
+    return { apiVersion: "loopstrata.org/v1alpha1", kind: "Agent", metadata: { name: agentName, namespace: org }, spec: s };
   }
   const side = review(() => !agentName ? "Give it a name to begin." : !spec.image ? "Choose its image." : settingsWrong || [{ doc: doc(), new: creating }], {
     usedBy: () => spec.archetype === "task" && spec.schedule ? null : rolesTouched ? roles : creating ? roles : null,

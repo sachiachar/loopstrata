@@ -1,3 +1,5 @@
+<a href="README.md"><img src="src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Contributing
 
 Loopstrata is at the design stage: the schema, its checks and a [console](src/console/README.md) over a simulated platform

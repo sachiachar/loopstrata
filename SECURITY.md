@@ -1,3 +1,5 @@
+<a href="README.md"><img src="src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Security
 
 ## Reporting a vulnerability

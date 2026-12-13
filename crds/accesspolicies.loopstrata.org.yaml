@@ -2,9 +2,9 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: accesspolicies.agent-layer.io
+  name: accesspolicies.loopstrata.org
 spec:
-  group: agent-layer.io
+  group: loopstrata.org
   names:
     kind: AccessPolicy
     listKind: AccessPolicyList

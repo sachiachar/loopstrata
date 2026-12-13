@@ -1,6 +1,6 @@
 # Acme's policies: the controller keeps the dataset in step with git and publishes the Tool
 # knowledge-policies (operation: search).
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Knowledge
 metadata: { name: policies, namespace: acme }
 spec:

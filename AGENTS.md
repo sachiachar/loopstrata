@@ -7,7 +7,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
 exist. No controller and no driver is built. Never write as if one were.
 
-The product is called Loopstrata. The API group `agent-layer.io` and the code keep the old name until they're renamed together.
+The product is called Loopstrata, and its API group `loopstrata.org`.
 
 ## Where things are
 

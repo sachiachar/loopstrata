@@ -180,6 +180,8 @@ def driver_catalogue():
 
 def reference():
     parts = [
+        '<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>',
+        "",
         "# Field reference",
         "",
         "Every kind's fields, rules and status, and [every driver](#drivers), generated from [src/schema/model.py](../src/schema/model.py)",

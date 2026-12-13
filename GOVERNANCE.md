@@ -1,3 +1,5 @@
+<a href="README.md"><img src="src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Governance
 
 Loopstrata is an open-source project under the [Apache License 2.0](LICENSE). It's at the design stage and has one
