@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Similar open-source projects
 
 What already exists, and what Loopstrata should take from it instead of building. Checked on

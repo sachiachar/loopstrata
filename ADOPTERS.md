@@ -1,3 +1,5 @@
+<a href="README.md"><img src="src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # Adopters
 
 Nobody uses Loopstrata in production: it's at the design stage, and the controller isn't built.

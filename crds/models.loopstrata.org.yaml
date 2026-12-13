@@ -2,15 +2,15 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: memories.agent-layer.io
+  name: models.loopstrata.org
 spec:
-  group: agent-layer.io
+  group: loopstrata.org
   names:
-    kind: Memory
-    listKind: MemoryList
-    plural: memories
-    singular: memory
-  scope: Namespaced
+    kind: Model
+    listKind: ModelList
+    plural: models
+    singular: model
+  scope: Cluster
   versions:
   - name: v1alpha1
     served: true
@@ -18,24 +18,20 @@ spec:
     subresources:
       status: {}
     additionalPrinterColumns:
-    - name: Users
+    - name: Provider
       type: string
-      jsonPath: .status.users
-    - name: Entries
+      jsonPath: .spec.provider
+    - name: Upstream
       type: string
-      jsonPath: .status.entries
-    - name: Ready
-      type: string
-      jsonPath: .status.conditions[?(@.type=="Ready")].status
+      jsonPath: .spec.upstream
     - name: Age
       type: date
       jsonPath: .metadata.creationTimestamp
     schema:
       openAPIV3Schema:
         type: object
-        description: What agents remember about each user from one conversation to the next. The controller publishes
-          the Tool `memory-<name>` with the operations `recall`, `remember` and `forget`, which reach only the memories
-          of the user asking.
+        description: A model, at a provider's API. How an agent uses it is the Agent's to say, and no key is ever
+          in a Model.
         properties:
           apiVersion:
             type: string
@@ -45,32 +41,32 @@ spec:
             type: object
           spec:
             type: object
-            description: 'The memory. Agents granted its Tool share it: what one learns about a user, the others
-              know.'
+            description: The model.
             properties:
-              description:
+              provider:
                 type: string
-                description: 'What belongs in it, and what doesn''t: becomes part of the tool''s description, which
-                  models go by.'
-                maxLength: 1024
+                description: 'One of the Platform''s `providers`: the service that serves it. Calls still go through
+                  the gateway in `use.models`.'
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                maxLength: 63
+              upstream:
+                type: string
+                description: The model's name at the provider; the Model's name if none.
+                maxLength: 253
                 minLength: 1
-              retain:
+              api:
                 type: string
-                description: 'How long a memory is kept after it was written. Applies to those already stored too.
-                  A Go duration: `30s`, `15m`, `168h`.'
-                pattern: ^([0-9]+(s|m|h))+$
-                default: 2160h
-              entries:
-                type: integer
-                description: Memories kept for each user. Once there are this many, `remember` is refused until
-                  one is forgotten or expires. The driver has a most.
-                minimum: 1
-                default: 200
+                description: 'The format it''s called in, an open name: `openai-chat`, `openai-responses`, `anthropic-messages`,
+                  `openai-embeddings`. One ending in `-embeddings` is an embedding model, for services such as the
+                  knowledge base.'
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                default: openai-chat
+                maxLength: 63
             required:
-            - description
+            - provider
           status:
             type: object
-            description: The memory's state.
+            description: The model's state.
             properties:
               observedGeneration:
                 type: integer
@@ -108,18 +104,8 @@ spec:
                   - type
                   - status
                 maxItems: 256
-              tool:
-                type: string
-                description: 'The Tool published: `memory-<name>`.'
-              users:
-                type: integer
-                description: Users it holds memories of.
-              entries:
-                type: integer
-                description: Memories stored, all users together.
         required:
         - spec
         x-kubernetes-validations:
-        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 47
-          message: 'a Memory''s name is a DNS label of at most 47 characters: memory-<name>__remember is at most
-            64, and model APIs refuse longer names'
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')
+          message: a Model's name is a DNS label

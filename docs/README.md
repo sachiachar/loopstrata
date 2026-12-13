@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # The documents
 
 New here? Read [the README](../README.md) first, then [API.md](API.md).

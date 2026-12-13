@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
 # The data model
 
 How Loopstrata's eleven kinds relate, the types they share, the names derived from them, and how

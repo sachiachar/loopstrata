@@ -1,6 +1,6 @@
 # The platform: every product it uses, and which one it uses for what. Each Secret is in the
 # controller's namespace. Providers are named by role, so changing a product changes only its entry.
-apiVersion: agent-layer.io/v1alpha1
+apiVersion: loopstrata.org/v1alpha1
 kind: Platform
 metadata: { name: default }
 spec:
