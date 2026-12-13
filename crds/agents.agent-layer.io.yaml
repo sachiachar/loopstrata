@@ -1,0 +1,444 @@
+# Generated from schema/model.py by schema/generate.py: edit there.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agents.agent-layer.io
+spec:
+  group: agent-layer.io
+  names:
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+    shortNames:
+    - ag
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Archetype
+      type: string
+      jsonPath: .spec.archetype
+    - name: Revision
+      type: string
+      jsonPath: .status.revisions.current.number
+    - name: Ready
+      type: string
+      jsonPath: .status.conditions[?(@.type=="Ready")].status
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: 'An agent: how it runs, what it needs, and how it''s released and reached.'
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            description: The agent.
+            properties:
+              archetype:
+                type: string
+                description: How it runs.
+                enum:
+                - service
+                - session
+                - task
+                default: service
+              image:
+                type: string
+                description: Its image, by digest. It meets the contract in API.md, whatever framework is inside.
+                pattern: ^[^\s@]+@sha256:[a-f0-9]{64}$
+              port:
+                type: integer
+                description: Where it listens in its sandbox.
+                minimum: 1024
+                maximum: 65535
+                default: 8080
+              resources:
+                type: object
+                description: Its sandbox's limits.
+                properties:
+                  cpu:
+                    x-kubernetes-int-or-string: true
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    pattern: ^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$
+                    description: CPU.
+                    default: '1'
+                  memory:
+                    x-kubernetes-int-or-string: true
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    pattern: ^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$
+                    description: Memory.
+                    default: 1Gi
+                default: {}
+              replicas:
+                type: integer
+                description: '`service`: sandboxes of the revision serving, sharing its requests; 1 if none.'
+                minimum: 1
+                maximum: 20
+              settings:
+                type: object
+                description: Given to the agent as `AGENT_SETTINGS` (JSON, at most 30 KiB). Free-form.
+                x-kubernetes-preserve-unknown-fields: true
+              needs:
+                type: object
+                description: What it needs. Checked against the AccessPolicy; grants nothing.
+                properties:
+                  tools:
+                    type: array
+                    description: Operations.
+                    items:
+                      type: string
+                      description: 'An operation: `<tool>.<operation>`.'
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$
+                      maxLength: 128
+                    maxItems: 256
+                    x-kubernetes-list-type: set
+                  models:
+                    type: array
+                    description: Models.
+                    items:
+                      type: string
+                      description: A name.
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                      maxLength: 63
+                    maxItems: 256
+                    x-kubernetes-list-type: set
+                default: {}
+              fallback:
+                type: object
+                description: 'For a Model in `needs`, the one that answers when its provider fails. Both are in
+                  `needs`, so both must be granted. Only one step: the second has no fallback of its own in that
+                  call.'
+                additionalProperties:
+                  type: string
+                  description: The Model that answers instead.
+                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                  maxLength: 63
+                maxProperties: 16
+              egress:
+                type: array
+                description: EgressProfiles, for hosts besides the platform's own; the Org's `defaultEgress` if
+                  none. Any other must be granted in the AccessPolicy.
+                items:
+                  type: string
+                  description: A name.
+                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                  maxLength: 63
+                maxItems: 256
+                x-kubernetes-list-type: set
+              idle:
+                type: string
+                description: '`session`: suspend a sandbox after this long without a message. A Go duration: `30s`,
+                  `15m`, `168h`.'
+                pattern: ^([0-9]+(s|m|h))+$
+              retain:
+                type: string
+                description: '`session`: delete a suspended sandbox after this long. A Go duration: `30s`, `15m`,
+                  `168h`.'
+                pattern: ^([0-9]+(s|m|h))+$
+              task:
+                type: object
+                description: '`task`: a run''s result.'
+                properties:
+                  result:
+                    type: string
+                    description: The folder holding the result.
+                    pattern: ^/workspace(/.*)?$
+                    default: /workspace/out
+                  retain:
+                    type: string
+                    description: 'How long a finished run is kept. A Go duration: `30s`, `15m`, `168h`.'
+                    pattern: ^([0-9]+(s|m|h))+$
+                    default: 24h
+                  input:
+                    type: object
+                    description: What a run is given besides its goal, by name; all are required. From the person
+                      starting it, the webhook's JSON body, or the Loop's `input`.
+                    additionalProperties:
+                      type: object
+                      description: An input.
+                      properties:
+                        type:
+                          type: string
+                          description: Its type.
+                          enum:
+                          - string
+                          - number
+                          - boolean
+                          default: string
+                        description:
+                          type: string
+                          description: What it is.
+                          maxLength: 1024
+                    maxProperties: 32
+                    x-kubernetes-validations:
+                    - rule: self.all(k, k.matches('^[a-z][a-z0-9_]*$'))
+                      message: input names are snake_case
+              schedule:
+                type: object
+                description: '`task`: what starts its runs, instead of a person. They act as the agent itself.'
+                properties:
+                  cron:
+                    type: string
+                    description: A cron schedule, in UTC.
+                    pattern: ^(\S+\s+){4}\S+$
+                  webhook:
+                    type: boolean
+                    description: Started by `agent-proxy`'s `/trigger/<org>/<agent>`.
+                  goal:
+                    type: string
+                    description: The run's goal.
+                    maxLength: 4096
+                    minLength: 1
+                required:
+                - goal
+                x-kubernetes-validations:
+                - rule: has(self.cron) != (has(self.webhook) && self.webhook)
+                  message: 'a schedule sets exactly one of cron and webhook: true'
+              evals:
+                type: array
+                description: '`service` and `session`: the Evals that test it.'
+                items:
+                  type: object
+                  description: An Eval. It runs against every new revision.
+                  properties:
+                    name:
+                      type: string
+                      description: The Eval.
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                      maxLength: 63
+                    blocks:
+                      type: boolean
+                      description: 'The gate: a revision must pass it before it gets traffic. Otherwise it only
+                        reports.'
+                      default: false
+                    minPass:
+                      type: integer
+                      description: The pass rate it needs, in percent.
+                      minimum: 1
+                      maximum: 100
+                      default: 100
+                    cron:
+                      type: string
+                      description: Also run it against the revision serving, on this schedule, in UTC. Only reports.
+                      pattern: ^(\S+\s+){4}\S+$
+                  required:
+                  - name
+                maxItems: 16
+              card:
+                type: object
+                description: '`service` and `session`: its A2A card, which tells clients what it does.'
+                properties:
+                  description:
+                    type: string
+                    description: What it does, for people.
+                    maxLength: 1024
+                  skills:
+                    type: array
+                    description: Its skills.
+                    items:
+                      type: object
+                      description: A skill.
+                      properties:
+                        name:
+                          type: string
+                          description: Its name.
+                        description:
+                          type: string
+                          description: What it does.
+                      required:
+                      - name
+                    maxItems: 256
+            required:
+            - image
+            x-kubernetes-validations:
+            - rule: '!has(self.fallback) || (has(self.needs.models) && self.fallback.all(m, m in self.needs.models
+                && self.fallback[m] in self.needs.models))'
+              message: fallback names Models in needs, on both sides
+            - rule: '!has(self.fallback) || self.fallback.all(m, self.fallback[m] != m)'
+              message: a Model is not its own fallback
+            - rule: '!has(self.idle) || self.archetype == ''session'''
+              message: idle is for session agents
+            - rule: '!has(self.retain) || self.archetype == ''session'''
+              message: retain is for session agents; tasks set task.retain
+            - rule: '!has(self.task) || self.archetype == ''task'''
+              message: task is for task agents
+            - rule: '!has(self.schedule) || self.archetype == ''task'''
+              message: schedule is for task agents
+            - rule: '!has(self.replicas) || self.archetype == ''service'''
+              message: replicas is for service agents
+            - rule: '!has(self.schedule) || !has(self.schedule.cron) || !has(self.task) || !has(self.task.input)
+                || self.task.input.size() == 0'
+              message: 'a cron run has no input: nobody gives it one'
+            - rule: '!has(self.evals) || self.archetype in [''service'', ''session'']'
+              message: evals is for service and session agents
+            - rule: '!has(self.evals) || self.evals.all(e, self.evals.filter(f, f.name == e.name).size() == 1)'
+              message: an Eval is listed once
+            - rule: '!has(self.card) || self.archetype in [''service'', ''session'']'
+              message: card is for service and session agents
+          status:
+            type: object
+            description: The agent's state.
+            properties:
+              observedGeneration:
+                type: integer
+                description: The generation of the spec the status describes.
+              conditions:
+                type: array
+                description: The kind's conditions; `Ready` sums them up.
+                items:
+                  type: object
+                  description: A condition, as Kubernetes defines it (metav1.Condition).
+                  properties:
+                    type:
+                      type: string
+                      description: 'The condition, in CamelCase: `Ready`, `IdentityReady`, ...'
+                    status:
+                      type: string
+                      description: Whether it holds.
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    reason:
+                      type: string
+                      description: Why, in CamelCase.
+                    message:
+                      type: string
+                      description: Why, for people.
+                    lastTransitionTime:
+                      type: string
+                      description: When the status last changed (RFC 3339).
+                    observedGeneration:
+                      type: integer
+                      description: The generation of the spec it was computed from.
+                  required:
+                  - type
+                  - status
+                maxItems: 256
+              endpoint:
+                type: string
+                description: 'Where it''s reached: `https://<agent-proxy''s host>/<org>/<agent>`.'
+              identityClient:
+                type: string
+                description: Its client's id in the identity provider.
+              audience:
+                type: string
+                description: The audience, or scope, a client asks for in a token to call it. The identity provider's
+                  driver decides its form.
+              missingGrants:
+                type: array
+                description: Why `Granted` is false.
+                items:
+                  type: string
+                  description: An operation or Model in `needs`, or an EgressProfile, that the AccessPolicy doesn't
+                    grant.
+                maxItems: 256
+              revisions:
+                type: object
+                description: Its revisions.
+                properties:
+                  current:
+                    type: object
+                    description: The revision serving.
+                    properties:
+                      number:
+                        type: integer
+                        description: Its number, counting from 1.
+                      image:
+                        type: string
+                        description: Its image.
+                      since:
+                        type: string
+                        description: When it started serving (RFC 3339).
+                  candidate:
+                    type: object
+                    description: A revision being released.
+                    properties:
+                      number:
+                        type: integer
+                        description: Its number.
+                      image:
+                        type: string
+                        description: Its image.
+                      gate:
+                        type: string
+                        description: The result of the Evals that block, together.
+                        enum:
+                        - Pending
+                        - Running
+                        - Passed
+                        - Failed
+                        - Errored
+              evals:
+                type: array
+                description: The newest result of each Eval.
+                items:
+                  type: object
+                  description: An Eval's newest result.
+                  properties:
+                    name:
+                      type: string
+                      description: The Eval.
+                    revision:
+                      type: integer
+                      description: The Agent's revision it tested.
+                    source:
+                      type: string
+                      description: 'The Eval''s own revision: its ConfigMap''s hash, or the specification''s commit.'
+                    state:
+                      type: string
+                      description: Its result. `Errored` says something about the eval, not the agent, and never
+                        counts as a pass.
+                      enum:
+                      - Pending
+                      - Running
+                      - Passed
+                      - Failed
+                      - Errored
+                    passRate:
+                      type: number
+                      description: The pass rate, in percent.
+                    failed:
+                      type: array
+                      description: What failed.
+                      items:
+                        type: string
+                        description: A case's or behaviour's id.
+                      maxItems: 256
+                    finishedAt:
+                      type: string
+                      description: When (RFC 3339).
+                maxItems: 256
+              sandboxes:
+                type: object
+                description: '`session` and `task`: its sandboxes.'
+                properties:
+                  running:
+                    type: integer
+                    description: Running.
+                  suspended:
+                    type: integer
+                    description: Suspended.
+        required:
+        - spec
+        x-kubernetes-validations:
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 30 &&
+            !self.metadata.name.contains('--')
+          message: an Agent's name is a DNS label of at most 30 characters, without '--' (it names clients and sandboxes)

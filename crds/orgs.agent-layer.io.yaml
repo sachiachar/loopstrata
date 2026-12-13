@@ -1,0 +1,190 @@
+# Generated from schema/model.py by schema/generate.py: edit there.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: orgs.agent-layer.io
+spec:
+  group: agent-layer.io
+  names:
+    kind: Org
+    listKind: OrgList
+    plural: orgs
+    singular: org
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Display name
+      type: string
+      jsonPath: .spec.displayName
+    - name: Ready
+      type: string
+      jsonPath: .status.conditions[?(@.type=="Ready")].status
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: A customer. Its name is its namespace, and the name of what each provider keeps for it.
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            description: The customer.
+            properties:
+              displayName:
+                type: string
+                description: Its name, for people; the Org's name if none.
+                maxLength: 100
+                minLength: 1
+              roles:
+                type: array
+                description: The roles its users may have. Users and their roles are managed in the identity provider.
+                items:
+                  type: string
+                  description: A role.
+                  pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                  maxLength: 128
+                minItems: 1
+                maxItems: 256
+                x-kubernetes-list-type: set
+              defaultEgress:
+                type: array
+                description: EgressProfiles for Agents that name none. The platform's own addresses need no profile.
+                items:
+                  type: string
+                  description: A name.
+                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                  maxLength: 63
+                maxItems: 256
+                x-kubernetes-list-type: set
+              use:
+                type: object
+                description: 'Providers of its own, instead of the Platform''s `use`: its own identity provider,
+                  or a gateway to itself.'
+                properties:
+                  identity:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  models:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  tools:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  knowledge:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  traces:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  code:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+              limits:
+                type: object
+                description: Ceilings for the whole Org.
+                properties:
+                  agents:
+                    type: integer
+                    description: Agents.
+                    minimum: 0
+                  modelTokensPerDay:
+                    type: integer
+                    description: Model tokens a day, all agents together.
+                    minimum: 1
+                  perUser:
+                    type: object
+                    description: Per user of each agent, where the AccessPolicy gives none.
+                    properties:
+                      requestsPerMinute:
+                        type: integer
+                        description: Requests a minute.
+                        minimum: 1
+                      modelTokensPerDay:
+                        type: integer
+                        description: Model tokens a day, prompt and answer.
+                        minimum: 1
+            required:
+            - roles
+          status:
+            type: object
+            description: The customer's state.
+            properties:
+              observedGeneration:
+                type: integer
+                description: The generation of the spec the status describes.
+              conditions:
+                type: array
+                description: The kind's conditions; `Ready` sums them up.
+                items:
+                  type: object
+                  description: A condition, as Kubernetes defines it (metav1.Condition).
+                  properties:
+                    type:
+                      type: string
+                      description: 'The condition, in CamelCase: `Ready`, `IdentityReady`, ...'
+                    status:
+                      type: string
+                      description: Whether it holds.
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    reason:
+                      type: string
+                      description: Why, in CamelCase.
+                    message:
+                      type: string
+                      description: Why, for people.
+                    lastTransitionTime:
+                      type: string
+                      description: When the status last changed (RFC 3339).
+                    observedGeneration:
+                      type: integer
+                      description: The generation of the spec it was computed from.
+                  required:
+                  - type
+                  - status
+                maxItems: 256
+              namespace:
+                type: string
+                description: Its namespace.
+              scopes:
+                type: object
+                description: 'By part (`identity`, `sandboxes`, `traces`): its organization, realm or tenant, and
+                  the like.'
+                additionalProperties:
+                  type: string
+                  description: The name or id of what the provider keeps for it.
+                maxProperties: 512
+        required:
+        - spec
+        x-kubernetes-validations:
+        - rule: '!(self.metadata.name in [''default'', ''agent-layer-system'']) && !self.metadata.name.startsWith(''kube-'')'
+          message: 'an Org''s name becomes a namespace: not a reserved one'
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 &&
+            !self.metadata.name.contains('--')
+          message: an Org's name is a DNS label of at most 25 characters, without '--'
