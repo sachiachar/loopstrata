@@ -1,0 +1,38 @@
+# Security
+
+## Reporting a vulnerability
+
+**Don't open a public issue.** Report it privately with
+[GitHub's form](https://github.com/sachiachar/loopstrata/security/advisories/new) (*Security*, then
+*Report a vulnerability*). If you can't use it, email <sachi.achar@gmail.com>.
+
+Say what's affected, how to reproduce it and what an attacker could do. Never include real credentials or customers' data.
+
+We aim to:
+- reply within 7 days;
+- tell you whether we agree, and what we plan, within 14 days;
+- publish a fix and an advisory within 90 days, and credit you if you'd like.
+
+Please keep it private until then.
+
+## Supported versions
+
+Nothing has been released, so fixes go to `main` only. Don't use it in production yet.
+
+## What counts
+
+There's no controller to attack yet, but a flaw in the design matters now, because it's cheap to fix. We'd like to
+hear of any way to break what Loopstrata promises:
+- an agent acts as someone other than the signed-in user, or beyond the rights it was granted;
+- an agent gets hold of a model or API key;
+- an agent reaches a host that its egress profiles don't allow, or goes around a gateway;
+- one Org reaches another's agents, knowledge or data;
+- a resource that the schema or its checks should have refused is accepted.
+
+## What doesn't
+
+- **The console has no sign-in.** It's a simulation for your own machine: it listens only there, and you pick who you
+  are from a list. Reaching it from another machine or through another website would count.
+- **Drivers are trusted code.** They run in the controller and read their provider's Secret
+  ([DRIVERS.md](docs/DRIVERS.md#adding-one)).
+- Flaws in Agent Substrate, or in a product a driver connects to: report those to that project.

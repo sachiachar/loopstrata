@@ -1,4 +1,6 @@
-# agent-layer
+# Loopstrata
+
+**Run business processes with AI agents, securely, on any platform.**
 
 A Kubernetes API and controller, over [Agent
 Substrate](https://github.com/agent-substrate/substrate), for running the common kinds of AI agent
@@ -14,22 +16,44 @@ another vendor's identity provider, gateway or knowledge base is another driver,
 Every agent gets the same guarantees, whatever its framework:
 - it acts only as the signed-in user (or, when nobody asked, as itself), with identity tokens, and
   holds no model or API keys;
-- it reaches its model only through the model gateway and its tools only through the tool gateway;
+- it reaches its model only through the model gateway and its tools only through the tool gateway (a code
+  sandbox that checks the same rights may be reached [directly](docs/API.md#skipping-the-gateway));
 - it can reach only the platform's own addresses and the hosts its egress profiles add;
 - each request is one trace, if the platform has somewhere to send it.
 
-**Status: design.** Nothing is built yet. It grows out of the 30-minute demo,
-whose redesign runs agents on Substrate.
+**Status: design.** The schema and its checks exist, and a [console](src/console/README.md) that runs against a simulated
+platform. The controller isn't built yet. It grows out of a 30-minute demo whose redesign
+runs agents on Substrate.
 
-| Read | For |
+Start with:
+- [docs/API.md](docs/API.md): the kinds, what each becomes and who writes it, with an example in [examples/acme/](examples/acme/);
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the controller, Substrate and the platform work together;
+- [docs/DRIVERS.md](docs/DRIVERS.md): how another vendor's product plugs in.
+
+**[All the documents](docs/README.md)**
+
+## Why "Loopstrata"
+
+**Loop + strata: the layers that loops run on.**
+
+- **Loop** is what the platform is for. A business process is rarely one question to one agent. It's work that
+  repeats: agents act, the result is measured against a goal, and it goes round again until the goal is met or
+  a person must decide. That's the [Loop](docs/API.md#loop) kind.
+- **Strata** are layers of rock, each resting on the one below. That's how the platform is built:
+
+| Layer | Holds |
 |---|---|
-| [API.md](API.md) | The kinds, what each becomes, who writes it; [examples/acme/](examples/acme/) |
-| [DATA-MODEL.md](DATA-MODEL.md) | How the kinds relate, shared types, derived names, how references are checked |
-| [REFERENCE.md](REFERENCE.md) | Every field, rule and status, generated from [schema/model.py](schema/model.py) with the CRDs in [crds/](crds/) |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How the controller, Substrate and the platform work together |
-| [DRIVERS.md](DRIVERS.md) | How other vendors' products plug in |
-| [COMPATIBILITY.md](COMPATIBILITY.md) | What it needs, and which versions |
-| [LANDSCAPE.md](LANDSCAPE.md) | Similar open-source projects, kagent among them |
+| Loops | The business process: its goal, its stages, and where people decide |
+| Agents | What does the work, whatever its framework |
+| Rights and gateways | Who may do what, checked on every call to a model or tool |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) | Isolated sandboxes, and the network rules around them |
+
+Each layer relies on the one below, so a Loop gets its agents' limits without doing anything: no process can do more
+than its agents are allowed to. The name also nods to Substrate, the layer underneath. It names no vendor, because the
+products in each layer can be replaced.
+
+Loopstrata was called agent-layer. The API group (`agent-layer.io`) and the code still use the old name until they're
+renamed together.
 
 ## Why a layer
 
@@ -40,7 +64,7 @@ to release a new version safely, how a framework agent acts as the user, and how
 provider, the knowledge base and the gateways learn about a new agent, or when a process that agents
 run must stop and ask a person. Google's
 [AX](https://github.com/google/ax) and kagent are such layers for agents alone; none of the
-projects in [LANDSCAPE.md](LANDSCAPE.md) ties in customers' identity or knowledge. kagent is worth
+projects in [LANDSCAPE.md](docs/LANDSCAPE.md) ties in customers' identity or knowledge. kagent is worth
 comparing again once it's stable.
 
 ## The least that runs an agent
@@ -87,18 +111,18 @@ own Agent and a line in the AccessPolicy.
 | Archetype | Lifecycle | Reached by | Fits |
 |---|---|---|---|
 | `service` | Always on, keeps no state between requests, shared by all users | A2A (`/message:send`) through `agent-proxy` | Questions answered from tools and knowledge |
-| `session` | One sandbox per user conversation; keeps state; suspended when idle, woken by the next message | The same, with the session choosing the sandbox | Conversations that build up files or other state |
+| `session` | One sandbox per user conversation; keeps state; suspended when idle, woken by the next message; after a crash, brought back with the conversation | The same, with the session choosing the sandbox | Conversations that build up files or other state |
 | `task` | Given a goal, runs to completion and leaves a result | Started through `agent-proxy` by a person, or by a schedule or webhook, and then acting as the agent itself; the result is read back | Long jobs with a result to read, regular checks, reacting to events |
 
 A **Loop** puts `task` agents in order as one business process: it repeats them until a measured goal
-is met, and stops for people where they must decide ([API.md](API.md#loop)).
+is met, and stops for people where they must decide ([API.md](docs/API.md#loop)).
 
 Running generated code isn't an archetype. It's a tool, `code.run`, behind the MCP Gateway (see
 [Tools and the code sandbox](#tools-and-the-code-sandbox)).
 
 ## Frameworks
 
-Any image that meets a small contract runs ([API.md](API.md#what-an-image-must-do)), so there's no list of
+Any image that meets a small contract runs ([API.md](docs/API.md#what-an-image-must-do)), so there's no list of
 supported frameworks in the API. Runtime images meet it for the common ones:
 
 | Runtime image | What it adds |
@@ -125,9 +149,10 @@ image passes the token itself.
 | Platform | Platform team | Every product the platform uses, and which one for what |
 | Org | Platform team | A customer: its users' roles, limits, and any provider of its own |
 | EgressProfile, AccessPolicy | Security owner | Which hosts sandboxes may reach; who may use which tool, model and agent; what a person must approve |
-| Model, Tool, Knowledge | Platform team, API owners, content owners | What agents could use |
+| Model, Tool, Knowledge, Memory | Platform team, API owners, content owners | What agents could use, and what they may remember about a user |
 | Agent | Agent's team | An agent: archetype, image, settings, what it needs |
 | Eval | Agent's team | A test of agents: fixed cases, or conversations graded by a model |
+| Hold | Whoever may stop things | An emergency stop for an Agent, a Loop or the Org: the one resource that isn't in git |
 | Loop | Process owner | A business process: its goal and targets, its agents in order, when a person decides |
 
 ```yaml
@@ -145,13 +170,13 @@ spec:
 
 An Agent says what it **needs**; it grants nothing. Extra hosts come from EgressProfiles and rights
 from the AccessPolicy, both the security owner's. So do the operations a person must approve when
-an agent runs unattended. Every kind is in [API.md](API.md).
+an agent runs unattended. Every kind is in [API.md](docs/API.md).
 
 ## Tools and the code sandbox
 
-Tools are reached only through the MCP Gateway, which checks the user's token, the agent and the
+Tools are reached through the MCP Gateway, which checks the user's token, the agent and the
 role on every call. A Tool says what a capability is (a business API's operations, an MCP server,
-a Knowledge's search, the code sandbox); the AccessPolicy says who may use it. The controller
+a Knowledge's search, a Memory, the code sandbox); the AccessPolicy says who may use it. The controller
 stops an Agent whose `needs` aren't granted, instead of it failing on a user's first question.
 
 Running generated code is one such tool, `code.run`:
@@ -175,19 +200,22 @@ spec:
   operations: { run: { effect: read } }
 ```
 
+To save the hop through the gateway, set `route: direct`: the code sandbox then does the gateway's checks itself
+([API.md](docs/API.md#skipping-the-gateway)).
+
 Where it runs is the provider in the Platform's `use.code`; the Tool and the agent don't change:
 
 | Driver | Limits | Fits |
 |---|---|---|
-| `akamai-functions`: spin-code-sandbox on Akamai Functions | 30 s a run, under 96 MB of memory, Python or TypeScript | Short calculations over data the agent passes in |
-| `substrate`: a Substrate actor per user and session, gVisor (planned) | The resources given; files kept while suspended | Long jobs, libraries such as pandas, files across turns |
+| `akamai-functions`: Akamai's Agent Sandbox (`spin-code-sandbox`), on Akamai Functions | 30 s a run, under 96 MB of memory, Python or TypeScript | Short calculations over data the agent passes in, at the edge |
+| `substrate`: a sandbox (gVisor) per user, agent and conversation, in your own cluster | 15 minutes a run; the CPU and memory you give it; files kept between calls | Long jobs, libraries such as pandas, files across turns |
 
 An agent that is itself a coding `task` (a harness) needs no code tool: it already runs in its own
 sandbox, and its egress profiles say what it may reach, for example `git-github` for the clone.
 
 ## Evals
 
-An agent is tested by **Evals** every time it changes ([API.md](API.md#eval)):
+An agent is tested by **Evals** every time it changes ([API.md](docs/API.md#eval)):
 - **`cases`:** fixed questions with exact checks, asked as test users. No model judges the answers, so
   they're the gate: a revision that fails never gets traffic.
 - **`conversations`:** a framework plays customers over several turns and grades each whole conversation
@@ -202,24 +230,28 @@ An agent is tested by **Evals** every time it changes ([API.md](API.md#eval)):
 | The controller | Reconciles every kind: the identity provider, the knowledge base, the gateways (renders and deploys their configuration), Substrate (templates, sandboxes, egress policies), releases once the Evals that block pass, suspends idle `session` and `task` sandboxes, and runs the Loops |
 | `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
 | Identity shim | Inside every sandbox: the token exchange and forwarding to the gateways |
+| History | A bucket with each turn of a conversation and each run, so a crash doesn't lose them. Not needed for `service` agents |
+| Memory service | Lets agents recall, remember and forget things about the user asking, kept as markdown files in a bucket. Only needed with a Memory |
+| Code service | Runs generated code in Substrate sandboxes. Only needed if `use.code` is a `substrate` provider |
 | State | A PostgreSQL database for Loops' runs and people's decisions. Not needed without Loops or approvals |
-| Drivers | One per product: they speak to it, and say what it can enforce ([DRIVERS.md](DRIVERS.md)) |
+| Drivers | One per product: they speak to it, and say what it can enforce ([DRIVERS.md](docs/DRIVERS.md)) |
 | Runtime images | One per framework: the wrapper, the shim, OpenTelemetry export |
+| Console | Optional: defines agents through git, and shows their state. Agents run without it ([CONSOLE.md](docs/CONSOLE.md)) |
 
-Argo CD installs all of them, with Substrate, and applies the resources from git. Only Argo CD, the
-controller and `agent-proxy` (sessions and runs only) change the cluster, the last two through
+Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
+controller, `agent-proxy` (sessions and runs only) and the code service (its own sandboxes only) change the cluster, the last three through
 Substrate's API (`ateapi`).
 
 ## Plan
 
-1. **v1, what the 30-minute demo needs:** Platform with the drivers it uses, Org, EgressProfile,
-   Model, Tool (OpenAPI), Knowledge, AccessPolicy, and Agent with `service`, in an image that needs no
-   wrapper: identity,
-   grants, gateways, revisions, `agent-proxy`; Eval with `cases`, as the gate.
-2. **v2:** `session` and `task` (with harnesses), the identity shim, the code sandbox as a Tool; Eval
-   with `conversations`, which needs the shim, only reporting at first.
-3. **v3:** one framework's runtime image (Pydantic AI or ADK), then `schedule` on tasks; and a second
-   driver for identity and for the gateways, to prove the contract before others build on it.
-   Until v4, `irreversible` operations are refused in scheduled runs.
-4. **v4:** approvals and Loop, with the state database.
-5. **Later:** compare with kagent again once its Substrate line is stable ([LANDSCAPE.md](LANDSCAPE.md)).
+Next is v1: the controller, with what the 30-minute demo needs. [ROADMAP.md](ROADMAP.md) has the versions after it.
+
+## Taking part
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to help and how to run the checks, [AGENTS.md](AGENTS.md) guides coding agents, and [GOVERNANCE.md](GOVERNANCE.md) how
+decisions are made. Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report vulnerabilities
+[privately](SECURITY.md). If you're trying Loopstrata, add yourself to [ADOPTERS.md](ADOPTERS.md).
+
+## Licence
+
+[Apache License 2.0](LICENSE).

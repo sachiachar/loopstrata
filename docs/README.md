@@ -1,0 +1,40 @@
+# The documents
+
+New here? Read [the README](../README.md) first, then [API.md](API.md).
+
+## Understand it
+
+| Document | Answers |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How do the controller, Substrate and the platform work together? What happens to a request, a release, a crash? |
+| [DATA-MODEL.md](DATA-MODEL.md) | How do the kinds relate? What names are derived, and how are references checked? |
+| [LANDSCAPE.md](LANDSCAPE.md) | Which open-source projects are similar, and how does this differ? |
+
+## Use it
+
+| Document | Answers |
+|---|---|
+| [API.md](API.md) | What is each kind for, what does it become, and who writes it? [examples/acme/](../examples/acme/) is a whole customer |
+| [REFERENCE.md](REFERENCE.md) | What are a kind's fields, rules and status, and each driver's settings? Generated: don't edit it |
+| [CONSOLE.md](CONSOLE.md) | What does the web console do, and why? [src/console/](../src/console/README.md) says how to run it |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | What does it need, in which versions, and what has been tested? |
+
+## Extend it
+
+| Document | Answers |
+|---|---|
+| [DRIVERS.md](DRIVERS.md) | How does another vendor's product plug in? |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up, test and send a change? |
+
+## The project
+
+These stay in the repository's root, where people and GitHub look for them.
+
+| Document | Answers |
+|---|---|
+| [ROADMAP.md](../ROADMAP.md) | What comes next? |
+| [GOVERNANCE.md](../GOVERNANCE.md), [MAINTAINERS.md](../MAINTAINERS.md) | Who decides, and how? |
+| [ADOPTERS.md](../ADOPTERS.md) | Who uses it? |
+| [SECURITY.md](../SECURITY.md) | How do I report a vulnerability? |
+| [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | What behaviour is expected? |
+| [LICENSE](../LICENSE) | May I use it? Yes, under Apache 2.0 |

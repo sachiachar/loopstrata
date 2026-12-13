@@ -11,6 +11,9 @@ spec:
     orders.issue_refund: [support_staff]
     knowledge-policies.search: [customer, support_staff]
     code.run: [support_staff]
+    memory-preferences.recall: [customer, support_staff]
+    memory-preferences.remember: [customer, support_staff]
+    memory-preferences.forget: [customer, support_staff]
   services:
     knowledge-base: { models: [qwen3-embedding-0-6b], rate: { requestsPerMinute: 120 } }
   approvals:                                    # when nobody asked, a person approves each call

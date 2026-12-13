@@ -1,0 +1,27 @@
+# The versions to develop and test with. `uv run …` installs them in .venv, as uv.lock fixes them; nothing is published.
+[project]
+name = "loopstrata"
+version = "0.0.0"
+description = "A Kubernetes API for running AI agents for several customers: its schema, drivers and console"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    # the schema, the drivers and the checks
+    "cel-python",
+    "jsonschema",
+    "pyyaml",
+    # the console
+    "fastapi",
+    "ruamel.yaml",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["httpx", "pytest"]
+
+[tool.uv]
+package = false        # it runs from its folders, and isn't installed
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "src/schema", "src/console"]
+testpaths = ["tests"]
