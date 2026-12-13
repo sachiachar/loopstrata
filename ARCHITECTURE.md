@@ -173,7 +173,7 @@ sequenceDiagram
     C->>A: resume, wait for /readyz
     C->>E: run against my-agent--v2 (named directly)
     alt all pass
-        C->>A: delete my-agent--v1
+        C->>A: delete my-agent--v1, keep its template and snapshot
         Note over C: v2 now takes the traffic (agent-proxy sends to the oldest ready revision)
         C->>E: start the Evals that only report
     else one fails or errors
@@ -185,8 +185,15 @@ sequenceDiagram
 With `replicas`, the Evals run against one candidate; the others are created once it passes, before
 the old ones are deleted.
 
-Releases keep no state outside git and Substrate: the Agent's status is read from `ateapi`. To roll
-back, revert the commit. Only Loops and approvals need a database (below).
+Releases keep no state outside git, Substrate and the Agent's status. To roll back, revert the commit: a
+revision that passed and served returns from its kept snapshot, without its Evals
+([API.md](API.md#going-back)). Only Loops and approvals need a database (below).
+
+## Stopping something
+
+`agent-proxy` and the controller both watch [Holds](API.md#hold). The proxy refuses new messages and runs at
+once, even if the controller is down; the controller then suspends the sandboxes that are already running.
+The gateways aren't involved, so nothing waits for a deploy.
 
 ## Running an eval
 

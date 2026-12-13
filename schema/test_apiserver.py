@@ -113,3 +113,26 @@ def test_rule_rejects(installed, kind, name, change, expected):
 def test_example_is_accepted(installed, doc):
     r = installed("apply", "--server-side", "--validate=strict", "-f", "-", stdin=json.dumps(doc))
     assert r.returncode == 0, r.stderr
+
+
+def hold(name, **spec):
+    return json.dumps({"apiVersion": "agent-layer.io/v1alpha1", "kind": "Hold", "metadata": {"name": name, "namespace": "acme"},
+                       "spec": {"agent": "task-agent", "reason": "a test", "by": "admin", **spec}})
+
+
+def test_a_hold_cannot_be_changed(installed):
+    assert installed("create", "-f", "-", stdin=hold("fixed")).returncode == 0
+    r = installed("apply", "--server-side", "--force-conflicts", "-f", "-", stdin=hold("fixed", agent="first-stage"))
+    assert r.returncode != 0 and "a Hold can't be changed" in r.stderr
+
+
+def test_a_hold_names_who_created_it(installed):
+    r = installed("apply", "--server-side", "-f", os.path.join(ROOT, "policies", "holds.yaml"))
+    assert r.returncode == 0, r.stderr
+    for _ in range(30):      # the API server takes a moment to start enforcing a policy
+        r = installed("create", "--dry-run=server", "-f", "-", stdin=hold("forged", by="someone-else"))
+        if r.returncode != 0:
+            break
+        time.sleep(1)
+    assert "by` is the user creating it" in r.stderr
+    assert installed("create", "--dry-run=server", "-f", "-", stdin=hold("honest")).returncode == 0

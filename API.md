@@ -1,7 +1,8 @@
 # The API
 
 agent-layer is a Kubernetes API, `agent-layer.io/v1alpha1`, and one controller that reconciles it.
-The resources live in git and Argo CD applies them, so only Argo CD changes the cluster. The
+The resources live in git and Argo CD applies them, so only Argo CD changes the cluster, with one
+exception: a [Hold](#hold), which can only stop things. The
 controller turns them into an identity provider's organizations and clients, knowledge bases,
 gateway policy, and Substrate sandboxes. Every outside product is reached through a driver
 ([DRIVERS.md](DRIVERS.md)), so none of them is part of the API.
@@ -22,6 +23,7 @@ is in [DATA-MODEL.md](DATA-MODEL.md), and every field in [REFERENCE.md](REFERENC
 | **AccessPolicy** | Org, one (`default`) | Security owner | Who may use which tool and agent; which tools, models and hosts each agent is granted; rates and budgets; which operations a person must approve | The gateways' checks on every call |
 | **Agent** | Org | Agent's team | An agent: its archetype, image and settings, what it needs, how it's released and reached | An identity client, sandboxes, an address |
 | **Eval** | Org | Agent's team; the security owner for attacks | A test of agents: fixed cases, or conversations graded by a model | Runs against new revisions, as test users, and their results |
+| **Hold** | Org | Whoever may stop things, directly and not in git | An emergency stop for an Agent, a Loop or the whole Org, and why | Refused messages, suspended sandboxes, no new runs |
 | **Loop** | Org | Process owner | A business process run by agents: its goal, how that's measured, its stages, and when a person decides | Runs of its Agents, and questions to people |
 
 Agents, evals, loops, tools and knowledge belong to an Org: they're in its namespace. Platform, Org,
@@ -511,16 +513,31 @@ The **runtime images** meet it for the common frameworks, so an agent built on o
    Substrate template and a warm snapshot. A change to `egress` or `needs` only updates running
    sandboxes in place. → `RevisionReady`
 5. **Release** (`service`): a candidate sandbox of the new revision; the Evals that block run against
-   it. If all pass, it takes the traffic and the previous one is deleted. If one fails or can't
+   it. If all pass, it takes the traffic. The previous one's sandboxes are deleted, and its template and
+   snapshot kept. If one fails or can't
    finish, the candidate is deleted and the previous revision keeps serving. → `GatePassed`. The
    other Evals run once it serves, and only report.
 6. **Address:** reachable at `https://<agent-proxy's host>/<org>/<agent>`, shown in
    `status.endpoint`. → `Ready`
 
-To roll back, revert the commit: the previous revision goes through the same steps. Deleting an
+Deleting an
 Agent deletes its sandboxes and its Secret, and disables its identity client.
 
-Status also shows the current and candidate revisions, the endpoint, each Eval's newest result, and for `session` and `task`
+### Going back
+
+To go back, revert the commit. A revision is its `image`, `settings`, `resources` and `port`, so the
+controller recognises one it released before. If that one **passed its blocking Evals and served**, and is
+among the ten in `status.revisions.history`, it returns:
+
+- **Without its Evals.** They passed once, and when a model changes under an agent, the good old revision might
+  fail them too, just when it's needed. They still run once it serves, and only report.
+- **Under its old number,** marked `returned: true`.
+- **At once, if it's the last one that served,** since its snapshot is kept. An older one's is made again first.
+
+Everything else is still checked: its rights, the gateways and that it starts. A revision that failed its
+Evals, or never served, gets no such shortcut. If going back isn't enough, use a [Hold](#hold).
+
+Status also shows the current, candidate and earlier revisions, the endpoint, each Eval's newest result, and for `session` and `task`
 the number of sandboxes running and suspended.
 
 ## Eval
@@ -625,6 +642,43 @@ several agents, a measured goal, or people who decide along the way.
 
 Status: `StateReady` (the Platform has `use.state`), `AgentsReady`, `Granted`, `Ready`; the targets as last
 measured, and the newest run.
+
+## Hold
+
+An emergency stop. Removing an agent through git takes a reviewed commit, and removing its rights takes a
+gateway deploy. A Hold takes effect as soon as it's created:
+
+```yaml
+apiVersion: agent-layer.io/v1alpha1
+kind: Hold
+metadata: { name: my-agent-stopped, namespace: acme }
+spec:
+  agent: my-agent                # or loop: <name>, or org: true for all of the Org
+  reason: It promises refunds the policy doesn't allow.
+  by: ada@example.com            # whoever creates it; checked
+  until: "2026-12-14T08:00:00Z"  # optional
+```
+
+| What it stops | How |
+|---|---|
+| **An Agent** | `agent-proxy` refuses its messages and runs, giving the reason. The controller suspends its sandboxes (or stops them, if the driver can't suspend), and starts no scheduled run. A Loop that uses it stops before that stage |
+| **A Loop** | It starts no run, and its current one stops before its next stage |
+| **The Org** | All its Agents, Loops and Evals |
+
+**It's the only resource that isn't in git,** so that one person can stop something at once. That's safe because it can
+only stop things: it grants nothing and changes nothing. Argo CD leaves it alone, since it didn't create it.
+
+**Deleting it lets things go on.** Suspended sandboxes wake with the next message. It can't be edited, so what it says is
+what was decided; Kubernetes' audit log keeps who created and deleted it.
+
+**A fix can be made ready meanwhile.** While an Agent is held, a new revision is still released: its Evals run
+(only `eval-runner` gets through), and it's the one that serves once the Hold is gone. A Hold on the Org stops
+Evals too.
+
+**Who may:** Kubernetes' RBAC, on `holds` in the Org's namespace. `policies/holds.yaml` makes sure `by` is the
+person who created it.
+
+Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Ready`, and since when.
 
 ## What isn't a resource
 

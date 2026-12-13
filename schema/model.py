@@ -93,6 +93,7 @@ ROLE = r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$"                            # as the ide
 DRIVER = r"^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[a-z]([-a-z0-9]*[a-z0-9])?$"   # <name>, or <domain>/<name>
 DURATION = r"^([0-9]+(s|m|h))+$"
 URL = r"^https?://[^\s]+$"
+TIME = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"   # RFC 3339, in UTC
 HTTPS_URL = r"^https://[^\s]+$"
 QUANTITY = r"^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$"
 DIGEST_IMAGE = r"^[^\s@]+@sha256:[a-f0-9]{64}$"
@@ -488,6 +489,14 @@ kind("AccessPolicy", "accesspolicies", "Namespaced",
      columns=[("Published", '.status.conditions[?(@.type=="Published")].status')])
 
 ARCHETYPES = ["service", "session", "task"]
+GATE = ["Pending", "Running", "Passed", "Failed", "Errored"]
+
+# What a revision in an Agent's status has.
+REVISION = {
+    "number": integer("Its number, counting from 1. A revision that returns keeps its number."),
+    "image": string("Its image."),
+    "hash": string("The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision."),
+}
 
 kind("Agent", "agents", "Namespaced",
      "An agent: how it runs, what it needs, and how it's released and reached.",
@@ -559,24 +568,30 @@ kind("Agent", "agents", "Namespaced",
          "audience": string("The audience, or scope, a client asks for in a token to call it. The identity provider's driver decides its form."),
          "missingGrants": array(string("An operation or Model in `needs`, or an EgressProfile, that the AccessPolicy doesn't grant."),
                                 "Why `Granted` is false."),
+         "heldBy": names("The Holds stopping it, its Org's included. `Ready` is false while there's one."),
          "revisions": obj("Its revisions.", {
              "current": obj("The revision serving.", {
-                 "number": integer("Its number, counting from 1."),
-                 "image": string("Its image."),
+                 **REVISION,
                  "since": string("When it started serving (RFC 3339)."),
+                 "returned": boolean("It served before and came back, without passing its Evals again."),
              }),
-             "candidate": obj("A revision being released.", {
-                 "number": integer("Its number."),
-                 "image": string("Its image."),
-                 "gate": string("The result of the Evals that block, together.", enum=["Pending", "Running", "Passed", "Failed", "Errored"]),
+             "candidate": obj("A revision being released, or the newest one that didn't pass.", {
+                 **REVISION,
+                 "gate": string("The result of the Evals that block, together.", enum=GATE),
              }),
+             "history": array(obj("A revision before the current one.", {
+                 **REVISION,
+                 "gate": string("What the Evals that block said.", enum=GATE),
+                 "since": string("When it last started serving (RFC 3339). None if it never did."),
+                 "until": string("When it last stopped serving (RFC 3339)."),
+                 "ready": boolean("Its template and snapshot are kept, so it can return at once. The newest one that served is."),
+             }), "The last ten, newest first. One that passed and served can return without passing again.", max_items=10),
          }),
          "evals": array(obj("An Eval's newest result.", {
              "name": string("The Eval."),
              "revision": integer("The Agent's revision it tested."),
              "source": string("The Eval's own revision: its ConfigMap's hash, or the specification's commit."),
-             "state": string("Its result. `Errored` says something about the eval, not the agent, and never counts as a pass.",
-                             enum=["Pending", "Running", "Passed", "Failed", "Errored"]),
+             "state": string("Its result. `Errored` says something about the eval, not the agent, and never counts as a pass.", enum=GATE),
              "passRate": number("The pass rate, in percent."),
              "failed": array(string("A case's or behaviour's id."), "What failed."),
              "finishedAt": string("When (RFC 3339)."),
@@ -682,6 +697,7 @@ kind("Loop", "loops", "Namespaced",
      ]),
      status("The loop's state. Each run's record is in the database in `use.state`.", {
          "missing": array(string("An Agent, operation, role or grant."), "Why `AgentsReady` or `Granted` is false."),
+         "heldBy": names("The Holds stopping it: its own, its Org's, or an Agent's in its stages. `Ready` is false while there's one."),
          "targets": array(obj("A target, as last measured.", {
              "name": string("Its name."),
              "value": number("The value."),
@@ -701,6 +717,25 @@ kind("Loop", "loops", "Namespaced",
      columns=[("Suspended", ".spec.suspended"), ("Last run", ".status.lastRun.state"),
               ("Ready", '.status.conditions[?(@.type=="Ready")].status')])
 
+kind("Hold", "holds", "Namespaced",
+     "An emergency stop for an Agent, a Loop or the whole Org. It lives outside git, takes effect at once, and can only stop things.",
+     obj("The hold. It can't be changed: delete it to let things go on, and create another if needed.", {
+         "agent": name("The Agent to stop. It needn't exist yet."),
+         "loop": name("The Loop to stop."),
+         "org": boolean("Stops every Agent, Loop and Eval of the Org."),
+         "reason": string("Why, for whoever finds it stopped.", min_length=1, max_length=1024),
+         "by": string("Who created it: their username in Kubernetes, which policies/holds.yaml checks.", min_length=1, max_length=256),
+         "until": string("When it ends by itself (RFC 3339, in UTC); the controller deletes it then. If none, when someone deletes it.", pattern=TIME),
+     }, required=("reason", "by"), rules=[
+         ("[has(self.agent), has(self.loop), has(self.org) && self.org].filter(x, x).size() == 1", "a Hold stops exactly one of agent, loop and org: true"),
+         ("self == oldSelf", "a Hold can't be changed: delete it and create another"),
+     ]),
+     status("The hold's state.", {
+         "since": string("When `agent-proxy` began refusing (RFC 3339)."),
+         "sandboxes": integer("Sandboxes it suspended or stopped."),
+     }),
+     columns=[("Agent", ".spec.agent"), ("Loop", ".spec.loop"), ("Org", ".spec.org"), ("By", ".spec.by"), ("Reason", ".spec.reason")])
+
 # Each kind's conditions, in the order the controller works through them; `Ready` sums them up.
 CONDITIONS = {
     "Platform": ["DriversFound", "ConfigValid", "Reachable", "GatewaysDeployed", "Ready"],
@@ -713,4 +748,5 @@ CONDITIONS = {
     "Agent": ["IdentityReady", "Granted", "GatewaysReady", "RevisionReady", "GatePassed", "Ready"],
     "Eval": ["SourceReady", "Granted", "Ready"],
     "Loop": ["StateReady", "AgentsReady", "Granted", "Ready"],
+    "Hold": ["InForce", "Stopped", "Ready"],
 }

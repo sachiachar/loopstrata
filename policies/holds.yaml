@@ -1,0 +1,22 @@
+# A Hold's `by` is whoever creates it, so nobody can stop something in another's name. Install it with the CRDs.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: holds.agent-layer.io }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [agent-layer.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE]
+        resources: [holds]
+  validations:
+    - expression: object.spec.by == request.userInfo.username
+      message: a Hold's `by` is the user creating it
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: holds.agent-layer.io }
+spec:
+  policyName: holds.agent-layer.io
+  validationActions: [Deny]

@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 import drivers
-from generate import ROOT, check_references, check_resource
+from generate import ROOT, check_references, check_resource, revision_hash
 
 
 
@@ -41,6 +41,11 @@ def test_examples_are_valid():
 
 
 CASES = [
+    ("Hold", "task-agent-stopped", lambda d: d["spec"].update(loop="example-loop"), "a Hold stops exactly one of"),
+    ("Hold", "task-agent-stopped", lambda d: d["spec"].pop("agent"), "a Hold stops exactly one of"),
+    ("Hold", "task-agent-stopped", lambda d: d["spec"].pop("reason"), "'reason' is a required property"),
+    ("Hold", "task-agent-stopped", lambda d: d["spec"].update(until="tomorrow"), "does not match"),
+    ("Hold", "task-agent-stopped", lambda d: d["spec"].update(model="claude-haiku-4-5"), "model: unknown field"),
     ("Platform", "default", lambda d: d["metadata"].update(name="other"), "there is one Platform"),
     ("Platform", "default", lambda d: d["spec"]["providers"]["login"].update(driver="Okta!"), "does not match"),
     ("Platform", "default", lambda d: d["spec"]["use"].update(identity="okta"), "use.identity names one of the providers"),
@@ -124,6 +129,14 @@ CASES = [
 def test_rule_rejects(kind, name, change, expected):
     errors = errors_after(kind, name, change)
     assert any(expected in e for e in errors), errors
+
+
+def test_only_some_changes_make_a_revision():
+    agent = example("Agent", "service-agent")["spec"]
+    before = revision_hash(agent)
+    assert revision_hash({**agent, "replicas": 3, "needs": {}}) == before
+    assert revision_hash({k: v for k, v in agent.items() if k != "port"}) == before     # 8080 is the default
+    assert revision_hash({**agent, "settings": {"model": "qwen3-14b-awq"}}) != before
 
 
 def test_missing_grant_is_reported():
