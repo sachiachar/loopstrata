@@ -1,5 +1,6 @@
 # The security owner's: who may use what, and what each agent is granted. A call needs the user's
-# role, the agent's grant, and the business API's agreement that the data is the user's.
+# role, the agent's grant, and the business API's agreement that the data is the user's. Acme has no
+# agents yet: each one's grant goes under `agents` when it's added.
 apiVersion: agent-layer.io/v1alpha1
 kind: AccessPolicy
 metadata: { name: default, namespace: acme }
@@ -10,21 +11,7 @@ spec:
     orders.issue_refund: [support_staff]
     knowledge-policies.search: [customer, support_staff]
     code.run: [support_staff]
-  agents:
-    supportagent:
-      tools: [orders.get_order_status, orders.create_return_label, knowledge-policies.search]
-      models: [claude-haiku-4-5, qwen3-14b-awq]
-      perUser: { requestsPerMinute: 20, modelTokensPerDay: 1000000 }
-      budget: { modelTokensPerDay: 10000000, then: qwen3-14b-awq }
-    analyst:
-      tools: [orders.get_order_status, code.run]
-      models: [claude-sonnet-5-5, qwen3-14b-awq]
-      perUser: { requestsPerMinute: 10, modelTokensPerDay: 2000000 }
-    code-review:
-      tools: []
-      models: [claude-sonnet-5-5]
-    nightly-audit:
-      tools: [knowledge-policies.search]
-      models: [claude-haiku-4-5]
   services:
-    eval-gate: { models: [claude-haiku-4-5] }
+    knowledge-base: { models: [qwen3-embedding-0-6b], rate: { requestsPerMinute: 120 } }
+  approvals:                                    # when nobody asked, a person approves each call
+    refunds.reverse_refund: { by: [support_staff], within: 72h }

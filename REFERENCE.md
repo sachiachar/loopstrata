@@ -11,20 +11,20 @@ given, and every map at most 512 keys.
 
 | Kind | Scope | Is |
 |---|---|---|
-| [Platform](#platform) | Cluster | Which identity provider, gateways, knowledge base, tracing and runtime this platform uses. One, named `default`. |
-| [AIGateway](#aigateway) | Cluster | A gateway for model calls: its model providers, Firewall for AI and default limits. The controller renders and deploys its configuration. |
-| [MCPGateway](#mcpgateway) | Cluster | A gateway for tool calls: how it reaches backends and which MCP version it serves. The controller renders and deploys its configuration. |
-| [Org](#org) | Cluster | A customer. Its name is its namespace, its identity provider's organization and its atespace. |
-| [EgressProfile](#egressprofile) | Cluster | Named hosts a sandbox may reach, and credentials added outside it. The security owner's. |
-| [Model](#model) | Cluster | A model agents may be granted, at one of an AIGateway's providers. No key is ever in a Model. |
-| [Tool](#tool) | Namespaced | A capability published on the Org's MCPGateway as `<tool>.<operation>`: a business API's operations, an MCP server, a Knowledge's search or the code sandbox. |
+| [Platform](#platform) | Cluster | The providers this platform uses, and which one it uses for what. One, named `default`. |
+| [Org](#org) | Cluster | A customer. Its name is its namespace, and the name of what each provider keeps for it. |
+| [EgressProfile](#egressprofile) | Cluster | Hosts a sandbox may reach besides the platform's own, and credentials added outside it. The security owner's. |
+| [Model](#model) | Cluster | A model, at a provider's API. How an agent uses it is the Agent's to say, and no key is ever in a Model. |
+| [Tool](#tool) | Namespaced | A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search or the code sandbox. |
 | [Knowledge](#knowledge) | Namespaced | Documents agents may search. The controller keeps a dataset in step with the sources and publishes the Tool `knowledge-<name>` with one operation, `search`. |
 | [AccessPolicy](#accesspolicy) | Namespaced | Who may use which operation, and what each agent and service is granted, in one Org. One, named `default`. The security owner's. |
-| [Agent](#agent) | Namespaced | An agent: how it runs, what it's written in, what it needs, and how it's released and reached. |
+| [Agent](#agent) | Namespaced | An agent: how it runs, what it needs, and how it's released and reached. |
+| [Eval](#eval) | Namespaced | A test of agents: fixed questions with exact checks, or whole conversations graded by a model. Agents list the Evals that test them. |
+| [Loop](#loop) | Namespaced | A business process run by agents: its goal, how it's measured, its stages, and when a person decides. Grants nothing. |
 
 ## Platform
 
-Which identity provider, gateways, knowledge base, tracing and runtime this platform uses. One, named `default`.
+The providers this platform uses, and which one it uses for what. One, named `default`.
 
 `agent-layer.io/v1alpha1`, cluster. `kubectl get platforms` shows: Identity, Ready, Age.
 
@@ -32,37 +32,22 @@ Which identity provider, gateways, knowledge base, tracing and runtime this plat
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| spec.identity | object | yes |  | The identity provider users sign in with. |
-| spec.identity.provider | `casdoor` \| `keycloak` \| `entra` | yes |  | Its driver. |
-| spec.identity.issuer | https URL | yes |  | The OIDC issuer. |
-| spec.identity.credential | object | yes |  | The administrator the driver signs in as, in the controller's namespace. |
-| spec.identity.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.identity.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.gateways | object | yes |  | The default gateways, for Orgs that name none. |
-| spec.gateways.ai | name | yes |  | An AIGateway. |
-| spec.gateways.mcp | name | yes |  | An MCPGateway. |
-| spec.knowledge | object | yes |  | The knowledge base. |
-| spec.knowledge.provider | `ragflow` | yes |  | Its driver. |
-| spec.knowledge.url | URL | yes |  | Its address. |
-| spec.knowledge.credential | object | yes |  | Its API key, in the controller's namespace. |
-| spec.knowledge.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.knowledge.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.observability | object | yes |  | Where traces go. |
-| spec.observability.provider | `langfuse` | yes |  | Its driver. |
-| spec.observability.url | https URL | yes |  | Its address. |
-| spec.observability.credential | object | yes |  | Its administrator, in the controller's namespace. |
-| spec.observability.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.observability.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.runtime | object |  |  | What runs the sandboxes. |
-| spec.runtime.provider | `substrate` |  | `substrate` | Its driver. |
-| spec.runtime.sandboxClass | `gvisor` |  | `gvisor` | The sandbox technology. |
-| spec.runtime.api | URL |  | `https://api.ate-system.svc.cluster.local:443` | Its API. |
-| spec.agents | object | yes |  | How agents are reached. |
-| spec.agents.domain | string | yes |  | `agent-proxy`'s host: agents are at `https://<domain>/<org>/<agent>`. (`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`) |
-| spec.frontEnds | list of object |  |  | Front ends. |
-| spec.frontEnds[].name | name | yes |  | Its name, as Agents refer to it. |
-| spec.frontEnds[].audience | string |  | `agent-{agent}-{org}` | The audience it exchanges users' tokens for; `{agent}` and `{org}` are filled in. |
-| spec.frontEnds[].registration | URL |  |  | Where agents are registered with it, if it keeps a list. |
+| spec.providers | map of object | yes |  | Every product or service the platform uses, by a name of your choice. (at least 1) |
+| spec.providers.<key>.driver | driver | yes |  | The driver that speaks to it. An open name, not a list: `<name>`, or `<domain>/<name>` for one made elsewhere. (≤ 128 characters) |
+| spec.providers.<key>.url | URL |  |  | Its address, if the driver can't know it: https, or http for a Service in the cluster. (≤ 2048 characters) |
+| spec.providers.<key>.credential | object |  |  | The Secret that signs in to it, in the controller's namespace. The driver says which keys it holds. For a service that serves models, the model gateway uses it, and agents never see it. |
+| spec.providers.<key>.credential.name | string | yes |  | The Secret's name. (≤ 253 characters; `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`) |
+| spec.providers.<key>.audience | string |  |  | For a gateway: the audience of the tokens it accepts; the provider's name here if none. (≤ 253 characters) |
+| spec.providers.<key>.config | object (free-form) |  |  | The driver's own settings, checked against the schema the driver publishes. Never a secret. |
+| spec.use | object | yes |  | Which provider is used for what. One may serve several; leave out what you don't need. |
+| spec.use.identity | name | yes |  | The identity provider users sign in with. |
+| spec.use.models | name | yes |  | The gateway every model call goes through. |
+| spec.use.tools | name |  |  | The gateway every tool call goes through. Needed for Tools and Knowledge. |
+| spec.use.knowledge | name |  |  | The knowledge base. Needed for Knowledge. |
+| spec.use.traces | name |  |  | Where traces go: any store that takes OpenTelemetry. Evals with `conversations` need one their framework can read. |
+| spec.use.code | name |  |  | What runs generated code. Needed for Tools with a `codeSandbox`. |
+| spec.use.sandboxes | name |  |  | What runs the agents; Substrate, at its usual address, if none. |
+| spec.use.state | name |  |  | The database of Loops' runs and people's decisions. Needed for Loops and approvals. |
 
 ### Rules
 
@@ -71,114 +56,33 @@ Checked by the API server when the resource is applied (CEL).
 | On | Rule | Message |
 |---|---|---|
 | metadata | `self.metadata.name == 'default'` | there is one Platform, named default |
+| spec | `!has(self.use.identity) \|\| self.use.identity in self.providers` | use.identity names one of the providers |
+| spec | `!has(self.use.models) \|\| self.use.models in self.providers` | use.models names one of the providers |
+| spec | `!has(self.use.tools) \|\| self.use.tools in self.providers` | use.tools names one of the providers |
+| spec | `!has(self.use.knowledge) \|\| self.use.knowledge in self.providers` | use.knowledge names one of the providers |
+| spec | `!has(self.use.traces) \|\| self.use.traces in self.providers` | use.traces names one of the providers |
+| spec | `!has(self.use.code) \|\| self.use.code in self.providers` | use.code names one of the providers |
+| spec | `!has(self.use.sandboxes) \|\| self.use.sandboxes in self.providers` | use.sandboxes names one of the providers |
+| spec | `!has(self.use.state) \|\| self.use.state in self.providers` | use.state names one of the providers |
+| spec.providers | `self.all(k, size(k) <= 63 && k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | provider names are DNS labels |
+| spec.providers.<key> | `!has(self.url) \|\| self.url.startsWith('https://') \|\| self.url.matches('^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$')` | http only for a Service in the cluster, `http://<service>.<namespace>.svc`: tokens travel over it |
 
 ### Status
 
 | Field | Type |  |  | Description |
 |---|---|---|---|---|
 | status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
-| status.conditions | list of condition |  |  | In order: `IdentityReachable`, `KnowledgeReachable`, `ObservabilityReachable`, `RuntimeReachable`, `Ready`. |
-
-## AIGateway
-
-A gateway for model calls: its model providers, Firewall for AI and default limits. The controller renders and deploys its configuration.
-
-`agent-layer.io/v1alpha1`, cluster. `kubectl get aigateways` shows: URL, Deployed, Age.
-
-### Spec
-
-| Field | Type | Required | Default | Description |
-|---|---|---|---|---|
-| spec.provider | `akamai-ai-api-manager` | yes |  | The gateway product's driver. |
-| spec.url | https URL | yes |  | Its address. |
-| spec.deployment | object | yes |  | Where and how the driver deploys this gateway. |
-| spec.deployment.project | string | yes |  | The gateway product's project. |
-| spec.deployment.environment | string |  | `main` | The project's environment. |
-| spec.deployment.batch | duration |  | `60s` | Changes within this window become one deploy. A Go duration: `30s`, `15m`, `168h`. |
-| spec.deployment.credential | object | yes |  | The deploy key, in the controller's namespace. |
-| spec.deployment.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.deployment.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.accepts | object | yes |  | The tokens it accepts: the Platform's issuer, this audience. |
-| spec.accepts.audience | name | yes |  | The audience. |
-| spec.providers | list of object | yes |  | Model providers. (at least 1) |
-| spec.providers[].name | name | yes |  | Its name, as Models refer to it. |
-| spec.providers[].url | URL | yes |  | Its API's address. |
-| spec.providers[].credential | object | yes |  | Its key, in the controller's namespace; copied into the gateway's variables. |
-| spec.providers[].credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.providers[].credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.firewall | object |  |  | Firewall for AI. |
-| spec.firewall.prompt | `off` \| `monitor` \| `block` |  | `block` | On every prompt. |
-| spec.firewall.answer | `off` \| `monitor` \| `block` |  | `block` | On every answer. |
-| spec.defaults | object |  |  | Limits for agents whose AccessPolicy sets none. |
-| spec.defaults.perUser | object |  |  | Per user, per agent. |
-| spec.defaults.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
-| spec.defaults.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
-| spec.tracing | object |  |  | Tracing on the gateway. |
-| spec.tracing.openTelemetry | boolean |  | `True` | Continue the caller's `traceparent` in the gateway's spans. |
-
-### Rules
-
-Checked by the API server when the resource is applied (CEL).
-
-| On | Rule | Message |
-|---|---|---|
-| spec | `self.providers.all(p, self.providers.filter(q, q.name == p.name).size() == 1)` | provider names are unique |
-
-### Status
-
-| Field | Type |  |  | Description |
-|---|---|---|---|---|
-| status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
-| status.conditions | list of condition |  |  | In order: `Rendered`, `Deployed`, `Reachable`, `Ready`. |
-| status.url | string |  |  | The gateway's address. |
-| status.renderedHash | string |  |  | The hash of the configuration last rendered. |
-| status.deployedHash | string |  |  | The hash the live gateway reports. |
-| status.deployedAt | string |  |  | When the live configuration was deployed (RFC 3339). |
-
-## MCPGateway
-
-A gateway for tool calls: how it reaches backends and which MCP version it serves. The controller renders and deploys its configuration.
-
-`agent-layer.io/v1alpha1`, cluster. `kubectl get mcpgateways` shows: URL, Deployed, Age.
-
-### Spec
-
-| Field | Type | Required | Default | Description |
-|---|---|---|---|---|
-| spec.provider | `akamai-ai-api-manager` | yes |  | The gateway product's driver. |
-| spec.url | https URL | yes |  | Its address. |
-| spec.deployment | object | yes |  | Where and how the driver deploys this gateway. |
-| spec.deployment.project | string | yes |  | The gateway product's project. |
-| spec.deployment.environment | string |  | `main` | The project's environment. |
-| spec.deployment.batch | duration |  | `60s` | Changes within this window become one deploy. A Go duration: `30s`, `15m`, `168h`. |
-| spec.deployment.credential | object | yes |  | The deploy key, in the controller's namespace. |
-| spec.deployment.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.deployment.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.accepts | object | yes |  | The tokens it accepts: the Platform's issuer, this audience. |
-| spec.accepts.audience | name | yes |  | The audience. |
-| spec.protocol | `2026-07-28` |  | `2026-07-28` | The MCP version it serves. |
-| spec.backends | object |  |  | How it reaches backends inside the cluster. |
-| spec.backends.tunnel | object |  |  | A tunnel from the gateway into the cluster. |
-| spec.backends.tunnel.credential | object | yes |  | The tunnel's token, in the controller's namespace. |
-| spec.backends.tunnel.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.backends.tunnel.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.tracing | object |  |  | Tracing on the gateway. |
-| spec.tracing.openTelemetry | boolean |  | `True` | Continue the caller's `traceparent` in the gateway's spans. |
-
-### Status
-
-| Field | Type |  |  | Description |
-|---|---|---|---|---|
-| status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
-| status.conditions | list of condition |  |  | In order: `Rendered`, `Deployed`, `Reachable`, `Ready`. |
-| status.url | string |  |  | The gateway's address. |
-| status.renderedHash | string |  |  | The hash of the configuration last rendered. |
-| status.deployedHash | string |  |  | The hash the live gateway reports. |
-| status.deployedAt | string |  |  | When the live configuration was deployed (RFC 3339). |
+| status.conditions | list of condition |  |  | In order: `DriversFound`, `ConfigValid`, `Reachable`, `GatewaysDeployed`, `Ready`. |
+| status.providers | map of object |  |  | By the provider's name. |
+| status.providers.<key>.ready | boolean |  |  | Whether its driver accepts its settings and can reach it. |
+| status.providers.<key>.message | string |  |  | Why not. |
+| status.providers.<key>.features | list of string |  |  | What its driver can enforce, of the features in DRIVERS.md. |
+| status.providers.<key>.deployedHash | string |  |  | A gateway: the hash of the configuration that's live, as it reports. |
+| status.providers.<key>.deployedAt | string |  |  | A gateway: when that was deployed (RFC 3339). |
 
 ## Org
 
-A customer. Its name is its namespace, its identity provider's organization and its atespace.
+A customer. Its name is its namespace, and the name of what each provider keeps for it.
 
 `agent-layer.io/v1alpha1`, cluster. `kubectl get orgs` shows: Display name, Ready, Age.
 
@@ -186,15 +90,22 @@ A customer. Its name is its namespace, its identity provider's organization and 
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| spec.displayName | string | yes |  | Its name, for people. (≤ 100 characters) |
+| spec.displayName | string |  |  | Its name, for people; the Org's name if none. (≤ 100 characters) |
 | spec.roles | list of role | yes |  | The roles its users may have. Users and their roles are managed in the identity provider. (at least 1) |
-| spec.defaultEgress | list of name |  |  | EgressProfiles for Agents that name none. |
-| spec.gateways | object |  |  | Gateways of its own, instead of the Platform's defaults. |
-| spec.gateways.ai | name |  |  | An AIGateway. |
-| spec.gateways.mcp | name |  |  | An MCPGateway. |
+| spec.defaultEgress | list of name |  |  | EgressProfiles for Agents that name none. The platform's own addresses need no profile. |
+| spec.use | object |  |  | Providers of its own, instead of the Platform's `use`: its own identity provider, or a gateway to itself. |
+| spec.use.identity | name |  |  | One of the Platform's `providers`. |
+| spec.use.models | name |  |  | One of the Platform's `providers`. |
+| spec.use.tools | name |  |  | One of the Platform's `providers`. |
+| spec.use.knowledge | name |  |  | One of the Platform's `providers`. |
+| spec.use.traces | name |  |  | One of the Platform's `providers`. |
+| spec.use.code | name |  |  | One of the Platform's `providers`. |
 | spec.limits | object |  |  | Ceilings for the whole Org. |
 | spec.limits.agents | integer |  |  | Agents. (0–) |
 | spec.limits.modelTokensPerDay | integer |  |  | Model tokens a day, all agents together. (1–) |
+| spec.limits.perUser | object |  |  | Per user of each agent, where the AccessPolicy gives none. |
+| spec.limits.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
+| spec.limits.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
 
 ### Rules
 
@@ -202,22 +113,21 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `!(self.metadata.name in ['default', 'agent-layer-system', 'ate-system', 'argocd']) && !self.metadata.name.startsWith('kube-')` | an Org's name becomes a namespace: not a reserved one |
-| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 30` | an Org's name is a DNS label of at most 30 characters |
+| metadata | `!(self.metadata.name in ['default', 'agent-layer-system']) && !self.metadata.name.startsWith('kube-')` | an Org's name becomes a namespace: not a reserved one |
+| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 && !self.metadata.name.contains('--')` | an Org's name is a DNS label of at most 25 characters, without '--' |
 
 ### Status
 
 | Field | Type |  |  | Description |
 |---|---|---|---|---|
 | status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
-| status.conditions | list of condition |  |  | In order: `NamespaceReady`, `IdentityReady`, `AtespaceReady`, `ObservabilityReady`, `Ready`. |
+| status.conditions | list of condition |  |  | In order: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `Ready`. |
 | status.namespace | string |  |  | Its namespace. |
-| status.atespace | string |  |  | Its Substrate atespace. |
-| status.identityOrganization | string |  |  | Its organization in the identity provider. |
+| status.scopes | map of string |  |  | By part (`identity`, `sandboxes`, `traces`): its organization, realm or tenant, and the like. |
 
 ## EgressProfile
 
-Named hosts a sandbox may reach, and credentials added outside it. The security owner's.
+Hosts a sandbox may reach besides the platform's own, and credentials added outside it. The security owner's.
 
 `agent-layer.io/v1alpha1`, cluster. `kubectl get egressprofiles` shows: Internal, Used by, Age.
 
@@ -261,19 +171,17 @@ Checked by the API server when the resource is applied (CEL).
 
 ## Model
 
-A model agents may be granted, at one of an AIGateway's providers. No key is ever in a Model.
+A model, at a provider's API. How an agent uses it is the Agent's to say, and no key is ever in a Model.
 
-`agent-layer.io/v1alpha1`, cluster. `kubectl get models` shows: Provider, Upstream, Fallback, Age.
+`agent-layer.io/v1alpha1`, cluster. `kubectl get models` shows: Provider, Upstream, Age.
 
 ### Spec
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| spec.gateway | name |  |  | Its AIGateway; the Platform's default if none. |
-| spec.provider | name | yes |  | One of the AIGateway's providers. |
-| spec.upstream | string | yes |  | The model's name at the provider. |
-| spec.api | `openai-chat` \| `anthropic-messages` |  | `openai-chat` | The format agents call it in. |
-| spec.fallback | name |  |  | The Model that answers when its provider fails, for agents granted both. |
+| spec.provider | name | yes |  | One of the Platform's `providers`: the service that serves it. Calls still go through the gateway in `use.models`. |
+| spec.upstream | string |  |  | The model's name at the provider; the Model's name if none. (≤ 253 characters) |
+| spec.api | name |  | `openai-chat` | The format it's called in, an open name: `openai-chat`, `openai-responses`, `anthropic-messages`, `openai-embeddings`. One ending in `-embeddings` is an embedding model, for services such as the knowledge base. |
 
 ### Rules
 
@@ -281,7 +189,7 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `!has(self.spec.fallback) \|\| self.spec.fallback != self.metadata.name` | a Model is not its own fallback |
+| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')` | a Model's name is a DNS label |
 
 ### Status
 
@@ -292,7 +200,7 @@ Checked by the API server when the resource is applied (CEL).
 
 ## Tool
 
-A capability published on the Org's MCPGateway as `<tool>.<operation>`: a business API's operations, an MCP server, a Knowledge's search or the code sandbox.
+A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search or the code sandbox.
 
 `agent-layer.io/v1alpha1`, namespaced. `kubectl get tools` shows: Acts as, Published, Age.
 
@@ -304,20 +212,33 @@ A capability published on the Org's MCPGateway as `<tool>.<operation>`: a busine
 | spec.backend | object | yes |  | What serves it: exactly one. |
 | spec.backend.openapi | object |  |  | A business API, from its OpenAPI document. |
 | spec.backend.openapi.url | URL | yes |  | The OpenAPI document; operations are its operationIds. |
+| spec.backend.openapi.credential | object |  |  | A key the gateway adds, for a backend that doesn't take the caller's token. |
+| spec.backend.openapi.credential.header | string |  | `Authorization` | The header. (≤ 128 characters; `^[A-Za-z0-9-]+$`) |
+| spec.backend.openapi.credential.prefix | string |  | `Bearer ` | Put before the key. |
+| spec.backend.openapi.credential.secret | object | yes |  | The key, in the Org's namespace. |
+| spec.backend.openapi.credential.secret.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
+| spec.backend.openapi.credential.secret.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.backend.mcp | object |  |  | An existing MCP server. |
 | spec.backend.mcp.url | URL | yes |  | Its address. |
+| spec.backend.mcp.credential | object |  |  | A key the gateway adds, for a backend that doesn't take the caller's token. |
+| spec.backend.mcp.credential.header | string |  | `Authorization` | The header. (≤ 128 characters; `^[A-Za-z0-9-]+$`) |
+| spec.backend.mcp.credential.prefix | string |  | `Bearer ` | Put before the key. |
+| spec.backend.mcp.credential.secret | object | yes |  | The key, in the Org's namespace. |
+| spec.backend.mcp.credential.secret.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
+| spec.backend.mcp.credential.secret.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.backend.knowledge | object |  |  | A Knowledge's search. Set by the controller only. |
 | spec.backend.knowledge.name | name | yes |  | The Knowledge. |
-| spec.backend.codeSandbox | object |  |  | The code sandbox. |
-| spec.backend.codeSandbox.runtime | `akamai-functions` \| `substrate` | yes |  | Where code runs. |
-| spec.backend.codeSandbox.language | `python` \| `typescript` |  | `python` | The language. |
+| spec.backend.codeSandbox | object |  |  | Generated code, run by the provider in `use.code`. |
+| spec.backend.codeSandbox.language | name |  | `python` | The language, one the driver offers. |
 | spec.backend.codeSandbox.hosts | list of string |  |  | What the generated code may reach; nothing if empty. |
 | spec.backend.codeSandbox.keep | `none` \| `session` |  | `none` | How long its data is kept: `none`, or for one conversation. |
-| spec.backend.codeSandbox.timeout | duration |  | `30s` | A run's time limit. A Go duration: `30s`, `15m`, `168h`. |
-| spec.actsAs | `user` \| `agent` |  | `user` | Whose identity the backend sees: the user's, or the agent's own (the same for every user). |
-| spec.operations | map of object | yes |  | The operations published, by name. (at least 1) |
+| spec.backend.codeSandbox.timeout | duration |  | `30s` | A run's time limit; the driver has a longest one. A Go duration: `30s`, `15m`, `168h`. |
+| spec.actsAs | `user` \| `agent` |  | `user` | Whose identity the backend sees: the user's, or the agent's own (the same for every user). A run nobody asked for can use only `agent` tools. |
+| spec.operations | map of object | yes |  | The operations published, by the backend's name for them. (at least 1) |
+| spec.operations.<key>.backendName | string |  |  | Its name at the backend, where that has a dot or another character not allowed here. (≤ 128 characters) |
 | spec.operations.<key>.description | string |  |  | Overrides the backend's description. (≤ 1024 characters) |
-| spec.operations.<key>.write | boolean |  | `False` | It changes something. Information only, for now. |
+| spec.operations.<key>.effect | `read` \| `reversible` \| `irreversible` | yes |  | What it does to the business: reads, changes something that can be undone, or changes something that can't. When nobody asked, an `irreversible` one needs a person's approval (AccessPolicy `approvals`). |
+| spec.operations.<key>.undo | string |  |  | The operation of this Tool that undoes it. (`^[A-Za-z][A-Za-z0-9_-]*$`) |
 
 ### Rules
 
@@ -326,9 +247,12 @@ Checked by the API server when the resource is applied (CEL).
 | On | Rule | Message |
 |---|---|---|
 | metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')` | a Tool's name is a DNS label: no dots, which separate tool and operation |
+| metadata | `self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 62)` | <tool>__<operation> is at most 64 characters: model APIs refuse longer names |
+| spec | `self.operations.all(k, !has(self.operations[k].undo) \|\| self.operations[k].undo in self.operations)` | undo names an operation of this Tool |
+| spec | `!((has(self.backend.openapi) && has(self.backend.openapi.credential)) \|\| (has(self.backend.mcp) && has(self.backend.mcp.credential))) \|\| self.actsAs == 'agent'` | a backend given a key can't tell users apart: it needs actsAs: agent |
 | spec.backend | `[has(self.openapi), has(self.mcp), has(self.knowledge), has(self.codeSandbox)].filter(x, x).size() == 1` | a backend sets exactly one of openapi, mcp, knowledge and codeSandbox |
-| spec.backend.codeSandbox | `self.runtime != 'akamai-functions' \|\| duration(self.timeout) <= duration('30s')` | on akamai-functions a run is stopped at 30s |
-| spec.operations | `self.all(k, k.matches('^[a-z][a-z0-9_]*$'))` | operation names are snake_case |
+| spec.operations | `self.all(k, size(k) <= 63 && k.matches('^[A-Za-z][A-Za-z0-9_-]*$'))` | operation names are letters, digits, _ and -: give others a name here, and theirs in backendName |
+| spec.operations.<key> | `!has(self.undo) \|\| self.effect == 'reversible'` | only a reversible operation has an undo |
 
 ### Status
 
@@ -360,14 +284,10 @@ Documents agents may search. The controller keeps a dataset in step with the sou
 | spec.sources[].bucket | object |  |  | A prefix in an S3-compatible bucket. |
 | spec.sources[].bucket.url | https URL | yes |  | The bucket: `https://<endpoint>/<bucket>`. |
 | spec.sources[].bucket.prefix | string |  | `` | The prefix. |
-| spec.sources[].bucket.credential | object | yes |  | Access keys, in the Org's namespace. |
-| spec.sources[].bucket.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
-| spec.sources[].bucket.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
-| spec.embedding | object | yes |  | How documents are embedded. |
-| spec.embedding.model | string | yes |  | The knowledge base's embedding model. |
-| spec.chunking | object |  |  | How documents are split. |
-| spec.chunking.method | `naive` \| `qa` \| `manual` \| `paper` \| `book` \| `laws` \| `table` |  | `naive` | The knowledge base's method. |
-| spec.chunking.tokens | integer |  | `512` | Tokens a chunk. (64–8192) |
+| spec.sources[].bucket.credential | object | yes |  | Its access keys, in the Org's namespace: the keys `accessKeyId` and `secretAccessKey`. |
+| spec.sources[].bucket.credential.name | string | yes |  | The Secret's name. (≤ 253 characters; `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`) |
+| spec.embeddingModel | name |  |  | The Model that embeds them, granted to the service `knowledge-base`; the knowledge base's own if none. |
+| spec.config | object (free-form) |  |  | The knowledge base driver's own settings, such as how documents are split. Checked against the schema it publishes. |
 | spec.refresh | duration |  | `1h` | How often sources are checked for changes; at least 5m. A Go duration: `30s`, `15m`, `168h`. |
 
 ### Rules
@@ -376,7 +296,7 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `size(self.metadata.name) <= 53` | the Tool knowledge-<name> must be a valid name |
+| metadata | `size(self.metadata.name) <= 46` | knowledge-<name>__search is at most 64 characters: model APIs refuse longer names |
 | spec | `duration(self.refresh) >= duration('5m')` | refresh is at least 5m |
 | spec.sources[] | `has(self.git) != has(self.bucket)` | a source sets exactly one of git and bucket |
 
@@ -402,24 +322,36 @@ Who may use which operation, and what each agent and service is granted, in one 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | spec.roles | map of list of role |  |  | For each operation `<tool>.<operation>`, the roles that may use it through any agent. |
-| spec.agents | map of object |  |  | For each Agent, by name, what it's granted. |
+| spec.sets | map of object |  |  | Rights several agents share, by a name of your choice. Agents name them; a set can't name another. |
+| spec.sets.<key>.tools | list of operation |  |  | Operations, none of them `irreversible`: an agent is granted those by name, so a set withholds them. |
+| spec.sets.<key>.models | list of name |  |  | Models. |
+| spec.sets.<key>.egress | list of name |  |  | EgressProfiles. |
+| spec.agents | map of object |  |  | For each Agent, by name, what it's granted and who may use it. |
+| spec.agents.<key>.sets | list of name |  |  | Sets of this policy's `sets`. |
+| spec.agents.<key>.roles | list of role |  |  | The roles that may use this Agent; every role of the Org if none. `agent-proxy` checks it. (at least 1) |
 | spec.agents.<key>.tools | list of operation |  |  | Operations. |
 | spec.agents.<key>.models | list of name |  |  | Models. |
-| spec.agents.<key>.perUser | object |  |  | Per user of this agent; the AIGateway's defaults if none. |
+| spec.agents.<key>.egress | list of name |  |  | EgressProfiles, besides the Org's `defaultEgress`, which needs no grant. |
+| spec.agents.<key>.perUser | object |  |  | Per user of this agent; the Org's `limits.perUser` if none. |
 | spec.agents.<key>.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
 | spec.agents.<key>.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
-| spec.agents.<key>.budget | object |  |  | A daily ceiling for the agent, all users together. |
+| spec.agents.<key>.budget | object |  |  | A daily ceiling, all users together. |
 | spec.agents.<key>.budget.modelTokensPerDay | integer | yes |  | Model tokens a day. (1–) |
 | spec.agents.<key>.budget.then | name | yes |  | The Model every call goes to once it's spent; it must be granted too. |
-| spec.services | map of object |  |  | For each platform service (the eval gate, the knowledge ingester), what it's granted. |
+| spec.services | map of object |  |  | For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what it's granted. |
 | spec.services.<key>.tools | list of operation |  |  | Operations. |
 | spec.services.<key>.models | list of name |  |  | Models. |
-| spec.services.<key>.perUser | object |  |  | Per user of this agent; the AIGateway's defaults if none. |
-| spec.services.<key>.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
-| spec.services.<key>.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
-| spec.services.<key>.budget | object |  |  | A daily ceiling for the agent, all users together. |
+| spec.services.<key>.rate | object |  |  | For the service as a whole. |
+| spec.services.<key>.rate.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
+| spec.services.<key>.rate.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
+| spec.services.<key>.budget | object |  |  | A daily ceiling, all users together. |
 | spec.services.<key>.budget.modelTokensPerDay | integer | yes |  | Model tokens a day. (1–) |
 | spec.services.<key>.budget.then | name | yes |  | The Model every call goes to once it's spent; it must be granted too. |
+| spec.approvals | map of object |  |  | Operations that need a person's approval, call by call, when nobody asked: in a Loop or a scheduled run. An `irreversible` operation that isn't listed is refused there. |
+| spec.approvals.<key>.by | list of role | yes |  | The roles that may approve. (at least 1) |
+| spec.approvals.<key>.within | duration |  | `72h` | Refused if nobody decides in this time. A Go duration: `30s`, `15m`, `168h`. |
+| spec.loops | map of object |  |  | For each Loop that people start, by name, who may. |
+| spec.loops.<key>.startedBy | list of role | yes |  | The roles that may start it. (at least 1) |
 
 ### Rules
 
@@ -428,63 +360,77 @@ Checked by the API server when the resource is applied (CEL).
 | On | Rule | Message |
 |---|---|---|
 | metadata | `self.metadata.name == 'default'` | one AccessPolicy per Org, named default |
-| spec.roles | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?\.[a-z][a-z0-9_]*$'))` | keys are <tool>.<operation> |
+| spec | `!has(self.agents) \|\| self.agents.all(a, !has(self.agents[a].sets) \|\| (has(self.sets) && self.agents[a].sets.all(s, s in self.sets)))` | an agent's sets are sets of this policy |
+| spec.roles | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$'))` | keys are <tool>.<operation> |
+| spec.sets | `self.all(k, size(k) <= 63 && k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | set names are DNS labels |
+| spec.sets.<key> | `has(self.tools) \|\| has(self.models) \|\| has(self.egress)` | a set holds tools, models or egress |
 | spec.agents | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | keys are Agent names |
-| spec.agents.<key> | `!has(self.budget) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
+| spec.agents.<key> | `has(self.sets) \|\| !has(self.budget) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
 | spec.services | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | keys are names |
 | spec.services.<key> | `!has(self.budget) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
+| spec.approvals | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$'))` | keys are <tool>.<operation> |
+| spec.loops | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | keys are Loop names |
 
 ### Status
 
 | Field | Type |  |  | Description |
 |---|---|---|---|---|
 | status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
-| status.conditions | list of condition |  |  | In order: `Published`, `Ready`. |
+| status.conditions | list of condition |  |  | In order: `Enforceable`, `Published`, `Ready`. |
 | status.hash | string |  |  | The hash of the version the gateways enforce. |
+| status.agents | map of object |  |  | Each agent's rights in full, by its name. |
+| status.agents.<key>.tools | list of operation |  |  | Operations. |
+| status.agents.<key>.models | list of name |  |  | Models. |
+| status.agents.<key>.egress | list of name |  |  | EgressProfiles, besides the Org's `defaultEgress`. |
+| status.withheld | list of string |  |  | Irreversible operations in a set, which it doesn't grant: list them under the agents that need them. |
+| status.unenforceable | list of string |  |  | Why `Enforceable` is false. Nothing is published then: the version before stays in force. |
 | status.unknown | list of string |  |  | References to nothing: allowed, reported. |
 
 ## Agent
 
-An agent: how it runs, what it's written in, what it needs, and how it's released and reached.
+An agent: how it runs, what it needs, and how it's released and reached.
 
-`agent-layer.io/v1alpha1`, namespaced, short name `ag`. `kubectl get agents` shows: Archetype, Runtime, Revision, Ready, Age.
+`agent-layer.io/v1alpha1`, namespaced, short name `ag`. `kubectl get agents` shows: Archetype, Revision, Ready, Age.
 
 ### Spec
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| spec.archetype | `service` \| `session` \| `task` \| `scheduled` | yes |  | How it runs. |
-| spec.runtime | `native` \| `pydantic-ai` \| `langgraph` \| `adk` \| `openai-agents` \| `claude-agent-sdk` \| `harness` | yes |  | What it's written in. |
-| spec.image | image@digest | yes |  | Its image, by digest. |
+| spec.archetype | `service` \| `session` \| `task` |  | `service` | How it runs. |
+| spec.image | image@digest | yes |  | Its image, by digest. It meets the contract in API.md, whatever framework is inside. |
 | spec.port | integer |  | `8080` | Where it listens in its sandbox. (1024–65535) |
 | spec.resources | object |  |  | Its sandbox's limits. |
 | spec.resources.cpu | quantity |  | `1` | CPU. |
 | spec.resources.memory | quantity |  | `1Gi` | Memory. |
+| spec.replicas | integer |  |  | `service`: sandboxes of the revision serving, sharing its requests; 1 if none. (1–20) |
 | spec.settings | object (free-form) |  |  | Given to the agent as `AGENT_SETTINGS` (JSON, at most 30 KiB). Free-form. |
 | spec.needs | object |  |  | What it needs. Checked against the AccessPolicy; grants nothing. |
 | spec.needs.tools | list of operation |  |  | Operations. |
 | spec.needs.models | list of name |  |  | Models. |
-| spec.egress | list of name |  |  | EgressProfiles; the Org's `defaultEgress` if none. |
+| spec.fallback | map of name |  |  | For a Model in `needs`, the one that answers when its provider fails. Both are in `needs`, so both must be granted. Only one step: the second has no fallback of its own in that call. |
+| spec.egress | list of name |  |  | EgressProfiles, for hosts besides the platform's own; the Org's `defaultEgress` if none. Any other must be granted in the AccessPolicy. |
 | spec.idle | duration |  |  | `session`: suspend a sandbox after this long without a message. A Go duration: `30s`, `15m`, `168h`. |
 | spec.retain | duration |  |  | `session`: delete a suspended sandbox after this long. A Go duration: `30s`, `15m`, `168h`. |
-| spec.task | object |  |  | `task` and `scheduled`: a run's result. |
+| spec.task | object |  |  | `task`: a run's result. |
 | spec.task.result | string |  | `/workspace/out` | The folder holding the result. (`^/workspace(/.*)?$`) |
 | spec.task.retain | duration |  | `24h` | How long a finished run is kept. A Go duration: `30s`, `15m`, `168h`. |
-| spec.schedule | object |  |  | `scheduled`: what starts a run. Runs act as the agent itself. |
+| spec.task.input | map of object |  |  | What a run is given besides its goal, by name; all are required. From the person starting it, the webhook's JSON body, or the Loop's `input`. |
+| spec.task.input.<key>.type | `string` \| `number` \| `boolean` |  | `string` | Its type. |
+| spec.task.input.<key>.description | string |  |  | What it is. (≤ 1024 characters) |
+| spec.schedule | object |  |  | `task`: what starts its runs, instead of a person. They act as the agent itself. |
 | spec.schedule.cron | string |  |  | A cron schedule, in UTC. (`^(\S+\s+){4}\S+$`) |
 | spec.schedule.webhook | boolean |  |  | Started by `agent-proxy`'s `/trigger/<org>/<agent>`. |
 | spec.schedule.goal | string | yes |  | The run's goal. (≤ 4096 characters) |
-| spec.release | object |  |  | `service` and `session`: how a new revision takes over. |
-| spec.release.gate | object |  |  | The eval gate a revision must pass before it gets traffic. |
-| spec.release.gate.cases | name | yes |  | A ConfigMap of eval cases, in the Org's namespace. |
-| spec.release.gate.minPass | integer |  | `100` | The share of cases that must pass, in percent. (1–100) |
-| spec.expose | object |  |  | `service` and `session`: who reaches it. |
-| spec.expose.frontEnds | list of name |  |  | The Platform's front ends it's registered with. |
-| spec.expose.card | object |  |  | Its A2A card. |
-| spec.expose.card.description | string |  |  | What it does, for people. (≤ 1024 characters) |
-| spec.expose.card.skills | list of object |  |  | Its skills. |
-| spec.expose.card.skills[].name | string | yes |  | Its name. |
-| spec.expose.card.skills[].description | string |  |  | What it does. |
+| spec.evals | list of object |  |  | `service` and `session`: the Evals that test it. |
+| spec.evals[].name | name | yes |  | The Eval. |
+| spec.evals[].blocks | boolean |  | `False` | The gate: a revision must pass it before it gets traffic. Otherwise it only reports. |
+| spec.evals[].minPass | integer |  | `100` | The pass rate it needs, in percent. (1–100) |
+| spec.evals[].cron | string |  |  | Also run it against the revision serving, on this schedule, in UTC. Only reports. (`^(\S+\s+){4}\S+$`) |
+| spec.card | object |  |  | `service` and `session`: its A2A card, which tells clients what it does. |
+| spec.card.description | string |  |  | What it does, for people. (≤ 1024 characters) |
+| spec.card.skills | list of object |  |  | Its skills. |
+| spec.card.skills[].name | string | yes |  | Its name. |
+| spec.card.skills[].description | string |  |  | What it does. |
 
 ### Rules
 
@@ -492,14 +438,19 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 30` | an Agent's name is a DNS label of at most 30 characters (it names clients and sandboxes) |
-| spec | `self.runtime != 'harness' \|\| self.archetype in ['task', 'scheduled']` | the harness runtime runs only tasks |
+| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 30 && !self.metadata.name.contains('--')` | an Agent's name is a DNS label of at most 30 characters, without '--' (it names clients and sandboxes) |
+| spec | `!has(self.fallback) \|\| (has(self.needs.models) && self.fallback.all(m, m in self.needs.models && self.fallback[m] in self.needs.models))` | fallback names Models in needs, on both sides |
+| spec | `!has(self.fallback) \|\| self.fallback.all(m, self.fallback[m] != m)` | a Model is not its own fallback |
 | spec | `!has(self.idle) \|\| self.archetype == 'session'` | idle is for session agents |
 | spec | `!has(self.retain) \|\| self.archetype == 'session'` | retain is for session agents; tasks set task.retain |
-| spec | `!has(self.task) \|\| self.archetype in ['task', 'scheduled']` | task is for task and scheduled agents |
-| spec | `has(self.schedule) == (self.archetype == 'scheduled')` | a scheduled agent has a schedule, and only it |
-| spec | `!has(self.release) \|\| self.archetype in ['service', 'session']` | release is for service and session agents |
-| spec | `!has(self.expose) \|\| self.archetype in ['service', 'session']` | expose is for service and session agents |
+| spec | `!has(self.task) \|\| self.archetype == 'task'` | task is for task agents |
+| spec | `!has(self.schedule) \|\| self.archetype == 'task'` | schedule is for task agents |
+| spec | `!has(self.replicas) \|\| self.archetype == 'service'` | replicas is for service agents |
+| spec | `!has(self.schedule) \|\| !has(self.schedule.cron) \|\| !has(self.task) \|\| !has(self.task.input) \|\| self.task.input.size() == 0` | a cron run has no input: nobody gives it one |
+| spec | `!has(self.evals) \|\| self.archetype in ['service', 'session']` | evals is for service and session agents |
+| spec | `!has(self.evals) \|\| self.evals.all(e, self.evals.filter(f, f.name == e.name).size() == 1)` | an Eval is listed once |
+| spec | `!has(self.card) \|\| self.archetype in ['service', 'session']` | card is for service and session agents |
+| spec.task.input | `self.all(k, k.matches('^[a-z][a-z0-9_]*$'))` | input names are snake_case |
 | spec.schedule | `has(self.cron) != (has(self.webhook) && self.webhook)` | a schedule sets exactly one of cron and webhook: true |
 
 ### Status
@@ -508,8 +459,9 @@ Checked by the API server when the resource is applied (CEL).
 |---|---|---|---|---|
 | status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
 | status.conditions | list of condition |  |  | In order: `IdentityReady`, `Granted`, `GatewaysReady`, `RevisionReady`, `GatePassed`, `Ready`. |
-| status.endpoint | string |  |  | Where it's reached: `https://<agents domain>/<org>/<agent>`. |
-| status.identityClient | string |  |  | Its client in the identity provider: `agent-<agent>-<org>`. |
+| status.endpoint | string |  |  | Where it's reached: `https://<agent-proxy's host>/<org>/<agent>`. |
+| status.identityClient | string |  |  | Its client's id in the identity provider. |
+| status.audience | string |  |  | The audience, or scope, a client asks for in a token to call it. The identity provider's driver decides its form. |
 | status.missingGrants | list of string |  |  | Why `Granted` is false. |
 | status.revisions | object |  |  | Its revisions. |
 | status.revisions.current | object |  |  | The revision serving. |
@@ -519,7 +471,144 @@ Checked by the API server when the resource is applied (CEL).
 | status.revisions.candidate | object |  |  | A revision being released. |
 | status.revisions.candidate.number | integer |  |  | Its number. |
 | status.revisions.candidate.image | string |  |  | Its image. |
-| status.revisions.candidate.gate | `Pending` \| `Running` \| `Passed` \| `Failed` |  |  | The gate's result. |
+| status.revisions.candidate.gate | `Pending` \| `Running` \| `Passed` \| `Failed` \| `Errored` |  |  | The result of the Evals that block, together. |
+| status.evals | list of object |  |  | The newest result of each Eval. |
+| status.evals[].name | string |  |  | The Eval. |
+| status.evals[].revision | integer |  |  | The Agent's revision it tested. |
+| status.evals[].source | string |  |  | The Eval's own revision: its ConfigMap's hash, or the specification's commit. |
+| status.evals[].state | `Pending` \| `Running` \| `Passed` \| `Failed` \| `Errored` |  |  | Its result. `Errored` says something about the eval, not the agent, and never counts as a pass. |
+| status.evals[].passRate | number |  |  | The pass rate, in percent. |
+| status.evals[].failed | list of string |  |  | What failed. |
+| status.evals[].finishedAt | string |  |  | When (RFC 3339). |
 | status.sandboxes | object |  |  | `session` and `task`: its sandboxes. |
 | status.sandboxes.running | integer |  |  | Running. |
 | status.sandboxes.suspended | integer |  |  | Suspended. |
+
+## Eval
+
+A test of agents: fixed questions with exact checks, or whole conversations graded by a model. Agents list the Evals that test them.
+
+`agent-layer.io/v1alpha1`, namespaced. `kubectl get evals` shows: Used by, Ready, Age.
+
+### Spec
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| spec.description | string | yes |  | What it tests. (≤ 1024 characters) |
+| spec.cases | object |  |  | Single questions, each with facts the answer must or must not contain. Checked by code, without a model. |
+| spec.cases.configMap | name | yes |  | A ConfigMap in the Org's namespace, with `golden.yaml`, `redteam.yaml` or both. |
+| spec.conversations | object |  |  | Conversations of several turns with simulated people, graded from their traces by an eval framework. |
+| spec.conversations.driver | driver |  | `metis` | The framework's driver. An open name, not a list: `<name>`, or `<domain>/<name>` for one made elsewhere. (≤ 128 characters) |
+| spec.conversations.specification | object | yes |  | The folder with the specification, in the framework's own format. |
+| spec.conversations.specification.git | object | yes |  | A folder in a git repository. |
+| spec.conversations.specification.git.repo | https URL | yes |  | The repository. |
+| spec.conversations.specification.git.path | string |  | `.` | The folder. |
+| spec.conversations.specification.git.ref | string |  | `main` | A branch, tag or commit. |
+| spec.conversations.specification.git.credential | object |  |  | A token, if the repository is private, in the Org's namespace. |
+| spec.conversations.specification.git.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
+| spec.conversations.specification.git.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
+| spec.conversations.models | object | yes |  | The Models the framework itself uses, granted to the service `eval-runner`. |
+| spec.conversations.models.persona | name | yes |  | Plays the people. |
+| spec.conversations.models.judge | name | yes |  | Grades the conversations. Never a Model the tested Agent needs: a model is lenient with itself. |
+| spec.conversations.mustPass | list of string |  |  | Behaviours of which every graded run must pass, whatever the overall rate: that rate is an average, and hides a single failure. |
+| spec.users | list of object | yes |  | Who asks. Tools really run, so these users must own only test data. (at least 1) |
+| spec.users[].name | string | yes |  | Its name in the identity provider, as a case's `user` or a persona's `metadata.user` gives it. (≤ 100 characters; `^[A-Za-z0-9][A-Za-z0-9._@-]*$`) |
+| spec.users[].role | role | yes |  | Its role. (≤ 128 characters) |
+| spec.users[].credential | object | yes |  | Its password, in the Org's namespace. |
+| spec.users[].credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
+| spec.users[].credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
+| spec.timeout | duration |  | `1h` | A run's time limit; a run over it is `Errored`. A Go duration: `30s`, `15m`, `168h`. |
+| spec.retain | duration |  | `720h` | How long a run's report is kept. A Go duration: `30s`, `15m`, `168h`. |
+
+### Rules
+
+Checked by the API server when the resource is applied (CEL).
+
+| On | Rule | Message |
+|---|---|---|
+| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')` | an Eval's name is a DNS label |
+| spec | `has(self.cases) != has(self.conversations)` | an eval sets exactly one of cases and conversations |
+| spec | `self.users.all(u, self.users.filter(v, v.name == u.name).size() == 1)` | user names are unique |
+
+### Status
+
+| Field | Type |  |  | Description |
+|---|---|---|---|---|
+| status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
+| status.conditions | list of condition |  |  | In order: `SourceReady`, `Granted`, `Ready`. |
+| status.source | string |  |  | Its revision: the ConfigMap's hash, or the specification's commit. |
+| status.usedBy | integer |  |  | How many Agents list it. |
+
+## Loop
+
+A business process run by agents: its goal, how it's measured, its stages, and when a person decides. Grants nothing.
+
+`agent-layer.io/v1alpha1`, namespaced. `kubectl get loops` shows: Suspended, Last run, Ready, Age.
+
+### Spec
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| spec.goal | string | yes |  | What it's for, in words: given to every stage's agent. (≤ 4096 characters) |
+| spec.targets | list of object |  |  | How the goal is measured, independently of the agents. All must be met; none means one pass through the stages is enough. |
+| spec.targets[].name | name | yes |  | Its name. |
+| spec.targets[].operation | operation | yes |  | The operation that measures it, with no arguments: `<tool>.<operation>`, with effect `read`, on a Tool that acts as the agent. Called as the service `loop-runner`. (≤ 128 characters) |
+| spec.targets[].field | string |  | `value` | The number in its result, as a dotted path. (≤ 128 characters; `^[A-Za-z_][A-Za-z0-9_.]*$`) |
+| spec.targets[].min | number |  |  | Met at this or more. |
+| spec.targets[].max | number |  |  | Met at this or less. |
+| spec.scope | list of name |  |  | What it acts on, as names the Org agrees on. Loops sharing one never run at the same time. |
+| spec.priority | integer |  | `50` | Which of the Loops waiting for the same scope goes first: the higher. (0–100) |
+| spec.trigger | object | yes |  | What starts a run: exactly one. |
+| spec.trigger.cron | string |  |  | A cron schedule, in UTC. (`^(\S+\s+){4}\S+$`) |
+| spec.trigger.webhook | boolean |  |  | Started by `agent-proxy`'s `/trigger/<org>/loops/<loop>`; its JSON body is the input. |
+| spec.trigger.person | boolean |  |  | Started by a person the AccessPolicy's `loops` allows. The run still acts as the agents, not as them. |
+| spec.input | map of object |  |  | What a run is given, by name; all are required. |
+| spec.input.<key>.type | `string` \| `number` \| `boolean` |  | `string` | Its type. |
+| spec.input.<key>.description | string |  |  | What it is. (≤ 1024 characters) |
+| spec.stages | list of object | yes |  | The stages, in order. (at least 1) |
+| spec.stages[].name | name | yes |  | Its name. |
+| spec.stages[].agent | name | yes |  | A `task` Agent of the Org, without a `schedule`. It gets the goal, the inputs it declares and the results of the stages before it. |
+| spec.stages[].goal | string | yes |  | This stage's part of the goal. (≤ 4096 characters) |
+| spec.stages[].pause | boolean |  | `False` | Wait for a person to accept its result before going on. |
+| spec.budget | object |  |  | What one run may spend. Out of budget with targets unmet, it asks a person. |
+| spec.budget.iterations | integer |  | `1` | Passes through the stages. (1–20) |
+| spec.budget.time | duration |  | `1h` | Running time; waiting for a person doesn't count. A Go duration: `30s`, `15m`, `168h`. |
+| spec.budget.modelTokens | integer |  |  | Model tokens, all stages together. (1–) |
+| spec.escalate | object | yes |  | Who decides at a pause, when a stage fails, and when the budget is spent. |
+| spec.escalate.to | list of role | yes |  | The roles that may decide. (at least 1) |
+| spec.escalate.within | duration |  | `72h` | The run is stopped if nobody decides in this time. A Go duration: `30s`, `15m`, `168h`. |
+| spec.suspended | boolean |  | `False` | Starts no run, and stops the current one before its next stage. |
+
+### Rules
+
+Checked by the API server when the resource is applied (CEL).
+
+| On | Rule | Message |
+|---|---|---|
+| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')` | a Loop's name is a DNS label |
+| spec | `self.stages.all(s, self.stages.filter(t, t.name == s.name).size() == 1)` | stage names are unique |
+| spec | `!has(self.targets) \|\| self.targets.all(s, self.targets.filter(t, t.name == s.name).size() == 1)` | target names are unique |
+| spec | `!has(self.trigger.cron) \|\| !has(self.input) \|\| self.input.size() == 0` | a cron run has no input: nobody gives it one |
+| spec.targets[] | `has(self.min) \|\| has(self.max)` | a target sets min, max or both |
+| spec.trigger | `[has(self.cron), has(self.webhook) && self.webhook, has(self.person) && self.person].filter(x, x).size() == 1` | a trigger sets exactly one of cron, webhook: true and person: true |
+| spec.input | `self.all(k, k.matches('^[a-z][a-z0-9_]*$'))` | input names are snake_case |
+
+### Status
+
+| Field | Type |  |  | Description |
+|---|---|---|---|---|
+| status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
+| status.conditions | list of condition |  |  | In order: `StateReady`, `AgentsReady`, `Granted`, `Ready`. |
+| status.missing | list of string |  |  | Why `AgentsReady` or `Granted` is false. |
+| status.targets | list of object |  |  | The targets. |
+| status.targets[].name | string |  |  | Its name. |
+| status.targets[].value | number |  |  | The value. |
+| status.targets[].met | boolean |  |  | Whether it's met. |
+| status.targets[].measuredAt | string |  |  | When (RFC 3339). |
+| status.lastRun | object |  |  | The newest run. |
+| status.lastRun.id | string |  |  | Its id. |
+| status.lastRun.state | `Queued` \| `Running` \| `Waiting` \| `Done` \| `Stopped` \| `Failed` |  |  | Its state. |
+| status.lastRun.stage | string |  |  | The stage it's at. |
+| status.lastRun.iteration | integer |  |  | The pass it's on, counting from 1. |
+| status.lastRun.startedAt | string |  |  | When it started (RFC 3339). |
+| status.lastRun.finishedAt | string |  |  | When it finished (RFC 3339). |

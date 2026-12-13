@@ -1,24 +1,36 @@
-# The platform: which identity provider, gateways, knowledge base, tracing and runtime, and where.
+# The platform: every product it uses, and which one it uses for what. Each Secret is in the
+# controller's namespace. Providers are named by role, so changing a product changes only its entry.
 apiVersion: agent-layer.io/v1alpha1
 kind: Platform
 metadata: { name: default }
 spec:
-  identity:
-    provider: casdoor
-    issuer: https://auth.example.net
-    credential: { name: providers, key: casdoor-admin }
-  gateways: { ai: shared-ai, mcp: shared-mcp }   # the default AIGateway and MCPGateway
-  knowledge:
-    provider: ragflow
-    url: https://ragflow.example.net
-    credential: { name: providers, key: ragflow-api-key }
-  observability:
-    provider: langfuse
-    url: https://langfuse.example.net
-    credential: { name: providers, key: langfuse-admin }
-  runtime: { provider: substrate, sandboxClass: gvisor }
-  agents: { domain: agents.example.net }
-  frontEnds:
-    - name: asksachi
-      audience: "agent-{agent}-{org}"
-      registration: https://agents.example.net/registry
+  providers:
+    login: { driver: casdoor, url: "https://auth.example.net", credential: { name: login } }
+    ai-gateway:
+      driver: akamai-ai-api-manager
+      url: https://ai-gateway.example.net
+      credential: { name: ai-gateway }
+      config: { project: demoagent-ai-gateway, firewall: { prompt: block, answer: block } }
+    mcp-gateway:
+      driver: akamai-ai-api-manager
+      url: https://mcp-gateway.example.net
+      credential: { name: mcp-gateway }
+      config: { project: demoagent-mcp-gateway }
+    anthropic: { driver: anthropic, credential: { name: anthropic } }
+    in-house:
+      driver: openai-compatible
+      url: https://models.internal.example.net/v1
+      credential: { name: in-house }            # client-id and client-secret, exchanged at tokenUrl for a token
+      config: { auth: oauth, tokenUrl: "https://login.internal.example.net/oauth/token" }
+    knowledge-base: { driver: ragflow, url: "https://ragflow.example.net", credential: { name: knowledge-base } }
+    tracing: { driver: langfuse, url: "https://langfuse.example.net", credential: { name: tracing } }
+    code-runner: { driver: akamai-functions, url: "https://code.example.net", credential: { name: code-runner } }
+    database: { driver: postgresql, credential: { name: database } }
+  use:
+    identity: login
+    models: ai-gateway
+    tools: mcp-gateway
+    knowledge: knowledge-base
+    traces: tracing
+    code: code-runner
+    state: database                             # runs of Loops, and approvals

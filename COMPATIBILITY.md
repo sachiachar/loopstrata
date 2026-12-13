@@ -4,6 +4,9 @@ What agent-layer needs, and which versions it's designed against. Versions were 
 11 Dec 2026. Nothing below has run together on a cluster yet: "checked" means read in the
 project's docs or code, "tested" means run.
 
+The products here are the ones the design is written against. Another can replace any provider with its own
+driver, if it can do what [DRIVERS.md](DRIVERS.md) asks of one.
+
 ## Required
 
 The layer doesn't work without these.
@@ -25,19 +28,42 @@ The layer doesn't work without these.
 On Akamai Cloud this means **standard LKE 1.37**. LKE Enterprise offers 1.36 at most today, so it
 can't run Substrate yet.
 
+## Required for Loops and approvals
+
+Nothing else needs these.
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| PostgreSQL | Not chosen | The provider in `use.state`: runs of Loops and people's decisions, which can wait for days and are the audit record | Not built |
+| The MCP Gateway verifying a signed approval | — | Irreversible calls in unattended runs | Not checked on Akamai AI and API Manager |
+| Business APIs that refuse a repeated idempotency key | — | An approval is used once | The demo's cart API has one for checkout; the orders API isn't checked |
+| Business APIs that accept an agent's own identity | — | Tools with `actsAs: agent` | Not built: the demo's orders API checks a user |
+
 ## Recommended
 
 The layer runs without them, with less.
 
 | Dependency | Version | For |
 |---|---|---|
-| Langfuse | Server 4.x (4.38 tested), Python SDK 4.16.0 | Traces; without it, OpenTelemetry export only |
-| A front end | AskSachi, or anything that sends the user's token for audience `agent-<name>` | Users reaching `service` and `session` agents |
-| METIS 1.0.0b4 | Beta | Multi-turn evals from traces |
+| A trace store that takes OpenTelemetry over HTTP | Langfuse server 4.x (4.38 tested, with its Python SDK 4.16.0); others through `otlp`, not tested | Seeing what agents did |
+| An A2A client | Anything that sends the user's token for the agent's `status.audience` | Users reaching `service` and `session` agents |
+
+## Evals
+
+`cases` Evals need nothing more. `conversations` Evals, with the `metis` driver, need:
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| [METIS](https://github.com/govtech-responsibleai/metis) (MIT) | **1.0.0b4** exactly, from its tag: it isn't on PyPI | Plays people, and grades the conversations | Beta, with no compatibility between betas, and files written by one may not load in v1. The demo's specification passes its input check (spike 2); never run against an agent |
+| Langfuse | Server v4; Python SDK 4.7.0 or newer in the agent | The only store METIS reads. It reads the traces once a conversation has been quiet for 30 s | The demo has server 4.38 and SDK 4.16.0 |
+| Knowledge searches traced as `tool` | — | METIS doesn't read `retriever` observations | The demo records `retriever`: to change |
+| A runner that signs in as test users | New | METIS's own sends one credential for a whole run | The demo's is tested against mocks, for `/ask`; A2A is new |
+| A judge of another model family than the agent's | — | A model is lenient with itself | The checks refuse the same Model, not the same family |
+| Time and cost per run | Not measured | Deciding whether a METIS Eval may block | — |
 
 ## The gateway driver: Akamai AI and API Manager
 
-What the `akamai-ai-api-manager` driver needs to render and deploy an AIGateway or MCPGateway.
+What the `akamai-ai-api-manager` driver needs to render and deploy a model or tool gateway.
 
 | Dependency | Version | Why | Status |
 |---|---|---|---|
@@ -58,17 +84,19 @@ What the `akamai-ai-api-manager` driver needs to render and deploy an AIGateway 
 | Code sandbox on Akamai Functions | `spinframework/spin-code-sandbox` 0.1.0, Spin 4.0.2, a Rust front component | `code.run`: 30 s a run, under 96 MB | Tested (spike 8 in the demo) |
 | Code sandbox as a Substrate actor | — | Long jobs, files across turns | Planned |
 
-## Archetypes and runtimes
+## Archetypes and runtime images
 
-| Runtime | `service` | `session` | `task` | `scheduled` | Needs |
+| Runtime image | `service` | `session` | `task` | `task` with a `schedule` | Needs |
 |---|---|---|---|---|---|
-| `native` | v1 | v2 | v2 | v3 | Python 3.12, the A2A surface (`asksachi-sdk` 0.1.3) |
-| `harness` | — | — | v2 | v3 | AI Gateway in the format the harness speaks (Claude Code: Anthropic Messages, **not checked**) |
-| `pydantic-ai`, `adk` | v3 (with request ids) | v3 | v3 | v3 | A custom model base URL, MCP over HTTP |
-| `langgraph`, `openai-agents`, `claude-agent-sdk` | Later | Later | Later | Later | As above; per framework, a spike first |
+| None (the agent does it itself) | v1 | v2 | v2 | v3 | Python 3.12, the A2A surface (`asksachi-sdk` 0.1.3) |
+| Harnesses | — | — | v2 | v3 | AI Gateway in the format the harness speaks (Claude Code: Anthropic Messages, **not checked**) |
+| Pydantic AI, ADK | v3 (with request ids) | v3 | v3 | v3 | A custom model base URL, MCP over HTTP |
+| LangGraph, OpenAI Agents, Claude Agent SDK | Later | Later | Later | Later | As above; per framework, a spike first |
 
-`v1`–`v3` are the plan's phases in the README. "—" means it doesn't fit: a harness takes a goal,
-not a conversation. Framework versions are pinned when a runtime is built, checked live then.
+`v1`–`v4` are the plan's phases in the README. "—" means it doesn't fit: a harness takes a goal,
+not a conversation. Framework versions are pinned when a runtime image is built, checked live then.
+
+A Loop's stages are `task` agents. Loops and approvals come in v4.
 
 ## The Substrate features the layer uses
 
@@ -89,7 +117,7 @@ If a Substrate release changes one of these, the layer has to change too.
 1.1.0 is at release candidate 2 (10 Dec). Upgrading from 1.0.x is supported, but these changes
 touch the layer:
 - Worker egress is limited to the egress gateway and DNS, so all traffic, OpenTelemetry included,
-  must go through the egress profile. The layer already works this way.
+  must go through the sandbox's egress policy. The layer already works this way.
 - A `credentialUri` must be in canonical form: no uppercase scheme, no `.` or `..` segments, no
   trailing `?` or `#`, at most 1024 characters.
 - A custom gVisor SandboxConfig needs gVisor 20261026.0 or newer.
@@ -112,4 +140,7 @@ The layer moves to 1.1 after its final release, once the checks below pass on it
 3. A `service` agent answers through `agent-proxy` on its own port.
 4. A suspended `session` actor wakes on a request and the agent starts.
 5. The egress gateway injects the Casdoor credential and the agent gets a token.
-6. A sandbox can't reach `ateapi`, Argo CD or any host outside its egress profile.
+6. An irreversible call in an unattended run is refused without an approval, and with one for other
+   arguments.
+7. A METIS Eval runs against a live agent; run it three times on one revision and compare the rates.
+8. A sandbox can't reach `ateapi`, Argo CD or any host that's neither the platform's own nor in its egress profiles.

@@ -30,7 +30,7 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
-        description: A customer. Its name is its namespace, its identity provider's organization and its atespace.
+        description: A customer. Its name is its namespace, and the name of what each provider keeps for it.
         properties:
           apiVersion:
             type: string
@@ -44,7 +44,7 @@ spec:
             properties:
               displayName:
                 type: string
-                description: Its name, for people.
+                description: Its name, for people; the Org's name if none.
                 maxLength: 100
                 minLength: 1
               roles:
@@ -53,14 +53,14 @@ spec:
                 items:
                   type: string
                   description: A role.
-                  pattern: ^[a-z][a-z0-9_-]*$
-                  maxLength: 63
+                  pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                  maxLength: 128
                 minItems: 1
                 maxItems: 256
                 x-kubernetes-list-type: set
               defaultEgress:
                 type: array
-                description: EgressProfiles for Agents that name none.
+                description: EgressProfiles for Agents that name none. The platform's own addresses need no profile.
                 items:
                   type: string
                   description: A name.
@@ -68,18 +68,39 @@ spec:
                   maxLength: 63
                 maxItems: 256
                 x-kubernetes-list-type: set
-              gateways:
+              use:
                 type: object
-                description: Gateways of its own, instead of the Platform's defaults.
+                description: 'Providers of its own, instead of the Platform''s `use`: its own identity provider,
+                  or a gateway to itself.'
                 properties:
-                  ai:
+                  identity:
                     type: string
-                    description: An AIGateway.
+                    description: One of the Platform's `providers`.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
-                  mcp:
+                  models:
                     type: string
-                    description: An MCPGateway.
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  tools:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  knowledge:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  traces:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
+                  code:
+                    type: string
+                    description: One of the Platform's `providers`.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
               limits:
@@ -94,8 +115,19 @@ spec:
                     type: integer
                     description: Model tokens a day, all agents together.
                     minimum: 1
+                  perUser:
+                    type: object
+                    description: Per user of each agent, where the AccessPolicy gives none.
+                    properties:
+                      requestsPerMinute:
+                        type: integer
+                        description: Requests a minute.
+                        minimum: 1
+                      modelTokensPerDay:
+                        type: integer
+                        description: Model tokens a day, prompt and answer.
+                        minimum: 1
             required:
-            - displayName
             - roles
           status:
             type: object
@@ -140,16 +172,19 @@ spec:
               namespace:
                 type: string
                 description: Its namespace.
-              atespace:
-                type: string
-                description: Its Substrate atespace.
-              identityOrganization:
-                type: string
-                description: Its organization in the identity provider.
+              scopes:
+                type: object
+                description: 'By part (`identity`, `sandboxes`, `traces`): its organization, realm or tenant, and
+                  the like.'
+                additionalProperties:
+                  type: string
+                  description: The name or id of what the provider keeps for it.
+                maxProperties: 512
         required:
         - spec
         x-kubernetes-validations:
-        - rule: '!(self.metadata.name in [''default'', ''agent-layer-system'', ''ate-system'', ''argocd'']) && !self.metadata.name.startsWith(''kube-'')'
+        - rule: '!(self.metadata.name in [''default'', ''agent-layer-system'']) && !self.metadata.name.startsWith(''kube-'')'
           message: 'an Org''s name becomes a namespace: not a reserved one'
-        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 30
-          message: an Org's name is a DNS label of at most 30 characters
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 &&
+            !self.metadata.name.contains('--')
+          message: an Org's name is a DNS label of at most 25 characters, without '--'

@@ -105,22 +105,15 @@ spec:
                           default: ''
                         credential:
                           type: object
-                          description: Access keys, in the Org's namespace.
+                          description: 'Its access keys, in the Org''s namespace: the keys `accessKeyId` and `secretAccessKey`.'
                           properties:
                             name:
                               type: string
-                              description: The Secret's name. In an EgressProfile it may contain `{agent}`, the
-                                Agent using the profile.
-                              pattern: ^[-a-z0-9{}]+$
-                              maxLength: 253
-                            key:
-                              type: string
-                              description: The key in the Secret.
-                              pattern: ^[-._a-zA-Z0-9]+$
+                              description: The Secret's name.
+                              pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
                               maxLength: 253
                           required:
                           - name
-                          - key
                       required:
                       - url
                       - credential
@@ -129,39 +122,17 @@ spec:
                     message: a source sets exactly one of git and bucket
                 minItems: 1
                 maxItems: 256
-              embedding:
+              embeddingModel:
+                type: string
+                description: The Model that embeds them, granted to the service `knowledge-base`; the knowledge
+                  base's own if none.
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                maxLength: 63
+              config:
                 type: object
-                description: How documents are embedded.
-                properties:
-                  model:
-                    type: string
-                    description: The knowledge base's embedding model.
-                    minLength: 1
-                required:
-                - model
-              chunking:
-                type: object
-                description: How documents are split.
-                properties:
-                  method:
-                    type: string
-                    description: The knowledge base's method.
-                    enum:
-                    - naive
-                    - qa
-                    - manual
-                    - paper
-                    - book
-                    - laws
-                    - table
-                    default: naive
-                  tokens:
-                    type: integer
-                    description: Tokens a chunk.
-                    minimum: 64
-                    maximum: 8192
-                    default: 512
-                default: {}
+                description: The knowledge base driver's own settings, such as how documents are split. Checked
+                  against the schema it publishes.
+                x-kubernetes-preserve-unknown-fields: true
               refresh:
                 type: string
                 description: 'How often sources are checked for changes; at least 5m. A Go duration: `30s`, `15m`,
@@ -171,7 +142,6 @@ spec:
             required:
             - description
             - sources
-            - embedding
             x-kubernetes-validations:
             - rule: duration(self.refresh) >= duration('5m')
               message: refresh is at least 5m
@@ -234,5 +204,5 @@ spec:
         required:
         - spec
         x-kubernetes-validations:
-        - rule: size(self.metadata.name) <= 53
-          message: the Tool knowledge-<name> must be a valid name
+        - rule: size(self.metadata.name) <= 46
+          message: 'knowledge-<name>__search is at most 64 characters: model APIs refuse longer names'

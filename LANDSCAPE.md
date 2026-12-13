@@ -33,7 +33,7 @@ client, actor templates and actor JWTs. Most of agent-layer's design already exi
 | agent-layer | kagent |
 |---|---|
 | Agent | Agent (with AgentTemplate) |
-| Runtime (`native`, frameworks, `harness`) | Harness: Go ADK, Python ADK, Codex, Claude, or your own |
+| Runtime images, for frameworks and harnesses | Harness: Go ADK, Python ADK, Codex, Claude, or your own |
 | Egress profile, credential added outside the sandbox | EgressPolicy, with Secret, external-provider or actor-JWT credentials |
 | `agent-proxy` | A2A gateway, `/agents/{namespace}/{name}` |
 | `session` archetype | Sessions, persisted in PostgreSQL, sandboxes suspended and resumed |
@@ -46,7 +46,7 @@ Where it differs from the rules agent-layer keeps:
 | The agent acts as the user, with the user's token **exchanged per audience** (RFC 8693) for each gateway | `tokenPassthrough` forwards the caller's token unchanged to a model or MCP server; or an actor JWT, which is the agent's identity, not the user's. Token exchange is a commented-out field. MCP passthrough works only in the Go runtime |
 | No model or API keys in agents | ModelConfig can hold provider keys; it can also point `baseUrl` at the AI Gateway with passthrough |
 | Substrate 1.0.1 | Its own fork, `github.com/kagent-dev/substrate v1.1.0-rc.1` |
-| No database to run | PostgreSQL |
+| A database only for Loops and approvals; agents run without one | PostgreSQL, for sessions and tasks |
 | Stable | Alpha |
 
 ## What to do with this
@@ -55,4 +55,50 @@ agent-layer builds its own API ([API.md](API.md)): kagent's Substrate line is a 
 open issues touch what the demo shows (sign-in, waking a suspended agent, traces). Compare again
 when kagent 1.1.0 is final, runs on a Substrate it didn't install (#3942), and fixes #3785, #3758
 and #3854. If kagent's Agent becomes the better runtime then, agent-layer's Org, Knowledge, Tool,
-AccessPolicy and gateway kinds can wire to it instead, as none of the projects above has them.
+AccessPolicy and the gateways' drivers can wire to it instead, as none of the projects above has them.
+
+## Evals: METIS
+
+[METIS](https://github.com/govtech-responsibleai/metis) (GovTech Singapore, MIT, `v1.0.0b4`, 4 Dec, ★26)
+starts from a product's own requirements, where most tools offer generic metrics: a specification of
+features, behaviours and criteria, tested by simulated people and graded from traces.
+
+| | METIS | So agent-layer |
+|---|---|---|
+| **Whole conversations** | Grades every turn and tool call, from Langfuse | Uses it as it is: the platform has Langfuse already |
+| **Specification** | Its own format, with a wizard to write it | Points to it in git, and adds no format of its own |
+| **Exact checks** | No grader compares strings | Keeps `cases` for the gate |
+| **Release decisions** | None, on purpose: it reports rates | Decides itself, with `minPass` and `mustPass` |
+| **Signed-in users** | One credential for a run | Adds a runner that signs in as test users |
+| **Stability** | Beta | Pins one version, behind the Eval kind, so another framework is another eval driver |
+
+## Where Loop comes from
+
+Telecom operators have run networks as closed loops for years, and have standards for it. Read on
+13 Dec 2026. TM Forum's own intent and whitepaper pages refused access, so its levels are taken from
+Cisco's copy and the loop itself from ETSI.
+
+| Idea | Source | In agent-layer |
+|---|---|---|
+| A loop has a goal, the things it acts on and a priority, all mandatory | [ETSI GS ZSM 009-1](https://www.etsi.org/deliver/etsi_gs/ZSM/001_099/00901/01.01.01_60/gs_ZSM00901v010101p.pdf), 8.1.4 | `goal`, `targets`; `scope` and `priority`, which are optional here |
+| Loops acting on the same thing are coordinated by priority | The same, 8.2.5.5.3 | One run at a time per `scope` |
+| Pause points, where a loop waits for someone | The same, 9.2.4 and Annex A | `stages[].pause` |
+| Escalate what a loop can't solve itself | The same, 3.1 and 8.2.3 | `escalate`, to people; not yet to a parent Loop |
+| Policy checked on every tool call, a person before consequential writes, an audit record | [A TM Forum Catalyst](https://inform.tmforum.org/research-and-analysis/proofs-of-concept/turning-agentic-ai-into-a-safe-scalable-operational-capability) | Grants, `effect` and `approvals`; `state` |
+| Levels L0 to L5: who executes, observes, analyses, decides and sets the goal, people or systems | TM Forum's levels, in [Cisco's paper](https://www.cisco.com/c/en/us/solutions/collateral/networking/auton-ntwk-sp-wp.html) | Left out: they rate an operation, they don't configure one |
+
+## NVIDIA Auto Ontology
+
+[Auto Ontology](https://github.com/NVIDIA/auto-ontology) (Apache-2.0, `v1.4.0`, 9 Dec) drafts business
+definitions from databases, has experts certify them, and answers questions with SQL over MCP. Read,
+not run.
+
+**It isn't a dependency.** It could become a Tool with an `mcp` backend, but:
+- its MCP server accepts only [tokens it issued itself](https://github.com/NVIDIA/auto-ontology/blob/main/docs/mcp.md),
+  and its API's sign-on path [doesn't check the audience](https://github.com/NVIDIA/auto-ontology/blob/main/frontend/auth/bearer.ts),
+  on purpose. agent-layer exchanges a token per audience;
+- queries appear to run with one stored credential per database. Nothing found limits rows per user.
+
+**Worth taking later:** metrics defined once and certified, which Loop targets could name (there,
+certifying is [only a label](https://github.com/NVIDIA/auto-ontology/blob/main/docs/architecture.md);
+here it would have to be enforced), and checking that the data covers a question before answering it.

@@ -7,9 +7,25 @@ spec:
   backend: { openapi: { url: "http://orders.acme.svc:8080/openapi.json" } }
   actsAs: user
   operations:
-    get_order_status: {}
-    create_return_label: { write: true }
-    issue_refund: { write: true }
+    get_order_status: { effect: read }
+    create_return_label: { effect: reversible }
+    issue_refund: { effect: irreversible }
+---
+# The same API for runs nobody asked for: it sees the agent's own identity and decides what that agent
+# may read or change. No role may use it, so no user reaches it through an agent.
+apiVersion: agent-layer.io/v1alpha1
+kind: Tool
+metadata: { name: refunds, namespace: acme }
+spec:
+  description: Acme's refunds, for audits and corrections.
+  backend: { openapi: { url: "http://orders.acme.svc:8080/openapi.json" } }
+  actsAs: agent
+  operations:
+    list_refunds: { effect: read }
+    count_exceptions: { effect: read }
+    flag_refund: { effect: reversible, undo: unflag_refund }
+    unflag_refund: { effect: reversible }
+    reverse_refund: { effect: irreversible }
 ---
 # Running generated Python, isolated, with no network.
 apiVersion: agent-layer.io/v1alpha1
@@ -18,6 +34,6 @@ metadata: { name: code, namespace: acme }
 spec:
   description: Runs Python over data you pass in.
   backend:
-    codeSandbox: { runtime: akamai-functions, language: python, hosts: [], keep: session, timeout: 30s }
+    codeSandbox: { language: python, hosts: [], keep: session, timeout: 30s }
   actsAs: user
-  operations: { run: {} }
+  operations: { run: { effect: read } }
