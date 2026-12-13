@@ -1,6 +1,6 @@
 # The API
 
-agent-layer is a Kubernetes API, `agent-layer.io/v1alpha1`, and one controller that reconciles it.
+Loopstrata is a Kubernetes API, `agent-layer.io/v1alpha1`, and one controller that reconciles it.
 The resources live in git and Argo CD applies them, so only Argo CD changes the cluster, with one
 exception: a [Hold](#hold), which can only stop things. The
 controller turns them into an identity provider's organizations and clients, knowledge bases,

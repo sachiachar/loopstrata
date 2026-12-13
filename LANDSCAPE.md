@@ -1,6 +1,6 @@
 # Similar open-source projects
 
-What already exists, and what agent-layer should take from it instead of building. Checked on
+What already exists, and what Loopstrata should take from it instead of building. Checked on
 11 Dec 2026 from each project's repository, releases and docs; none of them was run.
 
 ## The projects
@@ -22,15 +22,15 @@ kind (only the vendor's page describes it), and
 keeps an agent's knowledge as a ConfigMap of markdown files.
 
 **None ties a retrieval knowledge base, or an identity provider's organization, to its agents.**
-That's the part agent-layer adds (see [API.md](API.md)).
+That's the part Loopstrata adds (see [API.md](API.md)).
 
-## kagent, compared with agent-layer's design
+## kagent, compared with Loopstrata's design
 
 kagent's `main` runs agents on Substrate: its README says "Substrate runs the agents and manages
 their lifecycle, including suspension, resumption, and snapshots", and its code has a Substrate
-client, actor templates and actor JWTs. Most of agent-layer's design already exists there:
+client, actor templates and actor JWTs. Most of Loopstrata's design already exists there:
 
-| agent-layer | kagent |
+| Loopstrata | kagent |
 |---|---|
 | Agent | Agent (with AgentTemplate) |
 | Runtime images, for frameworks and harnesses | Harness: Go ADK, Python ADK, Codex, Claude, or your own |
@@ -39,7 +39,7 @@ client, actor templates and actor JWTs. Most of agent-layer's design already exi
 | `session` archetype | Sessions, persisted in PostgreSQL, sandboxes suspended and resumed |
 | Code sandbox | SandboxTemplate |
 
-Where it differs from the rules agent-layer keeps:
+Where it differs from the rules Loopstrata keeps:
 
 | Rule | kagent today |
 |---|---|
@@ -51,10 +51,10 @@ Where it differs from the rules agent-layer keeps:
 
 ## What to do with this
 
-agent-layer builds its own API ([API.md](API.md)): kagent's Substrate line is a month old and its
+Loopstrata builds its own API ([API.md](API.md)): kagent's Substrate line is a month old and its
 open issues touch what the demo shows (sign-in, waking a suspended agent, traces). Compare again
 when kagent 1.1.0 is final, runs on a Substrate it didn't install (#3942), and fixes #3785, #3758
-and #3854. If kagent's Agent becomes the better runtime then, agent-layer's Org, Knowledge, Tool,
+and #3854. If kagent's Agent becomes the better runtime then, Loopstrata's Org, Knowledge, Tool,
 AccessPolicy and the gateways' drivers can wire to it instead, as none of the projects above has them.
 
 ## Evals: METIS
@@ -63,7 +63,7 @@ AccessPolicy and the gateways' drivers can wire to it instead, as none of the pr
 starts from a product's own requirements, where most tools offer generic metrics: a specification of
 features, behaviours and criteria, tested by simulated people and graded from traces.
 
-| | METIS | So agent-layer |
+| | METIS | So Loopstrata |
 |---|---|---|
 | **Whole conversations** | Grades every turn and tool call, from Langfuse | Uses it as it is: the platform has Langfuse already |
 | **Specification** | Its own format, with a wizard to write it | Points to it in git, and adds no format of its own |
@@ -78,7 +78,7 @@ Telecom operators have run networks as closed loops for years, and have standard
 13 Dec 2026. TM Forum's own intent and whitepaper pages refused access, so its levels are taken from
 Cisco's copy and the loop itself from ETSI.
 
-| Idea | Source | In agent-layer |
+| Idea | Source | In Loopstrata |
 |---|---|---|
 | A loop has a goal, the things it acts on and a priority, all mandatory | [ETSI GS ZSM 009-1](https://www.etsi.org/deliver/etsi_gs/ZSM/001_099/00901/01.01.01_60/gs_ZSM00901v010101p.pdf), 8.1.4 | `goal`, `targets`; `scope` and `priority`, which are optional here |
 | Loops acting on the same thing are coordinated by priority | The same, 8.2.5.5.3 | One run at a time per `scope` |
@@ -96,7 +96,7 @@ not run.
 **It isn't a dependency.** It could become a Tool with an `mcp` backend, but:
 - its MCP server accepts only [tokens it issued itself](https://github.com/NVIDIA/auto-ontology/blob/main/docs/mcp.md),
   and its API's sign-on path [doesn't check the audience](https://github.com/NVIDIA/auto-ontology/blob/main/frontend/auth/bearer.ts),
-  on purpose. agent-layer exchanges a token per audience;
+  on purpose. Loopstrata exchanges a token per audience;
 - queries appear to run with one stored credential per database. Nothing found limits rows per user.
 
 **Worth taking later:** metrics defined once and certified, which Loop targets could name (there,

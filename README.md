@@ -1,4 +1,6 @@
-# agent-layer
+# Loopstrata
+
+**Run business processes with AI agents, securely, on any platform.**
 
 A Kubernetes API and controller, over [Agent
 Substrate](https://github.com/agent-substrate/substrate), for running the common kinds of AI agent
@@ -18,7 +20,8 @@ Every agent gets the same guarantees, whatever its framework:
 - it can reach only the platform's own addresses and the hosts its egress profiles add;
 - each request is one trace, if the platform has somewhere to send it.
 
-**Status: design.** Nothing is built yet. It grows out of the 30-minute demo,
+**Status: design.** The schema and its checks exist, and a [console](console/README.md) that runs against a simulated
+platform. The controller isn't built yet. It grows out of a 30-minute demo
 whose redesign runs agents on Substrate.
 
 | Read | For |
@@ -29,7 +32,31 @@ whose redesign runs agents on Substrate.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the controller, Substrate and the platform work together |
 | [DRIVERS.md](DRIVERS.md) | How other vendors' products plug in |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | What it needs, and which versions |
+| [CONSOLE.md](CONSOLE.md) | The web console: what it does and why. [console/](console/README.md) runs it |
 | [LANDSCAPE.md](LANDSCAPE.md) | Similar open-source projects, kagent among them |
+
+## Why "Loopstrata"
+
+**Loop + strata: the layers that loops run on.**
+
+- **Loop** is what the platform is for. A business process is rarely one question to one agent. It's work that
+  repeats: agents act, the result is measured against a goal, and it goes round again until the goal is met or
+  a person must decide. That's the [Loop](API.md#loop) kind.
+- **Strata** are layers of rock, each resting on the one below. That's how the platform is built:
+
+| Layer | Holds |
+|---|---|
+| Loops | The business process: its goal, its stages, and where people decide |
+| Agents | What does the work, whatever its framework |
+| Rights and gateways | Who may do what, checked on every call to a model or tool |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) | Isolated sandboxes, and the network rules around them |
+
+Each layer relies on the one below, so a Loop gets its agents' limits without doing anything: no process can do more
+than its agents are allowed to. The name also nods to Substrate, the layer underneath. It names no vendor, because the
+products in each layer can be replaced.
+
+Loopstrata was called agent-layer. The API group (`agent-layer.io`) and the code still use the old name until they're
+renamed together.
 
 ## Why a layer
 
@@ -207,20 +234,21 @@ An agent is tested by **Evals** every time it changes ([API.md](API.md#eval)):
 | Drivers | One per product: they speak to it, and say what it can enforce ([DRIVERS.md](DRIVERS.md)) |
 | Runtime images | One per framework: the wrapper, the shim, OpenTelemetry export |
 
+| Console | Optional: defines agents through git, and shows their state. Agents run without it ([CONSOLE.md](CONSOLE.md)) |
 Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
 controller and `agent-proxy` (sessions and runs only) change the cluster, the last two through
 Substrate's API (`ateapi`).
 
 ## Plan
 
-1. **v1, what the 30-minute demo needs:** Platform with the drivers it uses, Org, EgressProfile,
-   Model, Tool (OpenAPI), Knowledge, AccessPolicy, and Agent with `service`, in an image that needs no
-   wrapper: identity,
-   grants, gateways, revisions, `agent-proxy`; Eval with `cases`, as the gate; Hold, for Agents and the Org.
-2. **v2:** `session` and `task` (with harnesses), the identity shim, the code sandbox as a Tool; Eval
-   with `conversations`, which needs the shim, only reporting at first.
-3. **v3:** one framework's runtime image (Pydantic AI or ADK), then `schedule` on tasks; and a second
-   driver for identity and for the gateways, to prove the contract before others build on it.
-   Until v4, `irreversible` operations are refused in scheduled runs.
-4. **v4:** approvals and Loop, with the state database.
-5. **Later:** compare with kagent again once its Substrate line is stable ([LANDSCAPE.md](LANDSCAPE.md)).
+Next is v1: the controller, with what the 30-minute demo needs. [ROADMAP.md](ROADMAP.md) has the versions after it.
+
+## Taking part
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to help and how to run the checks, and [GOVERNANCE.md](GOVERNANCE.md) how
+decisions are made. Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report vulnerabilities
+[privately](SECURITY.md). If you're trying Loopstrata, add yourself to [ADOPTERS.md](ADOPTERS.md).
+
+## Licence
+
+[Apache License 2.0](LICENSE).

@@ -1,4 +1,4 @@
-# How agent-layer works with Substrate
+# How Loopstrata works with Substrate
 
 The controller decides what should run, where requests go and who may act; Substrate runs it.
 The platform around them (identity, the knowledge base, the gateways, tracing) is configured by the
@@ -71,7 +71,7 @@ in `use.models` and `use.tools`.
 
 ## Who does what
 
-| Concern | agent-layer | Substrate | Platform |
+| Concern | Loopstrata | Substrate | Platform |
 |---|---|---|---|
 | What an agent is | The Agent: archetype, image, settings | — | — |
 | Customers, their tools and knowledge | Org, Tool, Knowledge: kept in the identity provider, the knowledge base and the gateways | — | Casdoor, RAGFlow |
