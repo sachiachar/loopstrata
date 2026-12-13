@@ -23,6 +23,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [examples/demo/](examples/demo/) | The agents the console's demo adds to it | Yes |
 | [docs/](docs/) | The design. Its complete YAML resources are checked too | Yes |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
+| [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/) | Yes |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
 
