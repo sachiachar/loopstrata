@@ -1,6 +1,6 @@
 # Drivers
 
-agent-layer reaches every outside product through a **driver**: the identity provider, the gateways, the
+Loopstrata reaches every outside product through a **driver**: the identity provider, the gateways, the
 knowledge base, the trace store, the sandboxes. To support another vendor, write a driver. The API, the
 CRDs and everyone's resources stay as they are.
 

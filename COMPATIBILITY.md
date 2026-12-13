@@ -1,6 +1,6 @@
 # Compatibility and dependencies
 
-What agent-layer needs, and which versions it's designed against. Versions were checked live on
+What Loopstrata needs, and which versions it's designed against. Versions were checked live on
 11 Dec 2026. Nothing below has run together on a cluster yet: "checked" means read in the
 project's docs or code, "tested" means run.
 
@@ -93,7 +93,7 @@ What the `akamai-ai-api-manager` driver needs to render and deploy a model or to
 | Pydantic AI, ADK | v3 (with request ids) | v3 | v3 | v3 | A custom model base URL, MCP over HTTP |
 | LangGraph, OpenAI Agents, Claude Agent SDK | Later | Later | Later | Later | As above; per framework, a spike first |
 
-`v1`–`v4` are the plan's phases in the README. "—" means it doesn't fit: a harness takes a goal,
+`v1`–`v4` are the versions in the [roadmap](ROADMAP.md). "—" means it doesn't fit: a harness takes a goal,
 not a conversation. Framework versions are pinned when a runtime image is built, checked live then.
 
 A Loop's stages are `task` agents. Loops and approvals come in v4.
