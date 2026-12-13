@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 **Don't open a public issue.** Report it privately with
-[GitHub's form](https://github.com/sachiachar/agent-layer/security/advisories/new) (*Security*, then
+[GitHub's form](https://github.com/sachiachar/loopstrata/security/advisories/new) (*Security*, then
 *Report a vulnerability*). If you can't use it, email <sachi.achar@gmail.com>.
 
 Say what's affected, how to reproduce it and what an attacker could do. Never include real credentials or customers' data.
