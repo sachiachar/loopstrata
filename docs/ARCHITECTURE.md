@@ -308,7 +308,7 @@ sequenceDiagram
     loop until the targets are met or the budget is spent
         C->>A: stage 1: a run of its agent, acting as itself
         A-->>C: done, with its result
-        C->>D: result; waiting, since the stage has a pause
+        C->>D: result, and waiting, since the stage has a pause
         H->>P: accept, again or stop, with their own token
         P->>P: role in escalate.to?
         P->>D: decision, by whom and when
