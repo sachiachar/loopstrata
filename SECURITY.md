@@ -34,5 +34,5 @@ hear of any way to break what Loopstrata promises:
 - **The console has no sign-in.** It's a simulation for your own machine: it listens only there, and you pick who you
   are from a list. Reaching it from another machine or through another website would count.
 - **Drivers are trusted code.** They run in the controller and read their provider's Secret
-  ([DRIVERS.md](DRIVERS.md#adding-one)).
+  ([DRIVERS.md](docs/DRIVERS.md#adding-one)).
 - Flaws in Agent Substrate, or in a product a driver connects to: report those to that project.

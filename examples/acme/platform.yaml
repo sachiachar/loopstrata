@@ -25,6 +25,8 @@ spec:
     knowledge-base: { driver: ragflow, url: "https://ragflow.example.net", credential: { name: knowledge-base } }
     tracing: { driver: langfuse, url: "https://langfuse.example.net", credential: { name: tracing } }
     code-runner: { driver: akamai-functions, url: "https://code.example.net", credential: { name: code-runner } }
+    conversations: { driver: s3, url: "https://storage.example.net/demoagent-conversations", credential: { name: conversations }, config: { region: us-ord-1 } }
+    memories: { driver: okf, url: "https://storage.example.net/demoagent-memories", credential: { name: memories }, config: { region: us-ord-1 } }
     database: { driver: postgresql, credential: { name: database } }
   use:
     identity: login
@@ -33,4 +35,6 @@ spec:
     knowledge: knowledge-base
     traces: tracing
     code: code-runner
+    history: conversations                      # session and task agents' turns, and their results
+    memory: memories                            # what agents remember about each user
     state: database                             # runs of Loops, and approvals

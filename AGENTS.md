@@ -1,0 +1,90 @@
+# Guide for coding agents
+
+For any coding agent that changes this repository. People start with [CONTRIBUTING.md](CONTRIBUTING.md), and its rules hold for you too.
+
+## What this is
+
+Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
+exist. No controller and no driver is built. Never write as if one were.
+
+The product is called Loopstrata. The API group `agent-layer.io` and the code keep the old name until they're renamed together.
+
+## Where things are
+
+| Path | Holds | Edit it? |
+|---|---|---|
+| [src/schema/model.py](src/schema/model.py) | Every kind, field, default, limit and rule | Yes: the only source |
+| [src/drivers/](src/drivers/) | What each driver says about itself: `<module>/<provider>.py` | Yes |
+| [src/schema/checks.py](src/schema/checks.py) | Is one resource valid: the schema, defaults and rules | Yes |
+| [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind | Yes |
+| [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
+| [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
+| [examples/acme/](examples/acme/) | A complete platform | Yes |
+| [examples/demo/](examples/demo/) | The agents the console's demo adds to it | Yes |
+| [docs/](docs/) | The design. Its complete YAML resources are checked too | Yes |
+| [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
+| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/) | Yes |
+| [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
+
+## Skills
+
+Each is a markdown file, `.claude/skills/<name>/SKILL.md`. If your tool doesn't load skills by itself, read the file.
+
+- **Working on a driver, or on what uses its product?** Read `driver-<name>` first. It has what goes wrong, and what isn't checked.
+- **Supporting another product?** Follow [add-driver](.claude/skills/add-driver/SKILL.md) from its first step.
+
+When you learn something about a product, put it in its skill in the same change.
+
+## Commands
+
+You need [uv](https://docs.astral.sh/uv/), and nothing else.
+
+```sh
+# Regenerate, and check the examples and docs. With --check, only report what's out of date.
+uv run python src/schema/generate.py
+# The schema's tests, the drivers' and the skills'.
+uv run pytest tests/schema tests/drivers
+# The console's tests. It uses the schema and the drivers, so run them after a change to either.
+uv run pytest tests/console
+```
+
+Tests against a real API server are skipped unless `KUBEBUILDER_ASSETS` is set ([how](tests/schema/test_apiserver.py)). Run them after a change to `model.py`, or say that you didn't: the API server
+refuses schemas that the local checks accept.
+
+## Rules
+
+1. **Nothing about one product goes in the API.** It belongs in that product's driver.
+2. **Refuse, never weaken.** If a driver can't enforce something, the resource that needs it is refused with the reason.
+3. **Test every rule,** and above all what it must refuse.
+4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
+5. **A new kind, field or driver, or a change to the driver contract, starts as an issue.** If the user asks for one directly, do it, and remind them of this.
+6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
+7. **Change the docs with the code,** in the same change.
+
+These hold in every design. A change that breaks one is wrong, however convenient:
+- an agent acts only as the signed-in user, or as itself when nobody asked;
+- an agent holds no model key or API key;
+- whose data a call reaches comes from a verified token, never from the call or the model;
+- an agent reaches only the platform's own addresses and the hosts its egress profiles add;
+- one Org never reaches another's agents, knowledge or data.
+
+## Writing
+
+Plain words, short sentences, British spelling. Say what isn't built or checked. Use tables to compare things, and link to a fact instead of repeating it.
+
+## Working safely
+
+- **Never commit a secret,** or put one in a doc, a test, a log or a commit message. Examples use `example.net` and made-up names.
+- **Don't report a vulnerability in public.** [SECURITY.md](SECURITY.md) says how.
+- **Others may be working in the same folder.** Run `git status` first. Don't revert, overwrite or commit changes that aren't yours.
+- **Commit, push or open a pull request only when asked.** Each commit needs the person's sign-off (`git commit -s`). It's their statement about the work, so don't add it unless they've agreed.
+- The pull request says that AI was used.
+- A new dependency needs a licence on the [CNCF's allowlist](https://github.com/cncf/foundation/blob/main/policies-guidance/allowed-third-party-license-policy.md).
+
+## Before you say it's done
+
+1. `generate.py` ran, and `--check` passes.
+2. The schema's and the console's tests pass.
+3. The docs, the examples and any driver's skill match the change.
+4. `git diff --check` is clean, and the diff has only what you meant to change.
+5. You've told the user what you didn't check.

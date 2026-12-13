@@ -1,0 +1,26 @@
+/* The brand, in one file: colours and type, from the loopstrata logo. Replace it, logo.svg and icon.svg to restyle the console. */
+:root {
+  --navy: #111A2E;             /* the bar at the top, with the logo on it */
+  --teal: #2BC4CE;             /* "loop", on navy only: too faint on white */
+  --blue: #1596C8;
+  --blue-strong: #1D4FD7;      /* text, links and buttons */
+  --blue-deep: #173A9E;
+  --blue-tint: #EAF1FE;
+  --orange: #F2A33A;
+  --orange-tint: #FEF4E2;
+  --orange-text: #8A4B00;
+  --red: #CC2222;
+  --red-tint: #FBEBEB;
+  --green: #12805C;
+  --green-tint: #E5F5EF;
+  --ink: #111A2E;
+  --text: #46536A;
+  --quiet: #5C6980;
+  --line: #D8DFE8;
+  --ground: #EDF1F6;
+  --ground-soft: #F6F8FB;      /* behind the panels */
+  --paper: #FFFFFF;
+  --font: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --display: Poppins, Montserrat, var(--font);      /* the name only */
+  --mono: Consolas, "Liberation Mono", Menlo, monospace;
+}
