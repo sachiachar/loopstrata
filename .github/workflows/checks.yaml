@@ -28,7 +28,9 @@ jobs:
           persist-credentials: false
       - id: diff
         env:
-          BEFORE: ${{ github.event.before || 'HEAD^1' }}      # a pull request is checked out merged into main, its first parent
+          # A pull request is compared with main, all of it: it's checked out merged into main, the first parent.
+          # Its own event.before is only its previous push, which would hide the code that came earlier.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
           code=true                   # also when the two can't be compared
           if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml ':!*.md'; then code=false; fi
