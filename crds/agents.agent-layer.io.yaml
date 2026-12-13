@@ -350,6 +350,16 @@ spec:
                   description: An operation or Model in `needs`, or an EgressProfile, that the AccessPolicy doesn't
                     grant.
                 maxItems: 256
+              heldBy:
+                type: array
+                description: The Holds stopping it, its Org's included. `Ready` is false while there's one.
+                items:
+                  type: string
+                  description: A name.
+                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                  maxLength: 63
+                maxItems: 256
+                x-kubernetes-list-type: set
               revisions:
                 type: object
                 description: Its revisions.
@@ -358,34 +368,64 @@ spec:
                     type: object
                     description: The revision serving.
                     properties:
-                      number:
+                      number: &id001
                         type: integer
-                        description: Its number, counting from 1.
-                      image:
+                        description: Its number, counting from 1. A revision that returns keeps its number.
+                      image: &id002
                         type: string
                         description: Its image.
+                      hash: &id003
+                        type: string
+                        description: 'The hash of what makes it a revision: `image`, `settings`, `resources` and
+                          `port`. Equal hashes are the same revision.'
                       since:
                         type: string
                         description: When it started serving (RFC 3339).
+                      returned:
+                        type: boolean
+                        description: It served before and came back, without passing its Evals again.
                   candidate:
                     type: object
-                    description: A revision being released.
+                    description: A revision being released, or the newest one that didn't pass.
                     properties:
-                      number:
-                        type: integer
-                        description: Its number.
-                      image:
-                        type: string
-                        description: Its image.
+                      number: *id001
+                      image: *id002
+                      hash: *id003
                       gate:
                         type: string
                         description: The result of the Evals that block, together.
-                        enum:
+                        enum: &id004
                         - Pending
                         - Running
                         - Passed
                         - Failed
                         - Errored
+                  history:
+                    type: array
+                    description: The last ten, newest first. One that passed and served can return without passing
+                      again.
+                    items:
+                      type: object
+                      description: A revision before the current one.
+                      properties:
+                        number: *id001
+                        image: *id002
+                        hash: *id003
+                        gate:
+                          type: string
+                          description: What the Evals that block said.
+                          enum: *id004
+                        since:
+                          type: string
+                          description: When it last started serving (RFC 3339). None if it never did.
+                        until:
+                          type: string
+                          description: When it last stopped serving (RFC 3339).
+                        ready:
+                          type: boolean
+                          description: Its template and snapshot are kept, so it can return at once. The newest
+                            one that served is.
+                    maxItems: 10
               evals:
                 type: array
                 description: The newest result of each Eval.
@@ -406,12 +446,7 @@ spec:
                       type: string
                       description: Its result. `Errored` says something about the eval, not the agent, and never
                         counts as a pass.
-                      enum:
-                      - Pending
-                      - Running
-                      - Passed
-                      - Failed
-                      - Errored
+                      enum: *id004
                     passRate:
                       type: number
                       description: The pass rate, in percent.

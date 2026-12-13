@@ -21,6 +21,7 @@ given, and every map at most 512 keys.
 | [Agent](#agent) | Namespaced | An agent: how it runs, what it needs, and how it's released and reached. |
 | [Eval](#eval) | Namespaced | A test of agents: fixed questions with exact checks, or whole conversations graded by a model. Agents list the Evals that test them. |
 | [Loop](#loop) | Namespaced | A business process run by agents: its goal, how it's measured, its stages, and when a person decides. Grants nothing. |
+| [Hold](#hold) | Namespaced | An emergency stop for an Agent, a Loop or the whole Org. It lives outside git, takes effect at once, and can only stop things. |
 
 ## Platform
 
@@ -463,15 +464,27 @@ Checked by the API server when the resource is applied (CEL).
 | status.identityClient | string |  |  | Its client's id in the identity provider. |
 | status.audience | string |  |  | The audience, or scope, a client asks for in a token to call it. The identity provider's driver decides its form. |
 | status.missingGrants | list of string |  |  | Why `Granted` is false. |
+| status.heldBy | list of name |  |  | The Holds stopping it, its Org's included. `Ready` is false while there's one. |
 | status.revisions | object |  |  | Its revisions. |
 | status.revisions.current | object |  |  | The revision serving. |
-| status.revisions.current.number | integer |  |  | Its number, counting from 1. |
+| status.revisions.current.number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
 | status.revisions.current.image | string |  |  | Its image. |
+| status.revisions.current.hash | string |  |  | The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. |
 | status.revisions.current.since | string |  |  | When it started serving (RFC 3339). |
-| status.revisions.candidate | object |  |  | A revision being released. |
-| status.revisions.candidate.number | integer |  |  | Its number. |
+| status.revisions.current.returned | boolean |  |  | It served before and came back, without passing its Evals again. |
+| status.revisions.candidate | object |  |  | A revision being released, or the newest one that didn't pass. |
+| status.revisions.candidate.number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
 | status.revisions.candidate.image | string |  |  | Its image. |
+| status.revisions.candidate.hash | string |  |  | The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. |
 | status.revisions.candidate.gate | `Pending` \| `Running` \| `Passed` \| `Failed` \| `Errored` |  |  | The result of the Evals that block, together. |
+| status.revisions.history | list of object |  |  | The last ten, newest first. One that passed and served can return without passing again. |
+| status.revisions.history[].number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
+| status.revisions.history[].image | string |  |  | Its image. |
+| status.revisions.history[].hash | string |  |  | The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. |
+| status.revisions.history[].gate | `Pending` \| `Running` \| `Passed` \| `Failed` \| `Errored` |  |  | What the Evals that block said. |
+| status.revisions.history[].since | string |  |  | When it last started serving (RFC 3339). None if it never did. |
+| status.revisions.history[].until | string |  |  | When it last stopped serving (RFC 3339). |
+| status.revisions.history[].ready | boolean |  |  | Its template and snapshot are kept, so it can return at once. The newest one that served is. |
 | status.evals | list of object |  |  | The newest result of each Eval. |
 | status.evals[].name | string |  |  | The Eval. |
 | status.evals[].revision | integer |  |  | The Agent's revision it tested. |
@@ -600,6 +613,7 @@ Checked by the API server when the resource is applied (CEL).
 | status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
 | status.conditions | list of condition |  |  | In order: `StateReady`, `AgentsReady`, `Granted`, `Ready`. |
 | status.missing | list of string |  |  | Why `AgentsReady` or `Granted` is false. |
+| status.heldBy | list of name |  |  | The Holds stopping it: its own, its Org's, or an Agent's in its stages. `Ready` is false while there's one. |
 | status.targets | list of object |  |  | The targets. |
 | status.targets[].name | string |  |  | Its name. |
 | status.targets[].value | number |  |  | The value. |
@@ -612,3 +626,38 @@ Checked by the API server when the resource is applied (CEL).
 | status.lastRun.iteration | integer |  |  | The pass it's on, counting from 1. |
 | status.lastRun.startedAt | string |  |  | When it started (RFC 3339). |
 | status.lastRun.finishedAt | string |  |  | When it finished (RFC 3339). |
+
+## Hold
+
+An emergency stop for an Agent, a Loop or the whole Org. It lives outside git, takes effect at once, and can only stop things.
+
+`agent-layer.io/v1alpha1`, namespaced. `kubectl get holds` shows: Agent, Loop, Org, By, Reason, Age.
+
+### Spec
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| spec.agent | name |  |  | The Agent to stop. It needn't exist yet. |
+| spec.loop | name |  |  | The Loop to stop. |
+| spec.org | boolean |  |  | Stops every Agent, Loop and Eval of the Org. |
+| spec.reason | string | yes |  | Why, for whoever finds it stopped. (≤ 1024 characters) |
+| spec.by | string | yes |  | Who created it: their username in Kubernetes, which policies/holds.yaml checks. (≤ 256 characters) |
+| spec.until | string |  |  | When it ends by itself (RFC 3339, in UTC); the controller deletes it then. If none, when someone deletes it. (`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`) |
+
+### Rules
+
+Checked by the API server when the resource is applied (CEL).
+
+| On | Rule | Message |
+|---|---|---|
+| spec | `[has(self.agent), has(self.loop), has(self.org) && self.org].filter(x, x).size() == 1` | a Hold stops exactly one of agent, loop and org: true |
+| spec | `self == oldSelf` | a Hold can't be changed: delete it and create another |
+
+### Status
+
+| Field | Type |  |  | Description |
+|---|---|---|---|---|
+| status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
+| status.conditions | list of condition |  |  | In order: `InForce`, `Stopped`, `Ready`. |
+| status.since | string |  |  | When `agent-proxy` began refusing (RFC 3339). |
+| status.sandboxes | integer |  |  | Sandboxes it suspended or stopped. |

@@ -1,13 +1,13 @@
 # The data model
 
-How agent-layer's ten kinds relate, the types they share, the names derived from them, and how
+How agent-layer's eleven kinds relate, the types they share, the names derived from them, and how
 each reference is checked. Every field is in [REFERENCE.md](REFERENCE.md); what each kind is for
 is in [API.md](API.md). The schema's one source is [schema/model.py](schema/model.py), which
 generates the CRDs ([crds/](crds/)) and REFERENCE.md.
 
 ## The entities and their relationships
 
-The ten kinds on one page are in [API.md](API.md#the-kinds-at-a-glance). Here they are in three parts, with
+The eleven kinds on one page are in [API.md](API.md#the-kinds-at-a-glance). Here they are in three parts, with
 their main fields. A box without fields is described in another part.
 
 ### The platform and its customers
@@ -132,6 +132,8 @@ erDiagram
     Agent }o--o{ Eval : "is tested by"
     Loop }o--o{ Operation : "is measured by"
     Eval }o--o{ Model : "plays and judges with"
+    Hold }o--o| Agent : "may stop"
+    Hold }o--o| Loop : "may stop"
 
     Loop {
         name name
@@ -155,6 +157,12 @@ erDiagram
         list users "test users"
         duration timeout
     }
+    Hold {
+        name agent "or loop, or org"
+        string reason
+        string by "who created it"
+        time until
+    }
 ```
 
 `Provider`, `Operation`, `Set`, `Grant`, `Approval` and `Stage` aren't kinds. A provider is one entry of the
@@ -163,7 +171,7 @@ Platform's `providers`. An operation is one entry of a Tool's
 `services`, a set one of its `sets`, and an approval one of its `approvals`. A stage is one entry of a Loop's `stages`.
 
 **Scope.** Platform, Org, EgressProfile and Model are cluster-wide, shared by every
-Org. Tool, Knowledge, AccessPolicy, Agent, Eval and Loop are namespaced: their namespace is their
+Org. Tool, Knowledge, AccessPolicy, Agent, Eval, Loop and Hold are namespaced: their namespace is their
 Org, and they refer only to each other within it, or to cluster-wide kinds.
 
 ## Rights, approvals and pauses
@@ -274,6 +282,7 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.cases.configMap`, `spec.conversations.specification` | Eval | A ConfigMap in the Org's namespace; a folder in git | Eval not `SourceReady` |
 | `spec.conversations.models` | Eval | Models in a format the framework speaks, granted to the service `eval-runner` | Eval not `Granted` |
 | `spec.users[].role` | Eval | The Org's `roles` | Eval not `Granted` |
+| `spec.agent`, `spec.loop` | Hold | An Agent or Loop of the Org | Nothing to stop yet: Hold not `Stopped`. It applies as soon as there is one |
 | `spec.backend.knowledge.name` | Tool | Knowledge | Set by the controller only |
 
 Two more checks apply to an Agent with a `schedule` (not `Granted` if they fail) and to a Loop's stages (the
@@ -299,6 +308,8 @@ make a Loop less `Ready`: `Ready` says it can run, `status.targets` whether it's
 **Changes to an Agent** fall into two kinds:
 - **A new revision:** a change to `image`, `settings`, `resources` or `port`. It gets a
   new template, a warm snapshot, and (for `service`) a candidate that must pass the Evals that block.
+  Going back to a revision that passed and served isn't a new one: it returns under its old number,
+  without its Evals ([API.md](API.md#going-back)).
 - **Applied in place:** a change to `egress`, `needs`, `fallback`, `replicas`, `idle`, `retain`, `task`, `schedule`, `evals` or `card`.
 
 **Changes to an Eval** don't run it again by themselves: the next revision or its `cron` does.
@@ -320,6 +331,7 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 | AccessPolicy | — | Every grant: agents of the Org lose `Granted` |
 | Agent | — | Its sandboxes and Secret; disables its identity client. Loops that use it lose `AgentsReady` |
 | Eval | An Agent lists it: a gate mustn't vanish unnoticed | Its reports |
+| Hold | — | Nothing: what it stopped goes on |
 | Loop | — | Its current run, before the next stage; its records are kept as long as the `state` driver's `config` says |
 
 ## Left out, on purpose

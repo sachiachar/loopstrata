@@ -128,6 +128,7 @@ image passes the token itself.
 | Model, Tool, Knowledge | Platform team, API owners, content owners | What agents could use |
 | Agent | Agent's team | An agent: archetype, image, settings, what it needs |
 | Eval | Agent's team | A test of agents: fixed cases, or conversations graded by a model |
+| Hold | Whoever may stop things | An emergency stop for an Agent, a Loop or the Org: the one resource that isn't in git |
 | Loop | Process owner | A business process: its goal and targets, its agents in order, when a person decides |
 
 ```yaml
@@ -206,7 +207,7 @@ An agent is tested by **Evals** every time it changes ([API.md](API.md#eval)):
 | Drivers | One per product: they speak to it, and say what it can enforce ([DRIVERS.md](DRIVERS.md)) |
 | Runtime images | One per framework: the wrapper, the shim, OpenTelemetry export |
 
-Argo CD installs all of them, with Substrate, and applies the resources from git. Only Argo CD, the
+Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
 controller and `agent-proxy` (sessions and runs only) change the cluster, the last two through
 Substrate's API (`ateapi`).
 
@@ -215,7 +216,7 @@ Substrate's API (`ateapi`).
 1. **v1, what the 30-minute demo needs:** Platform with the drivers it uses, Org, EgressProfile,
    Model, Tool (OpenAPI), Knowledge, AccessPolicy, and Agent with `service`, in an image that needs no
    wrapper: identity,
-   grants, gateways, revisions, `agent-proxy`; Eval with `cases`, as the gate.
+   grants, gateways, revisions, `agent-proxy`; Eval with `cases`, as the gate; Hold, for Agents and the Org.
 2. **v2:** `session` and `task` (with harnesses), the identity shim, the code sandbox as a Tool; Eval
    with `conversations`, which needs the shim, only reporting at first.
 3. **v3:** one framework's runtime image (Pydantic AI or ADK), then `schedule` on tasks; and a second

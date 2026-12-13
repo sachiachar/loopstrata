@@ -1,0 +1,138 @@
+# Generated from schema/model.py by schema/generate.py: edit there.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: holds.agent-layer.io
+spec:
+  group: agent-layer.io
+  names:
+    kind: Hold
+    listKind: HoldList
+    plural: holds
+    singular: hold
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Agent
+      type: string
+      jsonPath: .spec.agent
+    - name: Loop
+      type: string
+      jsonPath: .spec.loop
+    - name: Org
+      type: string
+      jsonPath: .spec.org
+    - name: By
+      type: string
+      jsonPath: .spec.by
+    - name: Reason
+      type: string
+      jsonPath: .spec.reason
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: An emergency stop for an Agent, a Loop or the whole Org. It lives outside git, takes effect
+          at once, and can only stop things.
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            description: 'The hold. It can''t be changed: delete it to let things go on, and create another if needed.'
+            properties:
+              agent:
+                type: string
+                description: The Agent to stop. It needn't exist yet.
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                maxLength: 63
+              loop:
+                type: string
+                description: The Loop to stop.
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                maxLength: 63
+              org:
+                type: boolean
+                description: Stops every Agent, Loop and Eval of the Org.
+              reason:
+                type: string
+                description: Why, for whoever finds it stopped.
+                maxLength: 1024
+                minLength: 1
+              by:
+                type: string
+                description: 'Who created it: their username in Kubernetes, which policies/holds.yaml checks.'
+                maxLength: 256
+                minLength: 1
+              until:
+                type: string
+                description: When it ends by itself (RFC 3339, in UTC); the controller deletes it then. If none,
+                  when someone deletes it.
+                pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
+            required:
+            - reason
+            - by
+            x-kubernetes-validations:
+            - rule: '[has(self.agent), has(self.loop), has(self.org) && self.org].filter(x, x).size() == 1'
+              message: 'a Hold stops exactly one of agent, loop and org: true'
+            - rule: self == oldSelf
+              message: 'a Hold can''t be changed: delete it and create another'
+          status:
+            type: object
+            description: The hold's state.
+            properties:
+              observedGeneration:
+                type: integer
+                description: The generation of the spec the status describes.
+              conditions:
+                type: array
+                description: The kind's conditions; `Ready` sums them up.
+                items:
+                  type: object
+                  description: A condition, as Kubernetes defines it (metav1.Condition).
+                  properties:
+                    type:
+                      type: string
+                      description: 'The condition, in CamelCase: `Ready`, `IdentityReady`, ...'
+                    status:
+                      type: string
+                      description: Whether it holds.
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                    reason:
+                      type: string
+                      description: Why, in CamelCase.
+                    message:
+                      type: string
+                      description: Why, for people.
+                    lastTransitionTime:
+                      type: string
+                      description: When the status last changed (RFC 3339).
+                    observedGeneration:
+                      type: integer
+                      description: The generation of the spec it was computed from.
+                  required:
+                  - type
+                  - status
+                maxItems: 256
+              since:
+                type: string
+                description: When `agent-proxy` began refusing (RFC 3339).
+              sandboxes:
+                type: integer
+                description: Sandboxes it suspended or stopped.
+        required:
+        - spec

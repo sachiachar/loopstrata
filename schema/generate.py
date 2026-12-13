@@ -9,6 +9,8 @@ resources (what the controller reports in conditions such as `Granted`).
 """
 import copy
 import glob
+import hashlib
+import json
 import os
 import re
 import sys
@@ -227,6 +229,16 @@ def check_unknown(s, v, path, errors):
             check_unknown(s["items"], x, f"{path}[{i}]", errors)
 
 
+def check_status(doc):
+    """What a controller writes in a resource's status: every field is in the schema, and the conditions are its kind's."""
+    k, st, errors = KINDS[doc["kind"]], doc.get("status", {}), []
+    label = f"{doc['kind']}/{doc['metadata']['name']}: status"
+    check_unknown(k["status"], st, label, errors)
+    errors += [f"{label}.{'.'.join(str(p) for p in e.absolute_path)}: {e.message}" for e in jsonschema.Draft7Validator(k["status"]).iter_errors(st)]
+    errors += [f"{label}: {c['type']} isn't a condition of {doc['kind']}" for c in st.get("conditions", []) if c["type"] not in model.CONDITIONS[doc["kind"]]]
+    return errors
+
+
 CEL = celpy.Environment()
 
 
@@ -240,6 +252,8 @@ def cel(rule, value):
 
 def check_rules(s, v, path, errors):
     for r in s.get("x-kubernetes-validations", []):
+        if "oldSelf" in r["rule"]:
+            continue   # compares with the version before: only the API server has that
         try:
             if not cel(r["rule"], v):
                 errors.append(f"{path}: {r['message']}")
@@ -603,6 +617,14 @@ def check_references(docs):
         if s["trigger"].get("person") and n not in policy.get("loops", {}):
             errors.append(f"{who}: people start it, and the AccessPolicy's loops don't say who may")
     return errors
+
+
+def revision_hash(spec):
+    """What makes an Agent's revision: a change to anything else applies in place."""
+    spec = copy.deepcopy(spec)
+    apply_defaults(KINDS["Agent"]["spec"], spec)
+    made_of = {f: spec.get(f) for f in ("image", "settings", "resources", "port")}
+    return hashlib.sha256(json.dumps(made_of, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def resources_in_docs():

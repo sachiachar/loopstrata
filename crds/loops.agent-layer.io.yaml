@@ -291,6 +291,17 @@ spec:
                   type: string
                   description: An Agent, operation, role or grant.
                 maxItems: 256
+              heldBy:
+                type: array
+                description: 'The Holds stopping it: its own, its Org''s, or an Agent''s in its stages. `Ready`
+                  is false while there''s one.'
+                items:
+                  type: string
+                  description: A name.
+                  pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                  maxLength: 63
+                maxItems: 256
+                x-kubernetes-list-type: set
               targets:
                 type: array
                 description: The targets.
