@@ -11,6 +11,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How do the controller, Substrate and the platform work together? What happens to a request, a release, a crash? |
 | [DATA-MODEL.md](DATA-MODEL.md) | How do the kinds relate? What names are derived, and how are references checked? |
 | [LANDSCAPE.md](LANDSCAPE.md) | Which open-source projects are similar, and how does this differ? |
+| [VENDOR-MAP.md](VENDOR-MAP.md) | Which products work in each layer and plane? A picture, and the same list with links |
 
 ## Use it
 
