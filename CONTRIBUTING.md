@@ -50,6 +50,8 @@ The tests against a real Kubernetes API server are skipped unless you give them 
 2. Make one change per pull request. Say what it changes and why.
 3. Run the tests above. [A workflow](.github/workflows/checks.yaml) runs them on the pull request too, with a real API server.
    It skips them when a pull request changes only documents, so after editing an example or a link in one, run them yourself.
+   The workflow always refuses hidden files that aren't in [its list](.github/allowed-files.sh), such as `.vscode/` or `.claude/settings.json`:
+   editors and coding agents run some of them when a folder is opened.
 4. Sign off each commit (below).
 5. A maintainer reviews it. [GOVERNANCE.md](GOVERNANCE.md) says which changes need more notice.
 
