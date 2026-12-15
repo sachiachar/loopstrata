@@ -1,0 +1,31 @@
+# Loopstrata
+
+> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running business processes with AI agents, for several customers on one platform. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The controller and the drivers aren't built, so it can't run agents yet.
+
+A business process is written as a Loop: agents act, the result is measured against a goal, and the work goes round again until the goal is met or a person must decide.
+
+There are four layers, each relying on the one below: Loops, Agents, Rights and gateways, and Isolated sandboxes (on Agent Substrate). Three planes cut through them: Identity, Data and Observation.
+
+In the design:
+
+- an agent acts only as the signed-in user, or as itself when nobody asked;
+- an agent holds no model key or API key;
+- an agent reaches only the platform's own addresses and the hosts its egress profiles add;
+- one customer never reaches another's agents, knowledge or data;
+- each product (identity, gateways, knowledge, models) plugs in through a driver, so it can be replaced.
+
+## Documents
+
+- [README](https://github.com/sachiachar/loopstrata/blob/main/README.md): what it is, how agents run, and the kinds in short
+- [API](https://github.com/sachiachar/loopstrata/blob/main/docs/API.md): what each kind is for, with examples
+- [Architecture](https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md): how the controller, the sandboxes and the platform are designed to work together
+- [Roadmap](https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md): what exists, and what each version adds
+- [Similar projects](https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md): a comparison with kagent, Ark, AX and others
+
+## Optional
+
+- [Reference](https://github.com/sachiachar/loopstrata/blob/main/docs/REFERENCE.md): every field, rule and driver setting
+- [Drivers](https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md): how another vendor's product plugs in
+- [Vendor map](https://github.com/sachiachar/loopstrata/blob/main/docs/VENDOR-MAP.md): products in each layer and plane
+- [Console](https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md): how to run the console
+- [Contributing](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md): how to help
