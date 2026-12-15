@@ -14,6 +14,13 @@ In the design:
 - one customer never reaches another's agents, knowledge or data;
 - each product (identity, gateways, knowledge, models) plugs in through a driver, so it can be replaced.
 
+Four teams oversee an organisation's agents, in the design:
+
+- security (SecOps) sets each agent's rights, sees refused calls, and can stop an agent at once (version 1);
+- cost (FinOps) advises on prices and budgets, and sees what each agent costs (version 2);
+- process (BPOps) sets the goal and who decides, and sees results against the goal (version 4);
+- risk and compliance reviews an agent in git before its first use, and can stop it.
+
 ## Documents
 
 - [README](https://github.com/sachiachar/loopstrata/blob/main/README.md): what it is, how agents run, and the kinds in short
