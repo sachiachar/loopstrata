@@ -1,0 +1,5 @@
+# Everyone may read everything, AI crawlers included.
+User-agent: *
+Allow: /
+
+Sitemap: https://loopstrata.org/sitemap.xml

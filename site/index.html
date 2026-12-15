@@ -2,17 +2,52 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Loopstrata</title>
+<title>Loopstrata: run business processes with AI agents on Kubernetes</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Business processes are loops. Loopstrata is an open-source Kubernetes API, at the design stage, for running them with AI agents, securely and on any platform.">
+<meta name="description" content="Loopstrata is an open-source Kubernetes API, at the design stage, for running business processes with AI agents: each with its user’s rights, and no API keys.">
 <link rel="canonical" href="https://loopstrata.org/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Loopstrata">
+<meta property="og:locale" content="en_GB">
 <meta property="og:url" content="https://loopstrata.org/">
 <meta property="og:title" content="Loopstrata: business processes are loops. Run them with AI agents.">
 <meta property="og:description" content="An open-source Kubernetes API, designed for trust, choice and efficiency. At the design stage.">
 <meta property="og:image" content="https://loopstrata.org/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Business processes are loops. Run them with AI agents. Four stacked loops: Loops, Agents, Rights and gateways, Isolated sandboxes.">
 <meta name="twitter:card" content="summary_large_image">
+<!-- For search engines: the site's name, and what the project is. Say only what the page says too. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://loopstrata.org/#website",
+      "name": "Loopstrata",
+      "alternateName": "loopstrata.org",
+      "url": "https://loopstrata.org/",
+      "inLanguage": "en-GB",
+      "about": { "@id": "https://loopstrata.org/#project" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://loopstrata.org/#project",
+      "name": "Loopstrata",
+      "description": "An open-source Kubernetes API for running business processes with AI agents, for several customers. It's at the design stage: the controller that runs agents isn't built yet.",
+      "url": "https://loopstrata.org/",
+      "image": "https://loopstrata.org/card.png",
+      "codeRepository": "https://github.com/sachiachar/loopstrata",
+      "sameAs": "https://github.com/sachiachar/loopstrata",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "creativeWorkStatus": "Design stage",
+      "keywords": ["AI agents", "Kubernetes", "business processes", "multi-tenant", "agent security"]
+    }
+  ]
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Poppins:wght@600&display=swap">
@@ -82,11 +117,15 @@ figure{margin:0}figcaption{font-size:15px;margin-top:12px}
 .plan dt{font:600 20px/1.3 var(--display);color:var(--ink)}.plan dd{margin:6px 0 0;font-size:16px;line-height:1.5}
 .ask{margin-top:44px;font:600 clamp(19px,2vw,24px)/1.4 var(--display);color:var(--ink);max-width:none}
 
+/* questions */
+.qa{display:grid;grid-template-columns:1fr 1fr;gap:36px clamp(28px,5vw,72px);margin-top:40px}.qa p{margin-top:8px}
+
 footer.band{background:var(--navy);color:#C9D3E2;padding-block:32px}
 footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{color:#fff;display:inline-flex;align-items:center;min-height:44px}footer p{margin-right:auto}
 
 @media(max-width:860px){
- .hero,.two,.layer .in{grid-template-columns:minmax(0,1fr)}
+ nav .wide{display:none}
+ .hero,.two,.qa,.layer .in{grid-template-columns:minmax(0,1fr)}
  .needs .cols{display:none}.needs>div{grid-template-columns:minmax(0,1fr)}.needs small{display:block;font-size:14px;font-weight:400;color:var(--text)}
  .plan{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.plan div:first-child{grid-column:1/-1}
 }
@@ -98,7 +137,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <header class="band top"><div class="in">
   <nav aria-label="Main">
     <a class="name" href="/"><img src="logo.svg" alt="">Loopstrata</a>
-    <a href="#loop">The loop</a><a href="#why">Why</a><a href="#layers">The layers</a><a href="#status">Status</a>
+    <a href="#loop">The loop</a><a href="#why">Why</a><a href="#layers">The layers</a><a href="#status">Status</a><a class="wide" href="#questions">Questions</a>
     <a class="keep" href="https://github.com/sachiachar/loopstrata">GitHub</a>
   </nav>
   <div class="hero">
@@ -213,6 +252,18 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
     <div><dt>Version 4</dt><dd>Loops themselves, and approvals.</dd></div>
   </dl>
   <p class="ask">Which business process would you run as a loop first? <a href="https://github.com/sachiachar/loopstrata/issues">Tell us on GitHub</a></p>
+</div></section>
+
+<section class="band" id="questions"><div class="in">
+  <h2>Questions about Loopstrata</h2>
+  <div class="qa">
+    <div><h3>What is Loopstrata?</h3><p>Loopstrata is an open-source Kubernetes API for running business processes with AI agents, for several customers on one platform. You describe the customers, the agents, their rights and the processes as resources in git. A controller will turn those into running agents. The controller isn’t built yet, so Loopstrata can’t run agents today.</p></div>
+    <div><h3>Can I use Loopstrata today?</h3><p>Not to run agents. You can read the design, check your own resources against its schema, and try <a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">the console</a> on a simulated platform.</p></div>
+    <div><h3>What is a Loop?</h3><p>A Loop is a business process written as a Kubernetes resource. It has a goal, targets that are measured, stages that agents run, a budget, and the people who decide. Loops are planned for version 4.</p></div>
+    <div><h3>How is Loopstrata different from kagent?</h3><p>Both are Kubernetes APIs for AI agents, and kagent has releases you can run today. Loopstrata’s design adds each customer’s sign-in and knowledge bases, and gives agents a user’s token made for each gateway. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">The full comparison</a>, from December 2026, covers other projects too.</p></div>
+    <div><h3>Which agent frameworks will it run?</h3><p>Any container image that meets <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">a small contract</a>. The design has ready-made wrappers for Pydantic AI, LangGraph, ADK, OpenAI Agents and the Claude Agent SDK. The first is planned for version 3.</p></div>
+    <div><h3>Which products does it connect to?</h3><p>The first drivers are designed for Casdoor, for identity; RAGFlow, for knowledge; Akamai’s AI API Manager, for the gateways; and Langfuse, for traces. None is built yet. Another product needs only <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">another driver</a>.</p></div>
+  </div>
 </div></section>
 </main>
 
