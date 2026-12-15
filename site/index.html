@@ -94,6 +94,10 @@ nav .name{font:600 22px/1 var(--display);color:#fff!important;gap:10px;margin-ri
 .needs~.needs .cols{display:none}
 .needs small{display:none}
 
+/* the teams */
+.control{margin-top:40px}.control svg{display:block;width:100%;height:auto;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif}.control .d{font-family:var(--display)}.control .phone{display:none;max-width:460px;margin:auto}
+.ops{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:40px}.ops>div{border-top:8px solid var(--c);padding-top:14px}.ops p{margin-top:6px;font-size:16px;line-height:1.5}
+
 /* the layers */
 .layer{color:#fff;padding-block:clamp(26px,3vw,40px)}
 .layer .in{display:grid;grid-template-columns:1fr 2.15fr;gap:8px 36px;align-items:baseline}
@@ -123,13 +127,14 @@ figure{margin:0}figcaption{font-size:15px;margin-top:12px}
 footer.band{background:var(--navy);color:#C9D3E2;padding-block:32px}
 footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{color:#fff;display:inline-flex;align-items:center;min-height:44px}footer p{margin-right:auto}
 
+@media(max-width:1000px){.control .wide{display:none}.control .phone{display:block}.ops{grid-template-columns:1fr 1fr}}
 @media(max-width:860px){
  nav .wide{display:none}
  .hero,.two,.qa,.layer .in{grid-template-columns:minmax(0,1fr)}
  .needs .cols{display:none}.needs>div{grid-template-columns:minmax(0,1fr)}.needs small{display:block;font-size:14px;font-weight:400;color:var(--text)}
  .plan{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.plan div:first-child{grid-column:1/-1}
 }
-@media(max-width:520px){nav a:not(.name,.keep){display:none}pre{font-size:13px;padding:18px}}
+@media(max-width:520px){.ops{grid-template-columns:minmax(0,1fr)}nav a:not(.name,.keep){display:none}pre{font-size:13px;padding:18px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
@@ -137,7 +142,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <header class="band top"><div class="in">
   <nav aria-label="Main">
     <a class="name" href="/"><img src="logo.svg" alt="">Loopstrata</a>
-    <a href="#loop">The loop</a><a href="#why">Why</a><a href="#layers">The layers</a><a href="#status">Status</a><a class="wide" href="#questions">Questions</a>
+    <a href="#loop">The loop</a><a href="#why">Why</a><a class="wide" href="#teams">Your teams</a><a href="#layers">The layers</a><a href="#status">Status</a><a class="wide" href="#questions">Questions</a>
     <a class="keep" href="https://github.com/sachiachar/loopstrata">GitHub</a>
   </nav>
   <div class="hero">
@@ -226,6 +231,153 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
     <div><h4>What does an idle agent use?</h4><p><small>On its own</small>Its memory and CPU stay reserved.</p><p><small>In Loopstrata’s design</small>Agents that hold conversations are suspended when idle, and woken by the next message.</p></div>
     <div><h4>What stops a runaway process?</h4><p><small>On its own</small>Someone notices the bill.</p><p><small>In Loopstrata’s design</small>Every loop has a limit on rounds and time, and you can cap its model tokens too.</p></div>
   </div>
+</div></section>
+
+<section class="band" id="teams"><div class="in">
+  <h2>Your agents do the work. Your teams stay in control.</h2>
+  <p class="lead">Any team can build an agent. The people who answer for security, cost, results and risk each need their own say in it.</p>
+  <div class="control">
+<svg class="wide" viewBox="0 92 1240 708" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
+<radialGradient id="w-gl"><stop stop-color="#1B9CC9" stop-opacity=".42"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
+<linearGradient id="w-card" x2="0" y2="1"><stop stop-color="#22304F"/><stop offset="1" stop-color="#18233D"/></linearGradient>
+<linearGradient id="w-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
+<linearGradient id="w-ribb" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient>
+</defs>
+<rect y="92" width="1240" height="708" rx="20" fill="#0E1628"/><ellipse cx="620" cy="432" rx="470" ry="330" fill="url(#w-gl)"/>
+<path d="M380 263.0C416.0 263.0 416.0 404 452 404" fill="none" stroke="#4ADE9E" stroke-width="2.5" stroke-opacity=".85"/>
+<path d="M860 263.0C824.0 263.0 824.0 404 788 404" fill="none" stroke="#2BC4CE" stroke-width="2.5" stroke-opacity=".85"/>
+<path d="M380 565.0C416.0 565.0 416.0 436 452 436" fill="none" stroke="#7FB0FF" stroke-width="2.5" stroke-opacity=".85"/>
+<path d="M860 565.0C824.0 565.0 824.0 436 788 436" fill="none" stroke="#C3D2EA" stroke-width="2.5" stroke-opacity=".85"/>
+<rect x="36" y="122" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="62" y="162" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECURITY</text>
+<text x="354" y="162" font-size="15" fill="#B4C0D3" text-anchor="end">For the CISO</text>
+<text x="62" y="206" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Are our agents</text>
+<text x="62" y="239" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">safe?</text>
+<text x="62" y="275" font-size="17" fill="#DCE6F5">Set their rights.</text>
+<text x="62" y="299" font-size="17" fill="#DCE6F5">Stop any agent at once.</text>
+<rect x="62" y="322" width="292" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<text x="78" y="357" font-size="16" font-weight="600" fill="#fff">Agent stopped</text>
+<rect x="286" y="337" width="52" height="28" rx="14" fill="#4ADE9E"/><circle cx="324" cy="351" r="10.5" fill="#0E1628"/>
+<rect x="860" y="122" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="886" y="162" font-size="15" font-weight="600" fill="#2BC4CE" letter-spacing="1.6">COST</text>
+<text x="1178" y="162" font-size="15" fill="#B4C0D3" text-anchor="end">For the CFO</text>
+<text x="886" y="206" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">What do they</text>
+<text x="886" y="239" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">cost us?</text>
+<text x="886" y="275" font-size="17" fill="#DCE6F5">Set a budget.</text>
+<text x="886" y="299" font-size="17" fill="#DCE6F5">See what each agent spends.</text>
+<rect x="886" y="322" width="292" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<text x="902" y="347" font-size="15" font-weight="600" fill="#fff">Budget</text>
+<text x="1162" y="347" font-size="13.5" fill="#B4C0D3" text-anchor="end">Warn here</text>
+<rect x="902" y="359" width="260" height="9" rx="4.5" fill="#33435F"/><rect x="902" y="359" width="145.60000000000002" height="9" rx="4.5" fill="#2BC4CE"/><path d="M1128 354v19" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="36" y="424" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="62" y="464" font-size="15" font-weight="600" fill="#7FB0FF" letter-spacing="1.6">PROCESS</text>
+<text x="354" y="464" font-size="15" fill="#B4C0D3" text-anchor="end">For the COO</text>
+<text x="62" y="508" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Do they</text>
+<text x="62" y="541" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">deliver?</text>
+<text x="62" y="577" font-size="17" fill="#DCE6F5">Set the goal.</text>
+<text x="62" y="601" font-size="17" fill="#DCE6F5">See if it’s met.</text>
+<rect x="62" y="624" width="292" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<path d="M90 653H206" stroke="#7FB0FF" stroke-width="3"/>
+<circle cx="90" cy="653" r="7" fill="#7FB0FF"/>
+<circle cx="148" cy="653" r="7" fill="#7FB0FF"/>
+<circle cx="206" cy="653" r="11" fill="#7FB0FF"/><path d="M201 653l3.5 4l6.5 -7.5" fill="none" stroke="#0E1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="228" y="659" font-size="16" font-weight="600" fill="#fff">Goal met</text>
+<rect x="860" y="424" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="886" y="464" font-size="15" font-weight="600" fill="#C3D2EA" letter-spacing="1.6">RISK</text>
+<text x="1178" y="464" font-size="15" fill="#B4C0D3" text-anchor="end">For the CRO</text>
+<text x="886" y="508" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Can we</text>
+<text x="886" y="541" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">trust them?</text>
+<text x="886" y="577" font-size="17" fill="#DCE6F5">Check each agent</text>
+<text x="886" y="601" font-size="17" fill="#DCE6F5">before its first use.</text>
+<rect x="886" y="624" width="292" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<circle cx="913" cy="653" r="11" fill="#C3D2EA"/><path d="M908 653l3.5 4l6.5 -7.5" fill="none" stroke="#0E1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="932" y="659" font-size="16" font-weight="600" fill="#fff">Tested</text>
+<circle cx="1034" cy="653" r="11" fill="#C3D2EA"/><path d="M1029 653l3.5 4l6.5 -7.5" fill="none" stroke="#0E1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1053" y="659" font-size="16" font-weight="600" fill="#fff">Accepted</text>
+<circle cx="380" cy="263.0" r="6.5" fill="#4ADE9E"/>
+<circle cx="860" cy="263.0" r="6.5" fill="#2BC4CE"/>
+<circle cx="380" cy="565.0" r="6.5" fill="#7FB0FF"/>
+<circle cx="860" cy="565.0" r="6.5" fill="#C3D2EA"/>
+<g transform="translate(428.9 316.65) scale(3.9)" fill="none" stroke-width="8.5"><g stroke="#0A3A5E" transform="translate(0 3)"><path d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40"/><path d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40"/></g><path d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40" stroke="url(#w-ribb)"/><path d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40" stroke="url(#w-rib)"/></g>
+<text x="620" y="264" class="d" font-size="27" font-weight="600" fill="#fff" text-anchor="middle">Your AI agents</text>
+<text x="620" y="291" font-size="17" fill="#DCE6F5" text-anchor="middle">run on Loopstrata</text>
+<rect x="497" y="544" width="246" height="46" rx="23" fill="#fff"/>
+<text x="620" y="573" font-size="17" font-weight="600" fill="#111A2E" text-anchor="middle">Every call is checked</text>
+<text x="620" y="618" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
+<text x="620" y="758" font-size="15.5" fill="#B4C0D3" text-anchor="middle">By design. Nothing here runs yet: control comes in version 1, costs in version 2, processes in version 4.</text>
+</svg>
+<svg class="phone" viewBox="0 0 390 1664" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
+<radialGradient id="p-gl"><stop stop-color="#1B9CC9" stop-opacity=".42"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
+<linearGradient id="p-card" x2="0" y2="1"><stop stop-color="#22304F"/><stop offset="1" stop-color="#18233D"/></linearGradient>
+<linearGradient id="p-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
+<linearGradient id="p-ribb" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient>
+</defs>
+<rect width="390" height="1664" rx="20" fill="#0E1628"/><ellipse cx="195" cy="190" rx="300" ry="230" fill="url(#p-gl)"/>
+<path d="M195 352V1500" stroke="#4A6891" stroke-width="2.5"/>
+<rect x="24" y="372" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="50" y="412" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECURITY</text>
+<text x="340" y="412" font-size="15" fill="#B4C0D3" text-anchor="end">For the CISO</text>
+<text x="50" y="456" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Are our agents</text>
+<text x="50" y="489" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">safe?</text>
+<text x="50" y="525" font-size="17" fill="#DCE6F5">Set their rights.</text>
+<text x="50" y="549" font-size="17" fill="#DCE6F5">Stop any agent at once.</text>
+<rect x="50" y="572" width="290" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<text x="66" y="607" font-size="16" font-weight="600" fill="#fff">Agent stopped</text>
+<rect x="272" y="587" width="52" height="28" rx="14" fill="#4ADE9E"/><circle cx="310" cy="601" r="10.5" fill="#0E1628"/>
+<rect x="24" y="670" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="50" y="710" font-size="15" font-weight="600" fill="#2BC4CE" letter-spacing="1.6">COST</text>
+<text x="340" y="710" font-size="15" fill="#B4C0D3" text-anchor="end">For the CFO</text>
+<text x="50" y="754" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">What do they</text>
+<text x="50" y="787" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">cost us?</text>
+<text x="50" y="823" font-size="17" fill="#DCE6F5">Set a budget.</text>
+<text x="50" y="847" font-size="17" fill="#DCE6F5">See what each agent spends.</text>
+<rect x="50" y="870" width="290" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<text x="66" y="895" font-size="15" font-weight="600" fill="#fff">Budget</text>
+<text x="324" y="895" font-size="13.5" fill="#B4C0D3" text-anchor="end">Warn here</text>
+<rect x="66" y="907" width="258" height="9" rx="4.5" fill="#33435F"/><rect x="66" y="907" width="144.48000000000002" height="9" rx="4.5" fill="#2BC4CE"/><path d="M290 902v19" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="24" y="968" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="50" y="1008" font-size="15" font-weight="600" fill="#7FB0FF" letter-spacing="1.6">PROCESS</text>
+<text x="340" y="1008" font-size="15" fill="#B4C0D3" text-anchor="end">For the COO</text>
+<text x="50" y="1052" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Do they</text>
+<text x="50" y="1085" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">deliver?</text>
+<text x="50" y="1121" font-size="17" fill="#DCE6F5">Set the goal.</text>
+<text x="50" y="1145" font-size="17" fill="#DCE6F5">See if it’s met.</text>
+<rect x="50" y="1168" width="290" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<path d="M78 1197H194" stroke="#7FB0FF" stroke-width="3"/>
+<circle cx="78" cy="1197" r="7" fill="#7FB0FF"/>
+<circle cx="136" cy="1197" r="7" fill="#7FB0FF"/>
+<circle cx="194" cy="1197" r="11" fill="#7FB0FF"/><path d="M189 1197l3.5 4l6.5 -7.5" fill="none" stroke="#0E1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="216" y="1203" font-size="16" font-weight="600" fill="#fff">Goal met</text>
+<rect x="24" y="1266" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
+<text x="50" y="1306" font-size="15" font-weight="600" fill="#C3D2EA" letter-spacing="1.6">RISK</text>
+<text x="340" y="1306" font-size="15" fill="#B4C0D3" text-anchor="end">For the CRO</text>
+<text x="50" y="1350" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Can we</text>
+<text x="50" y="1383" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">trust them?</text>
+<text x="50" y="1419" font-size="17" fill="#DCE6F5">Check each agent</text>
+<text x="50" y="1443" font-size="17" fill="#DCE6F5">before its first use.</text>
+<rect x="50" y="1466" width="290" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
+<circle cx="77" cy="1495" r="11" fill="#C3D2EA"/><path d="M72 1495l3.5 4l6.5 -7.5" fill="none" stroke="#0E1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="96" y="1501" font-size="16" font-weight="600" fill="#fff">Tested</text>
+<circle cx="198" cy="1495" r="11" fill="#C3D2EA"/><path d="M193 1495l3.5 4l6.5 -7.5" fill="none" stroke="#0E1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="217" y="1501" font-size="16" font-weight="600" fill="#fff">Accepted</text>
+<g transform="translate(43.099999999999994 95.85) scale(3.1)" fill="none" stroke-width="8.5"><g stroke="#0A3A5E" transform="translate(0 3)"><path d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40"/><path d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40"/></g><path d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40" stroke="url(#p-ribb)"/><path d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40" stroke="url(#p-rib)"/></g>
+<text x="195" y="56" class="d" font-size="27" font-weight="600" fill="#fff" text-anchor="middle">Your AI agents</text>
+<text x="195" y="83" font-size="17" fill="#DCE6F5" text-anchor="middle">run on Loopstrata</text>
+<rect x="72" y="268" width="246" height="46" rx="23" fill="#fff"/>
+<text x="195" y="297" font-size="17" font-weight="600" fill="#111A2E" text-anchor="middle">Every call is checked</text>
+<text x="195" y="342" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
+<text x="195" y="1590" font-size="15.5" fill="#B4C0D3" text-anchor="middle">By design. Nothing here runs yet:</text>
+<text x="195" y="1613" font-size="15.5" fill="#B4C0D3" text-anchor="middle">control comes in version 1, costs in</text>
+<text x="195" y="1636" font-size="15.5" fill="#B4C0D3" text-anchor="middle">version 2, processes in version 4.</text>
+</svg>
+  </div>
+  <div class="ops">
+    <div style="--c:#17B583"><h3>SecOps</h3><p>Decides what each agent may do, which hosts it may reach, and what a person must approve. Sees which calls were refused, and why.</p></div>
+    <div style="--c:#1CA9B5"><h3>FinOps</h3><p>Advises on prices, budgets and when to warn. Sees what each agent costs. When a budget is spent, a cheaper model answers, or calls are refused.</p></div>
+    <div style="--c:#2563EB"><h3>BPOps</h3><p>Sets the goal, the stages and who decides. Sees the results against the goal, and accepts the work, sends it back or stops it.</p></div>
+    <div style="--c:#5F7EA8"><h3>Risk and compliance</h3><p>Reviews an agent’s tests and rights in git, before its first use. Sees the refusals and approvals, and can stop an agent.</p></div>
+  </div>
+  <p class="lead" style="margin-top:32px"><a href="https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md#who-is-responsible">Who is responsible for what</a> has every role and task.</p>
 </div></section>
 
 <section id="layers" aria-labelledby="layers-title">
