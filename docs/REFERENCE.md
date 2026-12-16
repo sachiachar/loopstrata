@@ -54,6 +54,7 @@ The providers this platform uses, and which one it uses for what. One, named `de
 | spec.use.history | name |  |  | Where conversations and runs are recorded, turn by turn, so that they outlive their sandbox. Needed for `session` and `task` Agents. |
 | spec.use.memory | name |  |  | Where what agents remember about each user is kept. Needed for Memories. |
 | spec.use.state | name |  |  | The database of Loops' runs and people's decisions. Needed for Loops and approvals. |
+| spec.currency | string |  | `USD` | The currency of every price and of every budget in money, as its ISO 4217 code. (`^[A-Z]{3}$`) |
 
 ### Rules
 
@@ -113,6 +114,8 @@ A customer. Its name is its namespace, and the name of what each provider keeps 
 | spec.limits | object |  |  | Ceilings for the whole Org. |
 | spec.limits.agents | integer |  |  | Agents. (0–) |
 | spec.limits.modelTokensPerDay | integer |  |  | Model tokens a day, all agents together. (1–) |
+| spec.limits.costPerMonth | integer |  |  | What all its model calls may cost in a calendar month (UTC), in the Platform's `currency`. Then every call is refused. (1–) |
+| spec.limits.warnAt | integer |  |  | Report it when this percentage of a limit is used. (1–99) |
 | spec.limits.perUser | object |  |  | Per user of each agent, where the AccessPolicy gives none. |
 | spec.limits.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
 | spec.limits.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
@@ -192,6 +195,10 @@ A model, at a provider's API. How an agent uses it is the Agent's to say, and no
 | spec.provider | name | yes |  | One of the Platform's `providers`: the service that serves it. Calls still go through the gateway in `use.models`. |
 | spec.upstream | string |  |  | The model's name at the provider; the Model's name if none. (≤ 253 characters) |
 | spec.api | name |  | `openai-chat` | The format it's called in, an open name: `openai-chat`, `openai-responses`, `anthropic-messages`, `openai-embeddings`. One ending in `-embeddings` is an embedding model, for services such as the knowledge base. |
+| spec.price | object |  |  | What a million tokens cost, in the Platform's `currency`. A budget in money needs it: without a price, calls would seem free. |
+| spec.price.input | number | yes |  | Prompt tokens. (0–) |
+| spec.price.cachedInput | number |  |  | Prompt tokens read from the provider's cache; as `input` if none. (0–) |
+| spec.price.output | number | yes |  | Answer tokens, reasoning included. 0 for an embedding model. (0–) |
 
 ### Rules
 
@@ -381,18 +388,22 @@ Who may use which operation, and what each agent and service is granted, in one 
 | spec.agents.<key>.perUser | object |  |  | Per user of this agent; the Org's `limits.perUser` if none. |
 | spec.agents.<key>.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
 | spec.agents.<key>.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
-| spec.agents.<key>.budget | object |  |  | A daily ceiling, all users together. |
-| spec.agents.<key>.budget.modelTokensPerDay | integer | yes |  | Model tokens a day. (1–) |
-| spec.agents.<key>.budget.then | name | yes |  | The Model every call goes to once it's spent; it must be granted too. |
-| spec.services | map of object |  |  | For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what it's granted. |
+| spec.agents.<key>.budget | object |  |  | A ceiling, all users together. |
+| spec.agents.<key>.budget.modelTokensPerDay | integer |  |  | Model tokens a day. (1–) |
+| spec.agents.<key>.budget.costPerMonth | integer |  |  | What its model calls may cost in a calendar month (UTC), in the Platform's `currency`. Every Model granted needs a `price`. (1–) |
+| spec.agents.<key>.budget.warnAt | integer |  |  | Report it when this percentage of a limit is used. (1–99) |
+| spec.agents.<key>.budget.then | name |  |  | The Model every call goes to once it's spent; it must be granted too. If none, calls are refused. |
+| spec.services | map of object |  |  | For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what it's granted. What agents use while an Eval tests them counts against `eval-runner`'s budget, not theirs. |
 | spec.services.<key>.tools | list of operation |  |  | Operations. |
 | spec.services.<key>.models | list of name |  |  | Models. |
 | spec.services.<key>.rate | object |  |  | For the service as a whole. |
 | spec.services.<key>.rate.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
 | spec.services.<key>.rate.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
-| spec.services.<key>.budget | object |  |  | A daily ceiling, all users together. |
-| spec.services.<key>.budget.modelTokensPerDay | integer | yes |  | Model tokens a day. (1–) |
-| spec.services.<key>.budget.then | name | yes |  | The Model every call goes to once it's spent; it must be granted too. |
+| spec.services.<key>.budget | object |  |  | A ceiling, all users together. |
+| spec.services.<key>.budget.modelTokensPerDay | integer |  |  | Model tokens a day. (1–) |
+| spec.services.<key>.budget.costPerMonth | integer |  |  | What its model calls may cost in a calendar month (UTC), in the Platform's `currency`. Every Model granted needs a `price`. (1–) |
+| spec.services.<key>.budget.warnAt | integer |  |  | Report it when this percentage of a limit is used. (1–99) |
+| spec.services.<key>.budget.then | name |  |  | The Model every call goes to once it's spent; it must be granted too. If none, calls are refused. |
 | spec.approvals | map of object |  |  | Operations that need a person's approval, call by call, when nobody asked: in a Loop or a scheduled run. An `irreversible` operation that isn't listed is refused there. |
 | spec.approvals.<key>.by | list of role | yes |  | The roles that may approve. (at least 1) |
 | spec.approvals.<key>.within | duration |  | `72h` | Refused if nobody decides in this time. A Go duration: `30s`, `15m`, `168h`. |
@@ -407,13 +418,16 @@ Checked by the API server when the resource is applied (CEL).
 |---|---|---|
 | metadata | `self.metadata.name == 'default'` | one AccessPolicy per Org, named default |
 | spec | `!has(self.agents) \|\| self.agents.all(a, !has(self.agents[a].sets) \|\| (has(self.sets) && self.agents[a].sets.all(s, s in self.sets)))` | an agent's sets are sets of this policy |
+| spec | `!has(self.services) \|\| !('eval-runner' in self.services) \|\| !has(self.services['eval-runner'].budget) \|\| !has(self.services['eval-runner'].budget.then)` | eval-runner's budget has no then: another model would give an Eval another result |
 | spec.roles | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$'))` | keys are <tool>.<operation> |
 | spec.sets | `self.all(k, size(k) <= 63 && k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | set names are DNS labels |
 | spec.sets.<key> | `has(self.tools) \|\| has(self.models) \|\| has(self.egress)` | a set holds tools, models or egress |
 | spec.agents | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | keys are Agent names |
-| spec.agents.<key> | `has(self.sets) \|\| !has(self.budget) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
+| spec.agents.<key> | `has(self.sets) \|\| !has(self.budget) \|\| !has(self.budget.then) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
+| spec.agents.<key>.budget | `has(self.modelTokensPerDay) \|\| has(self.costPerMonth)` | a budget sets modelTokensPerDay, costPerMonth or both |
 | spec.services | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | keys are names |
-| spec.services.<key> | `!has(self.budget) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
+| spec.services.<key> | `!has(self.budget) \|\| !has(self.budget.then) \|\| (has(self.models) && self.budget.then in self.models)` | a budget's fallback model is granted too |
+| spec.services.<key>.budget | `has(self.modelTokensPerDay) \|\| has(self.costPerMonth)` | a budget sets modelTokensPerDay, costPerMonth or both |
 | spec.approvals | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?[.][A-Za-z][A-Za-z0-9_-]*$'))` | keys are <tool>.<operation> |
 | spec.loops | `self.all(k, k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | keys are Loop names |
 
@@ -726,7 +740,7 @@ module asks of a driver and how to add one.
 | Module | `use` | Driver | Provider | Features | Its Secret holds |
 |---|---|---|---|---|---|
 | identity | `identity` | [casdoor](../src/drivers/identity/casdoor.py) | Casdoor. An open-source identity provider. | — | `client-id` and `client-secret`; or `client-id` and `username` and `password` |
-| gateways | `models`, `tools` | [akamai-ai-api-manager](../src/drivers/gateways/akamai_ai_api_manager.py) | Akamai AI API Manager. AI Gateway for models and MCP Gateway for tools, with Firewall for AI. | `rate-limits`, `budgets`, `fallback`, `openapi`, `approvals` | `deploy-key`, `tunnel-token` too, if it reaches backends through a tunnel |
+| gateways | `models`, `tools` | [akamai-ai-api-manager](../src/drivers/gateways/akamai_ai_api_manager.py) | Akamai AI API Manager. AI Gateway for models and MCP Gateway for tools, with Firewall for AI. | `rate-limits`, `budgets`, `cost-budgets`, `usage`, `fallback`, `openapi`, `approvals` | `deploy-key`, `tunnel-token` too, if it reaches backends through a tunnel |
 | model_services | — | [anthropic](../src/drivers/model_services/anthropic.py) | Anthropic. The Claude models, at Anthropic's API. | — | `api-key` |
 | model_services | — | [openai-compatible](../src/drivers/model_services/openai_compatible.py) | Any OpenAI-compatible service. Anything that speaks OpenAI's API, such as vLLM. | — | With `auth: api-key`, `api-key`. With `auth: oauth`, `client-id` and `client-secret`; or `client-id` and `username` and `password`. With `auth: none`, none |
 | knowledge | `knowledge` | [ragflow](../src/drivers/knowledge/ragflow.py) | RAGFlow. An open-source knowledge base. | — | `api-key` |

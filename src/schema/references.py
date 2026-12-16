@@ -287,11 +287,24 @@ def check_policies(given):
         sp, limits_ = pol["spec"], given.orgs.get(ns, {}).get("spec", {}).get("limits", {})
         grants = list(sp.get("agents", {}).values()) + list(sp.get("services", {}).values())
         needed = {"rate-limits": "perUser" in limits_ or any("perUser" in g or "rate" in g for g in grants),
-                  "budgets": "modelTokensPerDay" in limits_ or any("budget" in g for g in grants),
+                  "budgets": "modelTokensPerDay" in limits_ or any("modelTokensPerDay" in g.get("budget", {}) for g in grants),
+                  "cost-budgets": "costPerMonth" in limits_ or any("costPerMonth" in g.get("budget", {}) for g in grants),
+                  "usage": "warnAt" in limits_ or any("warnAt" in g.get("budget", {}) for g in grants),
                   "approvals": bool(sp.get("approvals"))}
         for feature, wanted in needed.items():
             if wanted and given.lacks(feature, ns):
                 errors.append(f"AccessPolicy/{ns}: not Enforceable: {drivers.FEATURES[feature][1]}, which the gateway's driver can't enforce")
+        # A call to a Model without a price would count as free, and the budget would never be spent.
+        effect_of = lambda op: given.about.get((ns, op), ("", ""))[1]      # noqa: E731
+        models = {f"agents.{a}": rights_of(sp, a, effect_of)["models"] for a in sp.get("agents", {})}
+        models.update({f"services.{s}": g.get("models", []) for s, g in sp.get("services", {}).items()})
+        in_money = {who: ms for who, ms in models.items() if "costPerMonth" in sp[who.split(".")[0]][who.split(".", 1)[1]].get("budget", {})}
+        if "costPerMonth" in limits_:
+            in_money["the Org"] = sorted({m for ms in models.values() for m in ms})
+        for who, ms in in_money.items():
+            free = [m for m in ms if given.has("Model", m) and "price" not in given.by["Model"][(None, m)]["spec"]]
+            if free:
+                errors.append(f"AccessPolicy/{ns}: not Enforceable: {who} has a budget in money, and there's no price for {', '.join(free)}")
         if sp.get("approvals") and not given.uses("state", ns):
             errors.append(f"AccessPolicy/{ns}: not Enforceable: approvals, with no provider for state to record them")
         roles = set(given.orgs.get(ns, {}).get("spec", {}).get("roles", []))
@@ -348,7 +361,7 @@ def check_agents(given):
             if not given.has("EgressProfile", e):
                 errors.append(f"Agent/{n}: egress {e} is not an EgressProfile")
         grant = rights_of(given.policies.get(ns, {}).get("spec", {}), n, lambda op: given.about.get((ns, op), ("", ""))[1])
-        if "budget" in grant and grant["budget"]["then"] not in grant["models"]:
+        if "then" in grant.get("budget", {}) and grant["budget"]["then"] not in grant["models"]:
             errors.append(f"AccessPolicy/{ns}: agents.{n}: its budget's fallback model {grant['budget']['then']} isn't granted")
         missing = [t for t in s.get("needs", {}).get("tools", []) if t not in grant.get("tools", [])]
         missing += [m for m in s.get("needs", {}).get("models", []) if m not in grant.get("models", [])]

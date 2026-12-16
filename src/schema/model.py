@@ -36,8 +36,8 @@ def integer(desc, minimum=None, maximum=None, default=None):
     return s
 
 
-def number(desc):
-    return {"type": "number", "description": desc}
+def number(desc, minimum=None):
+    return {"type": "number", "description": desc, **({} if minimum is None else {"minimum": minimum})}
 
 
 def boolean(desc, default=None):
@@ -224,6 +224,7 @@ kind("Platform", "platforms", "Cluster",
                               key_rule={"rule": "self.all(k, size(k) <= 63 && k.matches('" + NAME + "'))", "message": "provider names are DNS labels"}),
          "use": obj("Which provider is used for what. One may serve several; leave out what you don't need.",
                     {p: name(d) for p, d in PARTS.items()}, required=("identity", "models")),
+         "currency": string("The currency of every price and of every budget in money, as its ISO 4217 code.", pattern=r"^[A-Z]{3}$", default="USD"),
      }, required=("providers", "use"), rules=[
          (f"!has(self.use.{p}) || self.use.{p} in self.providers", f"use.{p} names one of the providers") for p in PARTS
      ]),
@@ -239,6 +240,8 @@ kind("Platform", "platforms", "Cluster",
      root_rules=[("self.metadata.name == 'default'", "there is one Platform, named default")],
      columns=[("Identity", ".spec.use.identity"), ("Ready", '.status.conditions[?(@.type=="Ready")].status')])
 
+WARN_AT = integer("Report it when this percentage of a limit is used.", minimum=1, maximum=99)
+
 kind("Org", "orgs", "Cluster",
      "A customer. Its name is its namespace, and the name of what each provider keeps for it.",
      obj("The customer.", {
@@ -251,6 +254,8 @@ kind("Org", "orgs", "Cluster",
          "limits": obj("Ceilings for the whole Org.", {
              "agents": integer("Agents.", minimum=0),
              "modelTokensPerDay": integer("Model tokens a day, all agents together.", minimum=1),
+             "costPerMonth": integer("What all its model calls may cost in a calendar month (UTC), in the Platform's `currency`. Then every call is refused.", minimum=1),
+             "warnAt": WARN_AT,
              "perUser": rate("Per user of each agent, where the AccessPolicy gives none."),
          }),
      }, required=("roles",)),
@@ -307,6 +312,11 @@ kind("Model", "models", "Cluster",
          "api": string("The format it's called in, an open name: `openai-chat`, `openai-responses`, `anthropic-messages`, `openai-embeddings`. "
                        "One ending in `-embeddings` is an embedding model, for services such as the knowledge base.",
                        pattern=NAME, max_length=63, default="openai-chat"),
+         "price": obj("What a million tokens cost, in the Platform's `currency`. A budget in money needs it: without a price, calls would seem free.", {
+             "input": number("Prompt tokens.", minimum=0),
+             "cachedInput": number("Prompt tokens read from the provider's cache; as `input` if none.", minimum=0),
+             "output": number("Answer tokens, reasoning included. 0 for an embedding model.", minimum=0),
+         }, required=("input", "output")),
      }, required=("provider",)),
      status("The model's state.", {}),
      root_rules=[("self.metadata.name.matches('" + NAME + "')", "a Model's name is a DNS label")],
@@ -444,11 +454,13 @@ def operations(desc):
     return array(string("An operation: `<tool>.<operation>`.", pattern=OPERATION_REF, max_length=128), desc, unique=True)
 
 
-BUDGET = obj("A daily ceiling, all users together.", {
+BUDGET = obj("A ceiling, all users together.", {
     "modelTokensPerDay": integer("Model tokens a day.", minimum=1),
-    "then": name("The Model every call goes to once it's spent; it must be granted too."),
-}, required=("modelTokensPerDay", "then"))
-BUDGET_RULE = ("!has(self.budget) || (has(self.models) && self.budget.then in self.models)",
+    "costPerMonth": integer("What its model calls may cost in a calendar month (UTC), in the Platform's `currency`. Every Model granted needs a `price`.", minimum=1),
+    "warnAt": WARN_AT,
+    "then": name("The Model every call goes to once it's spent; it must be granted too. If none, calls are refused."),
+}, rules=[("has(self.modelTokensPerDay) || has(self.costPerMonth)", "a budget sets modelTokensPerDay, costPerMonth or both")])
+BUDGET_RULE = ("!has(self.budget) || !has(self.budget.then) || (has(self.models) && self.budget.then in self.models)",
                "a budget's fallback model is granted too")
 
 SET = obj("Rights that agents share.", {
@@ -484,7 +496,8 @@ kind("AccessPolicy", "accesspolicies", "Namespaced",
                          key_rule={"rule": "self.all(k, size(k) <= 63 && k.matches('" + NAME + "'))", "message": "set names are DNS labels"}),
          "agents": mapping(AGENT_GRANT, "For each Agent, by name, what it's granted and who may use it.",
                            key_rule={"rule": "self.all(k, k.matches('" + NAME + "'))", "message": "keys are Agent names"}),
-         "services": mapping(SERVICE_GRANT, "For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what it's granted.",
+         "services": mapping(SERVICE_GRANT, "For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what it's granted. "
+                             "What agents use while an Eval tests them counts against `eval-runner`'s budget, not theirs.",
                              key_rule={"rule": "self.all(k, k.matches('" + NAME + "'))", "message": "keys are names"}),
          "approvals": mapping(obj("Who approves it.", {
              "by": roles("The roles that may approve.", min_items=1),
@@ -500,6 +513,8 @@ kind("AccessPolicy", "accesspolicies", "Namespaced",
      }, rules=[
          ("!has(self.agents) || self.agents.all(a, !has(self.agents[a].sets) || (has(self.sets) && self.agents[a].sets.all(s, s in self.sets)))",
           "an agent's sets are sets of this policy"),
+         ("!has(self.services) || !('eval-runner' in self.services) || !has(self.services['eval-runner'].budget) || !has(self.services['eval-runner'].budget.then)",
+          "eval-runner's budget has no then: another model would give an Eval another result"),
      ]),
      status("The policy's state.", {
          "hash": string("The hash of the version in force: at the gateways, and at a code sandbox reached directly."),

@@ -181,6 +181,13 @@ CASES = [
     ("AccessPolicy", "default", lambda d: d["spec"]["agents"].update({"service.agent": {}}), "keys are Agent names"),
     ("AccessPolicy", "default", lambda d: d["spec"]["services"].update({"eval.runner": {}}), "keys are names"),
     ("AccessPolicy", "default", lambda d: d["spec"]["services"]["knowledge-base"].update(budget={"modelTokensPerDay": 1, "then": "claude-sonnet-5-5"}), "a budget's fallback model is granted too"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["services"]["eval-runner"].update(budget={"modelTokensPerDay": 1, "then": "qwen3-14b-awq"}), "eval-runner's budget has no then"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["agents"]["service-agent"].update(budget={"warnAt": 80}), "a budget sets modelTokensPerDay, costPerMonth or both"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["services"]["eval-runner"].update(budget={"warnAt": 80}), "a budget sets modelTokensPerDay, costPerMonth or both"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["agents"]["service-agent"]["budget"].update(warnAt=100), "greater than the maximum"),
+    ("Model", "claude-haiku-4-5", lambda d: d["spec"].update(price={"input": 1}), "'output' is a required property"),
+    ("Model", "claude-haiku-4-5", lambda d: d["spec"].update(price={"input": -1, "output": 1}), "less than the minimum"),
+    ("Platform", "default", lambda d: d["spec"].update(currency="euro"), "does not match"),
     ("AccessPolicy", "default", lambda d: d["spec"].update(loops={"example.loop": {"startedBy": ["support_staff"]}}), "keys are Loop names"),
     ("AccessPolicy", "default", lambda d: d["spec"]["approvals"].update(refunds={"by": ["support_staff"]}), "keys are <tool>.<operation>"),
     ("Agent", "service-agent", lambda d: d["spec"].update(retain="24h"), "retain is for session agents"),
@@ -263,6 +270,13 @@ def move(kind, name):
 
 def policy(docs):
     return spec(docs, "AccessPolicy", "default")
+
+
+def in_money(docs):
+    """A budget in money for an agent, with a price for each of its Models."""
+    policy(docs)["agents"]["service-agent"]["budget"] = {"costPerMonth": 500, "warnAt": 80}
+    for m in ("claude-haiku-4-5", "qwen3-14b-awq"):
+        spec(docs, "Model", m)["price"] = {"input": 2, "output": 8}
 
 
 def embeddings(docs):
@@ -438,6 +452,11 @@ REFERENCES = [
     ("only oauth has a token address", lambda ds: provider(ds, "in-house")["config"].pop("auth"), "auth: oauth needs a tokenUrl, and only it has one"),
     ("only oauth has a scope", lambda ds: provider(ds, "in-house").update(config={"auth": "api-key", "scope": "x"}), "scope and audience are for auth: oauth"),
     ("a credential isn't sent in the clear", lambda ds: provider(ds, "in-house")["config"].update(tokenUrl="http://login.example.com/token"), "tokenUrl is https"),
+    ("a budget in money needs a price", lambda ds: (in_money(ds), spec(ds, "Model", "qwen3-14b-awq").pop("price")),
+     "not Enforceable: agents.service-agent has a budget in money, and there's no price for qwen3-14b-awq"),
+    ("a set's Models need a price too", lambda ds: policy(ds)["agents"]["first-stage"].update(budget={"costPerMonth": 5}), "agents.first-stage has a budget in money, and there's no price for claude-sonnet-5-5"),
+    ("a service's Models need a price", lambda ds: policy(ds)["services"]["knowledge-base"].update(budget={"costPerMonth": 5}), "services.knowledge-base has a budget in money, and there's no price for qwen3-embedding-0-6b"),
+    ("an Org's limit in money needs every price", lambda ds: (in_money(ds), spec(ds, "Org", "acme")["limits"].update(costPerMonth=900)), "the Org has a budget in money, and there's no price for claude-sonnet-5-5, qwen3-embedding-0-6b"),
     ("an embedding model needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["services"].pop("knowledge-base"), "knowledge-base isn't granted"),
 ]
 
@@ -505,6 +524,8 @@ FEATURES = [     # a driver without this feature, what's then refused, and a cha
     ("akamai-ai-api-manager", "approvals", "not Enforceable: AccessPolicy `approvals`"),
     ("akamai-ai-api-manager", "rate-limits", "not Enforceable: `perUser`"),
     ("akamai-ai-api-manager", "budgets", "not Enforceable: daily budgets"),
+    ("akamai-ai-api-manager", "cost-budgets", "not Enforceable: budgets in money", in_money),
+    ("akamai-ai-api-manager", "usage", "not Enforceable: reporting what was used", in_money),
     ("akamai-ai-api-manager", "fallback", "can't fall back"),
     ("akamai-ai-api-manager", "openapi", "can't serve an openapi backend"),
     ("substrate", "suspend", "can't suspend"),
@@ -755,6 +776,17 @@ def test_a_run_is_tried_once_unless_asked():
     agent = example("Agent", "task-agent")
     assert check_resource(agent, "test") == []
     assert (agent["spec"]["task"]["attempts"], agent["spec"]["task"]["timeout"]) == (1, "1h")
+
+
+@pytest.mark.parametrize("budget", [{"costPerMonth": 500}, {"costPerMonth": 500, "then": "qwen3-14b-awq"}, {"modelTokensPerDay": 1000}, {"modelTokensPerDay": 1000, "costPerMonth": 500, "warnAt": 80}])
+def test_a_budget_may_be_in_money_tokens_or_both(budget):
+    docs = copy.deepcopy(EXAMPLES)
+    in_money(docs)
+    spec(docs, "Model", "qwen3-14b-awq")["price"] = {"input": 0, "output": 0}      # free, and said to be
+    policy(docs)["agents"]["service-agent"]["budget"] = budget
+    policy(docs)["services"]["eval-runner"]["budget"] = {"costPerMonth": 50}
+    assert [e for d in docs for e in check_resource(d, "test")] == []
+    assert check_references(docs) == []
 
 
 def test_a_budget_may_fall_back_to_a_sets_model():
