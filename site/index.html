@@ -84,6 +84,10 @@ nav .name{font:600 22px/1 var(--display);color:#fff!important;gap:10px;margin-ri
 .stack li:first-child{margin-top:0}
 .stack svg{display:block;width:100%;overflow:visible}
 
+/* the video */
+.video{display:block;position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#0E1628;color:#fff;text-decoration:none;font-weight:600}.video svg{display:block;width:100%;height:100%}.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.video span{position:absolute;left:20px;bottom:14px}.video span+span{left:auto;right:20px;font-weight:400}.video .play{transition:r .15s}.video:hover .play{r:45px}
+
 /* the need */
 .idea{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:baseline;margin-top:52px}.idea h3{font-size:clamp(24px,2.4vw,30px)}.idea p{font-size:18px}
 .needs{margin-top:14px;border-top:2px solid var(--ink)}h4{margin:0;font:600 18px/1.4 var(--display);color:var(--ink)}
@@ -131,7 +135,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
  .needs .cols{display:none}.needs>div{grid-template-columns:minmax(0,1fr)}.needs small{display:block;font-size:14px;font-weight:400;color:var(--text)}
 }
 @media(max-width:520px){.ops{grid-template-columns:minmax(0,1fr)}nav a:not(.name,.keep){display:none}pre{font-size:13px;padding:18px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.video .play{transition:none}}
 </style>
 </head>
 <body>
@@ -169,6 +173,26 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 </div></header>
 
 <main>
+<section class="band soft" id="video"><div class="in two">
+  <div>
+    <h2>Watch the introduction</h2>
+    <p class="lead">Loopstrata in three and a half minutes.</p>
+  </div>
+  <figure>
+    <a class="video" href="https://youtu.be/sL0r6LuGa94" aria-label="Play the video: Loopstrata introduction, 3 minutes 25 seconds">
+      <svg viewBox="0 0 640 360" aria-hidden="true"><defs>
+        <linearGradient id="v-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
+        <linearGradient id="v-back" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient>
+        <radialGradient id="v-glow"><stop stop-color="#1B9CC9" stop-opacity=".45"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient></defs>
+        <rect width="640" height="360" fill="#0E1628"/><ellipse cx="320" cy="180" rx="330" ry="220" fill="url(#v-glow)"/>
+        <g transform="translate(129.1 70.6) scale(3.9 3.9) " fill="none" stroke-width="8.5"><use href="#back" stroke="url(#v-back)"/><use href="#front" stroke="url(#v-rib)"/></g>
+        <circle class="play" cx="320" cy="174" r="40" fill="#fff"/><path d="M309 156L340 174L309 192z" fill="#111A2E" stroke="#111A2E" stroke-width="4" stroke-linejoin="round"/></svg>
+      <span>Loopstrata introduction</span><span>3:25</span>
+    </a>
+    <figcaption>Press play to load the video from YouTube.</figcaption>
+  </figure>
+</div></section>
+
 <section class="band" id="work"><div class="in">
   <h2>Start with work your teams repeat every day</h2>
   <p class="lead">Much of it is collecting, matching and checking before someone can decide. Agents can do that part. These are the kinds of process Loopstrata is designed for.</p>
@@ -422,6 +446,19 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
   <p>Loopstrata is open source, under Apache 2.0.</p>
   <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">Documents</a><a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">Roadmap</a><a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/sachiachar/loopstrata/blob/main/SECURITY.md">Security</a>
 </div></footer>
+<script>
+// YouTube is loaded only when somebody presses play. Without this script, the link leads there.
+document.querySelector("a.video").addEventListener("click", (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  const box = document.createElement("div"), player = document.createElement("iframe");
+  box.className = "video";
+  Object.assign(player, { src: "https://www.youtube-nocookie.com/embed/sL0r6LuGa94?autoplay=1&rel=0", title: "Loopstrata introduction", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin" });
+  box.append(player);
+  e.currentTarget.replaceWith(box);
+  player.focus();
+});
+</script>
 <!-- Counts visits, with Vercel Web Analytics: no cookies. Vercel serves the script, so it's missing when the page runs elsewhere. -->
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
