@@ -2,6 +2,7 @@
 import copy
 import glob
 import os
+import re
 
 import pytest
 import yaml
@@ -22,9 +23,9 @@ def key(d):
     return d["kind"], d["metadata"].get("namespace"), d["metadata"]["name"]
 
 
-# The examples, with the fixtures' agents, Evals and Loop, and an AccessPolicy that grants what they need.
-FIXTURES = load("tests", "fixtures")
-EXAMPLES = [d for d in load("examples", "acme") if key(d) not in {key(f) for f in FIXTURES}] + FIXTURES
+# The examples, with the fixtures' agents, Evals and Loop, and an AccessPolicy that grants what they need. A later folder's
+# resource replaces an earlier one's.
+EXAMPLES = list({key(d): d for folder in (("examples", "acme"), ("examples", "demo"), ("tests", "fixtures")) for d in load(*folder)}.values())
 
 
 def example(kind, name):
@@ -45,6 +46,30 @@ def test_examples_are_valid():
     docs = copy.deepcopy(EXAMPLES)
     assert [e for d in docs for e in check_resource(d, "test")] == []
     assert check_references(docs) == []
+
+
+def test_acme_is_for_version_1():
+    """examples/acme has nothing that docs/CONTROLLER.md, "What version 1 covers", says is refused."""
+    for d in load("examples", "acme"):
+        where, s = key(d), d["spec"]
+        assert d["kind"] not in ("Memory", "Loop"), where
+        if d["kind"] == "Platform":
+            assert set(s["use"]) <= {"identity", "models", "tools", "knowledge", "traces", "sandboxes"}, where
+            assert {p["driver"] for p in s["providers"].values()} <= {
+                "casdoor", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate"}, where
+        if d["kind"] == "Org":
+            assert not {"code", "history", "memory", "state"} & set(s.get("use", {})), where
+            assert not {"costPerMonth", "warnAt"} & set(s.get("limits", {})), where
+        if d["kind"] == "Agent":
+            assert s.get("archetype", "service") == "service", where
+        if d["kind"] == "Tool":
+            assert set(s["backend"]) == {"openapi"}, where
+        if d["kind"] == "Eval":
+            assert "conversations" not in s, where
+        if d["kind"] == "Knowledge":
+            assert "embeddingModel" not in s and all("git" in source for source in s["sources"]), where
+        if d["kind"] == "AccessPolicy":
+            assert "approvals" not in s and not re.search("costPerMonth|warnAt", str(s)), where
 
 
 CASES = [
@@ -281,6 +306,11 @@ REFERENCES = [
     ("a stage has no schedule", lambda ds: spec(ds, "Loop", "example-loop")["stages"][0].update(agent="scheduled-agent"), "without a schedule"),
     ("a driver is installed", lambda ds: provider(ds, "tracing").update(driver="nothing"), "no driver named nothing"),
     ("a driver checks its settings", lambda ds: provider(ds, "ai-gateway")["config"].update(projet="x"), "projet: unknown field"),
+    ("masking says what to look for", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask"}), "'types' is a required property"),
+    ("masking looks for something", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask", "types": []}), "should be non-empty"),
+    ("masking that does nothing is refused", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"types": ["pii"]}), "with all of them off, it does nothing"),
+    ("masking only does what it can", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"answer": "encrypt", "types": ["pii"]}), "is not one of"),
+    ("a type of data is a name", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"answer": "mask", "types": ["PII data"]}), "does not match"),
     ("a driver needs its settings", lambda ds: provider(ds, "ai-gateway")["config"].pop("project"), "'project' is a required property"),
     ("a driver needs its url", lambda ds: provider(ds, "knowledge-base").pop("url"), "driver ragflow needs a url"),
     ("oauth needs a credential", lambda ds: provider(ds, "in-house").pop("credential"),
@@ -311,6 +341,8 @@ REFERENCES = [
     ("conversations need traces", lambda ds: spec(ds, "Platform", "default")["use"].pop("traces"), "no provider for traces"),
     ("a code driver has a longest run", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="60s"), "stops a run at 30s"),
     ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "is not one of"),
+    ("RAGFlow's name for a method, not the one from before 1.0", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="naive"), "is not one of"),
+    ("a size in tokens needs a method that takes one", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="qa"), "tokens is only for the method general"),
     ("an embedding model embeds", lambda ds: spec(ds, "Knowledge", "policies").update(embeddingModel="qwen3-14b-awq"), "is not an embedding Model"),
     ("an embedding model needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["services"].pop("knowledge-base"), "knowledge-base isn't granted"),
 ]
@@ -440,6 +472,31 @@ def test_a_gateway_signs_in_to_the_model_service(monkeypatch):
     monkeypatch.setitem(drivers.DRIVERS, "anthropic", {**drivers.DRIVERS["anthropic"], "auth": "aws-sigv4"})
     docs = copy.deepcopy(EXAMPLES)
     assert any("can't sign in to anthropic (aws-sigv4)" in e for e in check_references(docs))
+
+
+@pytest.mark.parametrize("config", [None, {}, {"method": "qa"}, {"method": "laws"}, {"method": "general", "tokens": 1024}, {"tokens": 1024}])
+def test_a_knowledges_settings_may_be_left_out(config):
+    docs = copy.deepcopy(EXAMPLES)
+    policies = spec(docs, "Knowledge", "policies")
+    policies.pop("config")
+    if config is not None:
+        policies["config"] = config
+    assert [e for d in docs for e in check_resource(d, "test")] == []
+    assert check_references(docs) == []
+
+
+@pytest.mark.parametrize("gateway,masking", [
+    ("ai-gateway", None), ("ai-gateway", {"prompt": "monitor", "types": ["pii"]}), ("ai-gateway", {"answer": "block", "types": ["secret-aws", "id-sg"]}),
+    ("mcp-gateway", {"toolResult": "mask", "types": ["pii", "secret"]}),
+])
+def test_a_gateway_may_mask_personal_data(gateway, masking):
+    docs = copy.deepcopy(EXAMPLES)
+    config = provider(docs, gateway)["config"]
+    config.pop("masking", None)
+    if masking:
+        config["masking"] = masking
+    assert [e for d in docs for e in check_resource(d, "test")] == []
+    assert check_references(docs) == []
 
 
 def test_any_opentelemetry_store_takes_traces():

@@ -11,7 +11,7 @@ spec:
     create_return_label: { effect: reversible }
     issue_refund: { effect: irreversible }
 ---
-# The same API for runs nobody asked for: it sees the agent's own identity and decides what that agent
+# The same API for runs nobody asked for, which come after version 1: it sees the agent's own identity and decides what that agent
 # may read or change. No role may use it, so no user reaches it through an agent.
 apiVersion: loopstrata.org/v1alpha1
 kind: Tool
@@ -26,14 +26,3 @@ spec:
     flag_refund: { effect: reversible, undo: unflag_refund }
     unflag_refund: { effect: reversible }
     reverse_refund: { effect: irreversible }
----
-# Running generated Python, isolated, with no network.
-apiVersion: loopstrata.org/v1alpha1
-kind: Tool
-metadata: { name: code, namespace: acme }
-spec:
-  description: Runs Python over data you pass in.
-  backend:
-    codeSandbox: { language: python, hosts: [], keep: session, timeout: 30s }
-  actsAs: user
-  operations: { run: { effect: read } }

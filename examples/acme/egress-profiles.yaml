@@ -1,6 +1,6 @@
 # The security owner's: hosts sandboxes may reach besides the platform's own, which are built in.
 #
-# For coding tasks: GitHub, for the clone and the pull request. The token is added outside the sandbox;
+# For coding tasks, which come after version 1: GitHub, for the clone and the pull request. The token is added outside the sandbox;
 # {agent} is the Agent using the profile.
 apiVersion: loopstrata.org/v1alpha1
 kind: EgressProfile
