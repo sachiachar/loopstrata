@@ -1,0 +1,10 @@
+# Running generated Python, isolated, with no network.
+apiVersion: loopstrata.org/v1alpha1
+kind: Tool
+metadata: { name: code, namespace: acme }
+spec:
+  description: Runs Python over data you pass in.
+  backend:
+    codeSandbox: { language: python, hosts: [], keep: session, timeout: 30s }
+  actsAs: user
+  operations: { run: { effect: read } }

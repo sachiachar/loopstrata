@@ -1,4 +1,4 @@
-"""What the demo starts with: the Org of examples/acme, and the agents, Evals and Loop of examples/demo."""
+"""What the demo starts with: the Org of examples/acme, and what examples/demo adds: agents, Evals, a Loop and the parts that come after version 1."""
 import glob
 import hashlib
 import os
@@ -24,7 +24,7 @@ IMAGES = [{"repository": f"registry.example.com/{r}", "tag": t, "digest": digest
 
 def example_tree():
     tree, texts = Tree({}), {}
-    for folder in ("acme", "demo"):      # the demo's AccessPolicy replaces Acme's
+    for folder in ("acme", "demo"):      # the demo's resource replaces Acme's of the same name
         for f in sorted(glob.glob(os.path.join(ROOT, "examples", folder, "*.yaml"))):
             for part in SEPARATOR.split(open(f).read()):
                 doc = yaml.safe_load(part)
