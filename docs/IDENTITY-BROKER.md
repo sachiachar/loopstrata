@@ -99,7 +99,7 @@ It can ask for a token as any agent, so it's as sensitive as a key store. **If s
 
 ## Test first
 
-These come before [step 4](CONTROLLER.md#the-order-to-build-it-in), on a real cluster, with a broker of a few hundred lines that only forwards:
+These come before [step 4](CONTROLLER.md#the-order-to-build-it-in), on a real cluster, with [a test broker](../tests/broker/README.md) that only forwards. It's written, and has been tested on one computer only, against a stand-in for Substrate. **None of the four has run on a cluster yet.**
 
 | Test | Passes if | If it fails |
 |---|---|---|
@@ -109,6 +109,13 @@ These come before [step 4](CONTROLLER.md#the-order-to-build-it-in), on a real cl
 | **Encryption.** A public certificate, on an address inside the cluster | The egress gateway accepts it | Wait for Substrate 1.1 |
 
 2,000 is two calls for each of [the 1,000 sandboxes](CONTROLLER.md#how-much-its-designed-for) that we design for. It and the 10 ms are proposals, and not measurements.
+
+### What the test broker showed already
+
+On one computer, with 2,000 open streams, half of the calls gained about 0.3 ms. No call failed when one of two replicas was stopped, and the other lost no stream. That says something about the program, and nothing about Substrate.
+
+**One fault would have been hard to find later.** At first, about one answer in several thousand was cut off as it began. Go's HTTP/1 server closes a request's body when the answer starts, while the broker may still be reading its end to forward it. The cure is
+`EnableFullDuplex` on each request. The real broker needs it too, and so does any other proxy of ours in Go. [A test](../tests/broker/broker_test.go) finds the fault in seconds.
 
 ## Not designed yet
 

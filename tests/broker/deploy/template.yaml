@@ -1,0 +1,19 @@
+# The sandboxes' template, for `kubectl ate create actor-template`. It isn't a Kubernetes resource. IMAGE is replaced by your image.
+metadata: { atespace: broker-test, name: agent }
+workerSelector: { matchLabels: { workload: broker-test } }
+containers:
+  - name: agent
+    image: IMAGE
+    args: [agent]
+    env:
+      - { name: BROKER_URL, value: "http://broker.broker-test.svc" }
+      - { name: DIRECT_URL, value: "http://upstream.broker-test.svc" }
+      - { name: SSL_CERT_FILE, value: /run/ate/trust-bundle.pem }       # for the test of the encryption
+    volumeMounts: [{ name: system-info, mountPath: /run/ate }]
+    wakeupProbe: { httpGet: { path: /readyz, port: 80 } }
+volumes:
+  - name: system-info
+    systemInfo:
+      dataSources:
+        - trustBundle: { names: [egress-mitm.ate.dev, system-roots.ate.dev], path: trust-bundle.pem }
+resources: { limits: { cpuMillicores: 1000, memoryBytes: 1073741824 } }

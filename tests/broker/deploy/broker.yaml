@@ -1,0 +1,92 @@
+# The test broker with two replicas, and the upstream behind it. For tests only: README.md says how, and how to remove it.
+# IMAGE is replaced by your image, with its digest.
+apiVersion: v1
+kind: Namespace
+metadata: { name: broker-test }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: broker, namespace: broker-test }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: broker } }
+  template:
+    metadata: { labels: { app: broker } }
+    spec:
+      automountServiceAccountToken: false
+      # On different nodes if there are several.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: broker } } }
+      containers:
+        - name: broker
+          image: IMAGE
+          args:
+            - broker
+            - -listen=:8080
+            - -issuer=https://idp.ate-system.svc
+            - -issuer-ca=/run/servicedns-ca/trust-bundle.pem
+            - -audience=loopstrata-broker
+            - -private=/run/key/broker.key
+            - -model=http://upstream.broker-test.svc
+            - -mcp=http://upstream.broker-test.svc
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 2 }
+          resources: { requests: { cpu: 250m, memory: 256Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+          volumeMounts:
+            - { name: key, mountPath: /run/key, readOnly: true }
+            - { name: servicedns-ca, mountPath: /run/servicedns-ca, readOnly: true }
+      securityContext: { fsGroup: 65532 }
+      volumes:
+        - name: key
+          secret: { secretName: broker-key, defaultMode: 0440 }
+        # Who signs the certificate of Substrate's issuer inside the cluster: docs/guides/actor-jwts.md, "Reaching the issuer".
+        - name: servicedns-ca
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
+                  path: trust-bundle.pem
+---
+apiVersion: v1
+kind: Service
+metadata: { name: broker, namespace: broker-test }
+spec: { selector: { app: broker }, ports: [{ port: 80, targetPort: 8080 }] }
+---
+# Only Substrate's egress gateway reaches the broker. It needs a network plugin that applies it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: broker, namespace: broker-test }
+spec:
+  podSelector: { matchLabels: { app: broker } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ate-system } }
+          podSelector: { matchLabels: { app: atenet-egress } }
+      ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: upstream, namespace: broker-test }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: upstream } }
+  template:
+    metadata: { labels: { app: upstream } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: upstream
+          image: IMAGE
+          args: [upstream, -listen=:8080]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 } }
+          resources: { requests: { cpu: 250m, memory: 256Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: upstream, namespace: broker-test }
+spec: { selector: { app: upstream }, ports: [{ port: 80, targetPort: 8080 }] }
