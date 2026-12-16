@@ -228,6 +228,7 @@ An agent is tested by **Evals** every time it changes ([API.md](docs/API.md#eval
 | `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
 | Identity broker | Outside the sandboxes: the token exchange, and forwarding to the gateways ([IDENTITY-BROKER.md](docs/IDENTITY-BROKER.md)) |
 | History | A bucket with each turn of a conversation and each run, so a crash doesn't lose them. Not needed for `service` agents |
+| Audit service | Keeps a record of what agents did, made outside them, and shows it only to a person with the role and a reason. Only needed if an Org has an [`audit`](docs/API.md#audit) |
 | Memory service | Lets agents recall, remember and forget things about the user asking, kept as markdown files in a bucket. Only needed with a Memory |
 | Code service | Runs generated code in Substrate sandboxes. Only needed if `use.code` is a `substrate` provider |
 | State | A PostgreSQL database for Loops' runs and people's decisions. Not needed without Loops or approvals |

@@ -8,7 +8,7 @@ order. There are no dates: each starts when the one before it works.
 1. **v1, what the 30-minute demo needs:** Platform with the drivers it uses, Org, EgressProfile,
    Model, Tool (OpenAPI), Knowledge, AccessPolicy, and Agent with `service`, in an image that needs no
    wrapper: identity,
-   grants, gateways, revisions, `agent-proxy`, and the [identity broker](docs/IDENTITY-BROKER.md), which keeps users' tokens out of the sandboxes; Eval with `cases`, as the gate; Hold, for Agents and the Org.
+   grants, gateways, revisions, `agent-proxy`, and the [identity broker](docs/IDENTITY-BROKER.md), which keeps users' tokens out of the sandboxes; the [audit record](docs/ARCHITECTURE.md#the-audit-record), for Orgs that ask for it; Eval with `cases`, as the gate; Hold, for Agents and the Org.
    Its controller is designed in [CONTROLLER.md](docs/CONTROLLER.md), which also says [when it's stable](docs/CONTROLLER.md#when-version-1-is-stable).
 2. **v2:** `session` and `task` (with harnesses), their history in a bucket and recovery after a crash, the code sandbox as a Tool; Eval
    with `conversations`, only reporting at first. Then Memory, with the `okf` driver.

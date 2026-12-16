@@ -52,6 +52,7 @@ The providers this platform uses, and which one it uses for what. One, named `de
 | spec.use.code | name |  |  | What runs generated code. Needed for Tools with a `codeSandbox`. |
 | spec.use.sandboxes | name |  |  | What runs the agents; Substrate, at its usual address, if none. |
 | spec.use.history | name |  |  | Where conversations and runs are recorded, turn by turn, so that they outlive their sandbox. Needed for `session` and `task` Agents. |
+| spec.use.audit | name |  |  | Where the audit record is kept. Needed for an Org's `audit`. Not the provider in `history`: whoever can read that one would read this one too. |
 | spec.use.memory | name |  |  | Where what agents remember about each user is kept. Needed for Memories. |
 | spec.use.state | name |  |  | The database of Loops' runs and people's decisions. Needed for Loops and approvals. |
 | spec.currency | string |  | `USD` | The currency of every price and of every budget in money, as its ISO 4217 code. (`^[A-Z]{3}$`) |
@@ -71,6 +72,7 @@ Checked by the API server when the resource is applied (CEL).
 | spec | `!has(self.use.code) \|\| self.use.code in self.providers` | use.code names one of the providers |
 | spec | `!has(self.use.sandboxes) \|\| self.use.sandboxes in self.providers` | use.sandboxes names one of the providers |
 | spec | `!has(self.use.history) \|\| self.use.history in self.providers` | use.history names one of the providers |
+| spec | `!has(self.use.audit) \|\| self.use.audit in self.providers` | use.audit names one of the providers |
 | spec | `!has(self.use.memory) \|\| self.use.memory in self.providers` | use.memory names one of the providers |
 | spec | `!has(self.use.state) \|\| self.use.state in self.providers` | use.state names one of the providers |
 | spec.providers | `self.all(k, size(k) <= 63 && k.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$'))` | provider names are DNS labels |
@@ -110,6 +112,7 @@ A customer. Its name is its namespace, and the name of what each provider keeps 
 | spec.use.traces | name |  |  | One of the Platform's `providers`. |
 | spec.use.code | name |  |  | One of the Platform's `providers`. |
 | spec.use.history | name |  |  | One of the Platform's `providers`. |
+| spec.use.audit | name |  |  | One of the Platform's `providers`. |
 | spec.use.memory | name |  |  | One of the Platform's `providers`. |
 | spec.limits | object |  |  | Ceilings for the whole Org. |
 | spec.limits.agents | integer |  |  | Agents. (0–) |
@@ -119,6 +122,10 @@ A customer. Its name is its namespace, and the name of what each provider keeps 
 | spec.limits.perUser | object |  |  | Per user of each agent, where the AccessPolicy gives none. |
 | spec.limits.perUser.requestsPerMinute | integer |  |  | Requests a minute. (1–) |
 | spec.limits.perUser.modelTokensPerDay | integer |  |  | Model tokens a day, prompt and answer. (1–) |
+| spec.audit | object |  |  | What's recorded for an audit, outside every agent, so that no agent can change it or leave something out. Nothing if not given. |
+| spec.audit.record | `calls` \| `conversations` |  | `calls` | `calls`: every call to a tool or a model, reads too, with who asked, and never what was said. `conversations`: also each message and reply, and what a tool was asked. That's personal data. |
+| spec.audit.retain | duration |  | `8760h` | How long a record is kept. A change counts for new records only. A Go duration: `30s`, `15m`, `168h`. |
+| spec.audit.readers | list of role | yes |  | The roles that may read it, each time with a reason. What they read is recorded too. (at least 1) |
 
 ### Rules
 
@@ -128,13 +135,14 @@ Checked by the API server when the resource is applied (CEL).
 |---|---|---|
 | metadata | `!(self.metadata.name in ['default', 'loopstrata-system']) && !self.metadata.name.startsWith('kube-')` | an Org's name becomes a namespace: not a reserved one |
 | metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 && !self.metadata.name.contains('--')` | an Org's name is a DNS label of at most 25 characters, without '--' |
+| spec | `!has(self.audit) \|\| self.audit.readers.all(r, r in self.roles)` | the audit's readers are roles of this Org |
 
 ### Status
 
 | Field | Type |  |  | Description |
 |---|---|---|---|---|
 | status.observedGeneration | integer |  |  | The generation of the spec the status describes. |
-| status.conditions | list of condition |  |  | In order: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `Ready`. |
+| status.conditions | list of condition |  |  | In order: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `AuditReady`, `Ready`. |
 | status.namespace | string |  |  | Its namespace. |
 | status.scopes | map of string |  |  | By part (`identity`, `sandboxes`, `traces`): its organization, realm or tenant, and the like. |
 
@@ -748,7 +756,7 @@ module asks of a driver and how to add one.
 | code | `code` | [akamai-functions](../src/drivers/code/akamai_functions.py) | Akamai Agent Sandbox, on Akamai Functions. Short calculations in WebAssembly, at the edge. | `code-sessions`, `direct` | `api-key` |
 | code | `code` | [substrate](../src/drivers/code/substrate.py) | Substrate. Generated code in gVisor sandboxes of its own, with your libraries and files kept between calls. | `code-sessions`, `direct` | none |
 | sandboxes | `sandboxes` | [substrate](../src/drivers/sandboxes/substrate.py) | Substrate. Agents in gVisor sandboxes that can be suspended and woken. | `suspend` | none |
-| history | `history` | [s3](../src/drivers/history/s3.py) | Any S3-compatible bucket. Each turn and run is an object in a bucket. | — | `accessKeyId` and `secretAccessKey` |
+| history | `history`, `audit` | [s3](../src/drivers/history/s3.py) | Any S3-compatible bucket. Each turn, run and audit record is an object in a bucket. | — | `accessKeyId` and `secretAccessKey` |
 | state | `state` | [postgresql](../src/drivers/state/postgresql.py) | PostgreSQL. A database of your own. | — | `url`, the connection string |
 | traces | `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store, with a project for each Org. | `org-projects` | `public-key` and `secret-key` |
 | traces | `traces` | [otlp](../src/drivers/traces/otlp.py) | Any OpenTelemetry store. Traces are sent over HTTP, and not read back. | — | any: each key is a header, and its value that header's |

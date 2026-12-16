@@ -107,6 +107,7 @@ never takes over, changes or removes an object with another mark or none. If the
 | **sandboxes** | Keep a space for each Org; start, stop and list sandboxes; allow only the named **hosts**; add credentials **outside** the sandbox; report an address only `agent-proxy` can reach; say when a sandbox has crashed. With `suspend`: say it's suspended only once its snapshot is stored safely, and bring a crashed one back to its last | The agent can't leave its allow-list or read its own credential, and a crash loses only what came after the snapshot |
 | **code** | Run code apart from the agent, with its own list of hosts. With `direct`, do the gateway's part too: check the token's issuer and audience, the user's role and the agent's grant on every call; take hosts, limits and the user from the controller and the token, never from the call; report which version of the policy is live; keep [the decision log](#the-decision-log) | Generated code gets only what the Tool allows, and the AccessPolicy holds whichever way a call comes |
 | **history** | Add a record, and refuse a second one under the same name; read a conversation's in order, seeing every record already written; delete a conversation, a user's, an agent's or an Org's | Conversations and runs outlive their sandbox, and can be erased |
+| **audit** | Add a record, and refuse a second one under the same name; never change one; find an Org's by time, agent, user and trace; delete those whose time is over | What agents did can be shown later |
 | **memory** | Add a memory, find a user's, and delete one, reaching only the Org, Memory and user it's told; show a new one at once, and an expired one never; delete a user's or a whole Memory's | Nobody sees another's memories, whatever the store, and they can be erased |
 | **state** | Give a PostgreSQL connection | Runs and decisions survive a restart |
 | **model-api** (a Model's provider) | Say its address and how it's signed in to: a fixed key, OAuth, or nothing | Any model gateway can call it |
@@ -137,7 +138,7 @@ the gateways, a code sandbox that's reached directly, and [`agent-proxy`](CONTRO
 | Each refusal | It shows an attack, a missing grant or a wrong policy |
 | Each allowed call of a Tool's operation that isn't `read` | It shows who changed something |
 
-Other allowed calls are in the traces only. There are many, and they change nothing.
+Other allowed calls aren't in this log: there are many, and they change nothing. The [audit record](ARCHITECTURE.md#the-audit-record) has every call, reads too, if the Org asks for one.
 
 Each entry is one JSON object:
 

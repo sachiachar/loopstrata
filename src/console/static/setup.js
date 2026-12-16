@@ -145,6 +145,7 @@ function wrongModels(text) {
 
 const EXTRAS = [["knowledge", "Knowledge base", "Lets agents search your documents.", "knowledge-base"], ["traces", "Traces", "Keeps a record of every request, to look into later.", "tracing"],
   ["code", "Code sandbox", "Runs code that agents write, isolated.", "code-runner"], ["history", "History", "Keeps conversations and runs, so a crash doesn't lose them. Agents that keep a conversation or do a job need it.", "conversations"],
+  ["audit", "Audit record", "Keeps what agents did, for an auditor. Not in the same place as the history.", "audit-records"],
   ["memory", "Memory", "Keeps what agents remember about each user, from one conversation to the next.", "memories"], ["state", "Database", "Keeps the runs of Loops and people's approvals.", "database"]];
 
 export async function platformWizard(at) {

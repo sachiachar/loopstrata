@@ -145,7 +145,8 @@ flowchart LR
 | A Knowledge that uses the knowledge base's own embedding model | `embeddingModel`, [for now](#a-knowledge-base-and-the-model-gateway) |
 | A Knowledge's `git` sources | `bucket` sources |
 | A Hold on an Agent or an Org | A Hold on a Loop |
-| An Org's own `identity`, `models`, `tools`, `knowledge` or `traces` in `use`, with the drivers of version 1 | Its own `code`, `history` or `memory` |
+| An Org's `audit`, with `calls` or `conversations` | – |
+| An Org's own `identity`, `models`, `tools`, `knowledge`, `traces` or `audit` in `use`, with the drivers of version 1 | Its own `code`, `history` or `memory` |
 
 This is version 1 of the [roadmap](../ROADMAP.md), and nothing here prepares for the later ones. They start once this one is [stable](#when-version-1-is-stable).
 
@@ -228,11 +229,12 @@ src/controller/            a Go module
   evals/                   runs `cases`
   drivers/<module>/<provider>/   what each driver does
 src/broker/                the identity broker: a program of its own, with nothing of the controller's
+src/audit/                 the audit service: another
 ```
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the Go types and the catalogue, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
-  A driver that's described but not in this list isn't `DriversFound`.
+  The audit service has `s3`, which the controller doesn't use itself. A driver that's described but in neither list isn't `DriversFound`.
 - **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
 
 ### One set of rules, in two languages
@@ -366,8 +368,9 @@ The controller reads the mark before it uses, changes or deletes an object:
 | `IdentityReady` | The identity provider has its organization, with its mark, and its roles. The Org's client for `eval-runner` exists |
 | `SandboxesReady` | It has an atespace, and that may read the namespace's labelled Secrets |
 | `TracesReady` | It has a project if the driver keeps projects, and the key is in the Secret `traces`. True at once without a trace store |
+| `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. True at once without an `audit`. While it's `False`, `agent-proxy` refuses the Org's requests |
 
-- **The security owner approves each change to an Org's `use` and `defaultEgress`,** as for the Platform. `use` decides where the Org's data goes.
+- **The security owner approves each change to an Org's `use`, `defaultEgress` and `audit`,** as for the Platform. `use` decides where the Org's data goes.
   `defaultEgress` gives profiles to all its agents without a grant in the AccessPolicy. A new Org needs this approval too.
 - **A namespace that's already there without the label and the Org's mark is refused,** so nobody takes over another's by naming an Org after it.
 - **The atespace is `<org>-<first 8 characters of the Org's uid>`,** and `status.scopes.sandboxes` has it. Substrate warns
@@ -736,6 +739,7 @@ The proxy has its own design to come. This is what the two agree on:
 | Lets only `eval-runner` name a revision, or through a Hold on an Agent. It must be the `eval-runner` of the Org in the address | Nobody else reaches a candidate, and no Org reaches another's |
 | Says which Holds it refuses for, at an address only the controller may reach. Each proves who it is: the proxy by its certificate, the controller by its service account token | `InForce` is true |
 | **Refuses every request,** and isn't ready, until it has read all Holds and policies once, and again when it has had no contact with the API server for 30 seconds. It checks the contact every 10 seconds | It never serves long on an old Hold or policy. To be not ready isn't enough: open connections stay open |
+| Gives each request a trace's id. For an Org with an `audit`, sends each request to [the audit service](ARCHITECTURE.md#the-audit-record) first, and refuses it if that fails | No agent acts without a record |
 | Seals each user's token for [the identity broker](IDENTITY-BROKER.md), and takes it off the message | No token enters a sandbox |
 | Asks `/healthz` of each running sandbox it sends requests to, and says which don't answer, how many requests each has, and how long the oldest has taken. Never what they hold, or whose they are | The controller replaces [an agent that hangs](ARCHITECTURE.md#an-agent-that-hangs-or-exits) |
 | Serves each agent's A2A card, from its `card` | A change of the card needs no new sandbox |
@@ -756,6 +760,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 | An Org's namespace, through that role | Get, create, change and delete Secrets; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
 | Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease |
 | The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps |
+| The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
 | `agent-proxy`'s namespace | List the proxy's pods |
 | The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |
 | `ate-system` | Change the credential provider's list, and restart the provider: those two objects, by name |
@@ -889,6 +894,7 @@ A new version accepts resources that this one refuses. An AccessPolicy that was 
 | Knowledge base | Agents, without its answers | Knowledge not `DatasetReady` |
 | A source of documents | The documents ingested before | Knowledge not `Ingested` |
 | Trace store | Agents | Platform not `Reachable` |
+| The audit service, or its bucket | Agents of Orgs without an `audit`. The others are refused | Those Orgs not `AuditReady` |
 
 Every retry waits longer than the last, from 1 second up to 5 minutes, with some chance in it so they don't all come at once.
 
@@ -1071,6 +1077,7 @@ The defaults are guesses until they're measured.
 | **Deploys that fail** | One Org's change makes a deploy fail. The others' changes go live, and its removed rights go too |
 | **Holds** | The held team can't delete a Hold. The person in `by` and a security owner can |
 | **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
+| **The audit record** | A `service` that sends no traces still has each of its calls in the record. With the service stopped, requests and calls are refused. A reader without the role, or without a reason, sees nothing, and neither does a Platform admin |
 | **Tokens** | A user's token from another Org, and an agent's own token, are refused by `agent-proxy`. An agent can't exchange a token for another agent's audience |
 | **The reader** | It can't reach another Org's Service, the API server, `ateapi` or a metadata address: by name, by alias, by redirect, by a server in a document, or by a name whose address changes |
 | **Budgets** | An Eval leaves the agent's budget as it was. When the gateway can't count, calls are refused |
@@ -1089,11 +1096,12 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate | Questions: Substrate's Go package, what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: the cold start, open connections, [the broker's four tests](IDENTITY-BROKER.md#test-first). Proposal: the new names in the contract. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
-| 5 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
-| 6 | Holds | Nothing more |
-| 7 | Knowledge, with the search service that fixes the dataset | Proposals: the search's address, and a new dataset for another model. `embeddingModel` can wait |
-| 8 | Deleting, metrics, upgrade and going back a version | Nothing more |
-| 9 | The demo, from an empty cluster | Nothing more |
+| 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
+| 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
+| 7 | Holds | Nothing more |
+| 8 | Knowledge, with the search service that fixes the dataset | Proposals: the search's address, and a new dataset for another model. `embeddingModel` can wait |
+| 9 | Deleting, metrics, upgrade and going back a version | Nothing more |
+| 10 | The demo, from an empty cluster | Nothing more |
 
 ### To try first
 
@@ -1103,6 +1111,7 @@ Each of these could change the design, and none needs the controller. Try them o
 |---|---|
 | Does controller-runtime 0.25.3 build with Substrate's Go package? Substrate itself uses 0.24.1 | Use 0.24.1, or generate a client from the `.proto` |
 | Do Substrate's records of each sandbox arrive, and does `/healthz` through its router leave a suspended sandbox asleep? | Say in ARCHITECTURE.md what can't be seen |
+| Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
 | How long is a cold start? | If it's minutes, going back is too slow for an emergency: say so in API.md |
 | Can the gateway report a hash in a header, and how long is a deploy? | Another way to know what's live. Without one, `Published` can't be true |
 | What else does Casdoor allow a client with that credential? | Limit it there. Only the broker has that credential, so this is a second line of defence |

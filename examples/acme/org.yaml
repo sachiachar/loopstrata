@@ -4,5 +4,6 @@ kind: Org
 metadata: { name: acme }
 spec:
   displayName: Acme Retail
-  roles: [customer, support_staff]
+  roles: [customer, support_staff, auditor]
   limits: { agents: 20, modelTokensPerDay: 50000000, perUser: { requestsPerMinute: 20 } }
+  audit: { record: calls, retain: 8760h, readers: [auditor] }      # who did what, and not what was said
