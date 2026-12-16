@@ -177,22 +177,34 @@ spec:
                           minimum: 1
                     budget: &id001
                       type: object
-                      description: A daily ceiling, all users together.
+                      description: A ceiling, all users together.
                       properties:
                         modelTokensPerDay:
                           type: integer
                           description: Model tokens a day.
                           minimum: 1
+                        costPerMonth:
+                          type: integer
+                          description: What its model calls may cost in a calendar month (UTC), in the Platform's
+                            `currency`. Every Model granted needs a `price`.
+                          minimum: 1
+                        warnAt:
+                          type: integer
+                          description: Report it when this percentage of a limit is used.
+                          minimum: 1
+                          maximum: 99
                         then:
                           type: string
-                          description: The Model every call goes to once it's spent; it must be granted too.
+                          description: The Model every call goes to once it's spent; it must be granted too. If
+                            none, calls are refused.
                           pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                           maxLength: 63
-                      required:
-                      - modelTokensPerDay
-                      - then
+                      x-kubernetes-validations:
+                      - rule: has(self.modelTokensPerDay) || has(self.costPerMonth)
+                        message: a budget sets modelTokensPerDay, costPerMonth or both
                   x-kubernetes-validations:
-                  - rule: has(self.sets) || !has(self.budget) || (has(self.models) && self.budget.then in self.models)
+                  - rule: has(self.sets) || !has(self.budget) || !has(self.budget.then) || (has(self.models) &&
+                      self.budget.then in self.models)
                     message: a budget's fallback model is granted too
                 maxProperties: 512
                 x-kubernetes-validations:
@@ -201,7 +213,8 @@ spec:
               services:
                 type: object
                 description: For each platform service (`eval-runner`, `loop-runner`, the knowledge base), what
-                  it's granted.
+                  it's granted. What agents use while an Eval tests them counts against `eval-runner`'s budget,
+                  not theirs.
                 additionalProperties:
                   type: object
                   description: What a platform service is granted.
@@ -240,7 +253,8 @@ spec:
                           minimum: 1
                     budget: *id001
                   x-kubernetes-validations:
-                  - rule: '!has(self.budget) || (has(self.models) && self.budget.then in self.models)'
+                  - rule: '!has(self.budget) || !has(self.budget.then) || (has(self.models) && self.budget.then
+                      in self.models)'
                     message: a budget's fallback model is granted too
                 maxProperties: 512
                 x-kubernetes-validations:
@@ -304,6 +318,9 @@ spec:
             - rule: '!has(self.agents) || self.agents.all(a, !has(self.agents[a].sets) || (has(self.sets) && self.agents[a].sets.all(s,
                 s in self.sets)))'
               message: an agent's sets are sets of this policy
+            - rule: '!has(self.services) || !(''eval-runner'' in self.services) || !has(self.services[''eval-runner''].budget)
+                || !has(self.services[''eval-runner''].budget.then)'
+              message: 'eval-runner''s budget has no then: another model would give an Eval another result'
           status:
             type: object
             description: The policy's state.

@@ -6,7 +6,7 @@ GUARD = ["off", "monitor", "block"]
 MASK = ["off", "monitor", "mask", "block"]
 
 # `signs` is how a model gateway can sign in to model services.
-# As designed. `approvals` isn't checked on the product yet: COMPATIBILITY.md.
+# As designed. `approvals`, `cost-budgets` and `usage` aren't checked on the product yet: COMPATIBILITY.md and the driver's skill.
 DRIVER = describe(
     "Akamai AI API Manager", "AI Gateway for models and MCP Gateway for tools, with Firewall for AI.",
     config=obj("Its settings.", {
@@ -29,5 +29,5 @@ DRIVER = describe(
             ("self.prompt != 'off' || self.answer != 'off' || self.toolResult != 'off'", "masking needs prompt, answer or toolResult: with all of them off, it does nothing"),
         ]),
     }, required=("project",)),
-    features=["rate-limits", "budgets", "fallback", "openapi", "approvals"], signs=["api-key", "oauth"],
+    features=["rate-limits", "budgets", "cost-budgets", "usage", "fallback", "openapi", "approvals"], signs=["api-key", "oauth"],
     keys=[["deploy-key"]], keys_note="`tunnel-token` too, if it reaches backends through a tunnel")

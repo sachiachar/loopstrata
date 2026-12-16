@@ -22,6 +22,8 @@ MODULES = {
 FEATURES = {
     "rate-limits": ("models", "`perUser` and `rate` limits"),
     "budgets": ("models", "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`"),
+    "cost-budgets": ("models", "budgets in money, `costPerMonth`"),
+    "usage": ("models", "reporting what was used, which `warnAt` needs"),
     "fallback": ("models", "an Agent's `fallback`"),
     "openapi": ("tools", "Tools with an `openapi` backend"),
     "approvals": ("tools", "AccessPolicy `approvals`"),
