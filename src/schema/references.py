@@ -4,6 +4,7 @@ each agent has the rights it needs, and the drivers can do what's asked of them.
 Whether one resource is valid by itself is for checks.py: check that first, since these rely on it.
 """
 import re
+from urllib.parse import urlsplit
 
 import drivers
 import model
@@ -69,6 +70,49 @@ def rights_of(policy, agent, effect_of):
         for k, names in policy.get("sets", {}).get(name, {}).items():
             full[k] += [x for x in names if x not in full[k] and not (k == "tools" and effect_of(x) == "irreversible")]
     return full
+
+
+def address_error(url, ns):
+    """Why the platform won't read an address that an Org's team wrote; None if it may.
+
+    The platform reads it from inside the cluster, so it could reach what the team can't: another Org's Service, or the platform's own. This looks at the
+    name only. What the name resolves to is for the controller: docs/CONTROLLER.md#reading-what-an-org-points-to.
+    """
+    try:
+        u = urlsplit(url)
+        host, _ = (u.hostname or "").removesuffix("."), u.port
+    except ValueError:
+        return "isn't an address"
+    if "@" in u.netloc or "\\" in url:
+        return "has a user name or a backslash in it"
+    if not re.fullmatch(r"[a-z0-9_-]+([.][a-z0-9_-]+)+", host):
+        return "needs a full host name"                 # no IPv6, no `localhost`, no name that the cluster completes
+    labels = host.split(".")
+    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[-1]):
+        return "is an IP address: use a name"           # 10.0.0.1, and also 127.1 and 0x7f.1
+    service = host.removesuffix(".cluster.local").split(".")
+    if service[-1] == "svc":
+        return None if len(service) >= 3 and service[-2] == ns else f"is a Service outside the Org's namespace, {ns}"
+    if labels[-1] in ("local", "localhost", "internal"):
+        return "is a name inside the cluster or its network"
+    if u.scheme != "https":
+        return "needs https: http is only for a Service in the Org's namespace"
+    return None
+
+
+def outside(profile, ns):
+    """The hosts of an `internal` EgressProfile that an Org's agents may not reach, and why: in the cluster, only its own Services."""
+    if not profile["spec"].get("internal"):
+        return []                                       # the schema keeps the others out of the cluster
+    found = [(scheme, h) for r in profile["spec"]["rules"] for scheme in ("https", "http") for h in r.get(scheme, {}).get("hosts", [])]
+    # A wildcard is checked as one name that it matches.
+    return [f"{scheme}://{h} {wrong}" for scheme, h in found if (wrong := address_error(f"{scheme}://{h.replace('*', 'any')}", ns))]
+
+
+def check_sources(who, ns, sources):
+    """The addresses of git repositories and buckets."""
+    found = [(k, s[k].get("repo") or s[k].get("url")) for s in sources for k in ("git", "bucket") if k in s]
+    return [f"{who}: {k} {url} {wrong}" for k, url in found if (wrong := address_error(url, ns))]
 
 
 class Given:
@@ -173,6 +217,9 @@ def check_tools(given):
         direct = backend.get("codeSandbox", {}).get("route") == "direct"
         if not direct and not given.uses("tools", ns):
             errors.append(f"Tool/{n}: the Platform uses no provider for tools")
+        for k in ("openapi", "mcp"):
+            if k in backend and (wrong := address_error(backend[k]["url"], ns)):
+                errors.append(f"Tool/{n}: {k} {backend[k]['url']} {wrong}")
         if "openapi" in backend and given.lacks("openapi", ns):
             errors.append(f"Tool/{n}: the tool gateway's driver can't serve an openapi backend")
         if "codeSandbox" in backend:
@@ -206,6 +253,7 @@ def check_knowledge(given):
         d = given.driver_for("knowledge", ns)
         if d:
             errors += check_config(d["resource_config"], kd["spec"].get("config", {}), f"Knowledge/{n}: config")
+        errors += check_sources(f"Knowledge/{n}", ns, kd["spec"]["sources"])
         mo = kd["spec"].get("embeddingModel")
         service = given.by.get("AccessPolicy", {}).get((ns, "default"), {}).get("spec", {}).get("services", {}).get("knowledge-base", {})
         if mo and not (given.has("Model", mo) and given.by["Model"][(None, mo)]["spec"].get("api", "").endswith("-embeddings")):
@@ -308,6 +356,15 @@ def check_agents(given):
         missing += [f"egress {e}" for e in s.get("egress", []) if e not in default + grant.get("egress", [])]
         if missing:
             errors.append(f"Agent/{n}: not Granted: {', '.join(missing)}")
+        for e in s.get("egress") or default:
+            for wrong in outside(given.by["EgressProfile"][(None, e)], ns) if given.has("EgressProfile", e) else []:
+                errors.append(f"Agent/{n}: not Granted: egress {e}: {wrong}")
+        # With a user, a role must allow the operation. Without one, the agent could call it only with its own token, where no role is checked.
+        if s["archetype"] in ("service", "session"):
+            allowed = given.policies.get(ns, {}).get("spec", {}).get("roles", {})
+            for op in grant.get("tools", []):
+                if given.about.get((ns, op), ("", ""))[0] == "agent" and not allowed.get(op):
+                    errors.append(f"Agent/{n}: not Granted: {op} acts as the agent, and no role may use it, so no user can ask for it")
         if s.get("fallback") and given.lacks("fallback", ns):
             errors.append(f"Agent/{n}: the model gateway's driver can't fall back to another Model")
         for pair in s.get("fallback", {}).items():
@@ -356,6 +413,7 @@ def check_evals(given):
                 errors.append(f"Eval/{n}: user {u['name']} has role {u['role']}, which Org {ns} doesn't have")
         granted = given.policies.get(ns, {}).get("spec", {}).get("services", {}).get("eval-runner", {}).get("models", [])
         talk = e["spec"].get("conversations", {})
+        errors += check_sources(f"Eval/{n}", ns, [talk["specification"]] if talk else [])
         framework = drivers.DRIVERS.get(talk.get("driver", "metis"), {"parts": []})
         if talk and "evals" not in framework["parts"]:
             errors.append(f"Eval/{n}: no eval driver named {talk['driver']}")

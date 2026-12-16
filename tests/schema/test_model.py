@@ -1,17 +1,20 @@
 """Each rule rejects what it should. Run: uv run pytest tests/schema tests/drivers"""
+import ast
 import copy
 import glob
 import os
 import re
+import sys
 
 import pytest
 import yaml
 
 import drivers
 import model
-from checks import check_resource, revision_hash
-from generate import ROOT, resources_in_docs
-from references import check_references
+import references
+from checks import KINDS, check_resource, revision_hash
+from generate import ROOT, resources_in_docs, rules_of
+from references import address_error, check_references
 
 
 
@@ -169,6 +172,21 @@ CASES = [
     ("Loop", "example-loop", lambda d: d["spec"]["stages"][1].update(name="review"), "stage names are unique"),
     ("Loop", "example-loop", lambda d: d["spec"]["targets"][0].pop("max"), "a target sets min, max or both"),
     ("Loop", "example-loop", lambda d: d["spec"].pop("escalate"), "'escalate' is a required property"),
+    *(("Platform", "default", lambda d, part=part: d["spec"]["use"].update({part: "nothing"}), f"use.{part} names one of the providers")
+      for part in ("models", "tools", "knowledge", "traces", "code", "sandboxes")),
+    ("Platform", "default", lambda d: d["spec"]["providers"].update(Login={"driver": "casdoor"}), "provider names are DNS labels"),
+    ("Model", "claude-haiku-4-5", lambda d: d["metadata"].update(name="claude.haiku"), "a Model's name is a DNS label"),
+    ("Eval", "cases-eval", lambda d: d["metadata"].update(name="cases.eval"), "an Eval's name is a DNS label"),
+    ("Loop", "example-loop", lambda d: d["metadata"].update(name="example.loop"), "a Loop's name is a DNS label"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["agents"].update({"service.agent": {}}), "keys are Agent names"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["services"].update({"eval.runner": {}}), "keys are names"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["services"]["knowledge-base"].update(budget={"modelTokensPerDay": 1, "then": "claude-sonnet-5-5"}), "a budget's fallback model is granted too"),
+    ("AccessPolicy", "default", lambda d: d["spec"].update(loops={"example.loop": {"startedBy": ["support_staff"]}}), "keys are Loop names"),
+    ("AccessPolicy", "default", lambda d: d["spec"]["approvals"].update(refunds={"by": ["support_staff"]}), "keys are <tool>.<operation>"),
+    ("Agent", "service-agent", lambda d: d["spec"].update(retain="24h"), "retain is for session agents"),
+    ("Agent", "task-agent", lambda d: d["spec"].setdefault("task", {}).update(input={"orderId": {}}), "input names are snake_case"),
+    ("Loop", "example-loop", lambda d: d["spec"].update(input={"orderId": {}}, trigger={"person": True}), "input names are snake_case"),
+    ("Loop", "example-loop", lambda d: d["spec"]["targets"].append(dict(d["spec"]["targets"][0])), "target names are unique"),
 ]
 
 
@@ -184,6 +202,19 @@ def test_only_some_changes_make_a_revision():
     assert revision_hash({**agent, "replicas": 3, "needs": {}}) == before
     assert revision_hash({k: v for k, v in agent.items() if k != "port"}) == before     # 8080 is the default
     assert revision_hash({**agent, "settings": {"model": "qwen3-14b-awq"}}) != before
+
+
+def test_a_revisions_hash_stays_what_it_was():
+    """If this fails, every agent that runs would be released again. Don't correct the hash here: give the new form its own number."""
+    agent = {"image": "registry.example.com/agent@sha256:" + "0" * 64, "settings": {"text": "café <b> & more", "b": [1, 2.5, True, None], "a": {"z": 1, "y": ""}}}
+    assert revision_hash(agent) == "1-53a6050add252555"
+
+
+def test_a_whole_number_has_one_form():
+    def of(**settings):
+        return revision_hash({"image": "x", "settings": settings})
+    assert of(temperature=1.0, deep=[{"n": 2.0}]) == of(temperature=1, deep=[{"n": 2}])
+    assert len({of(v=1), of(v=1.5), of(v="1"), of(v=True)}) == 4
 
 
 def test_missing_grant_is_reported():
@@ -225,6 +256,15 @@ def irreversible_set(docs):
     policy["agents"]["second-stage"].update(sets=["refund-reading"], tools=[])
 
 
+def move(kind, name):
+    """Puts a resource in a namespace that isn't an Org's."""
+    return lambda docs: next(d for d in docs if d["kind"] == kind and d["metadata"]["name"] == name)["metadata"].update(namespace="nowhere")
+
+
+def policy(docs):
+    return spec(docs, "AccessPolicy", "default")
+
+
 def embeddings(docs):
     for m in ("claude-sonnet-5-5", "qwen3-14b-awq"):
         spec(docs, "Model", m)["api"] = "openai-embeddings"
@@ -238,7 +278,34 @@ def second_org(docs):
     docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
 
 
+def internal_egress(docs, host, scheme="http"):
+    """An `internal` EgressProfile with one host, for service-agent."""
+    docs.append({"kind": "EgressProfile", "metadata": {"name": "inside"}, "spec": {"internal": True, "rules": [{scheme: {"hosts": [host]}}]}})
+    spec(docs, "Agent", "service-agent")["egress"] = ["inside"]
+    policy(docs)["agents"]["service-agent"]["egress"] = ["inside"]
+
+
+def internal_default(docs):
+    """The same, from the Org's defaultEgress."""
+    internal_egress(docs, "orders.birch.svc")
+    del spec(docs, "Agent", "service-agent")["egress"], policy(docs)["agents"]["service-agent"]["egress"]
+    spec(docs, "Org", "acme")["defaultEgress"] = ["inside"]
+
+
+def grant_tool(docs, agent, op):
+    policy(docs)["agents"][agent]["tools"].append(op)
+
+
 REFERENCES = [
+    ("internal egress reaches no other Org's Service", lambda ds: internal_egress(ds, "orders.birch.svc"),
+     "Agent/service-agent: not Granted: egress inside: http://orders.birch.svc is a Service outside the Org's namespace, acme"),
+    ("nor the platform's own", lambda ds: internal_egress(ds, "api.ate-system.svc.cluster.local", "https"), "is a Service outside the Org's namespace"),
+    ("nor by a wildcard", lambda ds: internal_egress(ds, "*.svc"), "http://*.svc is a Service outside the Org's namespace"),
+    ("nor from the Org's defaultEgress", internal_default, "Agent/service-agent: not Granted: egress inside: http://orders.birch.svc is a Service outside"),
+    ("an agent with users isn't granted what no role may use", lambda ds: grant_tool(ds, "service-agent", "refunds.flag_refund"),
+     "Agent/service-agent: not Granted: refunds.flag_refund acts as the agent, and no role may use it"),
+    ("nor by a set", lambda ds: policy(ds)["agents"]["session-agent"].update(sets=["refund-reading"]),
+     "Agent/session-agent: not Granted: refunds.list_refunds acts as the agent, and no role may use it"),
     ("a set grants", lambda ds: spec(ds, "AccessPolicy", "default")["sets"]["refund-reading"]["tools"].pop(),
      "Agent/scheduled-agent: not Granted: knowledge-policies.search"),
     ("a set names real operations", lambda ds: spec(ds, "AccessPolicy", "default")["sets"]["refund-reading"]["tools"].append("refunds.nothing"),
@@ -343,9 +410,85 @@ REFERENCES = [
     ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "is not one of"),
     ("RAGFlow's name for a method, not the one from before 1.0", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="naive"), "is not one of"),
     ("a size in tokens needs a method that takes one", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="qa"), "tokens is only for the method general"),
+    ("a Tool reaches no other Org's Service", lambda ds: spec(ds, "Tool", "orders")["backend"]["openapi"].update(url="http://orders.birch.svc:8080/openapi.json"),
+     "Tool/orders: openapi http://orders.birch.svc:8080/openapi.json is a Service outside the Org's namespace, acme"),
+    ("nor does an MCP server", lambda ds: spec(ds, "Tool", "orders").update(backend={"mcp": {"url": "http://tools.birch.svc/mcp"}}), "Tool/orders: mcp http://tools.birch.svc/mcp is a Service outside"),
+    ("nor does a repository", lambda ds: spec(ds, "Knowledge", "policies").update(sources=[{"git": {"repo": "https://git.birch.svc/x"}}]), "Knowledge/policies: git https://git.birch.svc/x is a Service outside"),
+    ("nor does a bucket", lambda ds: spec(ds, "Knowledge", "policies").update(sources=[{"bucket": {"url": "https://store.birch.svc/x"}}]), "Knowledge/policies: bucket https://store.birch.svc/x is a Service outside"),
+    ("nor does an Eval's specification", lambda ds: next(d for d in ds if d["kind"] == "Eval" and "conversations" in d["spec"])["spec"]["conversations"]["specification"]["git"].update(
+        repo="https://git.birch.svc/x"), "git https://git.birch.svc/x is a Service outside"),
     ("an embedding model embeds", lambda ds: spec(ds, "Knowledge", "policies").update(embeddingModel="qwen3-14b-awq"), "is not an embedding Model"),
+    *((f"a {kind} is in an Org", move(kind, n), f"{kind}/{n}: namespace nowhere is not an Org")
+      for kind, n in (("Tool", "orders"), ("Knowledge", "policies"), ("Memory", "preferences"), ("Agent", "service-agent"), ("Eval", "cases-eval"), ("Loop", "example-loop"))),
+    ("a Model's provider exists", lambda ds: spec(ds, "Model", "claude-haiku-4-5").update(provider="nothing"), "provider nothing is not one of the Platform's providers"),
+    ("an Org's own egress exists", lambda ds: spec(ds, "Org", "acme").update(defaultEgress=["nothing"]), "Org/acme: defaultEgress nothing is not an EgressProfile"),
+    ("an Agent's egress exists", lambda ds: spec(ds, "Agent", "task-agent").update(egress=["nothing"]), "Agent/task-agent: egress nothing is not an EgressProfile"),
+    ("a code driver runs the language", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(language="cobol"), "the code driver doesn't run cobol"),
+    ("a policy's Agents exist", lambda ds: policy(ds)["agents"].update(nobody={}), "agents.nobody is not an Agent"),
+    ("a policy's Models exist", lambda ds: policy(ds)["agents"]["task-agent"]["models"].append("nothing"), "agents.task-agent is granted model nothing, which isn't a Model"),
+    ("a policy's egress exists", lambda ds: policy(ds)["agents"]["task-agent"]["egress"].append("nothing"), "agents.task-agent is granted egress nothing, which isn't an EgressProfile"),
+    ("a policy's roles exist, for an operation", lambda ds: policy(ds)["roles"]["orders.issue_refund"].append("manager"), "orders.issue_refund names role manager"),
+    ("a policy's roles exist, for an agent", lambda ds: policy(ds)["agents"]["task-agent"]["roles"].append("manager"), "agents.task-agent names role manager"),
+    ("an approval is for a real operation", lambda ds: policy(ds)["approvals"].update({"refunds.nothing": {"by": ["support_staff"]}}), "approvals names refunds.nothing, which nothing publishes"),
+    ("an approver's role exists", lambda ds: policy(ds)["approvals"]["refunds.reverse_refund"]["by"].append("manager"), "approvals of refunds.reverse_refund name role manager"),
+    ("a policy's Loops exist", lambda ds: policy(ds).update(loops={"nothing": {"startedBy": ["support_staff"]}}), "loops.nothing is not a Loop"),
+    ("who starts a Loop has a real role", lambda ds: policy(ds).update(loops={"example-loop": {"startedBy": ["manager"]}}), "loops.example-loop names role manager"),
+    ("an Eval's driver exists", lambda ds: spec(ds, "Eval", "metis-eval")["conversations"].update(driver="nothing"), "Eval/metis-eval: no eval driver named nothing"),
+    ("an Eval's Models exist", lambda ds: spec(ds, "Eval", "metis-eval")["conversations"]["models"].update(persona="nothing"), "Eval/metis-eval: persona model nothing isn't a Model"),
+    ("only oauth has a token address", lambda ds: provider(ds, "in-house")["config"].pop("auth"), "auth: oauth needs a tokenUrl, and only it has one"),
+    ("only oauth has a scope", lambda ds: provider(ds, "in-house").update(config={"auth": "api-key", "scope": "x"}), "scope and audience are for auth: oauth"),
+    ("a credential isn't sent in the clear", lambda ds: provider(ds, "in-house")["config"].update(tokenUrl="http://login.example.com/token"), "tokenUrl is https"),
     ("an embedding model needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["services"].pop("knowledge-base"), "knowledge-base isn't granted"),
 ]
+
+
+@pytest.mark.parametrize("url", ["http://orders.acme.svc:8080/openapi.json", "http://orders.acme.svc.cluster.local/x", "https://orders.acme.svc./x", "http://one.orders.acme.svc/x",
+                                 "https://api.example.com/openapi.json", "https://API.example.com", "https://svc.example.com"])
+def test_an_org_may_point_to(url):
+    assert address_error(url, "acme") is None
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("http://orders.birch.svc/x", "outside the Org's namespace"),
+    ("http://ORDERS.Birch.SVC.cluster.local./x", "outside the Org's namespace"),
+    ("http://acme.birch.svc/x", "outside the Org's namespace"),
+    ("http://acme.svc/x", "outside the Org's namespace"),
+    ("http://api.ate-system.svc/x", "outside the Org's namespace"),
+    ("https://kubernetes.default.svc/api", "outside the Org's namespace"),
+    ("http://10-0-0-1.acme.pod.cluster.local/x", "inside the cluster"),
+    ("http://metadata.google.internal/x", "inside the cluster or its network"),
+    ("http://orders.birch:8080/x", "needs https"),
+    ("http://api.example.com/x", "needs https"),
+    ("http://orders/x", "full host name"),
+    ("http://localhost:8080/x", "full host name"),
+    ("http://[::1]/x", "full host name"),
+    ("https://169.254.169.254/latest", "is an IP address"),
+    ("https://127.1/x", "is an IP address"),
+    ("https://0x7f.1/x", "is an IP address"),
+    ("https://0x7f.0x1/x", "is an IP address"),
+    ("https://2130706433/x", "full host name"),
+    ("https://orders.acme.svc@birch.example.com/x", "user name"),
+    ("https://api.example.com\\@orders.birch.svc/x", "user name or a backslash"),
+    ("https://orders.birch%2esvc/x", "full host name"),
+    ("https://api.example.com:port/x", "isn't an address"),
+])
+def test_an_org_may_not_point_to(url, expected):
+    assert expected in (address_error(url, "acme") or "accepted")
+
+
+@pytest.mark.parametrize("host", ["orders.acme.svc", "orders.acme.svc.cluster.local", "*.acme.svc"])
+def test_internal_egress_may_reach_the_orgs_own_services(host):
+    docs = copy.deepcopy(EXAMPLES)
+    internal_egress(docs, host)
+    assert check_references(docs) == []
+
+
+def test_an_agent_with_users_may_use_a_tool_that_acts_as_the_agent_if_a_role_may():
+    """Such as a vendor's MCP server behind one key, which the schema makes `actsAs: agent`."""
+    docs = copy.deepcopy(EXAMPLES)
+    grant_tool(docs, "service-agent", "refunds.list_refunds")
+    policy(docs)["roles"]["refunds.list_refunds"] = ["support_staff"]
+    assert check_references(docs) == []
 
 
 @pytest.mark.parametrize("change,expected", [r[1:] for r in REFERENCES], ids=[r[0] for r in REFERENCES])
@@ -358,7 +501,7 @@ def test_reference_is_reported(change, expected):
     assert any(expected in e for e in errors), errors
 
 
-@pytest.mark.parametrize("driver,feature,expected", [
+FEATURES = [     # a driver without this feature, what's then refused, and a change that asks for it if the examples don't
     ("akamai-ai-api-manager", "approvals", "not Enforceable: AccessPolicy `approvals`"),
     ("akamai-ai-api-manager", "rate-limits", "not Enforceable: `perUser`"),
     ("akamai-ai-api-manager", "budgets", "not Enforceable: daily budgets"),
@@ -366,15 +509,91 @@ def test_reference_is_reported(change, expected):
     ("akamai-ai-api-manager", "openapi", "can't serve an openapi backend"),
     ("substrate", "suspend", "can't suspend"),
     ("akamai-functions", "code-sessions", "can't keep data for a session"),
-])
-def test_what_a_driver_cannot_do_is_refused(monkeypatch, driver, feature, expected):
-    d = drivers.DRIVERS[driver]
-    monkeypatch.setitem(drivers.DRIVERS, driver, {**d, "features": [f for f in d["features"] if f != feature]})
+    ("akamai-functions", "direct", "the code driver can't check who may use it", lambda ds: direct(spec(ds, "Tool", "code"))),
+]
+
+
+def errors_without(monkeypatch, driver, feature, change=None):
     docs = copy.deepcopy(EXAMPLES)
+    if change:
+        change(docs)
     for doc in docs:
         assert check_resource(doc, "test") == []
-    errors = check_references(docs)
+    d = drivers.DRIVERS[driver]
+    with monkeypatch.context() as m:
+        m.setitem(drivers.DRIVERS, driver, {**d, "features": [f for f in d["features"] if f != feature]})
+        return check_references(docs)
+
+
+@pytest.mark.parametrize("case", FEATURES, ids=[f"{f[0]}:{f[1]}" for f in FEATURES])
+def test_what_a_driver_cannot_do_is_refused(monkeypatch, case):
+    driver, feature, expected, *change = case
+    errors = errors_without(monkeypatch, driver, feature, *change)
     assert any(expected in e for e in errors), errors
+
+
+# --- every rule has a case that it refuses ---
+
+def place(path):
+    """Where a rule is, as a pattern for where its error says it was broken: `spec.rules[].https` is also `spec.rules[0].https`."""
+    return re.escape(path).replace(r"\[\]", r"\[\d+\]").replace(re.escape(".<key>"), r"\..+?")
+
+
+def rules(schema, path):
+    out = []
+    rules_of(schema, path, out)
+    return [(place(where), message) for where, rule, message in out if "oldSelf" not in rule]     # those need the version before: test_apiserver.py
+
+
+def test_every_rule_of_a_kind_has_a_case():
+    errors = {}
+    for kind, name, change, _ in CASES:
+        errors.setdefault(kind, []).extend(errors_after(kind, name, change))
+    without = [f"{k}: {message}" for k, about in KINDS.items()
+               for where, message in [(None, m) for _, m in about["root_rules"]] + rules(about["spec"], "spec")
+               if not any(re.fullmatch(rf"test {k}/\S+{' ' + where if where else ''}: {re.escape(message)}", e) for e in errors.get(k, []))]
+    assert without == [], "add to CASES what each of these must refuse"
+
+
+def reference_errors():
+    complete = copy.deepcopy(EXAMPLES)
+    for d in complete:
+        check_resource(d, "test")       # applies the defaults
+    for _, change, _ in REFERENCES:
+        docs = copy.deepcopy(complete)
+        change(docs)
+        yield check_references(docs)
+
+
+def test_every_rule_of_a_drivers_settings_has_a_case():
+    errors = [e for es in reference_errors() for e in es]
+    without = [f"{name}: {message}" for name, d in drivers.DRIVERS.items() for part in ("config", "resource_config") if d.get(part)
+               for where, message in rules(d[part], "config") if not any(re.search(rf": {where}: {re.escape(message)}$", e) for e in errors)]
+    assert without == [], "add to REFERENCES what each of these must refuse"
+
+
+def test_every_reference_check_has_a_case(monkeypatch):
+    """Each `errors.append` in references.py runs for a case in REFERENCES or FEATURES."""
+    source, ran, before = open(references.__file__).read(), set(), sys.gettrace()
+
+    def trace(frame, event, _):
+        if frame.f_code.co_filename != references.__file__:
+            return None
+        if event == "line":
+            ran.add(frame.f_lineno)
+        return trace
+    sys.settrace(trace)
+    try:
+        for _ in reference_errors():
+            pass
+        for driver, feature, _, *change in FEATURES:
+            errors_without(monkeypatch, driver, feature, *change)
+    finally:
+        sys.settrace(before)
+    appends = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "append" and getattr(n.func.value, "id", "") == "errors"]
+    assert len(appends) > 50      # they're still written this way
+    without = [f"line {n.lineno}: {ast.unparse(n.args[0])}" for n in appends if n.lineno not in ran]
+    assert without == [], "add to REFERENCES what each of these must refuse"
 
 
 def with_direct_code():
