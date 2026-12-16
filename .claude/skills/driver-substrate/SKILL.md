@@ -21,6 +21,21 @@ Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#
 
 - **Suspend with `DURABILITY_MODE_SYNCHRONOUS`.** Otherwise a sandbox can be reported as suspended before its snapshot is stored safely.
 - **A `CRASHED` actor won't resume** until it has been reverted to its last snapshot. What came after that is lost: say so, and don't repeat the call.
+- **A template's warm ("golden") snapshot comes from a sandbox with no egress policy** in 1.0.1, unless the preview feature `GoldenEgressPolicy` is on. A `/readyz` that needs
+  the gateways never answers there, so a `service` has these snapshots [turned off](../../../docs/CONTROLLER.md#sandboxes-of-a-service).
+- **An atespace's name mustn't be used twice,** so it has part of the Org's uid. Take it from `status.scopes.sandboxes`.
+- **The credential provider reads its namespace policy only when it starts** (1.0.1). Restart it after a change, and expect token requests to fail meanwhile.
+- **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic. Not checked: whether a new policy closes connections that are open.
+- **Egress rules have no path.** A credential is added to every request to that host that carries the header.
+- **A sandbox has the name of its template,** `<agent>--v<n>-<hash>`. Which one serves is in `status.revisions.current.template`: don't derive it.
+- **A template can't be changed,** and has no labels. Make another, under another name.
+- There's no watch: list the actors of an atespace.
+- **Everything an agent prints goes to its worker pod's log, unchanged.** Substrate hides nothing in it.
+- **A sandbox that dies is reported** (`CRASHED`, with a reason), by the gVisor worker too. The observability guide of 1.0.1 and 1.1.0 still says that it isn't: the code is right.
+- **An agent's process that exits or hangs isn't,** while its sandbox stays up. 1.1.0 logs an exit (`Actor container exited`) and leaves the state at `RUNNING`.
+- **The egress gateway can prove which sandbox calls** (`actorJwt` in an egress policy): [the identity broker](../../../docs/IDENTITY-BROKER.md) relies on it. It replaces a header only if the request has it, and its token is kept by the sandbox's name, so the uid in it can be old.
+- **It trusts only public certificate authorities** when it connects with `https` (1.0.1). 1.1 can trust a private one.
+- **CPU and memory of each sandbox aren't in `ateapi`.** The workers send a record a minute (`ate.actor.usage_sampled`), best effort, to the logs or over OTLP. [What can be seen, and by whom](../../../docs/ARCHITECTURE.md#seeing-what-an-agent-does).
 - Substrate's authorization is for a whole atespace. The code service must itself keep to actors named `code--c-…`.
 - gVisor only. MicroVMs need `/dev/kvm`, which the platform doesn't offer.
 - It needs Kubernetes 1.37 and a worker kernel of 6.8 or newer. LKE Enterprise is too old today.

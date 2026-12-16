@@ -21,11 +21,13 @@ The layer doesn't work without these.
 | Sandbox | **gVisor** | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | Checked |
 | CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Checked; standard LKE has Calico |
 | Snapshot storage | S3-compatible (Akamai Object Storage) | Suspend, resume and warm snapshots | Checked in docs; large multipart copies not tested |
-| Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Casdoor **4.34.0** | Users' tokens, the shim's exchanges, the injected client credential | Exchange tested in the demo; basic auth with injection not tested |
+| Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Casdoor **4.34.0** | Users' tokens, and the [identity broker's](IDENTITY-BROKER.md) exchanges | Exchange tested in the demo |
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
 | Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
 | The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating sandboxes and egress policies | Checked in Substrate's docs |
+| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Release checked on 14 Dec; not built with. Substrate 1.0.1 uses 0.24.1 itself |
+| Substrate's Go package, `go.ate.dev/substrate` (Apache 2.0) | 1.0.1, as Substrate | The client for `ateapi` | Checked: it's published, with the generated client. Not built with |
 
 On Akamai Cloud this means **standard LKE 1.37**. LKE Enterprise offers 1.36 at most today, so it
 can't run Substrate yet.
@@ -38,6 +40,17 @@ can't run Substrate yet.
 |---|---|---|---|
 | An S3-compatible bucket | Akamai Object Storage | The provider in `use.history`: each turn and run, so that they outlive the sandbox | Not built. Its docs promise that a read sees the newest write |
 | Conditional writes there (`If-None-Match: *`) | — | A turn is recorded once, even with several `agent-proxy` replicas | **Not checked**: Akamai's docs don't mention them |
+
+## Needed to protect what's exposed
+
+Agents run without these. [ARCHITECTURE.md](ARCHITECTURE.md#protecting-whats-exposed) says what each is for.
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| Firewall for AI, and its key | Akamai | `firewall`, at the model gateway | Read. The gateway's [policy](https://zuplo.com/docs/policies/ai-gateway-akamai-firewall-inbound) needs a configuration's id and an API key, which the driver **doesn't ask for yet** |
+| Masking at the model gateway | Zuplo, which Akamai AI and API Manager is built on | `masking.prompt`, `masking.answer` | Read in [Zuplo's docs](https://zuplo.com/docs/policies/ai-gateway-dlp-inbound): it masks streamed answers too. **Not checked** that Akamai's edition has it |
+| Masking at the tool gateway | The same | `masking.toolResult` | Read. [This policy](https://zuplo.com/docs/policies/data-loss-prevention-outbound) skips event streams unless told not to, and then holds back the whole result |
+| Bot protection at the edge | Akamai Bot Manager, or another | Bots and floods in front of `agent-proxy` | Read in part: its technical docs need an account. Nothing was found about A2A clients |
 
 ## Required for Memories
 
@@ -90,6 +103,7 @@ What the `akamai-ai-api-manager` driver needs to render and deploy a model or to
 | A deploy key for both projects | — | The controller deploys; today the gateway workflow does | Used by the demo's workflow |
 | The demo's configuration generator | `acme/ai-and-api-manager/generate.py` | Rendering, from the resources instead of `policies/tools.yaml` | Exists; reading resources is new |
 | Compatibility date 2026-11-06 or later | — | MCP 2026-07-28 (stateless): two requests per tool call instead of five | Tested locally (the demo's spike 3) |
+| Budgets in money, a warning and usage reports | New | `cost-budgets` and `usage` | Read in [Zuplo's docs](https://zuplo.com/docs/ai-gateway/usage-limits.md) on 15 Dec 2026, which the product is built on. **Not checked** that Akamai's edition has them. They let calls through when the counter is down, unless told not to |
 | A tunnel to the cluster | The demo's tunnel | The MCP Gateway reaching business APIs and the knowledge base inside the cluster | Used by the demo |
 | A response header carrying the configuration's hash | New | Knowing the deployed version (`Deployed`) | Not built |
 | Time to deploy | Not measured | `GatewaysReady` waits for it | The demo's spike 3 left it open |
@@ -108,9 +122,9 @@ What the `akamai-ai-api-manager` driver needs to render and deploy a model or to
 
 | Runtime image | `service` | `session` | `task` | `task` with a `schedule` | Needs |
 |---|---|---|---|---|---|
-| None (the agent does it itself) | v1 | v2 | v2 | v3 | Python 3.12, the A2A surface (`asksachi-sdk` 0.1.3) |
+| None (the agent meets [the contract](AGENT-GUIDE.md#the-contract) itself) | v1 | v2 | v2 | v3 | Any language. The demo's agent uses Python 3.12 and the A2A surface of `asksachi-sdk` 0.1.3 |
 | Harnesses | — | — | v2 | v3 | AI Gateway in the format the harness speaks (Claude Code: Anthropic Messages, **not checked**) |
-| Pydantic AI, ADK | v3 (with request ids) | v3 | v3 | v3 | A custom model base URL, MCP over HTTP |
+| Pydantic AI, ADK | v3 (passing the request's id on) | v3 | v3 | v3 | A custom model base URL, MCP over HTTP |
 | LangGraph, OpenAI Agents, Claude Agent SDK | Later | Later | Later | Later | As above; per framework, a spike first |
 
 `v1`–`v4` are the versions in the [roadmap](../ROADMAP.md). "—" means it doesn't fit: a harness takes a goal,
@@ -126,11 +140,24 @@ If a Substrate release changes one of these, the layer has to change too.
 |---|---|
 | `ateapi`: atespaces, ActorTemplates, actors (create, resume, suspend, revert, delete) and their `CRASHED` state, synchronous suspend (`DURABILITY_MODE_SYNCHRONOUS`), snapshot tags | Everything the controller and `agent-proxy` do |
 | `ateapi` authentication and per-atespace authorization (`authz.bootstrapOwners`) | Only the controller, `agent-proxy` and the code service may change actors |
-| Egress policies (`Create`/`UpdateActorEgressPolicy`): `https` and `http` rules with hostnames, `replace_headers` with `credential_uri` | Egress profiles; the agent's client credential kept outside the sandbox; a changed profile applied to running actors |
-| Kubernetes Secrets credential provider and its namespace policy | Where that credential is read from |
+| Egress policies (`Create`/`UpdateActorEgressPolicy`): `https` and `http` rules with hostnames, `replace_headers` with `credential_uri` | Egress profiles; a changed profile applied to running actors |
+| `actorJwt` in an egress policy, and Substrate's issuer (`ate-idp-server`) | Proof of which sandbox calls [the identity broker](IDENTITY-BROKER.md) |
+| Kubernetes Secrets credential provider and its namespace policy | Where a profile's credential and the traces' key are read from |
 | `atenet-router`: `ate-target-actor`, the `CONNECT` port (8444), `ingressAllowedSPIFFEIDs` | `agent-proxy` reaching an agent's port; only the proxy may connect |
 | Wake-up probe (`/readyz`) | Knowing an actor is ready; waking it on the next request |
 | Container env values ≤ 32 KiB | `AGENT_SETTINGS` |
+
+### What 1.0.1 does that the design works around
+
+Read in its docs and code on 14 Dec 2026, not run:
+
+| It | So |
+|---|---|
+| Makes a template's warm snapshot from a sandbox without an egress policy, unless the preview feature `GoldenEgressPolicy` is on | [A `service` starts cold](CONTROLLER.md#sandboxes-of-a-service). The same must be solved for `session` |
+| Reads which atespace may read which namespace's Secrets only when its credential provider starts | [A new Org restarts that provider](CONTROLLER.md#org) |
+| Says never to use an atespace's name twice | The name has part of the Org's uid |
+| Allows egress, and adds credentials, for a whole host and not a path | [The agent's client must have no other right](CONTROLLER.md#security) at the identity provider |
+| Has no watch on actors | The controller lists them every 15 seconds |
 
 ## Substrate 1.1
 
