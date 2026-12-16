@@ -15,13 +15,14 @@ from repo import Conflict, Tree, key
 from traces import seconds, seen
 
 # Who owns each kind: the "Written by" column of API.md. A change is merged by someone with that role.
-OWNERS = {"Platform": "platform-team", "Org": "platform-team", "Model": "platform-team", "EgressProfile": "security-owner", "AccessPolicy": "security-owner",
+# An Org admin owns none: they look after their Org's users, at the identity provider.
+OWNERS = {"Platform": "platform-admin", "Org": "platform-admin", "Model": "platform-admin", "EgressProfile": "security-owner", "AccessPolicy": "security-owner",
           "Tool": "api-owner", "Knowledge": "api-owner", "Memory": "api-owner", "Agent": "agent-team", "Eval": "agent-team", "Loop": "process-owner"}
-ROLE_NAMES = {"platform-team": "platform team", "security-owner": "security owner", "api-owner": "API and content owners", "agent-team": "agent's team",
+ROLE_NAMES = {"platform-admin": "Platform admin", "org-admin": "Org admin", "security-owner": "security owner", "api-owner": "API and content owners", "agent-team": "agent's team",
               "process-owner": "process owner"}
 STEPS = [("IdentityReady", "Identity"), ("Granted", "Rights"), ("GatewaysReady", "Gateways"), ("RevisionReady", "Revision"), ("GatePassed", "Evals"), ("Ready", "Live")]
 MAX_TEXT = 256 * 1024
-STOPPERS = ("agent-team", "security-owner", "platform-team")      # with a real platform: RBAC on `holds`
+STOPPERS = ("agent-team", "security-owner", "platform-admin")      # with a real platform: RBAC on `holds`
 READERS = ("agent-team", "security-owner")                         # of what people and tools said in a trace; the steps are for everyone in the Org
 REVISION_FIELDS = ("image", "settings", "resources", "port")       # what checks.revision_hash is made of
 
@@ -89,7 +90,7 @@ class Console:
         return ROLE_NAMES[role]
 
     def who_has(self, role, org):
-        return [{"id": p.id, "name": p.name} for p in self.people.values() if p.has(role, org if role != "platform-team" else "*")]
+        return [{"id": p.id, "name": p.name} for p in self.people.values() if p.has(role, org if role != "platform-admin" else "*")]
 
     # --- reading ---
 
@@ -167,7 +168,7 @@ class Console:
             return is_("releasing", f"Releasing v{cand['number']}: {step.lower()}", msg + (f" v{cur['number']} is serving meanwhile." if cur else ""))
         if bad:
             detail = (f"Affects {said(lost)}. " if lost else "") + " ".join(f"{m} falls back to {fallback[m]}." for m in saved)
-            return is_("failing" if lost else "degraded", outage, detail, "platform-team", {"text": "See the platform", "page": "platform"})
+            return is_("failing" if lost else "degraded", outage, detail, "platform-admin", {"text": "See the platform", "page": "platform"})
         if conds["GatewaysReady"]["status"] != "True":
             return is_("releasing", "New rights on their way", conds["GatewaysReady"]["message"])
         return is_("live", "Live" if spec["archetype"] != "task" else "Ready to run")
@@ -205,12 +206,15 @@ class Console:
                              "from": "its own" if x in grant.get(field, []) else said([f"set {s}" for s in grant.get("sets", []) if x in policy["sets"].get(s, {}).get(field, [])])})
         loops = [n for (_, lns, n), lo in self.objects(me, "Loop").items() if lns == ns and name in [s["agent"] for s in lo["doc"]["spec"]["stages"]]]
         return {**self.summary(k), "spec": spec, "status": st, "steps": steps, "commits": commits, "rights": rows, "loops": loops,
-                "usedBy": grant.get("roles"), "granted": name in policy.get("agents", {}), "orgRoles": self.org_roles(ns), "limits": {f: grant[f] for f in ("perUser", "budget") if f in grant},
+                "usedBy": grant.get("roles"), "granted": name in policy.get("agents", {}), "orgRoles": self.org_roles(ns), "limits": {f: grant[f] for f in ("perUser", "budget") if f in grant}, "currency": self.currency(),
                 "may": {"edit": me.has("agent-team", ns), "stop": self.may_stop(me, ns) and not st.get("heldBy"), "resume": bool(st.get("heldBy")) and self.may_resume(me, ns, st["heldBy"][0])},
                 "open": [c["id"] for c in self.repo.changes() if k in self.touched(c["id"])], "image": self.image(spec["image"]), "servingImage": self.image(st["revisions"]["current"]["image"]) if st["revisions"].get("current") else None}
 
     def image(self, image):
         return next((f"{i['repository']}:{i['tag']}" for i in self.images if image == f"{i['repository']}@{i['digest']}"), image.split("@")[0] + " " + image.split("@sha256:")[1][:12])
+
+    def currency(self):
+        return self.cluster.platform()["doc"]["spec"].get("currency", "USD")
 
     def org_roles(self, ns):
         return self.cluster.objects.get(("Org", None, ns), {"doc": {"spec": {"roles": []}}})["doc"]["spec"]["roles"]
@@ -279,7 +283,7 @@ class Console:
         for k, o in sorted(self.objects(me, "Org").items()):
             spec, mine = o["doc"]["spec"], [a for a in agents if a["org"] == k[2]]
             ready = o["status"]["conditions"][-1]
-            out.append({"name": k[2], "displayName": spec.get("displayName", k[2]), "roles": spec["roles"], "limits": spec.get("limits", {}), "agents": len(mine),
+            out.append({"name": k[2], "displayName": spec.get("displayName", k[2]), "roles": spec["roles"], "limits": spec.get("limits", {}), "currency": self.currency(), "agents": len(mine),
                         "trouble": sum(a["explain"]["state"] not in ("live", "releasing") for a in mine), "tools": sum(x[0] in ("Tool", *references.PUBLISHES) and x[1] == k[2] for x in self.cluster.objects),
                         "ready": ready["status"], "message": ready["message"]})
         return out
@@ -443,7 +447,7 @@ class Console:
     def stop(self, me, ns, name, reason):
         self.get(me, "Agent", ns, name)
         if not self.may_stop(me, ns):
-            raise Refused("Its team, the security owner and the platform team may stop an agent.", 403)
+            raise Refused("Its team, the security owner and a Platform admin may stop an agent.", 403)
         if not reason.strip():
             raise Refused("Say why, for whoever finds it stopped.")
         if self.cluster.holds(ns, "agent", name):
@@ -844,10 +848,10 @@ class Console:
         for p in platform["providers"]:
             if p["name"] in down:
                 item = {"kind": "Provider", "title": f"{p['name']} isn't answering", "detail": "1 agent depends on it." if len(p["agents"]) == 1 else f"{len(p['agents'])} agents depend on it.", "page": "platform"}
-                (needs if me.has("platform-team", "*") else now).append(item)
+                (needs if me.has("platform-admin", "*") else now).append(item)
         for a in agents:
             e, link = a["explain"], {"agent": {"org": a["org"], "name": a["name"]}}
-            if e["state"] in ("live", "degraded") or (e["state"] == "failing" and e["who"] == ROLE_NAMES["platform-team"]):
+            if e["state"] in ("live", "degraded") or (e["state"] == "failing" and e["who"] == ROLE_NAMES["platform-admin"]):
                 continue      # a provider's failure is listed once, above
             item = {"kind": {"failing": "Failing", "waiting": "Waiting", "stopped": "Stopped", "releasing": "Releasing"}[e["state"]], "title": f"{a['name']}: {e['title'][0].lower() + e['title'][1:]}", "detail": e["detail"], **link}
             asked = (e["action"] or {}).get("change")

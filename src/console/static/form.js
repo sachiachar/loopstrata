@@ -36,7 +36,7 @@ export function review(edits, { usedBy = () => null, opens = () => null, title, 
       if (retitle && typeof title === "function") name.value = title();
       ask.hidden = false;
       send.disabled = false;
-      direct = apply && d.changes.every((c) => ctx.me.roles.some((r) => r.role === c.role && (r.orgs.includes("*") || c.role !== "platform-team")));
+      direct = apply && d.changes.every((c) => ctx.me.roles.some((r) => r.role === c.role && (r.orgs.includes("*") || c.role !== "platform-admin")));
       send.textContent = direct ? apply : d.changes.length > 1 ? `Request ${d.changes.length} changes` : "Request this change";
     } catch (x) { if (mine === turn) box.replaceChildren(problems(x.message, x.errors || []) || h("p", { role: "alert" }, x.message)); }
   }
@@ -119,7 +119,7 @@ export async function agentForm(org, { name, from }) {
         spec.schedule && h("div", { cls: "two" }, h("label", { cls: "field" }, h("span", {}, "When (cron, UTC)"), h("input", { type: "text", value: spec.schedule.cron || "", oninput: set((t) => { spec.schedule = { ...spec.schedule, cron: t.value.trim() }; }) })),
           h("label", { cls: "field" }, h("span", {}, "What each run must do"), h("textarea", { rows: 2, oninput: set((t) => { spec.schedule = { ...spec.schedule, goal: t.value }; }) }, spec.schedule.goal)))]),
       h("fieldset", {}, h("legend", {}, "What it needs"), h("p", {}, "Naming something here grants nothing. Rights it lacks are requested from the security owner."),
-        h("h3", {}, "Models"), !cat.models.length && h("p", { cls: "quiet" }, "The platform has no models yet. The platform team adds them."), h("div", {}, cat.models.map((m) => pick("checkbox", "model", m.name, spec.needs.models.includes(m.name), again((t) => { spec.needs.models = toggle(spec.needs.models, m.name, t.checked); }), h("strong", {}, m.name), h("span", { cls: "small quiet" }, ` from ${m.provider}`)))),
+        h("h3", {}, "Models"), !cat.models.length && h("p", { cls: "quiet" }, "The platform has no models yet. A Platform admin adds them."), h("div", {}, cat.models.map((m) => pick("checkbox", "model", m.name, spec.needs.models.includes(m.name), again((t) => { spec.needs.models = toggle(spec.needs.models, m.name, t.checked); }), h("strong", {}, m.name), h("span", { cls: "small quiet" }, ` from ${m.provider}`)))),
         spec.needs.models.length > 1 && h("div", { cls: "two" }, spec.needs.models.map((m) => h("label", { cls: "field" }, h("span", {}, `If ${m} fails`), h("select", { onchange: set((t) => { spec.fallback = { ...spec.fallback, [m]: t.value }; }) },
           h("option", { value: "" }, "The call fails"), spec.needs.models.filter((x) => x !== m).map((x) => h("option", { value: x, selected: spec.fallback?.[m] === x }, `${x} answers`)))))),
         !cat.tools.length && h("p", { cls: "quiet" }, `${orgName(org)} has no tools yet. `, h("a", { href: toOrg(org, "tool") }, "Connect a tool"), ", or go on without."),

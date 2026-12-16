@@ -235,7 +235,8 @@ def build(console, begin):
         console.merge(p, r.path_params["id"])
         for _, _, org in {k for k in console.cluster.objects if k[0] == "Org"} - before:
             # Who works on an Org is the identity provider's to say. Here, the same people do, so a new one can be used.
-            for x in (x for q in console.people.values() for x in q.roles if "*" not in x["orgs"]):
+            # But not an Org admin, who works for one customer and mustn't see another's.
+            for x in (x for q in console.people.values() for x in q.roles if "*" not in x["orgs"] and (x["role"] != "org-admin" or not x["orgs"])):
                 x["orgs"].append(org)
         return {}
 
