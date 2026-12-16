@@ -45,7 +45,8 @@ spec:
             properties:
               internal:
                 type: boolean
-                description: May name hosts inside the cluster and use plain http.
+                description: May name Services in the Org of the agent that uses it, and use plain http to them.
+                  No other host in the cluster.
                 default: false
               rules:
                 type: array

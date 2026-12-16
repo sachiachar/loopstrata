@@ -275,7 +275,7 @@ DESTINATION = obj("Destinations.", {
 kind("EgressProfile", "egressprofiles", "Cluster",
      "Hosts a sandbox may reach besides the platform's own, and credentials added outside it. The security owner's.",
      obj("The profile.", {
-         "internal": boolean("May name hosts inside the cluster and use plain http.", default=False),
+         "internal": boolean("May name Services in the Org of the agent that uses it, and use plain http to them. No other host in the cluster.", default=False),
          "rules": array(obj("One rule: https or http, and optionally a credential.", {
              "https": DESTINATION,
              "http": DESTINATION,
@@ -525,14 +525,17 @@ GATE = ["Pending", "Running", "Passed", "Failed", "Errored"]
 REVISION = {
     "number": integer("Its number, counting from 1. A revision that returns keeps its number."),
     "image": string("Its image."),
-    "hash": string("The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision."),
+    "hash": string("The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. "
+                   "The number before the `-` says how it was made."),
+    "template": string("The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, "
+                       "such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one."),
 }
 
 kind("Agent", "agents", "Namespaced",
      "An agent: how it runs, what it needs, and how it's released and reached.",
      obj("The agent.", {
          "archetype": string("How it runs.", enum=ARCHETYPES, default="service"),
-         "image": string("Its image, by digest. It meets the contract in API.md, whatever framework is inside.", pattern=DIGEST_IMAGE),
+         "image": string("Its image, by digest. It meets the contract in docs/AGENT-GUIDE.md, whatever framework is inside.", pattern=DIGEST_IMAGE),
          "port": integer("Where it listens in its sandbox.", minimum=1024, maximum=65535, default=8080),
          "resources": obj("Its sandbox's limits.", {
              "cpu": quantity("CPU.", "1"),
