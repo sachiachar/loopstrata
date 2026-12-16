@@ -44,12 +44,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.13"]
     env:
-      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON: "3.14"               # the one version, as in pyproject.toml
       UV_LOCKED: "1"                  # fail if uv.lock doesn't match pyproject.toml
       # A real API server and etcd, for the tests that are skipped without them. The hash is the one controller-tools publishes.
       ENVTEST: v1.37.0
