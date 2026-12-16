@@ -1,0 +1,12 @@
+# Where Substrate runs the two sandboxes. WORKER_IMAGE is replaced by the worker image of your Substrate, with its digest.
+apiVersion: v1
+kind: Namespace
+metadata: { name: broker-test-workers }
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata: { name: broker-test, namespace: broker-test-workers, labels: { workload: broker-test } }
+spec:
+  replicas: 2
+  workerImage: WORKER_IMAGE
+  sandboxClasses: [{ name: gvisor }]
