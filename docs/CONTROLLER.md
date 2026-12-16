@@ -1,0 +1,1180 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
+# The controller, version 1
+
+**Status: design. None of this is built.** What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+0.25.3, on 14 Dec 2026. Only [the admission policies](#what-the-admission-policies-refuse) have been run, on an API server without a controller.
+
+| To learn | Read |
+|---|---|
+| What the controller is, and why it exists | [What it is](#what-it-is), [Terms and abbreviations](#terms-and-abbreviations) |
+| What it does and does not do in version 1 | [What version 1 covers](#what-version-1-covers) |
+| How it works | [The shape](#the-shape), [What it stores](#what-it-stores), [Each kind](#each-kind), [Gateways](#gateways), [Releasing](#releasing), [Holds](#holds) |
+| How it protects customers from each other | [Security](#security), [Loopholes closed](#loopholes-closed) |
+| How to run it | [Operating it](#operating-it), [When something is down](#when-something-is-down), [Settings](#settings) |
+| How to build it | [Where the code goes](#where-the-code-goes), [Testing it](#testing-it), [The order to build it in](#the-order-to-build-it-in) |
+
+## What it is
+
+The controller is the program at the centre of Loopstrata. It runs in the Kubernetes cluster. People write in git what they want: their customers, their agents and each agent's rights. The controller reads this,
+and sets up the other products to match. It then continues to compare the two, and corrects each difference.
+
+```mermaid
+flowchart LR
+    people(["Platform admins, security owner,<br/>agents' teams"]) -- "write resources" --> git[("git")]
+    git -- "Argo CD" --> k8s[("Kubernetes API")]
+    k8s -- "what is wanted" --> ctl["controller"]
+    ctl -- "status: what is true" --> k8s
+    ctl --> idp["identity provider"]
+    ctl --> gw["model and tool gateways"]
+    ctl --> kb["knowledge base"]
+    ctl --> traces["trace store"]
+    ctl --> sub["Substrate:<br/>agents in sandboxes"]
+    users(["users"]) --> proxy["agent-proxy"] --> sub
+```
+
+**An example.** A team commits an Agent with a new image:
+1. The controller makes sure that the agent has an identity, and that its rights are granted and in force.
+2. It starts the new version in a sandbox, beside the version that serves.
+3. It runs the tests that the Agent names.
+4. If they pass, it sends users' requests to the new version. If one fails, the old version continues to serve.
+
+### Why it exists
+
+| Without it | With it |
+|---|---|
+| A new customer or agent needs a change in each product, by hand | One set of resources in git sets up all the products |
+| Each product has its own copy of the rights, and the copies become different | All the gateways get their rights from one AccessPolicy. Status says when they are in force |
+| A bad version of an agent can reach users | A new version serves only after its tests pass |
+| To stop an agent takes a deploy | A Hold stops it at once, and the controller confirms that it stopped |
+| Nobody can see the state of the whole platform | Each resource's status says what is true, what is missing and who must act |
+
+### What it does not do
+
+- **It handles no user's request.** Requests go through `agent-proxy`, the sandboxes and the gateways. They continue when the controller is down.
+- **It checks no call.** The gateways do, with the configuration that the controller gives them.
+- **It decides no rights.** The security owner does, in the AccessPolicy.
+- **It doesn't make an agent good.** The agent's owner is responsible for what the agent does: [who is responsible for what](ARCHITECTURE.md#loopstrata-and-the-agents-owner).
+- **It uses no model.** Fixed rules decide each step, so the same resources always give the same result.
+- **It manages no users.** The Org admin does, in the identity provider.
+- **It installs none of the products.** They must be there before it.
+
+### Who uses it
+
+| Person | Writes | Looks at |
+|---|---|---|
+| Cluster admin | No resource of ours. Installs the CRDs, the admission policies and the controller's rights | Whether the cluster is healthy |
+| Platform admin | Platform, Org, Model. Configures and upgrades the controller | The Platform's status, metrics and alerts |
+| Security owner | AccessPolicy, EgressProfile | Whether a policy is `Published` |
+| Agent's team | Agent, Eval | Whether a release passed |
+| [Risk owner](ARCHITECTURE.md#the-risk-owner), if there is one | No resource but a Hold. Reviews agents and Loops in git | Evals' results, refusals and approvals |
+| Owner of an API or of documents | Tool, Knowledge | Whether it is `Published` |
+| Security owner, Platform admin, Risk owner or agent's team | Hold | Whether it is `Stopped` |
+
+[ARCHITECTURE.md](ARCHITECTURE.md#who-is-responsible) says who is responsible for each activity, and how [the three admins](ARCHITECTURE.md#three-admins) differ. [API.md](API.md) describes the resources. [ARCHITECTURE.md](ARCHITECTURE.md) shows how the products work together. This document says how the controller does its part.
+
+## Terms and abbreviations
+
+| Term | Meaning |
+|---|---|
+| **Accepted policy** | The AccessPolicy in force. It stays in force until a newer one is `Enforceable` |
+| **Actor** | Substrate's word for a sandbox |
+| **Admission policy** | A rule in the Kubernetes API server that refuses a write |
+| **`agent-proxy`** | The part of Loopstrata that receives users' requests and sends them to an agent's sandbox |
+| **Agent** | A worker that Loopstrata runs: an image, with an identity, grants and a sandbox. [How it differs from a harness and a Loop](API.md#agent-harness-and-loop) |
+| **Archetype** | How an agent runs: `service`, `session` or `task`. Version 1 has `service` only |
+| **`ateapi`** | Substrate's API. The controller uses it to make sandboxes |
+| **Atespace** | Substrate's space for sandboxes that belong together. Each Org has one |
+| **Candidate** | A new revision that does not serve yet |
+| **Cluster admin** | Looks after the Kubernetes cluster, and can change everything in it |
+| **Cold start** | The start of a sandbox from its image, without a snapshot |
+| **Condition** | One line of a resource's status: `True`, `False` or `Unknown`, with a reason |
+| **Deploy** | The replacement of a gateway's configuration |
+| **Driver** | The code that connects one product to Loopstrata |
+| **Egress** | Connections from a sandbox to other hosts |
+| **Eval** | A test of an agent. One that **blocks** must pass before a revision serves |
+| **Finalizer** | A mark that keeps a deleted resource until the controller has cleaned up |
+| **Gate** | The Evals that block, together |
+| **Generation** | The number that Kubernetes increases when a resource's `spec` changes |
+| **Grant** | The rights that an AccessPolicy gives to one agent |
+| **Harness** | A finished program that works on a goal with a model and tools, such as Claude Code. An Agent's image can hold one, from version 2 |
+| **Hold** | A resource that stops an agent, or a whole Org, at once |
+| **Identity broker** | Our service that adds the user's token to an agent's calls, outside the sandbox. [More](IDENTITY-BROKER.md) |
+| **Kind** | A type of resource, such as Agent or Org |
+| **Leader** | The one replica of the controller that works. It holds the **Lease** |
+| **Loop** | In this document, code that compares what is wanted with what is there, for one kind. The kind **Loop**, with a capital letter, is a business process, and is not in version 1 |
+| **Org** | A customer |
+| **Org admin** | Looks after one customer's users and their roles, at the identity provider |
+| **Owner mark** | The uid of the Org or Agent that an object was made for |
+| **Platform admin** | Looks after Loopstrata and its providers, for all Orgs |
+| **Platform's part** | What a template has from the Platform and the Org, such as a gateway's address, and not from the Agent |
+| **Provider** | One product that the Platform uses, such as an identity provider |
+| **Reader** | The process without rights that opens addresses that an Org's team wrote |
+| **Revision** | One version of an Agent: its image, settings, resources and port |
+| **Roll** | The replacement of a revision's sandboxes, without a new revision |
+| **Sandbox** | The isolated place where an agent runs |
+| **Snapshot** | A stored copy of a sandbox's memory and files |
+| **`spec`, `status`** | The two parts of a resource: what people want, and what the controller found |
+| **Substrate** | Agent Substrate, the open-source product that runs the sandboxes |
+| **Template** | What Substrate makes a sandbox from |
+| **Tunnel** | The way from a gateway outside the cluster to a Service in it |
+
+| Abbreviation | Meaning |
+|---|---|
+| **A2A** | Agent2Agent, the protocol that clients use to talk to an agent |
+| **API** | Application programming interface |
+| **CEL** | Common Expression Language, for rules in Kubernetes resources |
+| **CI** | Continuous integration: the checks that run on each pull request |
+| **CRD** | CustomResourceDefinition: it adds a kind to Kubernetes |
+| **DNS** | Domain Name System |
+| **gRPC** | A protocol for calls between programs. `ateapi` uses it |
+| **JSON** | JavaScript Object Notation, a data format |
+| **MCP** | Model Context Protocol, the protocol that agents use to call tools |
+| **RBAC** | Role-based access control: Kubernetes' rights |
+| **uid** | The unique id that Kubernetes gives each resource. It is never used again |
+
+## What version 1 covers
+
+| In | Refused, with the reason in its status |
+|---|---|
+| Platform, Org, EgressProfile, Model, Knowledge, AccessPolicy, Hold | Memory, Loop |
+| Agent with `archetype: service` | `session` and `task` |
+| Tool with an `openapi` backend, and the Tool a Knowledge publishes | `mcp` and `codeSandbox` backends |
+| Eval with `cases` | Eval with `conversations` |
+| Grants, sets, limits and budgets in tokens, in an AccessPolicy and an Org | `approvals`, `costPerMonth` and `warnAt` |
+| A Knowledge that uses the knowledge base's own embedding model | `embeddingModel`, [for now](#a-knowledge-base-and-the-model-gateway) |
+| A Knowledge's `git` sources | `bucket` sources |
+| A Hold on an Agent or an Org | A Hold on a Loop |
+| An Org's own `identity`, `models`, `tools`, `knowledge` or `traces` in `use`, with the drivers of version 1 | Its own `code`, `history` or `memory` |
+
+This is version 1 of the [roadmap](../ROADMAP.md), and nothing here prepares for the later ones. They start once this one is [stable](#when-version-1-is-stable).
+
+**A refusal is never silent.** The resource is accepted by the API server, and its first condition is `False` with the reason `NotInThisVersion`. For an
+AccessPolicy that condition is `Enforceable`, so the version before stays in force. Nothing is created for a refused resource.
+
+`approvals` are refused although nothing in version 1 runs unattended, because a policy that looks enforced and isn't is worse than none.
+
+**[examples/acme/](../examples/acme/) has only what version 1 accepts,** and a test keeps it so. [examples/demo/](../examples/demo/) adds what comes later, for the console:
+the Memory, the Loop, the code sandbox, `approvals`, `embeddingModel`, and the providers they need. Version 1 refuses those.
+
+## The shape
+
+```mermaid
+flowchart LR
+    k8s[("Kubernetes API<br/>resources")] -- watch --> world["the world<br/>(a copy in memory)"]
+    world --> loops["a loop for each kind"]
+    world --> gwloop["a loop for each gateway"]
+    loops -- status --> k8s
+    gwloop -- status --> k8s
+    loops --> drivers["drivers: identity,<br/>knowledge, traces"]
+    loops --> ate["Substrate's API<br/>(ateapi)"]
+    loops --> work["slow work<br/>(starts, Evals, ingestion)"]
+    work -- "done: run the loop again" --> loops
+    gwloop --> gw["gateway drivers"]
+```
+
+- **One Deployment, two replicas, one at work.** They elect a leader through a Lease. The other waits, and takes over if the leader goes.
+- **Agents don't need it to answer.** `agent-proxy` and the gateways serve without it, and the proxy still refuses what's held.
+- **A loop compares what's wanted with what's there,** then takes the next step. It never relies on having seen an event, so a missed one only costs time.
+- **A loop never waits for something slow.** Starting a sandbox, running an Eval and ingesting documents happen beside it, at most one at a time for each resource.
+  When one ends, the loop runs again.
+- **The controller never opens an address that an Org's team wrote.** A second process without rights does: [the reader](#reading-what-an-org-points-to).
+- **Each write says which version it read.** Kubernetes and `ateapi` both refuse a write based on an old version. The loop then reads again.
+
+### What wakes a loop
+
+| Loop for | Its own change, and a change to | Looks again after |
+|---|---|---|
+| Platform | Secrets its providers name (seen by looking, not by watching) | 1 min: are providers answering? |
+| Org | Platform | 10 min |
+| EgressProfile | Agents, AccessPolicies, Orgs | 10 min |
+| Model | Platform, Orgs | 10 min |
+| Tool | Platform, Org; its gateway going live | 10 min: has the OpenAPI document changed? |
+| Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
+| AccessPolicy | Org, Platform, Tools, Models, Agents; its gateways going live | 10 min |
+| Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents |
+| Eval | Its ConfigMap, Org, Agents | 10 min |
+| Hold | Agents | 5 s until `Stopped`, then 1 min |
+| A gateway | Everything in its configuration | 10 s while deploying, else 1 min |
+
+`ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
+
+### Why Go
+
+Go with [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime). It replaces the earlier choice of Python and kopf, made before there was any code.
+
+| | Go, controller-runtime | Python, [kopf](https://github.com/nolar/kopf) 1.45.2 |
+|---|---|---|
+| **Loops** | A queue for each kind, with retries and "look again after" | Made for handlers of events, with progress kept in annotations |
+| **Two replicas** | Leader election is built in | Its docs say to run one, since two on the same objects collide. Standbys need distinct priorities |
+| **Substrate** | Its generated client is a Go package, `go.ate.dev/substrate/api/ateapi/v1` | A client generated from the `.proto` |
+| **The checks in `src/schema/`** | Ported, and kept in step ([below](#one-set-of-rules-in-two-languages)) | Used as they are |
+
+The first two rows decided it. That Substrate is written in Go helps, but its API is gRPC, which any language can call.
+
+## Where the code goes
+
+```
+src/controller/            a Go module
+  cmd/controller/          starts it: settings, leader election, the loops
+  cmd/reader/              reads documents and repositories, without rights
+  api/v1alpha1/            the kinds as Go types        (generated)
+  catalogue/drivers.json   the drivers' descriptions    (generated)
+  checks/                  references, rights, a driver's settings, the revision's hash
+  status/                  conditions, in their order
+  loops/                   one file for each kind
+  gateways/                collect, render, batch, deploy, confirm
+  release/                 an Agent's revisions
+  evals/                   runs `cases`
+  drivers/<module>/<provider>/   what each driver does
+src/broker/                the identity broker: a program of its own, with nothing of the controller's
+```
+
+- **`src/schema/model.py` stays the only source.** `generate.py` also writes the Go types and the catalogue, and `--check` fails if they're out of date.
+- **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
+  A driver that's described but not in this list isn't `DriversFound`.
+- **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
+
+### One set of rules, in two languages
+
+CI and the console check resources in Python. The controller must reach the same verdicts in Go.
+
+| In Python | In the controller |
+|---|---|
+| Schemas and CEL rules of the kinds | Not ported: the API server applies them |
+| `references.py`: references, rights, operations | Ported |
+| `check_config` in `checks.py`: a driver's settings | Ported, over the catalogue. Rules run in cel-go |
+| `revision_hash` | Ported, over [a fixed form](#the-revisions-hash) of the JSON |
+| The order of conditions (`CONDITIONS`), and how `Ready` sums them up | Ported |
+
+**Shared cases keep them in step.** Each is a JSON file in `tests/fixtures/cases/`: some resources, and the findings they must give. Both languages' tests run every one. A new
+rule needs a case for what it refuses, or it isn't tested in both.
+
+So the checks must first return **findings**, not only sentences: kind, Org, name, condition, reason, message. Today the simulator looks for `not Granted` in a text, and
+the text doesn't say which Org it's about.
+
+These checks came last, or aren't there yet:
+
+| Check | Refused with the reason | In Python |
+|---|---|---|
+| A `service` or `session` agent that's granted an operation which acts as the agent, and which no role may use ([why](#agent)) | `NoRole` | Yes |
+| An `internal` EgressProfile's host that isn't a Service in the agent's own Org ([why](#egressprofile)) | `HostNotAllowed` | Yes |
+| An Org's `limits.agents`: the newest Agents over the limit | `OverLimit` | Not yet |
+| A grant for an Agent or Tool with another uid than the accepted policy recorded ([why](#accesspolicy)) | `NewOwner` | Never: files in git have no uid, so only the controller can check it |
+
+### The revision's hash
+
+The hash says whether a revision is new. If the same Agent gave another hash after an upgrade, the controller would release every agent again. So the hash has a fixed form with a number, such as `1-53a6050add252555`.
+
+Form 1 is the first 16 characters of the SHA-256 of this JSON:
+- `image`, `settings`, `resources` and `port`, with their defaults;
+- keys in order, no spaces, and text as it is. Go changes `<`, `>` and `&` unless told not to;
+- a whole number without a fraction: `1.0` is `1`.
+
+| When | Then |
+|---|---|
+| The form must change | The new form gets the number 2. The controller compares a revision in the form that its stored hash has, and uses form 2 for new ones |
+| A default of one of the four fields must change | Not in the same version of the API. It would change each Agent that uses the default |
+
+[A test](../tests/schema/test_model.py) has a fixed Agent and its hash, and fails if the hash changes. The shared cases have the same for Go.
+
+## What it stores
+
+There's no database. What's wanted is in git, and the rest is in these places:
+
+| Where | What |
+|---|---|
+| Each resource's status | Conditions, revisions, Evals' results, ids given by providers |
+| Substrate | Templates and sandboxes |
+| The Secret `traces`, in the Org's namespace | The trace store's key, added outside the sandbox |
+| The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
+| The Secret `service-<org>--eval-runner`, in the controller's namespace | [The credential that runs an Org's Evals](#running-cases) |
+| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash |
+| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one gateway: the AccessPolicy in full and the Tools, in the configuration that's live and in the one being deployed, with both hashes |
+
+**Why the ConfigMaps.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
+And a deploy takes minutes: after a restart in the middle of one, the controller must still know what the live configuration allows.
+
+**They have a limit.** A ConfigMap holds at most 1 MiB, and `live-…` has two AccessPolicies in full. So an AccessPolicy of more than 400 KiB isn't `Enforceable`, with the reason `TooLarge`.
+
+The name of `live-…` has the Org first, with `--` after it. An Org's name can't contain `--`, so two pairs of Org and provider never share a record.
+
+They hold no secret. Whoever can write in the controller's namespace can change them, as they could its Secrets: nobody else may.
+
+| If this is lost | Then |
+|---|---|
+| An Agent's status | **The agent doesn't answer until its Evals pass again,** since nothing says which revision may serve. The controller finds the revisions in Substrate's templates: the names have the number, the environment has the hash. It takes a running sandbox of the wanted revision as the candidate, so there's no cold start. To prevent this, include status when you [back up](#backup-and-restore) |
+| `policy-<org>` | `agent-proxy` refuses that Org's requests until it's back. The controller makes it again from the policy that's live in `live-…`, and then judges the present AccessPolicy. Other Orgs' deploys go on |
+| `live-…` | Agents aren't `GatewaysReady` until the next deploy confirms. Those serving go on |
+| Both | The present AccessPolicy is judged as if new. If it can't be enforced, that Org has no rights until one can. Other Orgs' deploys go on |
+
+## Status
+
+- **The order is `CONDITIONS` in [model.py](../src/schema/model.py).** The first that isn't `True` stops the rest, which are `Unknown` with the reason `Waiting`.
+- **`False`** means someone must act, or something is down. **`Unknown`** means it's under way.
+- **`message`** is for people: what's missing, and whose turn it is. It never holds a secret or a provider's raw error.
+- **An Agent that isn't `Ready` may well be serving.** A new revision that fails leaves the old one answering. `status.revisions.current` says what serves.
+- **`lastTransitionTime`** changes only when a condition's `status` does.
+- **An unchanged status isn't written.** Otherwise each write would wake the loops again.
+
+## Each kind
+
+What makes each condition true. What deletion undoes is in [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion): every kind has a finalizer, and a deletion that fails is tried
+again. [Deleting and cleaning up](#deleting-and-cleaning-up) has the steps.
+
+### The owner mark
+
+A name can be used again, and an Org or an Agent with the same name can be another one. Kubernetes gives each resource a uid that is never used again. So the controller writes the owner's uid on each object that
+it makes. This is the **owner mark**.
+
+| Object | Owner | Where the mark is |
+|---|---|---|
+| An Org's namespace | Org | The label `loopstrata.org/owner` |
+| A Secret that the controller makes | Org or Agent | The label `loopstrata.org/owner` |
+| An atespace | Org | In its name |
+| The Org's place at the identity provider and the trace store, and its datasets | Org | The driver decides |
+| An agent's identity client | Org and Agent | The driver decides |
+
+The controller reads the mark before it uses, changes or deletes an object:
+
+| The mark is | The controller |
+|---|---|
+| The owner's | Continues |
+| Missing, or another Org's | Changes nothing and deletes nothing. The condition is `False` with the reason `NotOurs`, and the message gives the uid that it expects |
+| This Org's, on the client of an earlier Agent with the same name | Deletes that client, and makes one with a new id and a new credential. It never enables the old one |
+
+- **To use a place that exists already,** a person writes the Org's uid there as the mark. An example is an identity organization that has users. The controller never does this by itself.
+- **If a product can't keep a mark,** the driver puts the first 8 characters of the uid in the object's name. If it can't do that either, the product can't be used for that part.
+- **After a restore from a backup, each resource has a new uid.** A person must then confirm each Org's place again. This takes time, but it keeps one customer's users from another customer.
+
+### Platform
+
+| Condition | True when |
+|---|---|
+| `DriversFound` | Every provider's driver is in this image, and serves the part `use` gives it |
+| `ConfigValid` | Every `config` passes its driver's schema, and every Secret has the keys its driver asks for and [names the hosts](#where-a-secret-may-be-sent) it's used for |
+| `Reachable` | Every provider answers and accepts the credential. For a model service the gateway signs in to, only its address is checked |
+| `GatewaysDeployed` | Each gateway reports the hash of the configuration last wanted |
+
+**One bad provider stops only those that use it.** An Org's loops look at the providers it uses, never at the Platform's `Ready`.
+
+### Org
+
+| Condition | True when |
+|---|---|
+| `NamespaceReady` | The namespace exists, is labelled `loopstrata.org/org: <org>`, has the Org's [mark](#the-owner-mark) and has the controller's RoleBinding |
+| `IdentityReady` | The identity provider has its organization, with its mark, and its roles. The Org's client for `eval-runner` exists |
+| `SandboxesReady` | It has an atespace, and that may read the namespace's labelled Secrets |
+| `TracesReady` | It has a project if the driver keeps projects, and the key is in the Secret `traces`. True at once without a trace store |
+
+- **The security owner approves each change to an Org's `use` and `defaultEgress`,** as for the Platform. `use` decides where the Org's data goes.
+  `defaultEgress` gives profiles to all its agents without a grant in the AccessPolicy. A new Org needs this approval too.
+- **A namespace that's already there without the label and the Org's mark is refused,** so nobody takes over another's by naming an Org after it.
+- **The atespace is `<org>-<first 8 characters of the Org's uid>`,** and `status.scopes.sandboxes` has it. Substrate warns
+  [never to use an atespace's name again](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/authorization.md#known-limitations): a call allowed for the old one
+  could reach the new one. An Org that's deleted and made again gets another.
+- **Reading Secrets.** Substrate's credential provider has a list of which atespace may read which namespace. The controller adds the Org's, for Secrets labelled
+  `loopstrata.org/credential: "true"` only. Version 1.0.1 reads that list only when it starts, so the controller restarts it. Orgs added within a minute share a
+  restart. **Meanwhile token requests can fail, with an error that can be retried, for agents of every Org.**
+
+### EgressProfile
+
+`Valid` when it passes [the checks on a profile](ARCHITECTURE.md#from-egress-profile-to-egress-policy). Those that depend on the agent, such as its Secret, are reported by the Agent.
+
+**An `internal` profile reaches only the agent's own Org.** `internal: true` allows names in the cluster, and the security owner marks it. A profile is
+cluster-wide, though, so one host could be another Org's Service, or the platform's. So the controller checks each internal host with
+[`address_error`](../src/schema/references.py), for the Org of each agent that uses the profile. A host that isn't a Service in that Org's namespace is
+refused. The Agent is then not `Granted`, with the reason `HostNotAllowed`.
+
+### Model
+
+`Available` when its provider is in the Platform, serves models, answers, and can be signed in to by the model gateway of each Org granted it.
+
+### Tool
+
+| Condition | True when |
+|---|---|
+| `OperationsFound` | The OpenAPI document was read, and has every operation in `operations` |
+| `Published` | The live configuration of the Org's tool gateway carries it as it is now |
+
+**An Org's team wrote the address,** so [the reader](#reading-what-an-org-points-to) opens it, and not the controller. The reader sends no credential and follows no reference to another document. An error says
+only that the document could not be read: a status code would show what answers there. If a document can't be read later, the operations found before stay published. If its address or a server in it is refused
+later, the Tool is removed from the next deploy.
+
+**The security owner approves a Tool's backend host.** A Tool's owner writes its `url`, and the gateway sends users' calls there. So the accepted policy
+records each Tool's [uid](#the-owner-mark) and backend host, in `policy-<org>`. A Tool whose host or uid has changed isn't `Published`, with the reason
+`NotApproved`. Its live route stays as it was, to the host that was approved. The security owner approves the new host by changing the AccessPolicy,
+and the next accepted version records it. A Tool that a Knowledge publishes is the controller's own, and needs no approval.
+
+### Knowledge
+
+| Condition | True when |
+|---|---|
+| `DatasetReady` | The dataset exists, with these settings and this embedding model |
+| `Ingested` | The documents are those of the sources' newest revision |
+| `ToolPublished` | The Tool `knowledge-<name>` is `Published` |
+
+- [The reader](#reading-what-an-org-points-to) reads the sources every `refresh`, into a temporary folder with a size limit.
+- A source that can't be read changes nothing: documents are removed only after a complete listing.
+- The controller owns the Tool. It overwrites a change to it, and refuses to take over one it didn't make.
+- **A search reaches one dataset only.** RAGFlow's key reaches every dataset of the platform, and its own search takes the datasets from the call. So the
+  Tool's route goes to a small search service of ours, which holds the key. It takes the dataset from its own address, never from the call. **Version 1
+  needs it:** without it, no Knowledge is `ToolPublished`, and the reason is `NoSearch`.
+- **New documents reach users without a gate.** What's ingested is in the model's context at the next search, and anyone who can write to the source
+  can put text there. So after each ingestion that changes documents, the blocking Evals of each Agent granted the search run again. They run against
+  the revision that serves, and only report. Where a gate must hold, set `ref` to a tag or a commit, and change it in a reviewed commit.
+
+### AccessPolicy
+
+| Condition | True when |
+|---|---|
+| `Enforceable` | The gateways' drivers can do all it asks. It's then kept in `policy-<org>`, and is the one in force from there on |
+| `Published` | Each gateway of the Org reports a configuration with this version in it |
+
+What it names but isn't found goes in `status.unknown`, and the rest is published.
+
+**A grant is for one owner, not one name.** When a version becomes `Enforceable`, `policy-<org>` records the [uid](#the-owner-mark) of each Agent and
+Tool it names. Then:
+- **An Agent or a Tool with that name and another uid gets nothing.** It's not `Granted`, or not `Published`, with the reason `NewOwner`.
+- **A name in `status.unknown` gets nothing** when an object of that name appears later.
+- **In both cases, the security owner grants it by changing the AccessPolicy.** The next accepted version records the new uid. So write the Agent
+  first, and its grant after.
+
+Without this, any team in the Org could take another's rights, by using its name after it's deleted, or before it's made.
+
+### Agent
+
+| Condition | True when |
+|---|---|
+| `IdentityReady` | It has a client, whose id and audience are in status and whose credential is in the broker's namespace |
+| `Granted` | Every need and egress profile is granted, and the Org's limit isn't passed |
+| `Recoverable` | Always, for a `service` |
+| `GatewaysReady` | The **live** configurations allow all its `needs`, and its `fallback`. A newer deploy under way doesn't matter |
+| `RevisionReady` | The wanted revision has a sandbox that answers `/readyz` |
+| `GatePassed` | The blocking Evals passed, or there are none, or it's a revision that [returns](API.md#going-back) |
+
+The steps from `RevisionReady` on are in [Releasing](#releasing).
+
+- **What an agent does for a user, a role must allow.** Some tools act as the agent also when a user asked, such as a Knowledge's search or a vendor's API
+  behind one key. If no role may use such an operation, no user can ask for it. The agent could then call it only with its own token, as if nobody had
+  asked. So a `service` or `session` agent that's granted one isn't `Granted`, with the reason `NoRole`, and the gateways' configuration leaves that operation out.
+- **A new right is tested after it's granted.** A grant doesn't change the revision, so the gate doesn't run before it. When an Agent gets a tool or a
+  model, its blocking Evals run against the revision that serves. If one fails, the Agent isn't `Ready`, with the reason `GateFailed`, and it goes on
+  serving. To stop it, use a Hold.
+- **The [identity broker](IDENTITY-BROKER.md) adds the user's token,** and the agent never gets one. A `service` is shared, so the agent must still pass on
+  [the request's id](AGENT-GUIDE.md#what-every-agent-does). If it mixes up two requests, one user's call is made as the other user.
+- **The identity provider limits what an agent's client may exchange a token for:** the audiences of its Org's gateways only. Only the broker uses
+  that client, and asks for nothing else. This second limit holds if somebody gets the credential.
+
+#### When a right is taken away
+
+The agent continues to serve, without that right. Nothing new is released until it is `Granted` again. To stop the agent itself, use a Hold.
+
+| Taken away | Who stops it | When |
+|---|---|---|
+| A tool or a model | The gateways | When the deploy is live |
+| A role that may use the agent | `agent-proxy` | When the policy is `Enforceable` |
+| An EgressProfile | The controller, on each running sandbox | At the next run of the loop. It waits for no gateway and no release |
+
+**A sandbox's egress policy has only the profiles that are `Valid` now, and granted now or in the Org's `defaultEgress`.** The controller makes it from the policy in force, never from what the Agent asks for:
+- A profile can lose its grant, be deleted or stop being `Valid`. The controller then removes its hosts and its credential from each running sandbox.
+- If two profiles now give one host different credentials, the controller removes that host.
+- It does this first, before all other steps for that Agent, and also when the Agent is not `Granted`.
+- If `ateapi` does not answer, the sandbox keeps the old policy. `RevisionReady` is then `False` with the reason `EgressNotApplied`.
+
+An AccessPolicy that isn't `Enforceable` takes nothing away, since the version before stays in force. When it can't wait, use a Hold.
+
+### Eval
+
+`SourceReady` when its ConfigMap has `golden.yaml`, `redteam.yaml` or both, and every case names one of its `users`. `Granted` when each user's role is the Org's,
+and each user is a test user. `Granted` doesn't depend on the password: a wrong one makes the run `Errored`.
+
+**Each user must be a test user.** An Eval acts with real tools, and what its users spend counts against `eval-runner`'s budget, not the agent's. So a
+real person in an Eval would have their data changed, and would escape the agent's budget and limits. The identity driver says how the provider marks a
+test user, for example a group. A user without the mark makes the Eval not `Granted`, with the reason `NotATestUser`. Never give the mark to a person.
+
+**The gate checks quality. It isn't a security control.** The agent's team writes `spec.evals` and can remove `blocks`. Its image can also see that a
+test user is asking, and answer differently. What protects users is the grants, the gateways and Holds. Two things help:
+- Put the attacks in an Eval of their own, with `redteam.yaml` in a ConfigMap of its own, and let only the security owner change both in git.
+- A gate that the security owner requires, and the team can't remove, needs a new field. It's a [proposal](#proposals-to-settle).
+
+### Hold
+
+`InForce` when every running `agent-proxy` replica says it refuses, ready or not. `Stopped` when nothing it holds is running. [More below](#holds).
+
+## Deleting and cleaning up
+
+[DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
+
+| Deleting | Steps, in order |
+|---|---|
+| **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The controller deletes the sandboxes, then the templates. It disables the client, and deletes its Secret at the broker. Its rights leave the gateways with the next deploy |
+| **An Org** | 1. Wait until the Org holds none of our resources.<br/>2. Deploy the gateways without it, and wait until that's live.<br/>3. Delete its atespace, and its entry in the credential provider's list.<br/>4. Delete its place at each provider.<br/>5. Delete its namespace.<br/>6. Delete `policy-<org>`, its `live-…` records, its `routes-<org>` and its `eval-runner` Secret |
+| **A Tool or a Knowledge** | Deploy the gateway without it, and wait until that's live. Then delete the dataset. The Tool goes first, so no search meets a missing dataset |
+
+- **An Org's namespace can hold a customer's own Services,** such as the API behind a Tool. The controller never deletes these without a person's decision. While there's a Pod, a Service or a PersistentVolumeClaim, the Org
+  stays, and `NamespaceReady` is `False` with the reason `NamespaceInUse`. The message names up to ten of them.
+- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again.
+- **If a provider is gone for ever,** a person removes the finalizer. What's left at that provider keeps its [owner mark](#the-owner-mark), so no later Org or Agent gets it.
+
+**What else it removes.** A list of what's there is compared with what status and the present step name:
+
+| Left over | Removed |
+|---|---|
+| A sandbox in an Org's atespace that nothing names | After two lists, 15 seconds apart. In version 1 the controller makes every sandbox |
+| A template | When it isn't the current one, the candidate's or that of the newest revision that served |
+| A client that Loopstrata marked, for an Agent that isn't there | With the Org's loop, every 10 minutes |
+| A dataset whose Knowledge isn't there | The same |
+
+Before it removes one, the controller reads the Agent or the Knowledge from the API server, and not from its copy in memory. It removes nothing for an Agent that has lost its status.
+
+## Gateways
+
+One gateway usually serves several Orgs, has one configuration, and takes minutes to deploy. So it has a loop of its own.
+
+```mermaid
+sequenceDiagram
+    participant W as the world
+    participant G as gateway's loop
+    participant R as live-… records
+    participant D as gateway driver
+    W->>G: something in its configuration changed
+    G->>D: render, from the accepted policies, Tools, Models and Agents
+    D-->>G: configuration and its hash
+    alt the live gateway reports this hash
+        G->>R: what's live
+    else another
+        G->>G: wait for the rest of the batch window
+        G->>R: what's being deployed
+        G->>D: deploy
+        loop every 10 s
+            G->>D: which hash is live?
+        end
+        G->>R: what's live
+        G->>W: run the loops that waited for it
+    end
+```
+
+- **It renders only what was accepted:** the policy in `policy-<org>`, Tools whose operations were found, and Agents that have an identity client. So one Org's mistake never blocks another's
+  change, and never reaches the gateway.
+- **The same input gives the same configuration, byte for byte.** The hash covers it, and the version of each Secret it uses, but no secret: the hash is public, in a response header.
+- **One deploy at a time.** What changes meanwhile goes into the next.
+- **`Published` and `GatewaysReady` come from the live gateway,** never from a deploy that was accepted. A gateway can have many nodes, and a deploy reaches them one after the other. The hash is live only when
+  **each node** has it. One answer with the new hash doesn't show that: a node with the old configuration can still allow a call that was taken away. The driver says how it knows.
+- **A deploy that isn't live after 15 minutes** makes `GatewaysDeployed` false, and is tried again after a growing delay.
+- **One Org's change never holds back another's.** Accepted input can still make a deploy fail, for example when it makes the configuration too large.
+  The controller then deploys again, without the newest change of one Org at a time. The Org whose change fails alone stays out: its AccessPolicy or Tool
+  isn't `Published`, with the reason `DeployFailed`. The other Orgs' changes go live.
+- **Rights taken away are never left out.** When the controller leaves out an Org's change, it still takes away the rights that the change removes.
+- **A hash it doesn't know** means someone else deployed. It deploys its own again, and says so.
+
+**Taking a right away takes a whole deploy.** Until then the gateway still allows the call. When it can't wait, create a [Hold](API.md#hold).
+
+## Releasing
+
+A release moves one step at a time, and status says which. **Each number is written before anything is made with it,** so a crash never leaves a sandbox nobody knows of.
+
+```mermaid
+sequenceDiagram
+    participant S as Agent's status
+    participant C as controller
+    participant A as ateapi
+    participant P as agent-proxy
+    C->>S: 1. candidate: number 2, its hash and template, gate Pending
+    C->>A: 2. template for v2
+    C->>A: 3. sandbox my-agent--v2-a1b2c3, and its egress policy
+    C->>A: 4. resume, which returns once /readyz answers
+    C->>S: 5. gate Running
+    C->>P: blocking Evals, against v2
+    alt all pass
+        C->>A: 6. the other replicas
+        C->>S: 7. current: v2, history: v1
+        S-->>P: sends new requests to v2
+        C->>P: 8. where do you send requests?
+        P-->>C: each replica: to v2
+        Note over C: waits for v1's requests to finish
+        C->>A: deletes v1's sandboxes, keeps its template
+    else one fails or errors
+        C->>S: gate Failed or Errored
+        C->>A: deletes v2's sandboxes
+        Note over P: v1 never stopped serving
+    end
+```
+
+**Step 7 is the switch:** one write, which either happened or didn't. `agent-proxy` follows `status.revisions.current`, so there's no moment with no revision serving.
+
+**Step 8 waits for the proxy, and not only for a time.** A replica of the proxy can see the switch later than another. So the controller asks each running replica where it sends that agent's requests. Only when all say
+v2 does it wait for the longest request, and then delete v1's sandboxes. If a replica doesn't answer, v1's sandboxes stay and the status says why. This costs capacity, but cuts off no request.
+
+| The controller dies after | The next one finds | And |
+|---|---|---|
+| 1 | A candidate, no template | Makes it |
+| 2, 3 | A template, perhaps a sandbox without a policy | Makes what's missing. Until it has a policy, a sandbox reaches nothing |
+| 4 | A sandbox that's running | Goes on to the Evals |
+| 5 | `Running`, and no result | Runs them again from the start |
+| 6 | `Passed`, not `current` | Checks the replicas, then switches |
+| 7, 8 | v1's sandboxes, and v1 not `current` | Asks the proxy again, waits the full time again, then deletes them |
+| `Failed` or `Errored` | A candidate that didn't pass, and its sandboxes | Deletes them |
+
+More rules:
+
+- **The spec changes during a release:** the candidate is given up, and its sandboxes deleted. It stays in `history` with the gate it had, so its number isn't used for another.
+- **The next number** is one above the highest in status and in the templates.
+- **It doesn't start:** `RevisionReady` is false with the reason `StartFailed`, and it's tried again after a growing delay, up to 5 minutes.
+- **`Failed` is final** until the Agent changes. **`Errored` is tried again,** after a growing delay up to an hour, since the fault is the Eval's or the platform's.
+- **Going back:** if the wanted hash is in `history`, passed and served, steps 5 and 6 need no Evals. Only the newest one that served still has its template. Another's is made again,
+  under its old number. **This also skips an Eval that was added, or whose cases changed, after that revision passed.** It runs once the revision serves, and only reports. If it must block, change the Agent, which makes a new revision.
+
+### Sandboxes of a `service`
+
+**They start cold, for now.** Substrate can make a warm snapshot for each template, by starting a first sandbox and waiting for its wake-up probe. In 1.0.1 that first sandbox has no egress
+policy unless a preview feature, `GoldenEgressPolicy`, is on. An agent that needs the network to start, for example to list its tools, would fail there. The controller therefore
+turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself needs no network, so most agents could start warm: [to try first](#to-try-first). How long a cold start takes isn't measured.
+
+**A template** can't be changed once it's made. It has:
+
+| In it | From |
+|---|---|
+| Image, port, CPU, memory, `AGENT_SETTINGS` | The Agent: what makes it a revision |
+| The wake-up probe, `/readyz` | The [contract](AGENT-GUIDE.md#the-contract) |
+| `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT` | Fixed, so that traces [leave out what was said](AGENT-GUIDE.md#traces) |
+| `MODEL_URL`, `MCP_URL` | The identity broker's address, with a path for each |
+| The traces' address | The Org's provider |
+| The certificates of Substrate's egress gateway | Without them the agent can't make an https connection |
+| `LOOPSTRATA_REVISION` | The revision's hash, to find it again if the status is lost |
+
+#### What the controller does for the identity broker
+
+[IDENTITY-BROKER.md](IDENTITY-BROKER.md) has its design. The controller gives it, in the namespace `loopstrata-broker`:
+
+| | What |
+|---|---|
+| A Secret `<org>--<agent>` for each Agent | Its client credential, with [the owner mark](#the-owner-mark) |
+| A ConfigMap `routes-<org>` for each Org | The addresses and audiences of its gateways, the two token requests, and the Tools with `route: direct` |
+
+It also puts the broker's address in each sandbox's egress policy, with the rule that adds the proof. A sandbox gets no address of a gateway or of the identity provider.
+
+#### When the platform's part changes
+
+The traces' address can change, for example. The revision is then the same, but its template isn't. So the template's name is `<agent>--v<number>-<6 characters of the hash of the platform's part>`. A sandbox has the
+name of its template, and `-<n>` from the second replica. `status.revisions.current.template` has the name that serves.
+
+The controller does a **roll**. It is like a release, without Evals and without a new number:
+1. Make the new template and all its sandboxes, beside those that serve.
+2. When all answer `/readyz`, write the new name in `current.template`. This is the switch.
+3. Do step 8 of a release.
+
+- **No agent is away during a roll,** also with one replica. If the new sandboxes don't start, the old ones continue to serve, and `RevisionReady` is `False` with the reason `RollFailed`.
+- **A roll needs up to twice the sandboxes** for a short time. [The limits on starts](#who-goes-first) spread the rolls of many agents.
+- **The hash covers the values only,** such as the addresses. A new version of the controller with the same values starts no roll.
+- **If a candidate is being tested,** it's made again from the new template, and its Evals start again.
+
+**Applied in place:** `replicas`, and the egress policy. A new policy replaces the old one on every sandbox, and Substrate applies it to a running one's names within about 5 seconds.
+
+**When one crashes,** it's deleted and made again under the same name. After three crashes in 10 minutes `RevisionReady` is false with the reason `Crashing`, and it's tried again
+every 5 minutes. **The controller never goes back to an older revision by itself:** a person [does that](API.md#going-back).
+
+### Who goes first
+
+Starts, Evals and reads have limits for the whole installation. Without a rule, one Org's large release could delay another Org's crashed agent. So each kind of work has a queue for each Org, and the Orgs take turns.
+
+| Order for starts | |
+|---|---|
+| 1 | A sandbox that replaces a crashed one, or one that a Hold stopped. Two places are kept for these |
+| 2 | The first sandbox of an agent that has none |
+| 3 | Releases |
+| 4 | Rolls |
+
+While another Org waits, one Org has at most half of the places. A release's own steps don't change: if it waits for a place, its status says so.
+
+## Running `cases`
+
+1. Sign in as the case's user, with the password in the Secret its `credential` names, for the agent's audience.
+2. Send the question to `agent-proxy`, with that token. A second token, from the Org's `eval-runner`, allows it to name the revision.
+3. Check the answer in code, against the case.
+4. Write the result to the Agent's status: state, pass rate, and the ids that failed. Never the answers, which may hold a test user's data.
+
+- **Each Org has its own `eval-runner`,** the client `service-<org>--eval-runner`. The Org's loop makes it. Its credential is in the controller's namespace, and no sandbox and no team can read it. So a token for one
+  Org can't name a revision of another's.
+- **Any error makes the run `Errored`:** a sign-in, a timeout, an answer that isn't A2A. A refusal by a gateway isn't an error, but part of the answer.
+- **What the agent uses counts against `eval-runner`'s budget,** [not its own](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget). The controller reads the test user's id from the token that it gets in step 1. The gateway's
+  configuration has these ids. The first run with a new test user waits until it's live. If the budget is spent, the run is `Errored`.
+- **One run at a time for each Agent,** so two can't disturb each other's test data.
+- **The gate tests each model the agent can end up on:** its own, each `fallback`, and the `then` of its budget. A run asks the gateway to use the
+  other model for its calls. If the gateway can't do that, a fallback model is untested, and API.md says so ([to try first](#to-try-first)).
+- **A run that's interrupted starts again.** The tools really act, so its users must own only test data.
+- **An Org has one run at a time while another Org waits.** [The same turns](#who-goes-first) hold for Evals as for starts.
+- **`cron`** runs against the revision serving. Times missed while the controller was down count as one.
+
+## Holds
+
+1. `agent-proxy` watches Holds itself, and refuses at once.
+2. The controller asks each running replica of the proxy which Holds it refuses for. It also asks those that aren't ready, since they can still serve on open connections. Once all have this one: `InForce`, and `status.since`.
+3. It suspends the sandboxes, returning only once the snapshot is stored. Then `Stopped`, and `status.sandboxes`.
+4. At `until`, it deletes the Hold.
+5. Once no Hold is left, it resumes them. The proxy sends requests again when one answers.
+
+- **A crashed sandbox counts as stopped,** and isn't made again while it's held. More `replicas` and a roll also wait until no Hold is left.
+- **A Hold on an Agent doesn't stop its next release,** whose candidate runs for its Evals. If that becomes `current`, its sandboxes are then suspended too.
+- **A Hold on the Org** also stops candidates and Evals under way.
+- **A replica of the proxy that doesn't answer** keeps `InForce` at `Unknown`. The controller suspends without waiting for it.
+- **The team that's held can't end another's Hold.** Only the person in `by`, a security owner, or the controller at `until` may delete it.
+  [An admission policy](#what-the-admission-policies-refuse) sets this, since a right to delete in RBAC is for every Hold in the namespace.
+
+## What it needs from `agent-proxy`
+
+The proxy has its own design to come. This is what the two agree on:
+
+| The proxy | So that |
+|---|---|
+| Sends requests to the sandboxes whose names start with `status.revisions.current.template`. An Agent without a `current` gets none | One write is the switch, for a release and for a roll |
+| Says where it sends each agent's requests, at the address where it says its Holds | Step 8 of a release cuts nothing off |
+| Sends to another replica if one can't be connected to, and never sends a request twice | A crash of one isn't an outage, and no tool acts twice |
+| Takes who may use an agent from `policy-<org>`, not from the AccessPolicy | It and the gateways enforce the same version |
+| Refuses an Org's requests if it has no `policy-<org>` | A lost record gives nobody a right |
+| Accepts a token only if it's from the Org in the address: its issuer, and the organization it names. A token that an agent's client got for itself is refused | No Org reaches another's agents, and no agent calls another as itself |
+| Lets only `eval-runner` name a revision, or through a Hold on an Agent. It must be the `eval-runner` of the Org in the address | Nobody else reaches a candidate, and no Org reaches another's |
+| Says which Holds it refuses for, at an address only the controller may reach. Each proves who it is: the proxy by its certificate, the controller by its service account token | `InForce` is true |
+| **Refuses every request,** and isn't ready, until it has read all Holds and policies once, and again when it has had no contact with the API server for 30 seconds. It checks the contact every 10 seconds | It never serves long on an old Hold or policy. To be not ready isn't enough: open connections stay open |
+| Seals each user's token for [the identity broker](IDENTITY-BROKER.md), and takes it off the message | No token enters a sandbox |
+| Asks `/healthz` of each running sandbox it sends requests to, and says which don't answer, how many requests each has, and how long the oldest has taken. Never what they hold, or whose they are | The controller replaces [an agent that hangs](ARCHITECTURE.md#an-agent-that-hangs-or-exits) |
+| Serves each agent's A2A card, from its `card` | A change of the card needs no new sandbox |
+| Writes its refusals to [the decision log](DRIVERS.md#the-decision-log) | A security owner sees who was refused, and why |
+| Ends every request within [the longest request](#settings), the same setting that the controller waits for at step 8 | None is cut off by a release |
+
+In version 1 it needs **no rights at `ateapi`**: the controller makes every sandbox, and the proxy reaches them through Substrate's router.
+
+## Security
+
+The controller has more rights than any other part of the platform. [API.md](API.md#credentials-the-controller-holds) lists its credentials. These are its rights:
+
+| Where | It may |
+|---|---|
+| Our kinds, everywhere | Read them, write their status and finalizers; create, change and delete Tools; delete Holds |
+| Namespaces | Read, create, label and delete |
+| RoleBindings | Create them, for the ClusterRole `loopstrata-org` only |
+| An Org's namespace, through that role | Get, create, change and delete Secrets; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
+| Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease |
+| The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps |
+| `agent-proxy`'s namespace | List the proxy's pods |
+| The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |
+| `ate-system` | Change the credential provider's list, and restart the provider: those two objects, by name |
+| `ateapi` | Owner, since only an owner creates atespaces |
+
+### What the admission policies refuse
+
+RBAC can't set all the limits. [policies/controller.yaml](../policies/controller.yaml), [git.yaml](../policies/git.yaml) and [holds.yaml](../policies/holds.yaml) set the others. Install them before the controller.
+[Their tests](../tests/schema/test_apiserver.py) pass on a real API server, version 1.37.0.
+
+| Object | Refused | Because |
+|---|---|---|
+| **Status** of our kinds | A write by anyone but the controller | `revisions.current` decides which revision serves. `revisions.history` decides which one returns without its Evals |
+| **Our kinds,** except Hold | A create, change or delete by anyone but Argo CD | Each review in git, such as the security owner's, protects only if nobody can write these directly |
+| | A change by the controller, except to finalizers and to the Tools that a Knowledge or a Memory publishes | It decides no rights |
+| **Holds** | A create in another's name | `by` says who stopped it |
+| | A delete by anyone but the person in `by` and those with the right `release` | A team that's held could end the Hold |
+| **Namespaces** | The labels `loopstrata.org/org` and `loopstrata.org/owner`, from anyone but the controller, or at any time but creation | The label gives the controller rights in that namespace. On `kube-system` it would give away the cluster |
+| | A change by the controller to a namespace without the label | That namespace is not an Org's |
+| **RoleBindings** | One by the controller outside an Org's namespace, for another role, or for another subject | It must give rights to itself only |
+| **Secrets** | A change by the controller to a Secret that it did not make | A team's Secret can have the name `traces` |
+| | The label `loopstrata.org/owner` from anyone else | It shows which Secrets the controller made |
+| | A change of the annotation `loopstrata.org/hosts`, except by the controller on its own | It says [where the value may be sent](#where-a-secret-may-be-sent) |
+
+**What to set at installation:**
+- **Argo CD's service account,** in `git.yaml`. The default is `argocd-application-controller` in `argocd`. Argo CD's own web page uses another account, so nobody can delete one of our resources there.
+- **The controller's service account,** in `controller.yaml` and `git.yaml`, if it has another name.
+- **The right `release` on `holds`,** in a Role for each Org's security owner, and in the controller's. It's a verb of ours, and `holds.yaml` asks for it. Never give a team the verb `*`, since that has it too.
+
+**Two exceptions,** for our kinds and for Holds where they apply:
+- **Kubernetes empties a namespace that's being deleted.** So anyone with the right in RBAC may delete what's in it.
+- **A person may remove a finalizer** from a resource that's already being deleted, if [a provider is gone for ever](#deleting-and-cleaning-up). They can't change its `spec`.
+
+A cluster admin can change these policies. Nothing here protects against that person. So [a Platform admin must not be one](ARCHITECTURE.md#three-admins) with the same account.
+
+### Secrets
+
+- **The controller reads a Secret only when it needs it.** It never lists or watches Secrets, and keeps none in the copy in memory. controller-runtime does that by default, so turn it off.
+- **Give no person the right to read Secrets in the namespace `loopstrata-broker` or in an Org's.** Whoever reads an agent's credential can act as that agent, and whoever reads `traces` can write in the Org's traces.
+- **To put a Secret in place, a person needs `create` only.** Never add `update`, `patch` or `delete`: the API server's answer can hold the whole Secret. We saw this on version 1.37.0, with a server-side apply and with
+  a delete that has `propagationPolicy: Foreground`. [policies/platform-admin.yaml](../policies/platform-admin.yaml) has the rights of a Platform admin, and tests show that they can't see a value.
+- **To replace a provider's credential,** make a Secret with a new name, and change `credential` in git. A cluster admin then deletes the old one.
+- **To replace an agent's credential, a cluster admin deletes its Secret.** The controller gets a new credential, and the old one stops. Token requests of that agent can fail for a moment. Replacement on a schedule is not designed.
+
+**Substrate adds a credential for a whole host.** Its rules match a name and a port, never a path. It adds the credential to each request that carries the header. Thus an agent can use the trace store's key at
+each endpoint of that store. So the key must
+only write. **If it can read,** an agent can read every trace of its Org, with other users' conversations. A Langfuse project key may be able to,
+which isn't checked ([to try first](#to-try-first)). The traces driver then says that its key reads, and the agents' traces go through a collector of
+ours instead. It accepts only new traces, and holds the key. No agent gets it.
+
+#### Where a Secret may be sent
+
+Whoever can change a provider's `url` could change it to their own server. The controller would then send the credential there. So each Secret that a person makes names its hosts:
+
+```sh
+kubectl -n loopstrata-system create secret generic login --from-file=client-id --from-file=client-secret --dry-run=client -o yaml \
+  | kubectl annotate --local -f - loopstrata.org/hosts=auth.example.net -o yaml | kubectl create -f -
+```
+
+The annotation is a list of host names with commas between them, and no wildcards. It can't be changed later, and only someone who knows the value can make the Secret again with other hosts.
+
+| A credential for | Names |
+|---|---|
+| A provider | The host of its `url`, and of `tokenUrl` if it has one |
+| A service that serves models | The same, and each model gateway that signs in to it. The controller copies the value there |
+| A Tool's backend, a git repository or a bucket | Its host. For a Tool, also the tool gateway's |
+| An EgressProfile | Each host of the rule that adds it |
+| An Eval's test user | The identity provider's host |
+
+- **The controller compares the hosts each time before it uses the value.** It does this also before it gives an address to [the reader](#reading-what-an-org-points-to) or a rule to Substrate.
+- **If a host isn't named, or the annotation is missing,** it sends nothing. The condition that needs the Secret is `False` with the reason `HostNotAllowed`, and the message names the host. What's live at a gateway stays.
+- **An address that's fixed in a driver's code needs no entry,** since nobody can change it in the Platform.
+- **The controller sets the annotation on the Secrets that it makes,** and changes it when the provider's address changes.
+
+**The hosts are not enough alone.** Another project at the same host can belong to somebody else, and `config` names the project. So [the security owner approves each change of the Platform](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
+
+### Reading what an Org points to
+
+A Tool's OpenAPI document, a git repository and a bucket are at addresses that an Org's team wrote. The team could write the address of another Org's Service, or of the platform's own.
+So the controller does not open these addresses. A second process does, the **reader**.
+
+```mermaid
+flowchart LR
+    ctl["controller<br/>all credentials"] -- "one address,<br/>and its credential if it has one" --> reader["reader<br/>no rights, no credential of its own"]
+    reader -- "a document or files" --> ctl
+    reader --> own["Services in the<br/>Org's namespace"]
+    reader --> public["public addresses"]
+    reader -. "refused" .-> other["other Orgs, the platform,<br/>the API server, ateapi"]
+```
+
+1. **The controller checks the name.** The same check runs in CI: [`address_error`](../src/schema/references.py). It accepts a Service in the Org's own namespace, or a public name over `https`. It refuses an IP
+   address, a short name and all other names in the cluster.
+2. **The reader finds the IP address once, and connects to that one.** It looks up the full name only, without the cluster's search list. For a public name, it refuses a private, loopback or link-local address,
+   and each address of the cluster. For a Service, it refuses an alias (`ExternalName`).
+3. **The reader follows no redirect,** runs no git hook, and reads no submodule and no symbolic link. It sends a credential only to the host in the address. It stops at 10 seconds and 5 MiB for a document, and at
+   the limits in [Settings](#settings) for a source.
+4. **The reader keeps nothing** from one read to the next.
+5. **A NetworkPolicy stops the rest.** The reader can reach DNS, the Orgs' namespaces and public addresses. Only the controller can call it. It has no service account token.
+
+**The servers in an OpenAPI document get the same check.** The document can name another server than its own address. If one is refused, the Tool is not `OperationsFound`.
+
+**The gateway connects to the backend itself,** so the reader's check can't protect that connection. The gateway's way into the cluster, such as a tunnel, must reach only the Services that published Tools name.
+This is in [the driver contract](DRIVERS.md#what-a-driver-must-do).
+
+**What stays open:** a person who may create Services or EndpointSlices in an Org's namespace can point one at another Org's pods. Do not give Orgs' teams that right. Also, each business API must check the token's
+issuer and audience.
+
+### Network and logs
+
+- **The controller listens for health checks and metrics only.** A NetworkPolicy closes the rest. Metrics need a token with the right to read them, since they name Orgs and Agents.
+- **The controller connects only to** the API server, the Platform's providers, `ateapi`, `agent-proxy` and the reader.
+- **No answer from a provider is logged whole.** A log has the resource, the step and the kind of error.
+
+### Before an upgrade
+
+A new version accepts resources that this one refuses. An AccessPolicy that was refused for months would then come into force without a new review. So **before each upgrade, list the resources with the reason
+`NotInThisVersion`, and review or remove each one.**
+
+## When something is down
+
+| Down | Goes on | Status says |
+|---|---|---|
+| The controller | Agents, rights, Holds at the proxy | Nothing new: conditions are as it left them |
+| The Kubernetes API | Nothing after 30 seconds: `agent-proxy` refuses, since it can't see a new Hold | Nothing new |
+| The reader | Agents, with the Tools and documents found before | New Tools wait at `OperationsFound`, new Knowledges at `Ingested` |
+| The identity broker | Nothing that calls a model or a tool. Messages still arrive, and the agent can say that it can't answer | Platform not `Reachable` |
+| Identity provider | Agents, as long as the tokens that the broker keeps are valid | Platform not `Reachable`. New Agents wait at `IdentityReady`; those that have a client keep it true |
+| A gateway | Nothing that uses it | Platform not `Reachable` |
+| A gateway's deploys | The live configuration | Platform not `GatewaysDeployed`; policies not `Published` |
+| `ateapi` | Sandboxes that run | Agents' `RevisionReady` unchanged, with a message. **A Hold refuses, but isn't `Stopped`** |
+| Knowledge base | Agents, without its answers | Knowledge not `DatasetReady` |
+| A source of documents | The documents ingested before | Knowledge not `Ingested` |
+| Trace store | Agents | Platform not `Reachable` |
+
+Every retry waits longer than the last, from 1 second up to 5 minutes, with some chance in it so they don't all come at once.
+
+## Operating it
+
+### What to watch
+
+Status is for the people who wrote a resource. Metrics are for the Platform admins, over all resources.
+
+| Metric | Says | Alert when |
+|---|---|---|
+| Leader | Which replica works | There's none for 2 minutes |
+| Conditions, by kind, Org, name and condition | How many aren't `True` | The Platform's `Reachable` or `GatewaysDeployed` is `False` for 15 minutes |
+| A Hold that isn't `Stopped` | An emergency stop that doesn't work | It's older than 1 minute |
+| Time since each loop last succeeded | A loop that's stuck | It's more than 3 times its "looks again after" |
+| How long work waits, by kind of work and Org | Too few places | A crashed sandbox waits for more than 1 minute |
+| Cold start, deploy and Eval times | What the defaults in [Settings](#settings) should be | — |
+| The identity broker: calls refused by reason, calls under way, time added to a call | A fault that hits all agents | No replica answers, or refusals without a proof rise |
+| Sandboxes that don't answer `/healthz`, and the age of the oldest request, by Agent | An agent that hangs | One doesn't answer for 2 minutes |
+| `EgressNotApplied` | A right that was taken away, and still works | There's one for 1 minute |
+| `NotOurs` | A name that was used before, or somebody else's object | There's one |
+| An AccessPolicy that isn't `Enforceable` | The version before is in force, with rights that the new one removes | For 10 minutes |
+| `DeployFailed`, `NewOwner`, `NotApproved` | A change that's left out, and waits for a person | There's one for 10 minutes |
+| A hash at a gateway that the controller doesn't know | Someone else deployed | There's one |
+
+controller-runtime has metrics for its queues and errors. The others are ours to write.
+
+- **Events** on a resource say what the controller did: a release started, a switch, a sandbox replaced. A retry makes no new Event.
+- **A log line for each change at a provider** says what changed, for which resource and generation. Keep these logs: they're the record of what the controller did with its rights.
+
+### Upgrading it
+
+1. List the resources that this version refuses, and [review them](#before-an-upgrade).
+2. A cluster admin installs the admission policies and the CRDs.
+3. A Platform admin replaces the reader, then the controller.
+
+| Rule | So that |
+|---|---|
+| **A replica stops work before it gives up the Lease** | Two versions never work at the same time |
+| **Each record in a ConfigMap has the number of its format.** A version reads its own format and the one before it | The new version can continue what the old one began |
+| **A new format takes two versions:** the first can read it, the second writes it | Going back one version always works |
+| **A version that finds a format it doesn't know stops.** It changes nothing, and says so | An old version doesn't damage a new one's records |
+| **Within `v1alpha1`, CRDs only get new optional fields** | An old version can still read every resource |
+
+Agents continue to answer during an upgrade. A step that was under way continues as [after a crash](#releasing). **To go back,** install the version before. Do not go back more than one version.
+
+### Backup and restore
+
+- **Back up** the cluster's resources with their status, and the controller's namespace with its Secrets. Git has what's wanted, but not which revisions passed.
+- **After a restore, each resource has a new uid.** A person must confirm [each Org's place](#the-owner-mark) again. The admission policies let only the controller write status, so a cluster admin must remove them
+  for that time, and install them again before the controller starts.
+- **Without status,** each agent is released again, and doesn't answer until its Evals pass.
+
+A restore isn't tested.
+
+### How much it's designed for
+
+| | In one cluster |
+|---|---|
+| Orgs | 50 |
+| Agents | 500 |
+| Sandboxes | 1,000 |
+| Tools and Knowledges | 500 |
+
+These are goals, and not measurements. Test them before version 1 is called stable. The work that grows the most is the list of sandboxes, one for each Org every 15 seconds. More than this needs a second cluster.
+
+## With Argo CD
+
+- **An Org comes first.** Its namespace doesn't exist until the controller makes it, so what's inside can't be applied before. Put the Platform, Models and EgressProfiles in sync wave
+  -2, the Org in -1 and the rest in 0.
+- **Waves wait for health,** so Argo CD needs a health check for our kinds. `Ready` true is healthy, `Unknown` is progressing, `False` is degraded, and a status for an older
+  generation is progressing. It's installed with the controller.
+- **An Agent may be degraded while it serves,** when its newest revision failed.
+- **The Tools that Knowledges publish** and Holds aren't in git. Argo CD leaves them alone, since it didn't create them.
+
+## Several clusters
+
+Version 1 works in one cluster. **A second cluster is a second installation:** its own Platform, controller, `agent-proxy` and Substrate, and its own folder in git. No controller manages
+another cluster, so a failure stays in one. **A cluster can have many Orgs, and an Org is in one cluster only.**
+
+```mermaid
+flowchart TB
+    git["git: a folder for each cluster"]
+    subgraph eu["region eu"]
+        eu1["cluster eu-1<br/>Orgs acme, birch"]
+        eu2["cluster eu-2<br/>Org cedar"]
+    end
+    subgraph us["region us"]
+        us1["cluster us-1<br/>Org dogwood"]
+    end
+    git -- "Argo CD" --> eu1
+    git -- "Argo CD" --> eu2
+    git -- "Argo CD" --> us1
+```
+
+Two rules keep installations apart. **Nothing checks the first,** so whoever runs the platform must keep it. [The owner mark](#the-owner-mark) checks the second:
+
+1. **One controller for each gateway configuration.** A controller takes a hash it doesn't know for someone else's deploy, and [deploys its own again](#gateways). Two that share a
+   configuration would replace each other's without end, and agents would lose their rights and get them back each time.
+2. **One cluster for each Org,** and no two Orgs of the same name where clusters share a provider. An Org's place there, and its agents' clients (`agent-<org>--<agent>`), are named
+   after the Org and not the cluster. The second Org has another uid, so its controller refuses the place, and the first one's stays as it is.
+
+| Shared between clusters | With each Org in one cluster |
+|---|---|
+| Identity provider, trace store, knowledge base | May be shared |
+| A gateway product | May be shared, with a configuration for each cluster |
+| A gateway configuration | Never |
+| Holds | Not shared, and not in git: create one in the Org's own cluster |
+
+**Not designed:**
+- **Sending a user to their Org's cluster.** Each cluster's `agent-proxy` has its own host, so for now the address says which.
+- **Moving an Org,** which is [on the roadmap](../ROADMAP.md) for later. Deleting it removes [its place at each provider](DATA-MODEL.md#changes-and-deletion). If the clusters share that provider,
+  the Org's users there go too. So don't move one between such clusters yet.
+- **A standby cluster, or one Org in several at once.** Limits and budgets might then be counted once for each cluster, a Hold would be needed in every one, and each would run its own Evals.
+
+**What others do.** Read on 14 Dec 2026 and not run: nothing that manages several clusters was found in kagent 1.1.0-beta1 or AX.
+- kagent asks for [a different authority for each cluster](https://github.com/kagent-dev/kagent/blob/v1.1.0-beta1/docs/architecture/oidc-proxy-authentication.md) whose identities share storage.
+- AX's [`ax promote`](https://github.com/google/ax/blob/main/docs/local_installer.md) copies a task to another cluster, without its sandbox's state or its Secrets.
+- Substrate says that several clusters on one installation ["may be possible, but not currently supported"](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/security/security.md).
+  [A proposal](https://github.com/agent-substrate/substrate/issues/2616) would let a suspended sandbox resume in another cluster. Its author found that this fails between Intel and AMD
+  machines. Version 1 doesn't need it: a `service` starts cold.
+
+## Loopholes closed
+
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **The controller isn't built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+
+| # | Loophole | Fix |
+|---|---|---|
+| 1 | A `service` agent could be granted what no role may use, and call it with its own token | [Refused](#agent), with `NoRole` |
+| 2 | A knowledge search could reach another Org's datasets | [A search service](#knowledge) that fixes the dataset, needed in version 1 |
+| 3 | A trace key that can read shows an agent every trace of its Org | [A collector](#secrets) that holds the key, if the key can read |
+| 4 | A grant followed a name, so a new object with that name got it | [The accepted policy records uids](#accesspolicy) |
+| 5 | A Tool's owner could send users' calls to a new host | [The security owner approves](#tool) the host |
+| 6 | Nothing made sure that only Argo CD writes our kinds | [An admission policy](#what-the-admission-policies-refuse), written and tested |
+| 7 | A held team could delete another's Hold on its agent | [An admission policy](#what-the-admission-policies-refuse), written and tested |
+| 8 | The team that the gate checks controls the gate | [Said plainly](#eval), with attacks in an Eval of their own. A required gate is a proposal |
+| 9 | Grants, fallback models, new documents and going back reached users without Evals | Evals [after a grant](#agent), [on fallback models](#running-cases), [after ingestion](#knowledge); [going back](#releasing) says more |
+| 10 | Nothing checked that an Eval's user is a test user | [A mark](#eval), or the Eval isn't `Granted` |
+| 11 | One Org's change could stop every Org's deploy, removed rights too | [Deploy without it](#gateways), and never leave removals out |
+| 12 | A Platform admin could give egress, or move an Org's data, alone | [The security owner approves](#org) `use` and `defaultEgress` |
+| 13 | An `internal` profile could reach another Org's Services | [Checked](#egressprofile) against the agent's Org |
+| 14 | A refused AccessPolicy kept removed rights, with no alert | [An alert](#what-to-watch) |
+| 15 | Tokens: one Org's user, or an agent itself, could reach another agent | [The proxy checks the Org](#what-it-needs-from-agent-proxy), and [exchanges are limited](#agent) |
+
+## Settings
+
+Set at installation. Everything else is in the resources.
+
+| Setting | Default |
+|---|---|
+| `agent-proxy`'s host and its Service | None: required |
+| The longest request. `agent-proxy` ends one after this time, and step 8 waits for it | 5 min |
+| How long a sandbox may take to start | 120 s |
+| The identity broker's address, and its public key for `agent-proxy` | None: required |
+| The identity broker's replicas | 2, on different nodes |
+| Sandboxes started at once, [for all Orgs](#who-goes-first) | 10 |
+| Evals run at once, for all Orgs | 4 |
+| Documents and sources read at once, for all Orgs | 5 |
+| How much the reader takes from one source | 1 GiB, 10,000 files, 10 min |
+| Private address ranges that a public name may lead to, such as a git server on the company's network | None |
+
+The defaults are guesses until they're measured.
+
+## Testing it
+
+| Level | What |
+|---|---|
+| **Shared cases** | The Go checks give the same findings as the Python ones |
+| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer |
+| **Crashes** | The controller is stopped after every step of the release table, of a roll, of a deploy and of a deletion. The end must be the same |
+| **Switches** | One replica of the proxy sees a switch late. No request is cut off, for a release and for a roll of an agent with one replica |
+| **Turns** | One Org releases 50 agents. Another Org's crashed sandbox is replaced within 1 minute of its cold start |
+| **Clean-up** | Nothing is left at any provider after an Org is deleted, and nothing that's in use is removed. An Org with a customer's Service in its namespace stays |
+| **Versions** | Upgrade, and go back one version, in the middle of a release and of a deploy. No agent is released again |
+| **Size** | [The numbers](#how-much-its-designed-for), with fake drivers |
+| **The simulator** | Its scenarios run on both, and must end in the same conditions, or the console shows something false |
+| **Refusals** | Everything in [What version 1 covers](#what-version-1-covers), and a namespace, Secret, Tool or ConfigMap it didn't make |
+| **Owner marks** | An Org, and an Agent, is deleted and made again under the same name. It gets nothing of the first one's: no user, no document, no client, no grant |
+| **Grants and owners** | An Agent or a Tool made after its grant, or made again, gets nothing until the policy changes. A Tool's new host isn't published until it's approved |
+| **Deploys that fail** | One Org's change makes a deploy fail. The others' changes go live, and its removed rights go too |
+| **Holds** | The held team can't delete a Hold. The person in `by` and a security owner can |
+| **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
+| **Tokens** | A user's token from another Org, and an agent's own token, are refused by `agent-proxy`. An agent can't exchange a token for another agent's audience |
+| **The reader** | It can't reach another Org's Service, the API server, `ateapi` or a metadata address: by name, by alias, by redirect, by a server in a document, or by a name whose address changes |
+| **Budgets** | An Eval leaves the agent's budget as it was. When the gateway can't count, calls are refused |
+| **Secrets** | No credential leaves for a host that its Secret doesn't name: after a change of a `url`, a `tokenUrl`, a model gateway, a Tool's backend, a repository and an EgressProfile |
+| **Rights taken away** | Each row of [the table](#when-a-right-is-taken-away), on a sandbox that runs |
+| **The proxy** | Cut off from the API server, it refuses within 30 seconds, also on an open connection |
+| **Drivers** | Each against its real product, above all for what it must refuse ([DRIVERS.md](DRIVERS.md#adding-one)) |
+
+## The order to build it in
+
+Each step ends with its tests passing. A step can't start until what's in the last column is settled. [To try first](#to-try-first) has the questions, and [Proposals](#proposals-to-settle) the proposals.
+
+| Step | Build | Settle first |
+|---|---|---|
+| 1 | Findings and shared cases, in Python. Then the Go checks and the revision's hash | Nothing |
+| 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate | Questions: Substrate's Go package, what else a client may do, where the owner mark goes |
+| 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
+| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: the cold start, open connections, [the broker's four tests](IDENTITY-BROKER.md#test-first). Proposal: the new names in the contract. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
+| 5 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
+| 6 | Holds | Nothing more |
+| 7 | Knowledge, with the search service that fixes the dataset | Proposals: the search's address, and a new dataset for another model. `embeddingModel` can wait |
+| 8 | Deleting, metrics, upgrade and going back a version | Nothing more |
+| 9 | The demo, from an empty cluster | Nothing more |
+
+### To try first
+
+Each of these could change the design, and none needs the controller. Try them on a real cluster before step 2:
+
+| Question | If not |
+|---|---|
+| Does controller-runtime 0.25.3 build with Substrate's Go package? Substrate itself uses 0.24.1 | Use 0.24.1, or generate a client from the `.proto` |
+| Do Substrate's records of each sandbox arrive, and does `/healthz` through its router leave a suspended sandbox asleep? | Say in ARCHITECTURE.md what can't be seen |
+| How long is a cold start? | If it's minutes, going back is too slow for an emergency: say so in API.md |
+| Can the gateway report a hash in a header, and how long is a deploy? | Another way to know what's live. Without one, `Published` can't be true |
+| What else does Casdoor allow a client with that credential? | Limit it there. Only the broker has that credential, so this is a second line of defence |
+| Where can Casdoor, Langfuse and RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? | Part of the uid in the name |
+| Does a new egress policy also close connections that are open to a host it removes? | Restart the sandbox when an EgressProfile is taken away |
+| How does the gateway show that each of its nodes has a configuration? | Wait for a fixed time after the first answer, and say in status that it's a guess |
+| Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
+| Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
+| Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |
+| Can Casdoor sign in a test user with a password, for one audience? | Another way to get test users' tokens |
+| Can a Langfuse project key read traces, or only write them? | The agents' traces go through [a collector of ours](#secrets) that accepts only new traces |
+| Can Casdoor limit the audiences for which a client may exchange a token? | Only the broker's own code limits them: say so, and test it |
+| Can Casdoor mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
+| What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval |
+| When a tool acts as the agent, how does the gateway see which user asked, to check the role? | It can't check the role for those tools. Say so in API.md: the grant alone decides |
+| Can the gateway send an Eval's calls to a fallback model when asked? | A fallback model is untested: say so in API.md |
+| [The identity broker's four tests](IDENTITY-BROKER.md#test-first): proof, streams, load, encryption | Each has its own answer there |
+| Can an agent start from a warm snapshot that was made without a network? | Agents go on starting cold |
+| Can the controller [renew a knowledge base's token](#a-knowledge-base-and-the-model-gateway) for the model gateway, until the identity broker can serve a knowledge base? | Refuse `embeddingModel` for all of version 1 |
+
+#### A knowledge base and the model gateway
+
+The model gateway takes identity tokens. RAGFlow signs in to a model with a fixed key, and so does [WeKnora](DRIVERS.md#what-a-knowledge-base-leaves-to-its-driver). Until one of
+these works, a Knowledge with an `embeddingModel` is refused, and the knowledge base uses its own. **The [identity broker](IDENTITY-BROKER.md) is the better answer.** Version 1 has it for sandboxes only. A
+knowledge base needs more, as listed below.
+
+```mermaid
+flowchart LR
+    kb["knowledge base"] -- "a key for the broker only" --> broker["identity broker"]
+    broker -- "knowledge-base's own token" --> gw["model gateway"]
+    broker -. "gets the token" .-> idp["identity provider"]
+```
+
+| | The identity broker: not designed for this yet | Renewing the token: possible in version 1 |
+|---|---|---|
+| **How** | The knowledge base calls the broker with a key that opens nothing else, and the broker adds the token | The controller gets a token as `knowledge-base`, and stores it as the model's key before the last one expires |
+| **The knowledge base holds** | A key that works at the broker only | A short-lived token, in its database |
+| **If the controller is down** | Nothing changes | Once the token expires, searches that need the model fail, and so does ingesting |
+| **Works with** | Any product that lets a model's address be set | Only one whose API can replace the key. RAGFlow deletes the models that an update leaves out |
+
+A search embeds its question, so the token must be valid for every search, and not only while documents are ingested.
+
+What the broker needs for this, and the design doesn't have yet:
+- **Another proof of the caller.** The knowledge base isn't in a sandbox, so Substrate can't vouch for it. A key that the controller makes, and a network policy that lets in the knowledge base only, may do.
+- **Which Org is calling,** where Orgs share a knowledge base: the grant is in each Org's AccessPolicy. A key for each Org may do.
+- **To be allowed by the product.** WeKnora refuses internal addresses that aren't in its `SSRF_WHITELIST`. RAGFlow isn't checked.
+
+Read in RAGFlow 1.1.0 and WeKnora 0.9.1 on 14 Dec 2026. Nothing has been run.
+
+## When version 1 is stable
+
+Version 2 starts when all of these are true:
+
+1. The demo runs from an empty cluster, from git alone, and agents answer.
+2. Every row of the release table has a test, and they pass 20 times in a row.
+3. Every refusal has a test.
+4. The controller is upgraded, and goes back one version, while agents answer. No request fails.
+5. It has run for two weeks without a person correcting its state by hand. [The metrics](#what-to-watch) show it.
+6. [The numbers it's designed for](#how-much-its-designed-for) are tested.
+
+## Proposals to settle
+
+These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until they're settled, [DRIVERS.md](DRIVERS.md#what-a-driver-must-do) says what it says today.
+
+| Proposal | Why |
+|---|---|
+| **identity** also signs in a test user, for one agent's audience | `cases` need it, and how it's done is the provider's |
+| **models** and **tools** split "render and deploy" into render, deploy, and which hash is live | The controller batches, and compares, in between |
+| **knowledge** gives the search's MCP address and its credential, the secret part apart, as **traces** does | The gateway needs both, and the contract doesn't say who serves the search. WeKnora can itself. RAGFlow needs a small service in front, [which fixes the dataset](DRIVERS.md#what-a-knowledge-base-leaves-to-its-driver) |
+| **knowledge** builds a new dataset when the embedding model changes, and the old one answers until it's ready | Neither RAGFlow nor WeKnora changes the model of a dataset with documents in it |
+| [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |
+| The format of `golden.yaml` and `redteam.yaml`, written down | They're called "the demo's", which isn't in this repository |
+| **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
+| **traces** says whether its key can read | If it can, the agents' traces go through a collector |
+| A field for the Evals that the security owner requires of an agent, which its team can't remove | Today the team that the gate checks can remove the gate |

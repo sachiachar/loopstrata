@@ -83,10 +83,26 @@ What agents did, and how well they did it.
 
 Eval tools from governments, or for regulation: [METIS](https://github.com/govtech-responsibleai/metis) (Singapore), [Kaleidoscope](https://github.com/govtech-responsibleai/kaleidoscope) (Singapore), [AI Verify Evals Toolkit](https://github.com/aiverify-foundation/aiverify-evals-toolkit) (Singapore), [Inspect](https://inspect.aisi.org.uk/) (United Kingdom), [Dioptra](https://github.com/usnistgov/dioptra) (United States), [aisev](https://github.com/Japan-AISI/aisev) (Japan), [COMPL-AI](https://compl-ai.org/) (for the EU AI Act).
 
+## Around the platform
+
+Added after the picture was made, so **these aren't in it**. [ARCHITECTURE.md](ARCHITECTURE.md#protecting-whats-exposed) says where each would stand. Content checks work at the gateways or beside them,
+and edge protection in front of `agent-proxy`. Neither is a part that a driver fills today, except what the gateway's own driver sets.
+
+| | Platforms | Open source | Independent |
+|---|---|---|---|
+| **Content checks** (prompt injection, harmful text, personal data) | [AWS Bedrock Guardrails](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-sensitive-filters.html), [Azure AI Content Safety](https://learn.microsoft.com/en-us/azure/ai-services/content-safety/overview), [Google Cloud Model Armor](https://docs.cloud.google.com/model-armor/overview), [Cloudflare AI Security for Apps](https://developers.cloudflare.com/waf/detections/ai-security-for-apps/) (was Firewall for AI), [LangChain guardrails](https://docs.langchain.com/oss/python/langchain/guardrails) (a library) | [Presidio](https://github.com/data-privacy-stack/presidio)\* (personal data only), [NeMo Guardrails](https://github.com/NVIDIA-NeMo/Guardrails), [agentgateway](https://github.com/agentgateway/agentgateway) (in the gateway) | [Check Point AI Guardrails](https://docs.lakera.ai/docs/defenses) (was Lakera) |
+| **Edge protection** (bots, floods, web attacks) | [AWS WAF Bot Control](https://docs.aws.amazon.com/waf/latest/developerguide/waf-bot-control.html), [Azure Front Door bot protection](https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/waf-front-door-policy-configure-bot-protection), [Google Cloud Armor](https://docs.cloud.google.com/armor/docs/bot-management), [Cloudflare Bots](https://developers.cloudflare.com/bots/), [Vercel BotID](https://vercel.com/docs/botid) (for apps on Vercel) | [CrowdSec](https://github.com/crowdsecurity/crowdsec), [Coraza](https://github.com/corazawaf/coraza) (a web application firewall, with the OWASP rules) | [Akamai Bot Manager](https://www.akamai.com/products/bot-manager), [DataDome](https://docs.datadome.co/docs/welcome-to-datadome-platform)\*, [HUMAN](https://www.humansecurity.com/)\* |
+
 ## Notes
+
+- **Content checks:** Akamai Firewall for AI is left off, as it's part of the gateway the design is written against. Bedrock Guardrails doesn't mask personal data in the arguments of tool calls.
+- **Edge protection:** Cloudflare and AWS describe [Web Bot Auth](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/), by which an agent signs its requests. That's a better way to know another agent than a
+  bot score.
 
 - **Workflows are for comparison.** Loopstrata is designed to run Loops itself, so none of these plugs in as a provider. Agents can use any framework.
 - **Among the government and regulation tools,** only METIS and Inspect are built to test agents. Kaleidoscope scores the answers of any AI app.
   The others test models and apps. COMPL-AI isn't a government's: ETH Zurich, INSAIT and LatticeFlow AI made it, for the EU AI Act.
 - **History and State** show each cloud's general storage, which is what a driver would use.
+- **[WeKnora](https://github.com/Tencent/WeKnora)** (Knowledge, open source) was read after the picture was made, so it's in neither the picture nor the table.
+  [DRIVERS.md](DRIVERS.md#what-a-knowledge-base-leaves-to-its-driver) compares it with RAGFlow.
 - Names and logos belong to their owners. Being listed here, or not, isn't an endorsement either way.

@@ -6,6 +6,8 @@ The controller decides what should run, where requests go and who may act; Subst
 The platform around them (identity, the knowledge base, the gateways, tracing) is configured by the
 controller from the same resources, so a new agent or customer needs no change anywhere else.
 
+How the controller itself works, and what its first version refuses, is in [CONTROLLER.md](CONTROLLER.md).
+
 ## The picture
 
 Two things happen: the controller sets everything up from git, and users' requests run through what it
@@ -40,12 +42,12 @@ flowchart TB
     router["Substrate's router"]
 
     subgraph sandbox["Sandbox (gVisor)"]
-        shim["identity shim<br/>exchanges the token"]
         agent["agent<br/>any framework"]
     end
 
     egress["Substrate's egress gateway<br/>allow-list, adds credentials"]
 
+    broker["identity broker<br/>exchanges the token"]
     idp["identity provider"]
     aigw["model gateway"]
     mcpgw["tool gateway"]
@@ -58,13 +60,13 @@ flowchart TB
     memories[("memories<br/>(a bucket)")]
     code["code sandbox"]
 
-    user --> proxy --> router --> shim
-    shim <--> agent
-    shim --> egress
-    egress --> idp
-    egress --> aigw
-    egress --> mcpgw
+    user --> proxy --> router --> agent
+    agent --> egress
+    egress --> broker
     egress --> traces
+    broker --> idp
+    broker --> aigw
+    broker --> mcpgw
     aigw --> models
     mcpgw --> tools
     mcpgw --> kb
@@ -94,19 +96,184 @@ apart itself. It accepts connections from the gateway only.
 | State after a crash | Recording each turn; bringing the sandbox back, or starting the run again | Saying that it crashed; its last snapshot | The bucket in `use.history` |
 | Memory across conversations | The Memory; the memory service, which reaches only the asking user's | — | The gateway checks the rights; the bucket in `use.memory` |
 | Getting a request to an agent | Which actor (`agent-proxy`) | Routing by `ate-target-actor`; waking a suspended actor | — |
-| Where an agent may connect | The platform's own addresses, and the egress profiles named | Enforcing it; injecting the agent's own client credential | — |
-| Acting as the user | The identity shim, with the token requests the identity driver gives it | — | Casdoor issues the tokens |
-| Model and tool access | — | — | AI Gateway, Firewall for AI, MCP Gateway, tool rights |
+| Where an agent may connect | The platform's own addresses, and the egress profiles named | Enforcing it | — |
+| Acting as the user | The [identity broker](IDENTITY-BROKER.md), with the token requests the identity driver gives it | Proof of which sandbox calls | Casdoor issues the tokens |
+| Model and tool access | — | — | AI Gateway, Firewall for AI, masking, MCP Gateway, tool rights |
+| Bots and floods | — | — | What stands [in front of `agent-proxy`](#the-edge) |
 | Whose data it is | — | — | The business API |
-| Who may deploy | Review in git (CODEOWNERS on AccessPolicy and EgressProfile); Argo CD applies | `ateapi` admits only the controller, `agent-proxy` and, if there is one, the code service | — |
+| Who may deploy | Review in git (CODEOWNERS on AccessPolicy, EgressProfile, [Platform and Org](#what-a-platform-admin-cant-do-alone)); Argo CD applies | `ateapi` admits only the controller, `agent-proxy` and, if there is one, the code service | — |
 | Testing agents | Which Evals run when, the verdict, and whether a release goes ahead | Runs METIS in a sandbox | The trace store holds what METIS grades: Langfuse, the only one it reads |
-| Traces | The shim adds `traceparent` | Adding the store's key, outside the sandbox | Any store that takes OpenTelemetry |
+| Traces | The broker adds `traceparent`. [What else can be seen](#seeing-what-an-agent-does) | Adding the store's key, outside the sandbox | Any store that takes OpenTelemetry |
+
+### Three admins
+
+"Admin" can mean three people. Each has a different scope, so always say which one.
+
+```mermaid
+flowchart TB
+    subgraph cluster["Cluster admin: the Kubernetes cluster"]
+        subgraph platform["Platform admin: Loopstrata, for all Orgs"]
+            acme["Org admin<br/>of acme"]
+            birch["Org admin<br/>of birch"]
+        end
+        other["other software<br/>in the cluster"]
+    end
+```
+
+| | Cluster admin | Platform admin | Org admin |
+|---|---|---|---|
+| **Looks after** | Kubernetes: nodes, network, upgrades, backups | Loopstrata and its providers, for all customers | One customer's users |
+| **Changes** | CRDs, [admission policies](../policies/), cluster roles, Substrate's installation | Platform, Org and Model, and the controller's settings, in git. Makes the Secrets for the providers | Users and their roles, at the identity provider |
+| **Rights in Kubernetes** | All: `cluster-admin` | In the controller's namespace only: make a Secret, and look at Pods, logs and records ([the Role](../policies/platform-admin.yaml)) | None |
+| **Must not have** | A part in daily work on Loopstrata | `cluster-admin`. The right to read, change or delete a Secret, or to start a Pod | A view of another Org. The right to change [the owner mark](CONTROLLER.md#the-owner-mark) or an agent's client |
+| **Works for** | The company that runs the cluster | The company that runs Loopstrata | The customer |
+
+- **Nothing in Loopstrata protects against a cluster admin.** They can read each Secret and remove each policy. Give the role to few people, and keep Kubernetes' audit log where they can't change it.
+- **Argo CD's administrator is as powerful.** They can start a Pod in any namespace that Argo CD may change. Only a cluster admin may have that role.
+- **A provider's own administrator is powerful too.** That account at the identity provider can make a user in any Org, and a new credential. If a Platform admin must not have these, give the account to another person.
+- **An Org admin can give any of the Org's roles to any of its users,** and so decides who may use what the security owner granted to a role.
+- **The right to merge in git follows the same split,** since Argo CD applies what is merged.
+- **One person can be both cluster admin and Platform admin** in a small installation. Use two accounts. An Org admin must never be either.
+
+[The console](CONSOLE.md#who-uses-it) has the Platform admin and the Org admin. A cluster admin does not work in it.
+
+#### What a Platform admin can't do alone
+
+A Platform admin works for all Orgs, but must not see the credentials or act as the controller. Each way to do that is closed:
+
+| Way | Closed by |
+|---|---|
+| Read a Secret, or change or delete one and read the answer | The Role has `create` only |
+| Start a Pod in the controller's namespace, go into one, or get its token | The Role has none of these rights |
+| Change the controller's image or settings in git | **The security owner approves** |
+| Change a provider's `url`, so that a credential goes to another server | [Each Secret names its hosts](CONTROLLER.md#where-a-secret-may-be-sent) |
+| Change `config`, `credential` or `use`, so that a credential goes to another account at the same host | **The security owner approves** |
+| Change an Org's `use`, so that its data goes to another provider, or its `defaultEgress`, so that its agents reach more hosts | **The security owner approves** |
+
+So in git, the Platform, the Orgs and the controller's installation need two people: the Platform admin who writes the change, and the security owner who approves it. CODEOWNERS works for a whole file, so this is for each change of the
+Platform or an Org, and for a new Org. A Model needs no such approval.
+
+These reviews protect only if nobody can write the resources directly. [An admission policy](CONTROLLER.md#what-the-admission-policies-refuse) allows only Argo CD to, and the controller for what it publishes itself.
+
+**Two limits.** Whoever makes a Secret knows its value at that time. And if the Platform admin and the security owner are one person, these rules don't help.
+
+### Who is responsible
+
+This table gives each activity to a role. **Loopstrata is never accountable:** it is software, so a team must answer for what it does.
+
+| Letter | Meaning |
+|---|---|
+| **R** | Responsible: does the work |
+| **A** | Accountable: answers for the result. Each activity has exactly one |
+| **S** | Supports: helps to do the work |
+| **C** | Consulted: is asked before |
+| **I** | Informed: is told after |
+
+| Activity | Loopstrata | Cluster admin | Platform admin | Org admin | Security owner | Risk owner | Agent's team | API or content owner | Process owner |
+|---|---|---|---|---|---|---|---|---|---|
+| Run the Kubernetes cluster, and back it up | – | **A/R** | C | – | I | – | – | – | – |
+| Install the CRDs, the admission policies and the controller's rights | – | **A/R** | C | – | C | – | – | – | – |
+| Give people their rights in Kubernetes | – | R | C | – | **A** | I | I | I | I |
+| Configure and upgrade Loopstrata | – | S | **A/R** | I | C | I | I | I | I |
+| Look after the providers, and make the Secrets for them | – | – | **A/R** | – | C | – | – | – | – |
+| Approve a change of the Platform or of the controller's installation | – | C | C | – | **A/R** | I | – | – | – |
+| Delete a Secret that's no longer used | – | R | **A** | – | I | – | – | – | – |
+| Add a customer (an Org) | R | I | **A** | C | C | I | I | I | I |
+| Manage a customer's users and their roles | – | – | S | **A/R** | C | – | – | – | – |
+| Decide rights | – | – | I | C | **A/R** | C | C | C | C |
+| Decide an Org's budgets | – | – | R, for the Org's limits | **A** | R, for agents' budgets | – | C | – | C |
+| Set prices, and share out common costs | – | – | **A/R** | I | – | – | I | – | I |
+| Keep an agent's cost reasonable | – | – | I | I | – | – | **A/R** | – | C |
+| Judge if a process is worth its cost | – | – | – | I | – | – | C | – | **A/R** |
+| Apply the rights to each call | R, with the gateways | – | **A** | – | I | I | I | I | – |
+| Build and patch an agent's image | – | – | C | – | C | – | **A/R** | – | – |
+| Write the Evals | – | – | – | – | S, for attacks | C | **A/R** | C | C |
+| Test and release a revision | R | – | I | – | I | I | **A** | – | I |
+| Quality of an agent's answers | – | – | – | I | C | C | **A/R** | S | C |
+| Offer a Tool or a Knowledge, and check whose data it is | S | – | – | – | C | C | C | **A/R** | – |
+| Decide a Loop's goal, targets and stages | – | – | – | – | C | C | S | – | **A/R** |
+| [Accept an agent or a Loop](#the-risk-owner) before its first use | – | – | I | I | C | **A/R** | S | – | S |
+| Run a Loop, and stop it at its limits | R | – | S | – | I | I | S | – | **A** |
+| Review the refusals in [the decision log](DRIVERS.md#the-decision-log), and what people approved | – | – | – | I | **A/R** | R | I | – | I |
+| Decide to use a [Hold](API.md#hold) | – | – | R | I | **A/R** | R | R | – | C |
+| Make a Hold work | R | – | **A** | – | I | I | I | – | I |
+| Correct an agent after an incident | – | – | S | I | C | C | **A/R** | C | I |
+| Decide how long a customer's data is kept | – | – | C | **A** | C | C | R | – | – |
+| Delete a customer's data | R, when its time is over | S, for backups | **A/R** | I | I | I | I | – | – |
+
+- **One person can have several roles,** above all in a small team.
+- **Rights and budgets are two decisions.** Rights are about risk, so the security owner answers for them. A budget is about money, so the Org admin, whose company pays, answers for it. They're in the same files, so the
+  security owner and the Platform admin write what the Org admin decides.
+- **A Hold can't wait for a meeting.** A Platform admin, the Risk owner and the agent's team may each create one. The security owner answers for who has that right, and for how it is used.
+- **The agent's team writes how long data is kept,** for example in an Agent's `retain`. The Org admin decides the time.
+- **To delete one user's data everywhere, a Platform admin must work by hand.** [There is no command for it](DATA-MODEL.md#left-out-on-purpose). Traces have the rules of their own store.
+
+#### The Risk owner
+
+The agent's team writes its own Evals, so it judges its own work. In some companies, such as banks, an independent team must judge it too. The **Risk owner** is that team: for example model risk, operational risk or
+compliance.
+
+**The role is optional.** Without a Risk owner, the security owner does this work.
+
+| The Risk owner | The Risk owner doesn't |
+|---|---|
+| Accepts an agent or a Loop before its first use | Write the agent, its Evals or its rights |
+| Reads the Evals, and says if their cases and pass marks are enough | Approve a single action of an agent. The roles in `approvals` do that |
+| Creates a [Hold](API.md#hold) when an agent isn't safe | Remove a right. They ask the security owner |
+| Reads the decision log and the approvals | Change them |
+
+- **They must not be in the agent's team,** nor be the process owner. Otherwise their review isn't independent.
+- **They accept in git, as a reviewer.** Loopstrata has no field for it and doesn't check it, so the git host must refuse a merge without their review.
+- **Ask for their review of the AccessPolicy, the Evals and the Loops.** An agent can use no model or tool before the AccessPolicy grants it, so a new agent can't miss this review.
+- **A new prompt or image doesn't need their review then.** If it must, ask for it on the Agent's file too. Each release then waits for them.
+- **CODEOWNERS isn't enough for a file with two owners.** On GitHub, [a review from any one of them is sufficient](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+  The AccessPolicy needs both the security owner and the Risk owner, so the git host needs one more rule for it.
+
+**A team that works on risk is something else.** A fraud or money-laundering team that runs agents on its own cases is a user of Loopstrata. Give it its own Org, since one Org can't reach another's agents, knowledge or data.
+
+No law or bank's rule was checked against this design.
+
+### Loopstrata and the agent's owner
+
+This is the same split in more detail, for two of the roles.
+
+**Loopstrata sets the limits, applies them and reports. The agent's owner decides how the agent does its work, and is responsible for the result.** The owner is the team that writes the Agent.
+
+| | Loopstrata | The agent's owner |
+|---|---|---|
+| **Behaviour** | Doesn't judge an answer, and doesn't change how the agent works | The prompt, the model, when to call a tool and when the work is done |
+| **Image** | Runs it in isolation, by its digest | Builds it, keeps it patched, and meets [the contract](#what-the-agent-must-provide) |
+| **Rights** | Refuses each call that isn't granted | Asks only for what the agent needs. The security owner grants it |
+| **Credentials** | Gives the agent an identity, and adds credentials outside the sandbox | Puts no key in the image, the settings or the prompt |
+| **Tests** | Runs the Evals, and keeps back a revision that doesn't pass | Writes the cases, decides which block, and gives test users only test data |
+| **Releases** | Starts the new revision, switches to it, and keeps the old one if it fails | Commits the change, reads the failures and corrects them. Reverts the commit to go back |
+| **Crashes** | Replaces the sandbox, and doesn't repeat the request | Finds the cause, and corrects it |
+| **Cost** | Applies the limits and budgets in the AccessPolicy | Chooses the model, and uses no more calls than the work needs |
+| **Traces** | Gives the address, and adds the key | Sends them in the right form, and reads them |
+| **An emergency** | Makes a [Hold](API.md#hold) work, and confirms it | Finds what went wrong, and releases a correction |
+
+**A passed gate shows only that the owner's cases passed.** It doesn't show that the agent is good. If the cases are weak, the gate is weak.
+
+**A Loop has an owner too,** the process owner. They decide the goal, the targets, the stages, the budget and who is asked. Loopstrata runs the stages in order, measures the targets, stops at the budget and asks those
+people. It doesn't decide whether the goal is a good one.
+
+**Where a new feature belongs:** if it must know what a good answer is for one agent, it belongs to the owner. If it must hold for every agent, whatever its owner does, it belongs to Loopstrata.
+
+An Agent's first condition that isn't `True` says who acts first:
+
+| Condition | First to act |
+|---|---|
+| `IdentityReady`, `GatewaysReady` | A Platform admin |
+| `Granted` | The owner, who removes the need or asks the security owner for the grant |
+| `RevisionReady` | The owner, if the image doesn't start or crashes. A Platform admin, if no agent starts. They ask the cluster admin, if the cluster is the cause |
+| `GatePassed`, with the gate `Failed` | The owner |
+| `GatePassed`, with the gate `Errored` | The owner, if the Eval is wrong. A Platform admin, if a provider is down |
 
 ## How each archetype maps to Substrate
 
 | Archetype | Template | Actors | Suspended | Reached |
 |---|---|---|---|---|
-| `service` | One per agent version: image, limits, `AGENT_SETTINGS` | `<agent>--v<revision>`, as many as `replicas`; one more while a new version is gated | Never | `agent-proxy` shares requests among the oldest ready version's |
+| `service` | One per agent version: image, limits, `AGENT_SETTINGS`. Another if [the platform's part](CONTROLLER.md#when-the-platforms-part-changes) changes | `<agent>--v<revision>-<hash>`, as many as `replicas`; one more while a new version is gated | Only by a [Hold](#stopping-something) | `agent-proxy` shares requests among those of the version in `status.revisions.current` |
 | `session` | Same, plus a warm snapshot tag | `<agent>--s-<hash of user and session>`, created from the tag on the first message | After `idle:` | `agent-proxy` by session id; the router wakes it |
 | `task` | Same | `<agent>--t-<run id>`, one per run | When done, or while it waits for an approval; deleted after `retain` | `agent-proxy` starts it for a person, the controller for a Loop's stage or on `schedule.cron`, `agent-proxy`'s `/trigger` for a webhook; they read `/status` and `/result` |
 
@@ -115,19 +282,20 @@ port (8444). Each actor gets an egress policy built from the platform's addresse
 
 ## From egress profile to egress policy
 
-The controller builds the policy when it creates an actor, and again when a profile changes:
+The controller builds the policy when it creates an actor, and again when a profile or a grant changes. [A right that's taken away](CONTROLLER.md#when-a-right-is-taken-away) leaves running actors too:
 
-1. **Start** with the platform's own addresses, from the providers its Org uses: the gateways, a code
-   sandbox it reaches directly, the identity provider (with the agent's client credential added), the traces' provider and `agent-proxy`.
+1. **Start** with the platform's own addresses, [the identity broker](IDENTITY-BROKER.md) (with proof of the sandbox added), the traces' provider (with the Org's key added)
+   and, for `session` and `task`, `agent-proxy`. An agent can't reach the gateways or the identity provider itself.
 2. **Collect** the profiles the agent names. Each must be in the Org's `defaultEgress` or granted to the
    agent in the AccessPolicy.
 3. **Fill in** `{agent}` with the agent's name, and **check**, and refuse to deploy on any failure:
    - every host is a hostname: no IP addresses, no `localhost`, nothing under `.svc` or
      `.cluster.local` unless the profile is marked `internal: true` by the security owner;
+   - with `internal: true`, a host in the cluster is a Service in the agent's own Org, never another Org's or the platform's;
    - no wildcard (`*.example.com`) on a rule that adds a credential, since every matching host
      would receive it;
-   - `https` only; plain `http` is allowed only with `internal: true`;
-   - every credential's Secret exists in the agents' secrets namespace.
+   - `https` only; plain `http` is allowed only with `internal: true`, to such a Service;
+   - every credential's Secret exists in the Org's namespace, with the label below.
 4. **Merge** the rules into one list. The same host in two profiles with different credentials is
    an error.
 5. **Translate** each rule into Substrate's `EgressRule`:
@@ -135,7 +303,7 @@ The controller builds the policy when it creates an actor, and again when a prof
    | Profile | Substrate egress policy |
    |---|---|
    | `https: { hosts, ports }` | `https: { hostnames, ports }` (port 443 unless given) |
-   | `credential: { header, prefix, secret: <name>/<key> }` | `effects.replace_headers: { header, prefix, credential_uri: ate-secret://k8s.io/default/<secrets namespace>/<name>/<key> }` |
+   | `credential: { header, prefix, secret: <name>/<key> }` | `effects.replace_headers: { header, prefix, credential_uri: ate-secret://k8s.io/default/<org>/<name>/<key> }` |
    | `http: { hosts }` (`internal` only) | `http: { hostnames }` |
 
 6. **Apply** it with `CreateActorEgressPolicy` on a new actor, or `UpdateActorEgressPolicy` on
@@ -147,17 +315,20 @@ refused. Because it matches names rather than addresses, gateways behind a CDN's
 addresses can be allowed precisely, which a Kubernetes NetworkPolicy can't do. For the credential
 to be read, the Secret's namespace must be granted to the atespace in Substrate's
 `k8s-credential-provider-namespace-policy`, limited to Secrets labelled
-`loopstrata.org/credential: "true"`.
+`loopstrata.org/credential: "true"`. Substrate 1.0.1 reads that policy only when the provider starts, so the controller
+[restarts it](CONTROLLER.md#org) for a new Org.
+
+A credential is added for a whole host, since a rule has no path. [What that means](CONTROLLER.md#secrets) for the traces' key.
 
 ## Running generated code
 
 ```mermaid
 sequenceDiagram
     participant A as agent (sandbox)
-    participant S as identity shim
+    participant S as identity broker
     participant M as MCP Gateway
     participant C as code sandbox
-    A->>S: code.run(code, input) to 127.0.0.1/mcp
+    A->>S: code.run(code, input) at MCP_URL
     S->>M: the same call, with the user's token exchanged for the MCP Gateway
     M->>M: user, agent and role granted code.run? (AccessPolicy)
     M->>C: run, as this user and agent, in this session
@@ -167,14 +338,14 @@ sequenceDiagram
     S-->>A: output
 ```
 
-With [`route: direct`](API.md#skipping-the-gateway) the shim calls the code sandbox itself:
+With [`route: direct`](API.md#skipping-the-gateway) the broker calls the code sandbox itself:
 
 ```mermaid
 sequenceDiagram
     participant A as agent (sandbox)
-    participant S as identity shim
+    participant S as identity broker
     participant C as code sandbox
-    A->>S: code.run(code, input) to 127.0.0.1/mcp
+    A->>S: code.run(code, input) at MCP_URL
     S->>C: the same call, with the user's token exchanged for the code sandbox
     C->>C: token valid, and user, agent and role granted code.run? (AccessPolicy)
     C->>C: own sandbox and allow-list, as the Tool says
@@ -184,8 +355,7 @@ sequenceDiagram
 
 - **The controller gives the code sandbox its part of the AccessPolicy,** and the Tool's settings: hosts, time limit and how long data is kept.
   None of these is taken from the call, which an agent could forge. Nor is whose data it is: that's from the token.
-- **The shim learns the route from the controller,** so it lists `code.run` among the gateway's tools.
-- **Only agents whose `needs` name the Tool** get the code sandbox's address in their egress policy.
+- **The broker learns the route from the controller,** so it lists `code.run` among the gateway's tools, for agents whose `needs` name the Tool.
 - **Taking a right away** counts as `Published` only once the code sandbox has the new version too.
 
 ### On Substrate
@@ -199,7 +369,7 @@ With a `substrate` provider in `use.code`, the code sandbox above is the layer's
 - **It can reach the Tool's `hosts` and nothing else:** not the gateways, the identity provider or `ateapi`. No credential is added for it, and it
   holds no token.
 - **A crash loses its files since it was last suspended.** The call fails, saying so, and isn't repeated. The next one starts from the last snapshot.
-- **The code service** accepts calls from the tool gateway and, with `route: direct`, from agents' sandboxes. It may create and change only
+- **The code service** accepts calls from the tool gateway and, with `route: direct`, from the identity broker. It may create and change only
   actors named `code--c-…`; Substrate's authorization is per atespace, so the service has to keep to that itself.
 
 ### On Akamai Functions
@@ -210,6 +380,121 @@ private, behind a front component of the layer's that checks the caller and fill
 The agent's egress profile never names the code sandbox, and the code never runs in the agent's
 sandbox. The data the code works on is what the agent passes in: anything the user may see, since
 the agent fetched it with the user's token.
+
+## Protecting what's exposed
+
+An agent is reached from outside, and what's said to it can hold personal data. Three layers protect it, and **none replaces the sign-in**: the user's token still decides who may use an agent.
+
+```mermaid
+flowchart LR
+    people(["people,<br/>in a browser"]) --> edge
+    clients(["A2A clients,<br/>other agents"]) --> edge
+    edge["edge<br/>bots, attacks, floods"] --> proxy["agent-proxy<br/>token, role, Holds"]
+    proxy --> agent["agent<br/>(sandbox)"]
+    agent --> aigw["model gateway<br/>Firewall for AI, masking"] --> models["models"]
+    agent --> mcpgw["tool gateway<br/>masking"] --> tools["business APIs"]
+    agent -. "not masked" .-> traces["trace store"]
+    proxy -. "not masked" .-> history["history"]
+    mcpgw -. "not masked" .-> memory["memories"]
+```
+
+| Layer | Stops | Set in |
+|---|---|---|
+| **The edge,** in front of `agent-proxy` | Bots, floods, web attacks | Its own product, at installation. It isn't a resource |
+| **`agent-proxy`** | Anyone without a valid token of the agent's own Org and a role, and agents on [Hold](API.md#hold) | AccessPolicy, Hold |
+| **The gateways** | Prompt injection and harmful answers; personal data and secrets on their way to a model or back | The gateway driver's [`firewall` and `masking`](REFERENCE.md#gateways-akamai-ai-api-manager) |
+
+None of this is built.
+
+### The edge
+
+Any product that forwards HTTP can stand there, such as a web application firewall with bot protection ([some of them](VENDOR-MAP.md#around-the-platform)). It must:
+- **Be the only way in.** `agent-proxy` accepts connections from it alone, by a client certificate or a private link. Otherwise anyone who finds the address goes round it.
+- **Tell programs from browsers.** An A2A client can't run a page's script or solve a challenge, so a rule made for browsers blocks it. Challenge only the pages people use. For agents' addresses, use
+  the token, limits for each client, and a list of known ones.
+- **Not hold back or cut off an answer.** Replies can be streamed, and a run can take minutes.
+- **Not log bodies or tokens.**
+
+### Masking
+
+The gateway looks for patterns, such as a card number or a national ID, and replaces each with its type. **It doesn't find names or street addresses.** It's off unless it's set, because it changes what
+an agent reads:
+- **What's masked is gone for the agent too.** If emails are masked and orders are found by email, the agent can't find the order. The arguments of a tool call are part of a model's answer, so they're
+  masked with it.
+- **It's one setting for each gateway,** so for all its Orgs. An Org that needs another has a gateway of its own ([`use`](API.md#org)). A setting for one agent would need a new field.
+- **`monitor` first.** It only reports, so it shows what would be masked before anyone depends on it.
+
+### What the gateways don't see
+
+| Kept in | It holds | Today |
+|---|---|---|
+| **The trace store** | Steps, sent by the agent itself. [Not what was said](AGENT-GUIDE.md#traces), unless an agent breaks the contract or an Eval with test users needs it | Unmasked. An OpenTelemetry Collector in front can mask, with its [redaction processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/redactionprocessor). **Not designed:** an Eval would then grade masked text |
+| **The history** | Every turn, as it was said | Unmasked, since a session goes on from it. Protected by who may read it, and by `retain` |
+| **Memories** | What agents chose to keep | Unmasked. The same |
+| **The cluster's logs** | Everything an agent prints, copied by Substrate | Unmasked. [The guide](AGENT-GUIDE.md#personal-data) forbids personal data there |
+
+Nothing checks that each agent follows the guide. So give both stores the same protection as customer data.
+
+## What it costs: FinOps
+
+FinOps is the practice of making people responsible for what they spend on cloud services. Its question here is: "What does each result cost, who owns that cost, and is it worth it?" Loopstrata knows the customer, the
+agent and the purpose of each model call, so it can answer this. **Today only the fields for prices and budgets exist. Nothing measures yet.**
+
+### What costs money
+
+| Cost | Who can lower it | How we know it |
+|---|---|---|
+| Model tokens | The agent's team: the model, the prompt, fewer calls | [Usage](#usage), from the model gateway |
+| Evals: each release and each `cron` calls real models | The agent's team: fewer cases, a longer interval | Usage, with the purpose `eval` |
+| Sandboxes: a `service` runs all the time, a `session` is suspended when idle | The agent's team: the archetype, `replicas`, `idle` | Not from Loopstrata. [OpenCost](https://github.com/opencost/opencost) may show it. Not checked with Substrate |
+| Shared parts: gateways, cluster, stores | The Platform admin | The same |
+
+### The three phases
+
+| Phase | The question | With |
+|---|---|---|
+| **Inform** | Who spends what? | Usage and prices, for each Org, agent and purpose |
+| **Optimize** | Where is the waste? | An Eval tests a cheaper model on the same cases, so a team sees the saving and the pass rate together |
+| **Operate** | Who acts, and when? | [Budgets](API.md#budgets), a warning before the limit, and [an owner for each cost](#who-is-responsible) |
+
+### Usage
+
+A model gateway's driver with the feature `usage` reports one row for each day, Org, agent or service, model and purpose:
+
+| In a row | Note |
+|---|---|
+| Requests | Refused calls aren't counted |
+| Tokens: input, cached input and output | Output includes reasoning. They're the provider's numbers, since those are on its bill |
+| Cost | Counted by the gateway at the time of the call, with the `price` in force then. A later price doesn't change it |
+
+| Purpose | When |
+|---|---|
+| `user` | A person asked |
+| `eval` | The person is a test user of one of the Org's Evals |
+| `unattended` | Nobody asked: a scheduled run or a Loop's stage |
+
+- **The gateway measures, never the agent.** An agent's own traces can be wrong or incomplete.
+- **The purpose comes from the verified token,** never from a header or the call. An agent could otherwise hide its use in another budget. The controller gives the gateway the ids of each Org's test users.
+- **No row names a user.** Who used how much is personal data, and no budget here needs it.
+- **Loopstrata keeps no copy.** The console asks the driver. Kubernetes isn't made for numbers that change with each call.
+
+### An Eval doesn't spend the agent's budget
+
+An Eval calls the agent as a user does. If its tokens counted as the agent's, a large Eval could spend the budget, and real users would get the cheaper model. So **what agents use in an Eval counts against the budget of the
+service `eval-runner`.** The agent's rights stay the same. Only the budget is another one.
+
+That budget has no `then`: a cheaper model would give another result, and the Eval would test the wrong agent. When it's spent, the run is `Errored`, and the release waits.
+
+### What stays outside
+
+- **Bills.** Loopstrata makes no invoice. It can give its usage to a billing tool, such as [OpenMeter](https://github.com/openmeterio/openmeter) or [Lago](https://getlago.com/docs), best in the open format
+  [FOCUS](https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS_Spec/blob/v1.5/CHANGELOG.md), which has AI models since version 1.5. This export isn't designed.
+- **The provider's own bill is the truth.** Our cost is an estimate: a provider can have discounts, a price for writing to its cache, or other units. Compare the two each month.
+
+### Later: the cost of a result
+
+A [Loop](API.md#loop) has a target that's measured. With the usage of its runs, the console could show "0.40 for each refund that was checked", and not only a number of tokens. A process owner needs that number to decide if
+the process is worth its cost. It needs the Loop's name in the purpose, and comes after Loops.
 
 ## Releasing a service
 
@@ -223,12 +508,13 @@ sequenceDiagram
     D->>G: commit the Agent with a new image
     G->>C: Agent changed
     C->>C: identity, grants, gateways ready?
-    C->>A: template and warm snapshot for revision 2, actor my-agent--v2
+    C->>A: template for revision 2, actor my-agent--v2 and its egress policy
     C->>A: resume, wait for /readyz
     C->>E: run against my-agent--v2 (named directly)
     alt all pass
-        C->>A: delete my-agent--v1, keep its template and snapshot
-        Note over C: v2 now takes the traffic (agent-proxy sends to the oldest ready revision)
+        C->>C: status: v2 is current, and agent-proxy sends to it from now on
+        Note over C: waits until agent-proxy sends nothing to v1,<br/>and v1's requests have finished
+        C->>A: delete my-agent--v1, keep its template
         C->>E: start the Evals that only report
     else one fails or errors
         C->>A: delete my-agent--v2
@@ -237,10 +523,10 @@ sequenceDiagram
 ```
 
 With `replicas`, the Evals run against one candidate; the others are created once it passes, before
-the old ones are deleted.
+it takes the traffic. [CONTROLLER.md](CONTROLLER.md#releasing) has each step, and what happens if the controller stops after it.
 
 Releases keep no state outside git, Substrate and the Agent's status. To roll back, revert the commit: a
-revision that passed and served returns from its kept snapshot, without its Evals
+revision that passed and served returns from its kept template, without its Evals
 ([API.md](API.md#going-back)). Only Loops and approvals need a database (below).
 
 ## Stopping something
@@ -258,7 +544,7 @@ its `/ask` returns and an A2A reply doesn't yet.) A `conversations` Eval is a ru
 ```mermaid
 sequenceDiagram
     participant C as controller
-    participant E as METIS (sandbox, with the shim)
+    participant E as METIS (sandbox)
     participant P as agent-proxy
     participant A as agent revision tested
     participant L as Langfuse
@@ -277,8 +563,8 @@ sequenceDiagram
 ```
 
 - **No model key.** METIS, the first eval driver, wants an OpenAI-compatible address and a fixed key, and the AI Gateway takes
-  only identity tokens. The shim closes the gap as it does for framework agents: METIS calls
-  `http://127.0.0.1:8090/model` with a placeholder, and the shim adds `eval-runner`'s token.
+  only identity tokens. The [identity broker](IDENTITY-BROKER.md#as-whom-a-call-is-made) closes the gap: METIS calls
+  its address with a placeholder key, and the broker adds `eval-runner`'s token.
 - **Real users.** METIS's own HTTP runner sends one credential for a whole run. The layer's runner
   signs each persona in as the test user its `metadata.user` names, and speaks A2A. It grows out of the
   demo's METIS runner.
@@ -288,6 +574,8 @@ sequenceDiagram
 - **The verdict is the controller's.** METIS's report says it makes no release decisions, and its
   report command succeeds whatever the scores. The controller reads `report.json` and applies
   `minPass` and `mustPass`.
+- **A sandbox of its own for the agent too.** METIS grades what was said, and agents leave that out of their traces. So a `conversations` Eval tests a sandbox made for it, of the same revision, with
+  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY`. Only `eval-runner` reaches it, as test users.
 - **A specific revision.** `agent-proxy` lets only `eval-runner` name a revision to talk to, and marks
   the conversation as an eval, so its traces stay out of usage figures.
 
@@ -326,19 +614,20 @@ before taking it, so after a restart it continues from the last one.
 When a run nobody asked for calls an operation listed in the AccessPolicy's `approvals`:
 
 1. The MCP Gateway refuses the call: an approval is needed.
-2. The shim sends the operation and its exact arguments to `agent-proxy`, which records the request
+2. The identity broker sends the operation and its exact arguments to `agent-proxy`, which records the request
    in `state`. The controller suspends the sandbox while it waits.
 3. Someone with a role in `approvals.<operation>.by` sees the operation, arguments and run, and
    approves or refuses through `agent-proxy` with their own token.
-4. On approval, the sandbox is woken and `agent-proxy` gives the shim a signed approval, valid for a
-   minute, for this agent, operation and hash of the arguments. The shim repeats the call with it.
+4. On approval, the sandbox is woken. Its call was cut off, so the agent makes it again. The broker finds the approval at
+   `agent-proxy`, and adds it to the call: signed, valid for a minute, for this agent, operation and hash of the arguments.
 5. The gateway checks the signature, the expiry, and that the agent and arguments match, then forwards
    the call with the approval's id as an idempotency key. The business API must refuse a repeated key,
    since the gateway keeps no record of approvals already used.
 
 The gateway does the enforcing, so neither an agent nor a Loop can skip it. `state` keeps who decided,
 when, and on what. **None of this is built or tested.** Still open: how people are told something is
-waiting for them, and how a webhook's caller proves who it is.
+waiting for them, how an agent learns that it must make the call again, how a webhook's caller proves who it is, and
+[the other gaps for work that nobody watches](../ROADMAP.md#gaps-to-close-first).
 
 ## Starting a session
 
@@ -348,7 +637,7 @@ waiting for them, and how a webhook's caller proves who it is.
    from the agent's warm snapshot tag, so the agent doesn't start cold (the time isn't measured yet).
 3. It records the message in `history`, then forwards it through the router. A suspended actor is woken first. The
    reply is recorded before it's returned.
-4. The shim records the user, refuses a token for anyone else, and does the exchanges for the
+4. The message carries an id with the user's token sealed in it. With it, the [identity broker](IDENTITY-BROKER.md) does the exchanges for the
    agent's calls.
 5. The controller suspends the actor after `idle`. Its files are kept for the next message.
 
@@ -406,16 +695,74 @@ None of this is built or tested.
 
 ## What the agent must provide
 
-| | |
+[The guide for agent developers](AGENT-GUIDE.md#the-contract) has the contract. This is the platform's side of it:
+
+| In the contract | Who uses it, and for what |
 |---|---|
-| `GET /healthz` | 200 once the process is up |
-| `GET /readyz` | 200 once it can get a token and reach both gateways; Substrate's wake-up probe |
-| A2A | `/.well-known/agent-card.json`, `/message:send` (`service`, `session`) |
-| `/status`, `/result` | `task`: running, done or failed; the result files |
-| `SIGTERM` | Its worker is going away. `service`: finish the requests it has, then exit. `session`, `task`: don't exit, since a process that has can't be suspended; tell `agent-proxy`, and go on ([why](#when-a-sandbox-crashes)) |
-| Missed turns | `session`: take those in a message's `loopstrata.org/history`, and say which turn it saw last |
-| `AGENT_SETTINGS` | Read its settings from this variable (JSON) |
-| `MODEL_URL`, `MCP_URL` | Call these (the shim), never a gateway directly |
-| Traces | Sent as OpenTelemetry with its GenAI conventions, to `OTEL_EXPORTER_OTLP_ENDPOINT`. One root span per turn, the conversation as the session, and every MCP call recorded as a tool, knowledge searches included: METIS doesn't read Langfuse's `retriever` observations, so it would judge policy answers without the policy |
+| `/readyz` | Substrate, when a sandbox wakes. It says that the agent can take a message. Whether the gateways answer is the broker's to know |
+| `/healthz` | `agent-proxy`, to notice [an agent that hangs](#seeing-what-an-agent-does) |
+| `Loopstrata-Request` | `agent-proxy` seals the user's token in it, and the [identity broker](IDENTITY-BROKER.md) opens it |
+| `Authorization: Bearer none` | Substrate's egress gateway replaces it with proof of the sandbox |
+| The A2A card | `agent-proxy` serves it, from the Agent's `card` |
+| `SIGTERM` | Substrate, when a worker goes away ([why a `session` mustn't exit](#when-a-sandbox-crashes)) |
+| Missed turns | `agent-proxy`, after a crash |
+| `/run`, `/status`, `/result` | `agent-proxy` and the controller, to start a run and fetch its result |
+| Traces | The Org's trace store. METIS doesn't read Langfuse's `retriever` observations. So a knowledge search must be recorded as a tool, or it would judge policy answers without the policy |
 
 The runtime images provide all of this for framework agents.
+
+## Seeing what an agent does
+
+**The controller can know how an agent runs, and not what it says or thinks.** Substrate, the gateways and `agent-proxy` each see a part from outside, so nothing has to be added to the agent. Only its own traces show its steps.
+
+```mermaid
+flowchart LR
+    subgraph sandbox["sandbox"]
+        agent["agent"]
+    end
+    proxy["agent-proxy"] -- "requests under way,<br/>/healthz" --> controller
+    ateapi["ateapi"] -- "running, suspended, crashed" --> controller["controller"]
+    controller --> status["status, Events, metrics"]
+    sandbox -- "CPU, memory, output" --> logs["platform's logs and metrics"]
+    sandbox -- "each call" --> gw["broker and gateways:<br/>usage, decision log"]
+    sandbox -- "each host" --> egress["egress gateway's log"]
+    agent -- "steps, in its own words" --> traces["trace store"]
+```
+
+| Question | Answered by | Can the agent fake it? | Does the controller read it? |
+|---|---|---|---|
+| Does it run? Why did it crash? | `ateapi`: the state, and the reason for a crash | No | Yes, every 15 seconds |
+| Does it hang? | `agent-proxy`: `/healthz`, requests under way, and how long the oldest has taken | It could say that it's well. It can't hide a request that's late | Yes |
+| How much CPU and memory does it use? | Substrate's workers: a record for each sandbox, every minute | No | No: it goes to the platform's metrics |
+| Which models and tools does it call? What was refused? | The identity broker and the gateways: [usage](#usage) and [the decision log](DRIVERS.md#the-decision-log) | No | No: the security owner reads it |
+| Which hosts does it reach? | Substrate's egress gateway: a line for each connection | No | No: it goes to the platform's logs |
+| Which steps did it take, and why? | Its [traces](AGENT-GUIDE.md#traces) | **Yes.** It writes them itself, and can leave something out | No |
+| What was said? | The [history](API.md#history), for `session` and `task` | No | It holds the key, and reads it only to go on after a crash |
+
+**The same two names join them:** the sandbox's name and the trace's id. A sandbox of a `session` is named after a hash of its user and session. That stands for a person, so treat these records as personal data too.
+
+**Why the controller reads no text:**
+- **It has many rights.** What an agent prints can be written by an attacker. The controller must not act on it.
+- **Status is for many readers.** A message that's copied there reaches people who may not read the conversation.
+- **It doesn't need to.** To start, stop or replace an agent, it needs states, counts and times.
+
+**It can't see inside the sandbox.** Substrate has no call to look into a running one, and gVisor hides its processes from the node. So two things stay unseen unless the agent's traces show them: what it works out without a call, and why it chose a step.
+
+### An agent that hangs or exits
+
+Substrate 1.0.1 reports a sandbox that dies, and the controller replaces it. **It doesn't report an agent's process that exits or hangs while its sandbox stays up:** the sandbox still counts as running. 1.1 writes a log line for
+one that exits, and still doesn't change its state.
+
+So `agent-proxy` asks `/healthz` of each running sandbox that it sends requests to, every 15 seconds. After three failures it sends a `service`'s requests to another replica, and the controller replaces the sandbox as if it had crashed. It never
+asks a suspended one, since that would wake it. A run that hangs ends at `task.timeout`.
+
+### Switched on at installation
+
+| In Substrate | So that |
+|---|---|
+| `OTEL_LOGS_EXPORTER=otlp,console` and an address for its telemetry | The states and the use of each sandbox reach the platform's store, and none is lost if that is down |
+| No level below `INFO` for its parts | Their logs don't grow with details of requests |
+
+Give the store of an agent's output the same protection as customer data, and a short time to keep it. [The guide](AGENT-GUIDE.md#personal-data) forbids personal data there, but nothing can check every image.
+
+What's said here of Substrate was read in the docs and code of 1.0.1 and 1.1.0 on 16 Dec 2026, and not run. **None of our part is built.**
