@@ -617,6 +617,15 @@ def test_every_reference_check_has_a_case(monkeypatch):
     assert without == [], "add to REFERENCES what each of these must refuse"
 
 
+def test_every_admission_policy_rule_has_a_case():
+    """The cases run in test_apiserver.py, and only with an API server. This sees that each rule's message is expected there."""
+    tests = ast.parse(open(os.path.join(ROOT, "tests", "schema", "test_apiserver.py")).read())
+    expected = [n.value for n in ast.walk(tests) if isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) >= 12]
+    messages = [v["message"] for d in load("policies") if d["kind"] == "ValidatingAdmissionPolicy" for v in d["spec"]["validations"]]
+    assert len(messages) >= 14
+    assert [m for m in messages if not any(e in m for e in expected)] == [], "add to test_apiserver.py what each of these must refuse"
+
+
 def with_direct_code():
     docs = copy.deepcopy(EXAMPLES)
     direct(spec(docs, "Tool", "code"))

@@ -1,0 +1,132 @@
+# What RBAC can't limit: who writes status, and which namespaces, RoleBindings and Secrets the controller may change.
+# Install it with the CRDs, before the controller. docs/CONTROLLER.md#security says why each rule is there.
+# The controller is the service account `controller` in `loopstrata-system`. If yours is another, change `isController` in all four.
+
+# Status decides which revision serves, and which one may return without its Evals. So only the controller writes it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: status.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [loopstrata.org]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*/status"]
+  variables:
+    - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  validations:
+    - expression: variables.isController
+      message: only the controller writes status
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: status.loopstrata.org }
+spec:
+  policyName: status.loopstrata.org
+  validationActions: [Deny]
+---
+# The controller has rights in every namespace with the label `loopstrata.org/org`. So the label is set once, by the controller, when it creates the namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: namespaces.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [namespaces]
+  variables:
+    - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+    - { name: org, expression: "object == null ? '' : object.metadata.?labels['loopstrata.org/org'].orValue('')" }
+    - { name: owner, expression: "object == null ? '' : object.metadata.?labels['loopstrata.org/owner'].orValue('')" }
+    - { name: oldOrg, expression: "oldObject == null ? '' : oldObject.metadata.?labels['loopstrata.org/org'].orValue('')" }
+    - { name: oldOwner, expression: "oldObject == null ? '' : oldObject.metadata.?labels['loopstrata.org/owner'].orValue('')" }
+  validations:
+    - expression: "request.operation != 'CREATE' || variables.isController || (variables.org == '' && variables.owner == '')"
+      message: only the controller creates an Org's namespace
+    - expression: "request.operation != 'CREATE' || !variables.isController || (variables.org == object.metadata.name && variables.owner != '')"
+      message: the controller creates only an Org's namespace, labelled with the Org's name and uid
+    - expression: "request.operation != 'UPDATE' || (variables.org == variables.oldOrg && variables.owner == variables.oldOwner)"
+      message: the labels that make a namespace an Org's can't be added, changed or removed
+    - expression: "request.operation == 'CREATE' || !variables.isController || variables.oldOrg != ''"
+      message: the controller changes only an Org's namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: namespaces.loopstrata.org }
+spec:
+  policyName: namespaces.loopstrata.org
+  validationActions: [Deny]
+---
+# The controller gives rights to itself only, in an Org's namespace only.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: rolebindings.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [rolebindings]
+  variables:
+    - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  validations:
+    - expression: "!variables.isController || namespaceObject.metadata.?labels['loopstrata.org/org'].orValue('') != ''"
+      message: the controller creates a RoleBinding only in an Org's namespace
+    - expression: "!variables.isController || (object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'loopstrata-org')"
+      message: the controller binds only the ClusterRole loopstrata-org
+    - expression: >-
+        !variables.isController || (has(object.subjects) && object.subjects.size() == 1 && object.subjects.all(s,
+        s.kind == 'ServiceAccount' && s.name == 'controller' && s.namespace == 'loopstrata-system'))
+      message: the controller binds a role only to itself
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: rolebindings.loopstrata.org }
+spec:
+  policyName: rolebindings.loopstrata.org
+  validationActions: [Deny]
+---
+# The controller changes and deletes only the Secrets it made. The label `loopstrata.org/owner` marks them, and nobody else can set it.
+# The annotation `loopstrata.org/hosts` says where a Secret's value may be sent. It's set when the Secret is made, and stays.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: secrets.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [secrets]
+  variables:
+    - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+    - { name: owner, expression: "object == null ? '' : object.metadata.?labels['loopstrata.org/owner'].orValue('')" }
+    - { name: oldOwner, expression: "oldObject == null ? '' : oldObject.metadata.?labels['loopstrata.org/owner'].orValue('')" }
+    - { name: hosts, expression: "object == null ? '' : object.metadata.?annotations['loopstrata.org/hosts'].orValue('')" }
+    - { name: oldHosts, expression: "oldObject == null ? '' : oldObject.metadata.?annotations['loopstrata.org/hosts'].orValue('')" }
+  validations:
+    - expression: "request.operation != 'CREATE' || variables.isController == (variables.owner != '')"
+      message: the controller labels each Secret it makes with loopstrata.org/owner, and nobody else uses that label
+    - expression: "request.operation != 'UPDATE' || variables.isController || variables.owner == variables.oldOwner"
+      message: only the controller sets the label loopstrata.org/owner
+    - expression: "request.operation == 'CREATE' || !variables.isController || variables.oldOwner != ''"
+      message: the controller changes only the Secrets it made
+    - expression: "request.operation != 'UPDATE' || !variables.isController || variables.owner != ''"
+      message: the controller keeps the label loopstrata.org/owner on its Secrets
+    - expression: "request.operation != 'UPDATE' || variables.isController || variables.hosts == variables.oldHosts"
+      message: where a Secret may be sent can't be changed. Make a new Secret
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: secrets.loopstrata.org }
+spec:
+  policyName: secrets.loopstrata.org
+  validationActions: [Deny]

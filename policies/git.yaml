@@ -1,0 +1,45 @@
+# Only Argo CD changes our kinds, so that each change was reviewed in git. A Hold is the exception: holds.yaml has its rules.
+# Install it with the CRDs. docs/CONTROLLER.md#security says why each rule is there.
+# Argo CD is the service account `argocd-application-controller` in `argocd`. If yours is another, or projects have their own, change `isArgoCD`.
+# The controller is the service account `controller` in `loopstrata-system`. If yours is another, change `isController` here and in controller.yaml.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: git.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [loopstrata.org]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: ["*"]                   # not their status, which controller.yaml has
+    excludeResourceRules:
+      - apiGroups: [loopstrata.org]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: [holds]
+  variables:
+    - { name: isArgoCD, expression: "request.userInfo.username == 'system:serviceaccount:argocd:argocd-application-controller'" }
+    - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+    # Its finalizers, for example, can change.
+    - { name: sameSpec, expression: "request.operation == 'UPDATE' && object.spec == oldObject.spec" }
+    # Before and after the change, so that the controller can't turn a team's Tool into its own.
+    - name: isPublished
+      expression: >-
+        request.resource.resource == 'tools' && [object, oldObject].filter(o, o != null).all(o, has(o.spec.backend.knowledge) || has(o.spec.backend.memory))
+    # Kubernetes empties a namespace that's being deleted.
+    - { name: namespaceGoes, expression: "request.operation == 'DELETE' && namespaceObject != null && has(namespaceObject.metadata.deletionTimestamp)" }
+    # A person removes the finalizer if a provider is gone for ever. The deletion itself was allowed before.
+    - { name: isGoing, expression: "variables.sameSpec && has(oldObject.metadata.deletionTimestamp)" }
+  validations:
+    - expression: variables.isArgoCD || variables.isController || variables.namespaceGoes || variables.isGoing
+      message: "only Argo CD changes this: change it in git"
+    - expression: "!variables.isController || variables.sameSpec || variables.isPublished || variables.namespaceGoes"
+      message: the controller writes only the Tools that a Knowledge or a Memory publishes
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: git.loopstrata.org }
+spec:
+  policyName: git.loopstrata.org
+  validationActions: [Deny]
