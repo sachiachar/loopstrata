@@ -749,6 +749,13 @@ Settings, in its provider's `config`:
 | config.firewall | object |  |  | Firewall for AI. |
 | config.firewall.prompt | `off` \| `monitor` \| `block` |  | `block` | On every prompt. |
 | config.firewall.answer | `off` \| `monitor` \| `block` |  | `block` | On every answer. |
+| config.masking | object |  |  | Personal data and secrets, found by their pattern in the gateway itself. Names and street addresses aren't found. |
+| config.masking.prompt | `off` \| `monitor` \| `mask` \| `block` |  | `off` | At the model gateway: in what agents send to models, tools' results included. |
+| config.masking.answer | `off` \| `monitor` \| `mask` \| `block` |  | `off` | At the model gateway: in what models answer, the arguments of tool calls included. |
+| config.masking.toolResult | `off` \| `monitor` \| `mask` \| `block` |  | `off` | At the tool gateway: in what tools return. |
+| config.masking.types | list of string | yes |  | What to look for. (at least 1) |
+
+- masking needs prompt, answer or toolResult: with all of them off, it does nothing
 
 ### model_services: openai-compatible
 
@@ -773,8 +780,10 @@ Settings, in a Knowledge's `config`:
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| spec.config.method | `naive` \| `qa` \| `manual` \| `paper` \| `book` \| `laws` \| `table` |  | `naive` | How documents are split. |
-| spec.config.tokens | integer |  | `512` | Tokens a chunk. (64–8192) |
+| spec.config.method | `general` \| `qa` \| `manual` \| `paper` \| `book` \| `laws` \| `table` |  | `general` | How documents are split: RAGFlow's built-in parsers, by its names. |
+| spec.config.tokens | integer |  |  | Tokens a chunk, with the method `general`; 512 if not given. (64–8192) |
+
+- tokens is only for the method general: RAGFlow's others split by the document's structure
 
 ### memory: okf
 

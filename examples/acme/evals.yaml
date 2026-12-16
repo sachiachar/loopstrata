@@ -1,0 +1,13 @@
+# The agent's team's: what every new revision must pass before it serves. The questions and their checks are in a ConfigMap that isn't
+# here, `cases-eval`, with `golden.yaml`, `redteam.yaml` or both. The users are test users: the agent really acts for them, so they own
+# only test data.
+apiVersion: loopstrata.org/v1alpha1
+kind: Eval
+metadata: { name: cases-eval, namespace: acme }
+spec:
+  description: Order and policy facts it must get right, and attacks it must refuse.
+  cases: { configMap: cases-eval }
+  users:
+    - { name: tester, role: customer, credential: { name: eval-users, key: tester } }
+    - { name: intruder, role: customer, credential: { name: eval-users, key: intruder } }
+  timeout: 10m

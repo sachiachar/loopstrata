@@ -1,0 +1,11 @@
+# Acme's policies, embedded by a model behind the model gateway. Version 1 refuses `embeddingModel`.
+apiVersion: loopstrata.org/v1alpha1
+kind: Knowledge
+metadata: { name: policies, namespace: acme }
+spec:
+  description: Acme's return, refund and shipping policies.
+  sources:
+    - git: { repo: "https://github.com/example/acme-knowledge", path: policies, ref: main }
+  embeddingModel: qwen3-embedding-0-6b
+  config: { method: general, tokens: 512 }     # RAGFlow's own settings
+  refresh: 1h

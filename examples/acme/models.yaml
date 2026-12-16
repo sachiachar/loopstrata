@@ -13,9 +13,3 @@ apiVersion: loopstrata.org/v1alpha1
 kind: Model
 metadata: { name: qwen3-14b-awq }
 spec: { provider: in-house }
----
-# For the knowledge base: it embeds documents and searches.
-apiVersion: loopstrata.org/v1alpha1
-kind: Model
-metadata: { name: qwen3-embedding-0-6b }
-spec: { provider: in-house, api: openai-embeddings }
