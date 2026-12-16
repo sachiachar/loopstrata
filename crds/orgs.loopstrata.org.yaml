@@ -125,6 +125,16 @@ spec:
                     type: integer
                     description: Model tokens a day, all agents together.
                     minimum: 1
+                  costPerMonth:
+                    type: integer
+                    description: What all its model calls may cost in a calendar month (UTC), in the Platform's
+                      `currency`. Then every call is refused.
+                    minimum: 1
+                  warnAt:
+                    type: integer
+                    description: Report it when this percentage of a limit is used.
+                    minimum: 1
+                    maximum: 99
                   perUser:
                     type: object
                     description: Per user of each agent, where the AccessPolicy gives none.
