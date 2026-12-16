@@ -1,0 +1,17 @@
+# What a Platform admin may do in the controller's namespace. docs/ARCHITECTURE.md#three-admins says why it's so little.
+# Bind it to a group from your identity provider. Platform, Org and Model are changed in git, so they need no right here.
+#
+# Never add these: each one shows a Secret's value, or gives the controller's rights.
+#   secrets: get, list, watch            they read it
+#   secrets: update, patch, delete       the API server's answer can hold the whole Secret
+#   pods, deployments, jobs: create...   a Pod here can use the controller's service account and mount its Secrets
+#   pods/exec, pods/attach, pods/portforward, pods/ephemeralcontainers, serviceaccounts/token
+#   configmaps: create, update, patch    they hold the AccessPolicies in force
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: loopstrata-platform-admin, namespace: loopstrata-system }
+rules:
+  - { apiGroups: [""], resources: [secrets], verbs: [create] }
+  - { apiGroups: [""], resources: [pods, pods/log, configmaps, events], verbs: [get, list, watch] }
+  - { apiGroups: [apps], resources: [deployments, replicasets], verbs: [get, list, watch] }
+  - { apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch] }
