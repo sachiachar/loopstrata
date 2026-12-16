@@ -9,6 +9,8 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 | Document | Answers |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How do the controller, Substrate and the platform work together? What happens to a request, a release, a crash? |
+| [CONTROLLER.md](CONTROLLER.md) | What is the controller, and what is it for? How will version 1 work, what does it refuse, how is it run, and in which order is it built? It also explains the terms |
+| [IDENTITY-BROKER.md](IDENTITY-BROKER.md) | How does an agent's call get the right user's token, without the agent ever holding one? |
 | [DATA-MODEL.md](DATA-MODEL.md) | How do the kinds relate? What names are derived, and how are references checked? |
 | [LANDSCAPE.md](LANDSCAPE.md) | Which open-source projects are similar, and how does this differ? |
 | [VENDOR-MAP.md](VENDOR-MAP.md) | Which products work in each layer and plane? A picture, and the same list with links |
@@ -17,7 +19,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 
 | Document | Answers |
 |---|---|
-| [API.md](API.md) | What is each kind for, what does it become, and who writes it? [examples/acme/](../examples/acme/) is a whole customer |
+| [API.md](API.md) | What is each kind for, what does it become, and who writes it? How do [an agent, a harness and a Loop](API.md#agent-harness-and-loop) differ? [examples/acme/](../examples/acme/) is a customer, with what version 1 accepts |
 | [REFERENCE.md](REFERENCE.md) | What are a kind's fields, rules and status, and each driver's settings? Generated: don't edit it |
 | [CONSOLE.md](CONSOLE.md) | What does the web console do, and why? [src/console/](../src/console/README.md) says how to run it |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | What does it need, in which versions, and what has been tested? |
@@ -26,6 +28,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 
 | Document | Answers |
 |---|---|
+| [AGENT-GUIDE.md](AGENT-GUIDE.md) | How do I build an agent that runs here, and keep personal data out of its logs and traces? |
 | [DRIVERS.md](DRIVERS.md) | How does another vendor's product plug in? |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up, test and send a change? |
 

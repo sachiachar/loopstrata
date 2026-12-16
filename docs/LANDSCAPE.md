@@ -9,7 +9,7 @@ What already exists, and what Loopstrata should take from it instead of building
 
 | Project | What it is | Latest | Agent | Knowledge | Org / tenant | Sandbox | Acts as the user |
 |---|---|---|---|---|---|---|---|
-| [kagent](https://github.com/kagent-dev/kagent) (CNCF Sandbox, Apache-2.0, ★4.7k) | Agent platform on Kubernetes. Kinds: Agent, AgentTemplate, Harness, SandboxTemplate, EgressPolicy, ModelConfig, ModelProviderConfig, RemoteMCPServer. A2A gateway, web UI, CLI, PostgreSQL for sessions and tasks | `v1.1.0-alpha1` (7 Dec) | ✅ | Memory only | Namespace | **Agent Substrate** | Passes the caller's token through unchanged |
+| [kagent](https://github.com/kagent-dev/kagent) (CNCF Sandbox, Apache-2.0, ★4.7k) | Agent platform on Kubernetes. Kinds: Agent, AgentTemplate, Harness, SandboxTemplate, EgressPolicy, ModelConfig, ModelProviderConfig, RemoteMCPServer. A2A gateway, web UI, CLI, PostgreSQL for sessions and tasks | `v1.1.0-beta1` (11 Dec) | ✅ | Memory only | Namespace | **Agent Substrate** | Passes the caller's token through unchanged |
 | [Ark](https://github.com/mckinsey/agents-at-scale-ark) (McKinsey, Apache-2.0, ★445) | Agent platform on Kubernetes. Kinds: Agent, Team, Model, Tool, MCPServer, Memory, Query, A2AServer, A2ATask, ExecutionEngine | `v0.2.1` (10 Dec) | ✅ | Memory only | Namespace | — | — |
 | [Rossoctl](https://github.com/rossoctl/rossoctl) (IBM, Apache-2.0; GitHub redirects `kagenti/kagenti` here) | Installer and console for agents and coding agents. AuthBridge: an Envoy injected into each pod that checks the caller's token and does RFC 8693 exchange with Keycloak, with SPIFFE identities | `v0.8.0` (5 Oct) | Via its operator | — | — | — | **✅ per audience** |
 | [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) (Kubernetes SIG Apps) | A Sandbox kind: isolated, stateful single-container workloads | `v1.0.14` (10 Dec) | — | — | — | ✅ | — |
@@ -49,7 +49,7 @@ Where it differs from the rules Loopstrata keeps:
 | No model or API keys in agents | ModelConfig can hold provider keys; it can also point `baseUrl` at the AI Gateway with passthrough |
 | Substrate 1.0.1 | Its own fork, `github.com/kagent-dev/substrate v1.1.0-rc.1` |
 | A database only for Loops and approvals; conversations are recorded in a bucket | PostgreSQL, for sessions and tasks |
-| Stable | Alpha |
+| Stable | Beta |
 
 ## When an agent crashes, and what it remembers
 
@@ -66,6 +66,38 @@ Read in each project's source on 13 Dec 2026; "not checked" means just that.
 **Dapr's way goes furthest,** since a run continues from its last step. It needs the agent written as a workflow, though, and
 here any framework runs unchanged.
 
+## Work that repeats, or that nobody asked for
+
+Read in parts of each project's docs and code on 15 Dec 2026, and not run. "None found" covers only those parts. Loopstrata's column is a design: `schedule`
+is planned for v3 and [Loop](API.md#loop) for v4.
+
+| | kagent | AX | Loopstrata |
+|---|---|---|---|
+| **Unit of work** | [A scheduled run](https://github.com/kagent-dev/kagent/blob/main/go/core/internal/controller/scheduledrun/controller.go): one prompt to one agent | [A Task](https://github.com/google/ax/blob/main/docs/concepts.md): one sandbox and its command | A run of a `task` Agent, or a Loop's stages in order |
+| **Starts with** | A cron schedule, or a person | `ax resume` | A cron schedule, a webhook or a person |
+| **Done when** | The agent's task completes | None found: the control plane [doesn't read the command's exit status](https://github.com/google/ax/blob/main/docs/runner.md) | The agent's task completes; for a Loop, its measured targets are met |
+| **Repeats until a goal is met** | None found | Left to the agent | A Loop does |
+| **Limits** | Time, [15 minutes unless set](https://github.com/kagent-dev/kagent/blob/main/go/api/scheduledrun/schedule.go) | On its [roadmap](https://github.com/google/ax/blob/main/docs/roadmap.md): tokens and time | Time; for a Loop, also passes and model tokens |
+| **A person decides** | [Tool approvals and questions](https://github.com/kagent-dev/kagent/blob/main/docs/architecture/human-in-the-loop.md) | On its roadmap: approval policies | Approvals; in a Loop, also pauses and escalation |
+
+**Take one idea from kagent:** it records that it's about to send a run before it sends it. If the answer is lost, it looks for the run and never sends it
+again. Our `schedule` needs the same, so that no work is done twice.
+
+## Checking what's said, and who's calling
+
+Read in each project's docs and code on 14 Dec 2026, and not run. "None found" means that a search found nothing.
+
+| | Personal data and harmful text | Bots and floods |
+|---|---|---|
+| **kagent** 1.1.0-beta1 | For models on Bedrock only, a ModelConfig can name [a Bedrock guardrail](https://github.com/kagent-dev/kagent/blob/v1.1.0-beta1/go/api/v1alpha3/modelconfig_types.go). No masking of its own found | None found |
+| **AX** | None found | None found, and its API has no sign-in yet |
+| **agentgateway** 1.8.1 | [Masks or refuses](https://github.com/agentgateway/agentgateway/blob/v1.8.1/examples/llm-prompt-guard/README.md) emails, phone and card numbers, and two national IDs, in prompts and answers; can ask Bedrock, Azure, Google or your own service, and has hooks on MCP calls | Not checked |
+| **Ark** | [Removes credentials from its API's logs](https://github.com/mckinsey/agents-at-scale-ark/blob/main/services/ark-api/ark-api/src/ark_api/services/sensitive_data_filter.py), and says that personal data isn't detected | Not checked |
+| **Rossoctl** | Plugins that judge whether a tool call fits what the user asked: [experimental](https://github.com/rossoctl/rossoctl/blob/main/docs/_internal/authbridge/security-model.md) | Not checked |
+| **Loopstrata** | The gateway's: Firewall for AI and [masking](ARCHITECTURE.md#protecting-whats-exposed). Designed, not built. Traces aren't masked | A product in front of `agent-proxy`. Not built |
+
+**The gateway is where others do it too,** so an agent in any framework gets it. agentgateway is the one to compare our gateway contract with, if masking becomes a feature that a policy can ask for.
+
 ## What to do with this
 
 Loopstrata builds its own API ([API.md](API.md)): kagent's Substrate line is a month old and its
@@ -73,6 +105,21 @@ open issues touch what the demo shows (sign-in, waking a suspended agent, traces
 when kagent 1.1.0 is final, runs on a Substrate it didn't install (#3942), and fixes #3785, #3758
 and #3854. If kagent's Agent becomes the better runtime then, Loopstrata's Org, Knowledge, Tool,
 AccessPolicy and the gateways' drivers can wire to it instead, as none of the projects above has them.
+
+## Microsoft's agent platform
+
+It isn't open source, but it solves the same problems at a large scale. Read on 16 Dec 2026 in [an article by ByteByteGo](https://blog.bytebytego.com/p/inside-microsofts-ai-agent-platform), from interviews with four Microsoft leaders. We didn't
+check it in Microsoft's own documents.
+
+| It says | In Loopstrata's design |
+|---|---|
+| Every control sits outside the agent, where a tricked agent can't change it | The same: the gateways, the egress rules and the approvals |
+| Agent Grid: a broker outside the sandbox, close to the agent, through which all its calls pass. One set of rules for all agents | The [identity broker](IDENTITY-BROKER.md) is in the same place, but decides no rights. The gateways do, with one AccessPolicy for each Org |
+| Each agent has a short-lived certificate, so a rule names the agent and not its address | A short-lived token from Substrate proves each sandbox to the broker. An agent's client at the identity provider has a credential that isn't short-lived, and only the broker holds it |
+| Each change is logged under the agent's identity | [The decision log](DRIVERS.md#the-decision-log), with the hash of the policy that decided |
+| An agent tries a change on a copy of the database first | None. That's the API owner's to offer, as a Tool |
+| Test cases come from real conversations | Made-up ones only, because real ones [hold personal data](AGENT-GUIDE.md#personal-data) |
+| An optimizer rewrites the prompt, tools and model, and keeps what scores best on the test cases. A developer decides what ships | Not planned. Evals can already judge such a candidate, whoever wrote it |
 
 ## Evals: METIS
 

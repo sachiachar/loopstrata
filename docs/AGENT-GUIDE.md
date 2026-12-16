@@ -1,0 +1,178 @@
+<a href="../README.md"><img src="../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
+# Guide for agent developers
+
+How to build an agent that runs on Loopstrata. It's a web server in a container image, in any language and with any framework.
+
+**Status: design.** Nothing here runs yet. Names marked **(new)** are proposals, and can still change. Version 1 runs `service` agents only.
+
+## What you do, and what you don't
+
+| You | Loopstrata |
+|---|---|
+| Answer messages | Signs people in, and checks who may use your agent |
+| Choose the prompt, the model and the tools | Checks every call to a model or a tool |
+| Keep personal data out of logs and traces | Holds every key and token |
+| Write the tests | Runs them before a new version gets traffic |
+
+So your agent needs no sign-in page, no API key, no rate limits and no list of who may do what.
+
+```mermaid
+flowchart LR
+    user(["user"]) --> proxy["agent-proxy<br/>checks the user"]
+    subgraph sandbox["your agent's sandbox"]
+        agent["your agent"]
+    end
+    proxy -- "message" --> agent
+    agent -- "MODEL_URL, MCP_URL" --> broker["identity broker<br/>adds the user's token"]
+    broker --> gw["gateways<br/>check each call"] --> out["models, tools"]
+```
+
+## The five rules
+
+1. **Answer on your port:** `/healthz`, `/readyz` and `/message:send`.
+2. **Call models and tools only at `MODEL_URL` and `MCP_URL`.** Nothing else is open, unless an [EgressProfile](API.md#egressprofile) adds it.
+3. **Copy the header `Loopstrata-Request`** from the request to each call that you make for it, and add `Authorization: Bearer none`.
+4. **Never log what people say,** or what a model or a tool answers.
+5. **Keep nothing about one user where another user's request can reach it.**
+
+## A complete agent
+
+This is a whole `service` agent. [A test](../tests/schema/test_agent_guide.py) runs it against a model that isn't real.
+
+```python
+import json
+import logging
+import os
+import uuid
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+settings = json.loads(os.environ["AGENT_SETTINGS"])
+log = logging.getLogger("agent")
+app = FastAPI()
+
+
+@app.get("/healthz")
+@app.get("/readyz")
+def ready():
+    return {"ok": True}
+
+
+@app.post("/message:send")
+async def send(request: Request):
+    message = (await request.json())["message"]
+    question = " ".join(part["text"] for part in message["parts"] if "text" in part)
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            answer = await client.post(
+                os.environ["MODEL_URL"] + "/chat/completions",
+                headers={"Loopstrata-Request": request.headers["Loopstrata-Request"], "Authorization": "Bearer none"},
+                json={"model": settings["model"], "messages": [{"role": "user", "content": question}]},
+            )
+            answer.raise_for_status()
+            text = answer.json()["choices"][0]["message"]["content"]
+    except Exception as problem:
+        log.error("model call failed: %s", type(problem).__name__)  # the kind of error, never its text
+        return JSONResponse({"error": "ModelFailed"}, status_code=502)
+    return {"message": {"messageId": str(uuid.uuid4()), "role": "ROLE_AGENT", "parts": [{"text": text}]}}
+```
+
+The resource that runs it is in [API.md](API.md#agent). Its `needs` must name each model and tool that you call.
+
+## The contract
+
+### What you're given
+
+| Variable | Holds |
+|---|---|
+| `AGENT_SETTINGS` | Your Agent's `settings`, as JSON |
+| `MODEL_URL` | The address for models. Use the format in the Model's [`api`](API.md#model) |
+| `MCP_URL` | The address for tools and knowledge, as an MCP server |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send traces |
+| `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` **(new)** | `NO_CONTENT`: leave out what was said. [Why](#traces) |
+| `OTEL_SERVICE_NAME` **(new)** | Your Agent's name, for your traces |
+| `LOOPSTRATA_REVISION` | Your version's hash |
+
+### What every agent does
+
+| | |
+|---|---|
+| `GET /healthz` | Answers 200 while the process works. Don't call a model or a tool here |
+| `GET /readyz` | Answers 200 when your agent can take a message |
+| The header `Loopstrata-Request` **(new)** | Copy it to each call to `MODEL_URL` and `MCP_URL`. It tells the [identity broker](IDENTITY-BROKER.md) for whom the call is. Don't read it, keep it or log it. It's of no use outside your sandbox |
+| The header `Authorization: Bearer none` **(new)** | Send it with each of these calls, exactly so. The platform replaces it with proof of which sandbox calls. If your library wants an API key, give it the key `none`, and check that it sends this header |
+| A refusal, such as 403 or 429 | Tell the user that you can't do it. Don't try again at once, and don't look for another way |
+| `SIGTERM` | `service`: finish the requests that you have, then exit. Others: don't exit, since a process that has can't be suspended |
+
+### `service` and `session`: answering messages
+
+Answer [A2A](https://a2a-protocol.org/latest/specification/) 1.0's `POST /message:send`, as in the example.
+
+**You don't serve an agent card.** `agent-proxy` does **(new)**, from your Agent's `card`. Only the platform knows your address and how people sign in, and a change of the card doesn't restart your agent.
+
+A `session` agent has a sandbox for each conversation, so it can keep files and memory. It does one thing more. After a crash, a message can bring the turns that were lost, in its metadata as `loopstrata.org/history`. Add
+them to the conversation, and name the last turn you know as `loopstrata.org/last-turn` **(new)** in your reply's metadata. [How it works](ARCHITECTURE.md#when-a-sandbox-crashes).
+
+### `task`: doing one job
+
+| | |
+|---|---|
+| `POST /run` **(new)** | Takes `{"goal": "...", "input": {...}}`. Answer 202 at once, then work |
+| `GET /status` | Answers `{"state": "running"}`, `done` or `failed` **(new)**. For `failed`, add a `reason`: one word, such as `ModelFailed` |
+| `GET /result` | Answers the files in the folder `task.result`, as a tar file **(new)** |
+
+### Try it on your own computer
+
+Your agent needs nothing of ours to run. Set `MODEL_URL` and `MCP_URL` to test servers, and send any value as `Loopstrata-Request`. [The example's test](../tests/schema/test_agent_guide.py) does this.
+
+## Personal data
+
+Assume that every message holds some. The design keeps it in few places, and your agent must not add another.
+
+| Place | Put there | Never put there |
+|---|---|---|
+| **Logs:** everything that you print | The kind of error, counts, times, the trace's id | Messages, prompts, answers, a tool's arguments or results, names, email addresses, tokens |
+| **Errors that you return** | One word, such as `ModelFailed` | The text of an exception. It can quote the data |
+| **Traces** | Steps, names of tools and models, tokens used, times | What was said. [See below](#traces) |
+| **Addresses and headers** | Ids that mean nothing elsewhere | Names, email addresses. Addresses are logged on the way |
+| **The image, `settings` and the prompt** | What's the same for everybody | Keys, personal data, examples from real customers |
+| **Files** | `session` and `task`: what the work needs | `service`: anything of one user. Its sandbox is shared |
+| **Tests** | People and orders that you made up | A real customer's data |
+
+- **Everything that you print is kept.** Substrate copies it, unchanged, to the cluster's logs. Nothing masks it there.
+- **Check your libraries too.** Many HTTP and model libraries print whole requests at the level `DEBUG`. Keep it off.
+- **Ask for less.** If the order's number is enough, don't ask a tool for the whole customer.
+- **To remember something about a user, use a [Memory](API.md#memory).** People can see and delete what's in it.
+- **[Masking](ARCHITECTURE.md#masking) at the gateway is a second net.** It finds patterns such as card numbers, but not names or street addresses.
+
+### Traces
+
+Send OpenTelemetry, with its [conventions for generative AI](https://github.com/open-telemetry/semantic-conventions-genai):
+
+| Span | One for each |
+|---|---|
+| `invoke_agent <agent>`, with `gen_ai.conversation.id` | Turn or run. It's the root |
+| `chat <model>` | Call to a model |
+| `execute_tool <tool>` | Call to a tool. A knowledge search is one too |
+
+If a step fails, set `error.type` to one word. For a call that a gateway didn't allow, the word is `refused`.
+
+**Leave out what was said.** Those conventions leave it out unless it's asked for, with the variable `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. Check that your library follows it: some are older, or use a switch of their own.
+
+An [Eval](API.md#eval) that grades conversations has to read them. So it tests a sandbox of its own, with that variable set to `SPAN_ONLY` **(new)**, and only test users talk to it. You change nothing for it.
+
+## Before you release
+
+- [ ] I searched the logs of a test conversation for what the user wrote, and found nothing.
+- [ ] I did the same in its traces.
+- [ ] Two test users asked at the same time, and neither saw the other's data.
+- [ ] A refused call gives the user a clear answer.
+- [ ] `needs` names only the models and tools that the agent uses.
+- [ ] A blocking Eval covers what the agent must do, and what it must refuse.
+
+## What others see of your agent
+
+[Seeing what an agent does](ARCHITECTURE.md#seeing-what-an-agent-does) says what the platform knows without your help, and what only your traces can tell.
