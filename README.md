@@ -17,7 +17,9 @@ that, with the models, tools and products it chooses.
 
 **Today it's an open design, and we're looking for partners to build it with.** What you read here is what it's designed to do. You can already [run the console](#run-the-console).
 
-[![Your agents do the work, and your teams stay in control. Security asks: are our agents safe? Cost: what do they cost us? Process: do they deliver? Risk: can we trust them?](site/teams-in-control.svg)](https://loopstrata.org/#teams)
+[![Watch the introduction to Loopstrata. The picture: your agents do the work, and your teams stay in control. Security asks: are our agents safe? Cost: what do they cost us? Process: do they deliver? Risk: can we trust them?](site/video.svg)](https://youtu.be/sL0r6LuGa94)
+
+<p align="center"><a href="https://youtu.be/sL0r6LuGa94"><b>Watch the introduction</b></a> (3:25)</p>
 
 [The website](https://loopstrata.org) says what it's worth to a business, and why agents need a platform. This page is the short technical side.
 

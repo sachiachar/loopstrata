@@ -29,6 +29,10 @@ Loopstrata looks for partners: companies with a process to run, people who answe
 - [Contributing](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md): how to help
 - [Drivers](https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md): how a vendor's product plugs in
 
+## Video
+
+- [Loopstrata introduction](https://youtu.be/sL0r6LuGa94): 3 minutes and 25 seconds
+
 ## Documents
 
 - [README](https://github.com/sachiachar/loopstrata/blob/main/README.md): what it is, how agents run, and the kinds in short
