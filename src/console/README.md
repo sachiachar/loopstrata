@@ -84,9 +84,8 @@ over https, or to this machine.
 So don't make it reachable from other machines: anyone who reaches it can be anyone. It listens only on this machine
 and refuses requests addressed to any other host name.
 
-The agent's team, the security owner and the platform team may stop an agent. Whoever stopped it may let it run again,
-and so may the security owner. **That rule is only the console's.** On a real cluster, RBAC on `holds` must say the same,
-because anyone who may delete a Hold with `kubectl` can let the agent run.
+The agent's team, the security owner and a Platform admin may stop an agent. Whoever stopped it may let it run again,
+and so may the security owner. On a real cluster, [policies/holds.yaml](../../policies/holds.yaml) has the same rule for `kubectl`.
 
 Approvals, Loops' runs, notifications and replacing a model everywhere aren't in this release.
 

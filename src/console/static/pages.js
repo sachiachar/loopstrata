@@ -7,6 +7,7 @@ import { tracesOf } from "./traces.js";
 
 const WORK = { service: "Answers questions", session: "Keeps a conversation", task: "Does a job" };
 const hasRole = (role) => ctx.me.roles.some((r) => r.role === role);
+const ceilings = (b, currency) => [b.modelTokensPerDay && `${b.modelTokensPerDay.toLocaleString("en")} model tokens a day`, b.costPerMonth && `${b.costPerMonth.toLocaleString("en")} ${currency} a month`].filter(Boolean);
 
 // --- the overview ---
 
@@ -25,7 +26,7 @@ export async function home(choose) {
   const states = STATES.filter(([s]) => d.states[s]), bar = h("span", { cls: "health", "aria-hidden": "true" }, states.map(([s]) => h("span", { cls: s, "data-n": String(d.states[s]) })));
   const begun = d.providers > 0, trouble = d.agents - d.live - (d.states.releasing || 0), busy = trouble > 0 || d.now.length > 0 || d.waits.length > 0;
   return { live: true, data: [d, m], needs: d.needs.length, after: (main) => main.querySelectorAll(".health span").forEach((x) => { x.style.flexGrow = x.dataset.n; }), view: [
-    ...head("Overview", ctx.org ? `${orgName(ctx.org)}, right now.` : orgs.length ? "Everything you have a role in, right now." : "Nothing is set up yet.", { actions: [one && hasRole("agent-team") && h("a", { cls: "button main", href: toOrg(one, "new") }, "New agent"), begun && d.setup.done && hasRole("platform-team") && h("a", { cls: "button", href: to("setup", "org") }, "Add an Org")] }),
+    ...head("Overview", ctx.org ? `${orgName(ctx.org)}, right now.` : orgs.length ? "Everything you have a role in, right now." : "Nothing is set up yet.", { actions: [one && hasRole("agent-team") && h("a", { cls: "button main", href: toOrg(one, "new") }, "New agent"), begun && d.setup.done && hasRole("platform-admin") && h("a", { cls: "button", href: to("setup", "org") }, "Add an Org")] }),
     begun && h("div", { cls: "tiles" },
       h("a", { cls: "tile wide", href: trouble ? to("agents", "trouble") : to("agents") }, h("span", { cls: "label" }, "Agents"), h("strong", {}, d.agents), d.agents > 0 && bar, h("span", { cls: "row small" }, states.length ? states.map(([s, t]) => state(s, `${d.states[s]} ${t.toLowerCase()}`)) : "None yet")),
       tile("Platform", `${d.providers - d.down.length} of ${d.providers}`, d.down.length ? `${said(d.down)} not answering` : "providers answering", to("platform"), d.down.length ? "bad" : ""),
@@ -44,10 +45,10 @@ export async function activity() {
 }
 
 export async function orgs(choose) {
-  const d = await api("/orgs"), may = hasRole("platform-team"), limit = (l) => [l.agents && `${l.agents} agents`, l.modelTokensPerDay && `${l.modelTokensPerDay.toLocaleString("en")} model tokens a day`, l.perUser?.requestsPerMinute && `${l.perUser.requestsPerMinute} requests a minute per person`].filter(Boolean);
+  const d = await api("/orgs"), may = hasRole("platform-admin"), limit = (l, currency) => [l.agents && `${l.agents} agents`, ...ceilings(l, currency), l.perUser?.requestsPerMinute && `${l.perUser.requestsPerMinute} requests a minute per person`].filter(Boolean);
   return { live: true, data: d, view: [...head("Orgs", "Customers or departments. Each has its own agents, tools and rights, kept apart from the others.", { actions: [may && h("a", { cls: "button main", href: to("setup", "org") }, "Add an Org")] }),
     table(["Org", "State", "Agents", "Tools", "Roles", "Limits", "Open"], d.map((o) => [h("div", {}, h("a", { href: toResource({ kind: "Org", name: o.name }) }, o.displayName), h("div", { cls: "small quiet" }, o.name)), state(o.ready === "True" ? "live" : "failing", o.ready === "True" ? "Ready" : o.message || "Not ready"),
-      h("div", {}, o.agents || "None yet", o.trouble > 0 && h("div", { cls: "small" }, state("failing", `${o.trouble} in trouble`))), o.tools || "None yet", o.roles.join(", "), limit(o.limits).length ? limit(o.limits).map((x) => h("div", {}, x)) : h("span", { cls: "quiet" }, "None"),
+      h("div", {}, o.agents || "None yet", o.trouble > 0 && h("div", { cls: "small" }, state("failing", `${o.trouble} in trouble`))), o.tools || "None yet", o.roles.join(", "), limit(o.limits, o.currency).length ? limit(o.limits, o.currency).map((x) => h("div", {}, x)) : h("span", { cls: "quiet" }, "None"),
       h("button", { cls: "button", type: "button", onclick: () => { choose(o.name); go(o.agents ? to("home") : to("setup")); } }, o.agents ? "See its map" : "Next step")]), "No Orgs yet. Connect the platform first, then add one.")] };
 }
 
@@ -112,7 +113,7 @@ export async function agent(ns, name, tab = "") {
       ["Tools", s.needs.tools?.join(", ")], ["Other hosts", s.egress?.join(", ")], ["Open to", s.schedule ? "Nobody: it starts on its schedule" : a.usedBy ? said(a.usedBy) : a.granted ? "Every role of the Org" : "Nobody yet: it has no rights"],
       ["Schedule", s.schedule && `${s.schedule.cron || "Webhook"} (UTC): ${s.schedule.goal}`], ["Part of", a.loops.length && a.loops.map((l) => h("a", { href: toResource({ kind: "Loop", org: ns, name: l }) }, `Loop ${l}`))],
       ["Limits per user", a.limits.perUser && said(Object.entries(a.limits.perUser).map(([k, v]) => `${v.toLocaleString("en")} ${k === "requestsPerMinute" ? "requests a minute" : "model tokens a day"}`))],
-      ["Budget", a.limits.budget && `${a.limits.budget.modelTokensPerDay.toLocaleString("en")} model tokens a day, then ${a.limits.budget.then}`], ["Use and cost", h("span", { cls: "quiet" }, "Not reported: no driver reports it yet")],
+      ["Budget", a.limits.budget && `${ceilings(a.limits.budget, a.currency).join(" and ")}, then ${a.limits.budget.then || "calls are refused"}`], ["Use and cost", h("span", { cls: "quiet" }, "Not reported: no driver reports it yet")],
       ["Settings", s.settings && h("code", {}, JSON.stringify(s.settings))]].filter(([, v]) => v && v.length !== 0).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))],
     traces: () => tracesOf(a),
     releases: () => [table(["Revision", "What happened", "Changed by", "Go back"], [r.candidate && { ...r.candidate, now: "releasing" }, r.current && { ...r.current, now: "serving" }, ...(r.history || [])].filter(Boolean).map((v) => {
@@ -190,7 +191,7 @@ export async function change(id) {
 export async function platform() {
   const d = await api("/platform"), FOR = { identity: "sign-in", models: "model gateway", tools: "tool gateway", knowledge: "knowledge base", traces: "traces", code: "code sandbox", history: "records of conversations and runs", memory: "what agents remember", state: "records of Loops and approvals", sandboxes: "sandboxes" };
   const links = (l) => l.length ? h("details", {}, h("summary", {}, plural(l.length, "agent")), l.map((a) => h("div", {}, h("a", { href: toAgent(a) }, a.name), a.fallback && h("span", { cls: "quiet small" }, `, falls back to ${a.fallback}`)))) : h("span", { cls: "quiet" }, "None");
-  const bad = d.providers.filter((p) => !p.ready), may = hasRole("platform-team");
+  const bad = d.providers.filter((p) => !p.ready), may = hasRole("platform-admin");
   if (!d.providers.length) return { live: true, data: d, view: [...head("Platform", "The products every agent depends on."), h("div", { cls: "note" }, h("div", {}, h("strong", {}, "Nothing is connected yet."), h("p", {}, "Start by saying which sign-in, gateways and model services agents go through.")), h("a", { cls: "button main", href: to("setup") }, "Set up"))] };
   return { live: true, data: d, view: [...head("Platform", bad.length ? `${said(bad.map((p) => p.name))} ${bad.length === 1 ? "isn't" : "aren't"} answering.` : "The products every agent depends on. Every one is answering.", { actions: [may && h("a", { cls: "button", href: to("setup", "model") }, "Add a model"), may && h("a", { cls: "button", href: to("setup", "connect") }, "Connect something else"), h("a", { cls: "button", href: toResource({ kind: "Platform", org: null, name: "default" }) }, "Open the YAML")] }),
     h("section", { cls: "panel" }, h("h2", {}, "Providers"), table(["Provider", "State", "Used for", "Agents that depend on it"], [...d.providers].sort((a, b) => a.ready - b.ready).map((p) => [h("div", {}, h("span", { cls: "strong" }, p.name), h("div", { cls: "small quiet" }, p.driver)), state(p.ready ? "live" : "failing", p.ready ? "Answering" : p.message), [...p.for.map((x) => FOR[x]), ...(p.models.length ? [`models: ${p.models.join(", ")}`] : [])].join(", "), links(p.agents)]))),
@@ -221,6 +222,6 @@ export function guide() {
   return { view: [...head("Guide", "What the words mean, who does what, and where to find things."),
     h("section", { cls: "panel" }, h("h2", {}, "I want to…"), table(["To do this", "Go to"], find.map(([a, b, href]) => [a, h("a", { href }, b)]))),
     h("section", { cls: "panel" }, h("h2", {}, "How an agent goes live"), h("ol", { cls: "plainlist" }, ["Its team defines it: an image, and the models and tools it needs.", "That becomes two requests: the agent, which its team approves, and its rights, which the security owner approves.", "The platform gives it an identity, sends its rights to the gateways and prepares a sandbox.", "Its Evals run. If one that must pass doesn't, the version before keeps serving.", "It's live. Anyone allowed can stop it at once, or go back to an earlier version."].map((t) => h("li", {}, t)))),
-    h("section", { cls: "panel" }, h("h2", {}, "Who does what"), table(["Who", "Decides about"], [["Platform team", "The platform, models and Orgs"], ["Security owner", "Rights: what each agent may use, and who may use it. Nobody approves rights they asked for"], ["API and content owners", "Tools, Knowledge and Memories"], ["Agent's team", "Agents and their Evals"], ["Process owner", "Loops"]])),
+    h("section", { cls: "panel" }, h("h2", {}, "Who does what"), table(["Who", "Decides about"], [["Platform admin", "The platform, models and Orgs"], ["Org admin", "Which people of their Org have which role, at the identity provider. They see their own Org here, and decide nothing"], ["Security owner", "Rights: what each agent may use, and who may use it. Nobody approves rights they asked for"], ["API and content owners", "Tools, Knowledge and Memories"], ["Agent's team", "Agents and their Evals"], ["Process owner", "Loops"], ["Cluster admin", "The Kubernetes cluster that everything runs in. They don't work in this console"]])),
     h("section", { cls: "panel" }, h("h2", {}, "Words"), h("dl", {}, terms.flatMap(([t, d]) => [h("dt", {}, h("strong", {}, t)), h("dd", {}, d)])))] };
 }
