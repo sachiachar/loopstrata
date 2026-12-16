@@ -24,6 +24,7 @@ erDiagram
         name name "always default"
         map providers
         map use "which provider for what"
+        string currency
     }
     Provider {
         name name "its key in the Platform"
@@ -37,6 +38,7 @@ erDiagram
         name provider
         string upstream "its name there"
         string api "the format"
+        object price "for a million tokens"
     }
     Org {
         name name "also its namespace"
@@ -199,7 +201,7 @@ What a call needs depends on whether a person asked for it:
 
 | | Someone asked (`service`, `session`, a task they started) | Nobody asked (an Agent with a `schedule`, a Loop's stage) |
 |---|---|---|
-| **Tools it can use** | Any it's granted | Only those with `actsAs: agent` |
+| **Tools it can use** | Any it's granted. A `service` or `session` isn't granted one that acts as the agent and that no role may use | Only those with `actsAs: agent` |
 | **Role** | The user's role may use the operation | Not checked: there's no user |
 | **Grant** | The agent is granted it | The agent is granted it |
 | **`irreversible` operations** | The user asked for it | Each call needs an approval; refused if `approvals` doesn't list the operation |
@@ -236,12 +238,15 @@ The controller derives these names, so it never stores a mapping:
 | Name | From | Example |
 |---|---|---|
 | Namespace, and the Org's place at each provider | The Org's name; `status.scopes` has what each provider calls it | `acme` |
+| Its atespace, on Substrate | `<org>-<first 8 characters of the Org's uid>`, since [a name mustn't be used twice](CONTROLLER.md#org): `status.scopes.sandboxes` | `acme-3f9c21ab` |
 | An agent's identity client | `agent-<org>--<agent>`. Its id and audience are the provider's to choose: `status.identityClient`, `status.audience` | `agent-acme--my-agent` |
-| Its client credential's Secret | `<agent>-client`, in the Org's namespace | `my-agent-client` |
+| An Org's client for its Evals, and its Secret in the controller's namespace | `service-<org>--eval-runner` | `service-acme--eval-runner` |
+| Its client credential's Secret | `<org>--<agent>`, in [the broker's namespace](IDENTITY-BROKER.md#how-its-guarded) | `acme--my-agent` |
 | Its endpoint | `https://<agent-proxy's host>/<org>/<agent>` | `https://agents.example.net/acme/my-agent` |
 | A Knowledge's Tool, and its operation | `knowledge-<name>`, operation `search` | `knowledge-policies.search` |
 | A Memory's Tool, and its operations | `memory-<name>`, operations `recall`, `remember` and `forget` | `memory-preferences.recall` |
-| A revision's sandbox | `<agent>--v<revision>`, and `-<n>` from the second replica | `my-agent--v3`, `my-agent--v3-2` |
+| A revision's template | `<agent>--v<revision>-<6 characters of the hash of the platform's part>`: `status.revisions.current.template` | `my-agent--v3-a1b2c3` |
+| A revision's sandbox | Its template's name, and `-<n>` from the second replica | `my-agent--v3-a1b2c3`, `my-agent--v3-a1b2c3-2` |
 | A session's sandbox | `<agent>--s-<hash of user and session>` | `my-agent--s-7f3a9c` |
 | A run's sandbox | `<agent>--t-<run id>` | `my-agent--t-01jf2k` |
 | A sandbox for generated code, on Substrate | `code--c-<hash of Tool, user, agent and conversation>` | `code--c-5d20fe` |
@@ -284,6 +289,8 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.use` | Platform, Org | A provider whose driver serves that part | Platform refused by a rule, or not `DriversFound`; Org not `Ready` |
 | What a resource needs of a driver | AccessPolicy, Tool, Agent, Model | The driver's [features](DRIVERS.md#features) | AccessPolicy not `Enforceable`; Tool not `Published`; Agent not `RevisionReady`; Model not `Available` |
 | `spec.defaultEgress[]`, `spec.egress[]` | Org, Agent | EgressProfile | Agent not `RevisionReady` |
+| `spec.backend.openapi.url`, `.mcp.url` | Tool | A Service in the Org's own namespace, or a public name over `https` | Tool not `OperationsFound` |
+| `git.repo`, `bucket.url` | Knowledge, Eval | The same | Knowledge not `Ingested`; Eval not `SourceReady` |
 | `spec.provider` | Model | A provider that serves models | Model not `Available` |
 | `spec.embeddingModel` | Knowledge | An embedding Model, granted to the service `knowledge-base` | Knowledge not `DatasetReady` |
 | A Memory | Memory | The `use.memory` and `use.tools` of the Org or the Platform | Memory not `StoreReady`, or not `ToolPublished` |
@@ -295,9 +302,11 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.agents[].sets[]` | AccessPolicy | The same policy's `sets` | Refused by a rule |
 | `spec.sets[].tools[]` | AccessPolicy | Operations that aren't `irreversible` | Not granted by the set; listed in `status.withheld` |
 | `spec.agents` keys | AccessPolicy | The Org's Agents | Listed in `status.unknown` |
+| A budget's or a limit's `costPerMonth` | AccessPolicy, Org | A `price` in each Model granted | AccessPolicy not `Enforceable` |
 | `spec.approvals`, `spec.loops` | AccessPolicy | Operations, Loops and the Org's `roles` | Listed in `status.unknown` |
 | `spec.needs.tools[]`, `.models[]` | Agent | The AccessPolicy's grant for it | Agent not `Granted`; `status.missingGrants` |
 | `spec.egress[]` | Agent | The AccessPolicy's grant for it, or the Org's `defaultEgress` | Agent not `Granted`; `status.missingGrants` |
+| `spec.rules[]` hosts, with `internal: true` | EgressProfile | Services of the Org whose Agent uses it | That Agent not `Granted` |
 | A `session` or `task` Agent | Agent | The `use.history` of the Org or the Platform | Agent not `Recoverable` |
 | `spec.task.attempts` above 1 | Agent | `needs.tools` that are all `read`; no `egress`, its own or the Org's `defaultEgress` | Agent not `Recoverable` |
 | `spec.stages[].agent` | Loop | A `task` Agent without a `schedule`, that declares no input the Loop lacks | Loop not `AgentsReady`; `status.missing` |
@@ -315,7 +324,7 @@ Two more checks apply to an Agent with a `schedule` (not `Granted` if they fail)
 Loop isn't `Granted`): every tool needed has `actsAs: agent`, and every `irreversible` one has an
 entry in `approvals`.
 
-`src/schema/references.py` has the controller's reference checks. `generate.py` runs them over the examples, so they're
+`src/schema/references.py` has the reference checks. The controller will have the same in Go, [kept in step by shared cases](CONTROLLER.md#one-set-of-rules-in-two-languages). `generate.py` runs them over the examples, so they're
 consistent too; the tests run them over the agents, Evals and Loop in `tests/fixtures/`.
 It also refuses fields the schema doesn't have, which the API server would drop or refuse, depending on
 how they're applied.
@@ -333,7 +342,7 @@ make a Loop less `Ready`: `Ready` says it can run, `status.targets` whether it's
 
 **Changes to an Agent** fall into two kinds:
 - **A new revision:** a change to `image`, `settings`, `resources` or `port`. It gets a
-  new template, a warm snapshot, and (for `service`) a candidate that must pass the Evals that block.
+  new template, a warm snapshot (not for `service`, [which starts cold](CONTROLLER.md#sandboxes-of-a-service)), and for `service` a candidate that must pass the Evals that block.
   Going back to a revision that passed and served isn't a new one: it returns under its old number,
   without its Evals ([API.md](API.md#going-back)).
 - **Applied in place:** a change to `egress`, `needs`, `fallback`, `replicas`, `idle`, `retain`, `task`, `schedule`, `evals` or `card`.
@@ -349,7 +358,7 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 
 | Deleting | Held while | Undoes |
 |---|---|---|
-| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops | Its namespace, and its place at each provider |
+| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider |
 | A provider, from the Platform | An Org or a Model names it (it stays in `status.providers`, with why) | Nothing: a deployed gateway stays, unmanaged |
 | EgressProfile | An Agent uses it | Nothing |
 | Model, Tool | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |
@@ -361,6 +370,9 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 | Hold | — | Nothing: what it stopped goes on |
 | Loop | — | Its current run, before the next stage; its records are kept as long as the `state` driver's `config` says |
 
+**A name that's used again gives nothing back.** An Org or an Agent that's deleted and made again under the same name is a new one. [The owner mark](CONTROLLER.md#the-owner-mark) keeps it from what the first one left
+behind. Histories and memories are in folders named after the Org, so their drivers need the same before they're built.
+
 ## Left out, on purpose
 
 | | Why not yet |
@@ -371,6 +383,8 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 | **Sets shared by several Orgs** | An AccessPolicy's `sets` belong to one Org. Sharing them needs an owner above the Orgs, and no case has asked for it |
 | **Autonomy levels** on a Loop | Pauses and approvals say the same thing one step at a time. Levels are a shorthand worth having once several Loops differ in how far they're trusted |
 | **Loops that delegate to other Loops** | No application needs it. Until then a Loop escalates to people |
+| **A model that judges a Loop's goal** | A target is a number from an operation, so the agents' own words can't meet it. A model's judgement is weaker proof, and no case has asked for it. Until then a stage can review the work, and a `pause` lets a person decide |
+| **Stages that run at the same time**, such as one for each bug report | Stages are a fixed list, run in order, so a person can follow a run and its budget. No case has asked for more |
 | **Agents calling agents** | A Loop's stages cover a fixed order of work. Free calls between agents need their own grants and a rule for whose identity passes through |
 | **Approval by a rule**, with some sampled for a person | A person decides each one first. Their recorded decisions are what a rule could be checked against |
 | **Evals of `task` agents** | Their runs act as the agent, so there's no test user to keep them to test data. It needs business APIs with a test mode |

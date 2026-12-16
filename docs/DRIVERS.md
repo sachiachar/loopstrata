@@ -64,6 +64,8 @@ framework which of those it reads.
 The checks here can't read Secrets, so they ask only that a credential is named. The controller checks its
 keys, and reports a missing one by name in the Platform's `ConfigValid`.
 
+**A driver sends a credential only to the hosts that [its Secret names](CONTROLLER.md#where-a-secret-may-be-sent),** or to an address that's fixed in its code. It follows no redirect with one.
+
 ## Features
 
 Not every product can do everything. What's in this table is optional for a driver; a resource that needs
@@ -75,6 +77,8 @@ limit that looks set but isn't enforced is worse than none.
 | `rate-limits` | models | `perUser` and `rate` limits | AccessPolicy `Enforceable` |
 | `budgets` | models | Daily budgets with a fallback, an Org's `modelTokensPerDay` | AccessPolicy `Enforceable` |
 | `approvals` | tools | AccessPolicy `approvals` | AccessPolicy `Enforceable` |
+| `cost-budgets` | models | Budgets in money, `costPerMonth` | AccessPolicy `Enforceable` |
+| `usage` | models | [What was used](ARCHITECTURE.md#usage), and `warnAt` | AccessPolicy `Enforceable` |
 | `fallback` | models | An Agent's `fallback` | Agent `GatewaysReady` |
 | `openapi` | tools | Tools with an `openapi` backend | Tool `Published` |
 | `org-issuers` | models, tools, code | An Org with its own identity provider behind a shared gateway, or a shared code sandbox reached directly | Org `IdentityReady`; Tool `Published` |
@@ -90,15 +94,18 @@ While an AccessPolicy isn't `Enforceable`, the version before stays in force.
 Every driver checks that its product answers and its credential works. Every `ensure` can be repeated
 safely, and every `remove` undoes it.
 
+**Every object that a driver makes carries [its owner's mark](CONTROLLER.md#the-owner-mark),** the uid of its Org, and of its Agent if it has one. The driver reports the mark of an object that exists already. It
+never takes over, changes or removes an object with another mark or none. If the product can't keep a mark, the driver puts part of the uid in the object's name.
+
 | Part | Must | So that |
 |---|---|---|
-| **identity** | Keep an Org's place and roles; keep a client for each agent, and report its id and audience; give the token requests ([below](#token-requests)) | Agents act as the user, or as themselves, with a token for one gateway only |
-| **models** | Render and deploy the configuration; report what's live; check the token's issuer and audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens | No agent holds a model key |
-| **tools** | The same for tools; check the user's role and the agent's grant on every call; give the backend the caller's identity, or the key in the Tool's `credential` | The AccessPolicy holds on every call |
+| **identity** | Keep an Org's place and roles; keep a client for each agent, and report its id and audience; never enable an earlier agent's client again; keep a client for each Org's `eval-runner`; give the token requests ([below](#token-requests)) | Agents act as the user, or as themselves, with a token for one gateway only |
+| **models** | Render and deploy the configuration; report what's live, and only once every node has it; check the token's issuer and audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens; refuse a call if a limit can't be counted; count an Eval's calls against [`eval-runner`'s budget](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget); keep [the decision log](#the-decision-log) | No agent holds a model key |
+| **tools** | The same for tools; reach only the Services that published Tools name, if it has a way into the cluster; check the user's role and the agent's grant on every call; keep [the decision log](#the-decision-log); give the backend the caller's identity, or the key in the Tool's `credential` | The AccessPolicy holds on every call |
 | **knowledge** | Keep a dataset in step with given documents; answer searches over MCP, in that dataset only | A Knowledge is one Tool |
 | **traces** | Give an OpenTelemetry (HTTP) address and the headers to send, secret ones apart; say how it's read back, if it can be | Any store works, and an eval framework that can't read it is refused |
 | **sandboxes** | Keep a space for each Org; start, stop and list sandboxes; allow only the named **hosts**; add credentials **outside** the sandbox; report an address only `agent-proxy` can reach; say when a sandbox has crashed. With `suspend`: say it's suspended only once its snapshot is stored safely, and bring a crashed one back to its last | The agent can't leave its allow-list or read its own credential, and a crash loses only what came after the snapshot |
-| **code** | Run code apart from the agent, with its own list of hosts. With `direct`, do the gateway's part too: check the token's issuer and audience, the user's role and the agent's grant on every call; take hosts, limits and the user from the controller and the token, never from the call; report which version of the policy is live; log who called | Generated code gets only what the Tool allows, and the AccessPolicy holds whichever way a call comes |
+| **code** | Run code apart from the agent, with its own list of hosts. With `direct`, do the gateway's part too: check the token's issuer and audience, the user's role and the agent's grant on every call; take hosts, limits and the user from the controller and the token, never from the call; report which version of the policy is live; keep [the decision log](#the-decision-log) | Generated code gets only what the Tool allows, and the AccessPolicy holds whichever way a call comes |
 | **history** | Add a record, and refuse a second one under the same name; read a conversation's in order, seeing every record already written; delete a conversation, a user's, an agent's or an Org's | Conversations and runs outlive their sandbox, and can be erased |
 | **memory** | Add a memory, find a user's, and delete one, reaching only the Org, Memory and user it's told; show a new one at once, and an expired one never; delete a user's or a whole Memory's | Nobody sees another's memories, whatever the store, and they can be erased |
 | **state** | Give a PostgreSQL connection | Runs and decisions survive a restart |
@@ -107,8 +114,8 @@ safely, and every `remove` undoes it.
 
 ## Token requests
 
-The identity driver doesn't exchange tokens itself: the identity shim does, inside each sandbox. The driver
-gives the shim two requests as data, so the shim needs no code for any vendor:
+The identity driver doesn't exchange tokens itself: the [identity broker](IDENTITY-BROKER.md) does. The driver
+gives the broker two requests as data, so the broker needs no code for any vendor:
 
 | | Standard token exchange (RFC 8693) | Microsoft Entra ID |
 |---|---|---|
@@ -116,13 +123,58 @@ gives the shim two requests as data, so the shim needs no code for any vendor:
 | The user's token goes in | `subject_token` | `assertion` |
 | The gateway is named by | `audience` | `scope` |
 
-The second request is for the agent itself: client credentials, for the same gateway. The agent's client
-credential is added outside the sandbox, as it is today.
+The second request is for the agent itself: client credentials, for the same gateway. The broker signs in with the agent's
+client credential, which no sandbox can reach.
+
+## The decision log
+
+A security owner asks: "Who was refused, and why?" Traces can't answer that. The agent sends them itself, so a bad agent can leave something out. So each part that decides about a call writes down its decision:
+the gateways, a code sandbox that's reached directly, and [`agent-proxy`](CONTROLLER.md#what-it-needs-from-agent-proxy). The idea is from
+[Open Policy Agent](https://www.openpolicyagent.org/docs/management-decision-logs).
+
+| Logged | Because |
+|---|---|
+| Each refusal | It shows an attack, a missing grant or a wrong policy |
+| Each allowed call of a Tool's operation that isn't `read` | It shows who changed something |
+
+Other allowed calls are in the traces only. There are many, and they change nothing.
+
+Each entry is one JSON object:
+
+| Field | Holds |
+|---|---|
+| `time` | When, in UTC |
+| `org`, `agent` | Whose call it was |
+| `user` | The user's id in the token. None if nobody asked |
+| `operation` or `model` | What was called |
+| `decision` | `allowed` or `refused` |
+| `reason` | Why it was refused: one of the names below |
+| `policy` | The hash of the AccessPolicy that decided |
+| `trace` | The trace's id, if the call has one |
+| `count` | How many equal refusals this entry stands for |
+
+| `reason` | Means |
+|---|---|
+| `NotSignedIn` | The token is missing, expired, or for another audience or issuer |
+| `NotGranted` | The agent isn't granted the operation or the model |
+| `RoleMissing` | The user's role may not use the operation or the agent |
+| `ApprovalMissing` | Nobody approved the call |
+| `LimitReached` | A rate or a budget is spent |
+| `Held` | A [Hold](API.md#hold) stops the agent |
+| `ContentBlocked` | The firewall or the masking blocked it |
+
+- **It never holds** the arguments, the prompt, the answer, a token or the user's name. The id and the time are still personal data, so keep the log only as long as you need it.
+- **Equal refusals within a minute can be one entry,** with their `count`. No refusal is dropped without being counted: otherwise an attacker could hide one among many.
+- **`NotSignedIn` has no `user` and no `agent`,** since nothing in such a token can be trusted.
+- **The caller gets the reason too, but not the policy.** An agent can then say why it can't help.
+- **The driver writes it to the product's own log,** and says how it's read. The security owner may read it for their Orgs, and so may [the Risk owner](ARCHITECTURE.md#the-risk-owner). The agent can't reach it.
+
+Nothing here is built. Whether each product can write such an entry isn't checked.
 
 ## Checked against a second product
 
 A contract written around one product fits only that product. Before a part is fixed, it's compared with a
-second one that works differently. Read on 13 Dec 2026; nothing has been run:
+second one that works differently. Read on 13 and 14 Dec 2026; nothing has been run:
 
 | Part | Second product | What it showed |
 |---|---|---|
@@ -134,7 +186,23 @@ second one that works differently. Read on 13 Dec 2026; nothing has been run:
 | traces, read back | [METIS](https://github.com/govtech-responsibleai/metis/blob/v1.0.0b4/packages/core/src/metis/core/traces.py) | It reads Langfuse v4 and nothing else: a framework says which stores it reads |
 | memory | [Mem0](https://github.com/mem0ai/mem0/blob/main/server/main.py), [Hindsight](https://github.com/hindsightai/hindsight/blob/main/hindsight-docs/docs/developer/extensions.md) | Mem0's server trusts the `user_id` it's sent, and Hindsight's built-in sign-in is one key for all. So the memory service, not the store, decides whose memories a call reaches |
 | code | Substrate, beside [spin-code-sandbox](https://github.com/spinframework/spin-code-sandbox) | One keeps files for minutes of work, the other values for seconds: hence a longest run for each driver. Neither knows who's calling, so a piece of the layer's own stands in front of both |
-| models, knowledge, history, state | None yet | — |
+| knowledge | [WeKnora](https://github.com/Tencent/WeKnora/blob/v0.9.1/internal/types/mcp_endpoint.go) 0.9.1, beside RAGFlow 1.1.0 | Both keep datasets and documents over an API, and their splitting settings differ, so `config` is rightly the driver's. But "in that dataset only" isn't a given: [below](#what-a-knowledge-base-leaves-to-its-driver) |
+| models, history, state | None yet | — |
+
+### What a knowledge base leaves to its driver
+
+| | RAGFlow 1.1.0 | WeKnora 0.9.1 | So the driver |
+|---|---|---|---|
+| **Its own MCP search** | The call names the datasets. With none, it searches all that the key reaches | An endpoint for each use, with its own token, knowledge bases and tools. With no knowledge base listed, it reaches the whole workspace | Never publishes RAGFlow's. Gives a WeKnora endpoint exactly one knowledge base and one tool, and refuses an empty list |
+| **Its REST search** | `/datasets/<id>/search` searches that dataset | [`knowledge_base_ids` in the body replaces the one in the address](https://github.com/Tencent/WeKnora/blob/v0.9.1/internal/application/service/knowledgebase_search.go#L205) | Passes on the question and how many results, and nothing else from the call |
+| **Keeping Orgs apart** | One key reaches every dataset of its account | A workspace for each Org, and keys limited to some knowledge bases | Uses the product's own separation where there is one |
+| **The same file twice** | A repeated name gets a suffix, `name(1)` | The same content and type is refused, whatever the name | Knows a document by its path in the source, which it records, and expects two paths to share one document |
+| **Removing a document** | One call | Accepted at once, done later | Says `Ingested` only once the listing agrees |
+| **Another embedding model** | Only while the dataset has no chunks | Only while it has no documents | Builds a new dataset, and moves the search to it when it's ready |
+| **Signing in to the embedding model** | A fixed key | A fixed key | Can't use the model gateway, which takes identity tokens: [still open](CONTROLLER.md#to-try-first) |
+
+The contract holds for both, with two gaps: it doesn't say who serves the search and with which credential, or that the old dataset answers while a new one is built.
+Both are [proposals](CONTROLLER.md#proposals-to-settle).
 
 ## Adding one
 
@@ -142,11 +210,11 @@ second one that works differently. Read on 13 Dec 2026; nothing has been run:
    and `src/schema/generate.py` adds it to the catalogue. With it goes a skill, `.claude/skills/driver-<name>/SKILL.md`: what goes wrong with the product, and what isn't checked.
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
-2. **Write it,** once there's a controller: a Python package with the description and the part's operations, registered under the entry
-   point `loopstrata.drivers`. The controller loads the drivers installed in its image. A driver made elsewhere
-   ships its description in that package.
+2. **Write it,** once there's a controller: a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. The controller is
+   built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
+   its description.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a
-   token for another audience, an agent without the grant, a host that isn't listed.
+   token for another audience, an agent without the grant, a host that isn't listed. Each refusal must be in [the decision log](#the-decision-log), with the right reason.
 4. List only the features those tests prove.
 
 **A driver is trusted code.** It runs in the controller and reads its provider's Secret, so install only

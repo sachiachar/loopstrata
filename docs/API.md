@@ -4,22 +4,22 @@
 
 Loopstrata is a Kubernetes API, `loopstrata.org/v1alpha1`, and one controller that reconciles it.
 The resources live in git and Argo CD applies them, so only Argo CD changes the cluster, with one
-exception: a [Hold](#hold), which can only stop things. The
+exception: a [Hold](#hold), which can only stop things. [An admission policy](CONTROLLER.md#what-the-admission-policies-refuse) enforces this. The
 controller turns them into an identity provider's organizations and clients, knowledge bases,
 gateway policy, and Substrate sandboxes. Every outside product is reached through a driver
-([DRIVERS.md](DRIVERS.md)), so none of them is part of the API.
+([DRIVERS.md](DRIVERS.md)), so none of them is part of the API. How the controller works is in [CONTROLLER.md](CONTROLLER.md).
 
-Full examples for one customer, Acme, are in [examples/acme/](../examples/acme/). How the kinds relate
+Examples for one customer, Acme, are in [examples/acme/](../examples/acme/), for version 1, and [examples/demo/](../examples/demo/), for what comes later. How the kinds relate
 is in [DATA-MODEL.md](DATA-MODEL.md), and every field in [REFERENCE.md](REFERENCE.md).
 
 ## The kinds at a glance
 
 | Kind | Scope | Written by | Says | Becomes |
 |---|---|---|---|---|
-| **Platform** | Cluster, one (`default`) | Platform team | Every product the platform uses, and which one it uses for what | Deployed gateways, configured from the Models, Tools and AccessPolicies |
-| **Org** | Cluster | Platform team | A customer: its users' roles, limits, and any provider of its own | A namespace, and its place at each provider: an organization or realm, a trace project, a sandbox space |
+| **Platform** | Cluster, one (`default`) | Platform admin; the security owner [approves](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone) | Every product the platform uses, and which one it uses for what | Deployed gateways, configured from the Models, Tools and AccessPolicies |
+| **Org** | Cluster | Platform admin | A customer: its users' roles, limits, and any provider of its own | A namespace, and its place at each provider: an organization or realm, a trace project, a sandbox space |
 | **EgressProfile** | Cluster | Security owner | Hosts a sandbox may reach besides the platform's own, and credentials added outside it | Egress policies of the sandboxes that use it |
-| **Model** | Cluster | Platform team | A model, at a provider's API | Routes on the model gateways of the Orgs that use it |
+| **Model** | Cluster | Platform admin | A model, at a provider's API | Routes on the model gateways of the Orgs that use it |
 | **Tool** | Org | The API's owner | A capability: a business API's operations, an MCP server, a knowledge base, a memory or the code sandbox | Routes on its Org's tool gateway |
 | **Knowledge** | Org | Content owner | Documents agents may search, and where they come from | A knowledge-base dataset, kept in step with its sources, and a Tool to search it |
 | **Memory** | Org | Content owner | What agents may remember about each user, how much and for how long | A place in the memory store, and a Tool to recall, remember and forget |
@@ -65,6 +65,39 @@ flowchart TB
 
 This shows the main relationships; [DATA-MODEL.md](DATA-MODEL.md) has them all. Grants flow only from AccessPolicy: an Agent says what it **needs**,
 and nothing it writes grants anything. Neither does a Loop.
+
+## Agent, harness and Loop
+
+These three words have one meaning each in this repository. Each one works inside the next:
+
+```mermaid
+flowchart LR
+    subgraph loop["Loop: a business process"]
+        subgraph agent["Agent: one worker, with its own identity and grants"]
+            harness["Harness: a program in the agent's image"]
+        end
+    end
+```
+
+| | Harness | Agent | Loop |
+|---|---|---|---|
+| **What it is** | A finished program that works on a goal with a model and tools, such as Claude Code, Codex or Gemini CLI | A worker that Loopstrata runs: an image, with an identity, grants and a sandbox | A business process: a measured goal, with stages that Agents run in order |
+| **A kind in the API?** | No. It's one thing that an Agent's `image` can hold | Yes, [Agent](#agent) | Yes, [Loop](#loop) |
+| **Who provides it** | Its vendor | The agent's team | The process owner |
+| **Who chooses the next step** | The model | What's in the image: a harness, or the team's own code | The controller, never a model |
+| **When it ends** | The model decides that the goal is met | It depends on the [archetype](#agent): only a `task` ends by itself | The targets are met, the budget is spent, or a person stops it |
+| **What it may do** | What its Agent may do | What the AccessPolicy grants it | Nothing itself: a Loop grants nothing |
+| **Planned for** | v2 | v1 for `service`, v2 for `session` and `task` | v4 |
+
+- **An Agent doesn't need a harness.** Its image can hold code written with a framework, such as Pydantic AI or ADK. A framework is a library to
+  write an agent with. A harness is a finished program.
+- **A harness fits a `task` Agent only.** It takes a goal and leaves a result.
+- **An Agent doesn't need a Loop.** People and schedules can start it too.
+- **A harness doesn't decide that a Loop is done.** It can only say that its own work is done. The Loop measures its targets separately.
+
+**Write Loop with a capital letter for the kind only.** Two other things are often called a loop:
+- **The agentic loop:** a model thinks, calls a tool, checks the result and repeats. It happens inside an agent. Write "agentic loop" in full.
+- **The controller's loops:** code that compares what's wanted with what's there ([CONTROLLER.md](CONTROLLER.md#terms-and-abbreviations)).
 
 ## Who acts, and as whom
 
@@ -189,6 +222,8 @@ Agents send their traces as OpenTelemetry, with its GenAI conventions, so any st
 
 A combination that can't work is reported in the Org's or the Eval's status before anything runs.
 
+**Traces hold an agent's steps, and not what was said** ([the guide](AGENT-GUIDE.md#traces)). [What else can be seen of a running agent](ARCHITECTURE.md#seeing-what-an-agent-does).
+
 ### History
 
 A sandbox can crash, and what's only in it goes with it. So `agent-proxy` records every turn of a `session`, and
@@ -253,7 +288,10 @@ The controller keeps:
 gateway to itself. With its own identity provider behind a shared gateway, the gateway must accept several
 issuers, and let each vouch only for its own Org's agents. That's the feature `org-issuers`.
 
-Deleting an Org is refused while it has Agents.
+**The security owner approves `use` and `defaultEgress`,** in a new Org and in each change. `use` decides where the Org's data goes. `defaultEgress` lets the Org's
+agents reach more hosts without a grant.
+
+An Org that's deleted stays until it's empty: [what holds it](DATA-MODEL.md#changes-and-deletion).
 
 Status: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `Ready`.
 
@@ -278,6 +316,9 @@ How it becomes a sandbox's egress policy, and the checks on it, is in
 [ARCHITECTURE.md](ARCHITECTURE.md#from-egress-profile-to-egress-policy). Editing a profile updates
 the policy of every running sandbox that uses it.
 
+**A profile with `internal: true`** can name a Service in the cluster, and use plain `http` to it. It must be a Service of the Org whose agent uses the profile.
+Otherwise that agent isn't `Granted`, so no profile opens another Org's Services or the platform's own.
+
 Status: `Valid`, and `usedBy` (how many Agents use it).
 
 ## Model
@@ -293,6 +334,14 @@ spec:
 Two more fields have defaults: `upstream`, the model's name at the provider (the Model's own name), and
 `api`, the format it's called in (`openai-chat`). `api` is an open name too; one ending in `-embeddings`
 is an embedding model.
+
+**`price`** says what a million tokens cost, in the Platform's `currency` (`USD` if none). [A budget in money](#budgets) needs it. Take it from your provider's price list. These numbers are made up:
+
+```yaml
+  price: { input: 2, cachedInput: 0.2, output: 8 }
+```
+
+For a model that you run yourself, write what it costs you, or `0` if it must count as free. Without a `price` it isn't free but unknown, and a budget in money is refused.
 
 No key is ever in a Model. A Model isn't tied to a gateway either: every Org granted it reaches it
 through its own. What happens when the provider fails is the Agent's choice ([`fallback`](#when-a-model-fails)).
@@ -317,11 +366,18 @@ spec:
     issue_refund: { effect: irreversible }
 ```
 
+**The address** is a Service in the Org's own namespace, or a public name over `https`. Any other is refused, so that no Tool reaches another Org's Services or the platform's own
+([why](CONTROLLER.md#reading-what-an-org-points-to)). The same holds for a git repository and a bucket.
+
+**A new backend host needs the security owner.** The gateway sends users' calls there, so a Tool with another host isn't published until a new version of the
+AccessPolicy is accepted ([how](CONTROLLER.md#tool)).
+
 Operations have the backend's own names, such as `getOrderById` or `search-docs`. One with a dot or
 another character gets a name here, and its own in `backendName`.
 
 **A backend that takes an API key,** such as a vendor's MCP server, gets a `credential`, which the
-gateway adds. It then sees the same key for everyone, so such a Tool must set `actsAs: agent`:
+gateway adds. It then sees the same key for everyone, so such a Tool must set `actsAs: agent`. For a `service` or `session` agent, a role must be allowed to use it
+too ([why](#how-a-call-is-checked)):
 
 ```yaml
   backend:
@@ -391,12 +447,12 @@ hop:
 |---|---|---|
 | **Who checks the user's role and the agent's grant** | The tool gateway | The code sandbox, on every call, against the same AccessPolicy |
 | **The token is for** | The tool gateway | The code sandbox: its provider's `audience` |
-| **The agent's sandbox may reach** | The gateway | The code sandbox's address too, if the agent needs this Tool |
+| **The call goes** | From the broker to the gateway, and on to the code sandbox | From the broker to the code sandbox |
 | **Works with** | Any driver for `code` | Those with the feature [`direct`](DRIVERS.md#features). With another the Tool isn't `Published` |
 
-- **The agent's code doesn't change:** the identity shim picks the route, and the agent still calls `code.run`.
+- **The agent's code doesn't change:** the [identity broker](IDENTITY-BROKER.md) picks the route, and the agent still calls `code.run`.
 - **Only for `read` operations,** since the gateway is what holds a call for approval.
-- **What else the gateway does is skipped too,** such as Firewall for AI on tool calls, and its log. The sandbox keeps its own log of who called.
+- **What else the gateway does is skipped too,** such as [masking](ARCHITECTURE.md#protecting-whats-exposed) what tools return, and its log. The sandbox keeps its own log of who called.
 - **It's the only backend with the choice.** A business API or an MCP server would each have to check grants itself.
 
 How much it saves isn't measured. Compare both on your own agent first: next to the code's own running time it may be little.
@@ -424,7 +480,7 @@ spec:
   sources:
     - git: { repo: https://github.com/example/acme-knowledge, path: policies, ref: main }
   embeddingModel: qwen3-embedding-0-6b     # optional: a Model; the knowledge base's own if none
-  config: { method: naive, tokens: 512 }   # optional: the knowledge base driver's own settings
+  config: { method: general, tokens: 512 } # optional: the knowledge base driver's own settings
   refresh: 1h
 ```
 
@@ -436,6 +492,9 @@ The controller keeps:
   acts as the agent (`actsAs: agent`): everyone granted it sees the same documents.
 
 A Knowledge is never granted by existing: AccessPolicy grants its Tool like any other.
+
+**New documents reach users without a gate.** The blocking Evals of the agents that search them run again after each change, but only report. Where that isn't
+enough, set `ref` to a tag or a commit ([more](CONTROLLER.md#knowledge)).
 
 Status: `DatasetReady`, `Ingested` (document count, the source revision), `ToolPublished`, `Ready`.
 
@@ -560,8 +619,33 @@ listing rights directly is clearer.
 - **No wildcards:** a new operation isn't granted until someone lists it.
 - **Nothing irreversible:** an agent is granted an `irreversible` operation by name. A set that lists one
   doesn't grant it, and `status.withheld` says so. That holds too if a Tool's owner marks it irreversible later.
-- **No limits or budgets:** those are each agent's own.
+- **No limits or [budgets](#budgets):** those are each agent's own.
 - **`status.agents`** lists each agent's rights in full, its sets included.
+
+### Budgets
+
+```yaml
+  agents:
+    my-agent:
+      budget: { modelTokensPerDay: 10000000, costPerMonth: 500, warnAt: 80, then: qwen3-14b-awq }
+  services:
+    eval-runner: { models: [claude-haiku-4-5, qwen3-14b-awq], budget: { costPerMonth: 50 } }
+```
+
+| Field | Says |
+|---|---|
+| `modelTokensPerDay` | Tokens for each day. Simple, but a token of a large model costs more than one of a small model |
+| `costPerMonth` | Money for each calendar month, in UTC. Every Model that's granted needs a [`price`](#model) |
+| `warnAt` | The percentage at which it's reported, as an Event and a metric |
+| `then` | The Model that answers once it's spent. If none, calls are refused |
+
+- **An Org has the same limits for everything together,** in its `limits`. When one is spent, every call is refused: `then` doesn't help.
+- **After the switch to `then`, nothing limits the agent but its Org's limits.** So choose a cheap Model, or leave `then` out.
+- **An Eval has its own budget,** that of `eval-runner`: [why](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget).
+- **A budget can be passed by a little.** A gateway knows what a call costs only after the answer.
+- **If a gateway can't count, it refuses.** Some products let calls through when their counter is down. A driver must switch that off.
+
+[What it costs](ARCHITECTURE.md#what-it-costs-finops) has the whole picture: who decides, what's measured, and why there are no bills.
 
 ### How a call is checked
 
@@ -570,6 +654,10 @@ operation, the agent is granted it, and (for data) the business API agrees it's 
 nobody asked, there's no role to check: the agent must be granted it, the business API must agree
 it's that agent's to touch, and an `irreversible` operation needs an approval.
 
+- **A `service` or `session` agent isn't granted an operation that acts as the agent and that no role may use.** No user could ask for it, so the agent could call it only
+  with its own token, where no role is checked. Leave such an operation to unattended runs, or list it under `roles`.
+- **A grant is for one owner, not one name.** An Agent or a Tool that's made after its grant, or made again under the same name, gets nothing until a new version of
+  the policy is accepted ([why](CONTROLLER.md#accesspolicy)). So write the Agent first, and its grant after.
 - **`agents.<agent>.roles`** says who may use the agent itself. `agent-proxy` checks it before a
   message or a run reaches a sandbox.
 - **`agents.<agent>.egress`** grants EgressProfiles. The Org's `defaultEgress` needs no grant.
@@ -660,14 +748,14 @@ granted, and both are called in the same format. The agent uses both, so neither
 
 ### What an image must do
 
-There's no field for the framework: any image that meets this contract runs.
+There's no field for the framework: any image that meets [the contract](AGENT-GUIDE.md#the-contract) runs. The [guide for agent developers](AGENT-GUIDE.md) explains it, with a complete example. In short:
 
 | Archetype | The image |
 |---|---|
-| `service`, `session` | Answers A2A's `/message:send` on `port`, and `/readyz` |
-| `session` | After a crash, takes the turns it has missed ([how](ARCHITECTURE.md#when-a-sandbox-crashes)) |
-| `task` | Is given its goal and inputs, leaves its result in `task.result`, and answers `/status` and `/result` |
-| All | Reads `AGENT_SETTINGS`; calls models and tools only through the shim, with the caller's identity |
+| `service`, `session` | Answers A2A's `/message:send` on `port` |
+| `session` | After a crash, takes the turns it has missed |
+| `task` | Is given its goal and inputs, and gives back its state and its result |
+| All | Answers `/healthz` and `/readyz`, calls models and tools only at the addresses it's given, and [keeps what people say out of its logs and traces](AGENT-GUIDE.md#personal-data) |
 
 The **runtime images** meet it for the common frameworks, so an agent built on one only adds its own code
 ([README](../README.md#frameworks)).
@@ -675,18 +763,18 @@ The **runtime images** meet it for the common frameworks, so an agent built on o
 ### What the controller does with an Agent
 
 1. **Identity:** a client for it in the identity provider, allowed to exchange users' tokens for both
-   gateways; its credential in the Secret `<name>-client`. → `IdentityReady`
+   gateways; its credential in a Secret that only [the identity broker](IDENTITY-BROKER.md#how-its-guarded) reads. → `IdentityReady`
 2. **Grants:** every `needs` entry, and every EgressProfile outside the Org's `defaultEgress`, is
    granted in the AccessPolicy. Otherwise it stops here with the
    missing grants listed. → `Granted`
 3. **Recovery** (`session`, `task`): there's a place for its history, and `task.attempts` repeats nothing it mustn't. → `Recoverable`
 4. **Gateways:** the Org's gateways, and a code sandbox it reaches directly, report that the configuration including this Agent's grants is live. → `GatewaysReady`
 5. **Revision:** a change to `image`, `settings` or `resources` makes a new revision: a
-   Substrate template and a warm snapshot. A change to `egress` or `needs` only updates running
+   Substrate template, and for `session` and `task` a warm snapshot. A change to `egress` or `needs` only updates running
    sandboxes in place. → `RevisionReady`
 6. **Release** (`service`): a candidate sandbox of the new revision; the Evals that block run against
-   it. If all pass, it takes the traffic. The previous one's sandboxes are deleted, and its template and
-   snapshot kept. If one fails or can't
+   it. If all pass, it takes the traffic. The previous one's sandboxes are then deleted, and its template
+   kept. If one fails or can't
    finish, the candidate is deleted and the previous revision keeps serving. → `GatePassed`. The
    other Evals run once it serves, and only report.
 7. **Address:** reachable at `https://<agent-proxy's host>/<org>/<agent>`, shown in
@@ -702,9 +790,10 @@ controller recognises one it released before. If that one **passed its blocking 
 among the ten in `status.revisions.history`, it returns:
 
 - **Without its Evals.** They passed once, and when a model changes under an agent, the good old revision might
-  fail them too, just when it's needed. They still run once it serves, and only report.
+  fail them too, just when it's needed. They still run once it serves, and only report. An Eval whose cases changed since then is skipped in the same way.
 - **Under its old number,** marked `returned: true`.
-- **At once, if it's the last one that served,** since its snapshot is kept. An older one's is made again first.
+- **After one cold start,** since a `service` keeps no warm snapshot ([why](CONTROLLER.md#sandboxes-of-a-service)). How long that takes isn't measured. The last one that served
+  still has its template; an older one's is made again first.
 
 Everything else is still checked: its rights, the gateways and that it starts. A revision that failed its
 Evals, or never served, gets no such shortcut. If going back isn't enough, use a [Hold](#hold).
@@ -759,7 +848,11 @@ can change under an agent that didn't. An Eval can test several Agents: each lis
 per run aren't measured. Block on one once its results have been steady over several releases.
 
 **An eval really acts.** It signs in as its `users` and the agent calls the real tools with their
-rights, so these users must own only test data.
+rights, so these users must own only test data. Each must have the identity provider's mark for a test user, or the Eval isn't `Granted`. Never give that mark to a
+person: what a test user spends isn't counted against the agent ([more](CONTROLLER.md#eval)).
+
+**The gate checks quality. It isn't a security control:** the team that it checks writes `spec.evals`. Grants, the gateways and Holds are what protect users. Keep the
+attacks in an Eval of their own, which only the security owner changes.
 
 How a run works is in [ARCHITECTURE.md](ARCHITECTURE.md#running-an-eval). Status: `SourceReady`,
 `Granted`, `Ready`; results are in the status of the Agents tested.
@@ -812,6 +905,66 @@ process; the roles in `approvals` agree to an action. They may be the same.
 **A Loop or a `schedule`?** An Agent with a `schedule` suits one agent with one job. Use a Loop for
 several agents, a measured goal, or people who decide along the way.
 
+### Which one do I need?
+
+Anthropic's guide names [four types of loop](https://claude.com/resources/articles/getting-started-with-loops). The API has no field for the type:
+what starts the work and what ends it already say it.
+
+| Type in the guide | Starts with | Ends when | Use | Planned for |
+|---|---|---|---|---|
+| **Turn-based** | A person's message | The agent has answered | A `service` or `session` Agent | v1, v2 |
+| **Goal-based** | A person | The goal is met, or the limit is reached | A Loop with `trigger.person`, `targets` and `budget`. One stage is enough | v4 |
+| **Time-based** | A time | The run's work is done | One agent: a `task` Agent with `schedule.cron`. Several: a Loop with `trigger.cron` | v3, v4 |
+| **Proactive** | An event or a time, with nobody present | The goal is met, or a person stops it | A Loop with `trigger.webhook` or `trigger.cron`, `targets` and `escalate` | v4 |
+
+Start with the simplest one that does the job.
+
+### Security, risk and business operations
+
+Three kinds of work that teams ask about. The checks accept a Loop for an alert and one for invoices, with their Tools and policies. **Nothing has run:** Loops and approvals are planned for v4.
+
+| | Starts with | Fits | Doesn't fit |
+|---|---|---|---|
+| **Business**, such as invoices | A time or a person | The whole process. It can wait, and its goal can be measured | Branches and timers: use a workflow product |
+| **Security**, such as alerts | An event | Triage, and containment that a person approves | An answer in seconds, if a person must approve |
+| **Risk**, such as fraud cases and customer checks | An event or a queue | Collecting evidence and drafting a case | Judging a card payment while it happens: use a scoring engine |
+
+A Loop for security alerts:
+
+```yaml
+apiVersion: loopstrata.org/v1alpha1
+kind: Loop
+metadata: { name: alert, namespace: soc }
+spec:
+  goal: The alert is explained, and contained if it's real.
+  trigger: { webhook: true }
+  input: { alert_id: { type: string } }
+  stages:
+    - { name: triage, agent: triage, goal: "Say if the alert is real, with the evidence.", pause: true }
+    - { name: contain, agent: contain, goal: "Contain what the analyst accepted as real." }
+  budget: { time: 1h, modelTokens: 500000 }
+  escalate: { to: [analyst], within: 1h }
+```
+
+Use these rules for it:
+
+- **An attacker can write what an alert says.** Log lines, file names and emails can hold instructions for the model. So grant the agent that reads them only `read` operations.
+- **The first agent's result can carry those instructions to the next one.** Keep the `pause` between them, and grant the second agent only the few actions it needs.
+- **List `reversible` actions in `approvals` too, if they can do harm.** Without that, they need no approval. To isolate a laptop can be undone, but to isolate a production server stops a business.
+
+  ```yaml
+  approvals:
+    edr.isolate_host: { by: [analyst], within: 1h }          # reversible, listed by choice
+    edr.wipe_host: { by: [incident_lead], within: 4h }       # irreversible: without this line the Loop is refused
+  ```
+- **Pass the alert's id, not its text.** An input is a string, a number or a boolean. The agent reads the rest through a Tool, so the gateway checks that call.
+- **If the alert is false, the analyst stops the run at the pause.** A Loop has no branches, so the next stage always follows an accepted one.
+- **Give the security team its own Org.** Its cases can be about people in the other teams.
+- **Traces aren't [masked](ARCHITECTURE.md#protecting-whats-exposed),** so they hold what the agent read. Protect their store like the logs themselves.
+- **Don't let these agents guard Loopstrata itself.** Their rights would reach the platform that limits them.
+
+[Some gaps](../ROADMAP.md#gaps-to-close-first) must be closed first, above all how a webhook's caller proves who it is.
+
 Status: `StateReady` (the Platform has `use.state`), `AgentsReady`, `Granted`, `Ready`; the targets as last
 measured, and the newest run.
 
@@ -840,15 +993,18 @@ spec:
 **It's the only resource that isn't in git,** so that one person can stop something at once. That's safe because it can
 only stop things: it grants nothing and changes nothing. Argo CD leaves it alone, since it didn't create it.
 
-**Deleting it lets things go on.** Suspended sandboxes wake with the next message. It can't be edited, so what it says is
+**Deleting it lets things go on.** The controller wakes a `service`'s sandboxes. Those of a `session` wake with the next message. It can't be edited, so what it says is
 what was decided; Kubernetes' audit log keeps who created and deleted it.
 
 **A fix can be made ready meanwhile.** While an Agent is held, a new revision is still released: its Evals run
 (only `eval-runner` gets through), and it's the one that serves once the Hold is gone. A Hold on the Org stops
 Evals too.
 
-**Who may:** Kubernetes' RBAC, on `holds` in the Org's namespace. `policies/holds.yaml` makes sure `by` is the
+**Who may:** Kubernetes' RBAC, on `holds` in the Org's namespace. Give it to the security owner, the Platform admins, the agent's team and [the Risk owner](ARCHITECTURE.md#the-risk-owner), if there is one ([who is responsible](ARCHITECTURE.md#who-is-responsible)). `policies/holds.yaml` makes sure `by` is the
 person who created it.
+
+**Who may delete one:** the person in `by`, the security owner, and the controller at `until`. So a team can't end a Hold that somebody else put on its agent. `policies/holds.yaml`
+checks this too. The security owner needs the rights `delete` and `release` on `holds`, in a Role for their Org. Never give a team the verb `*`, which has `release` in it.
 
 Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Ready`, and since when.
 
@@ -870,6 +1026,10 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | Credential | For | Scope |
 |---|---|---|
 | Identity provider administrator | Organizations, roles, agents' clients | All Orgs that use it: the most privileged thing it holds |
+| Each Org's `eval-runner` client | Naming the revision that an Eval tests | That Org's agents |
+| An Org's test users' passwords, its sources' git tokens and bucket keys | Running Evals; reading sources | Read from the Org's namespace when needed. A source's goes to [the reader](CONTROLLER.md#reading-what-an-org-points-to), for that one read |
+| Agents' client credentials | Made by the controller, and used by [the identity broker](IDENTITY-BROKER.md) | One agent. In the broker's namespace |
+| The traces' keys | Made by the controller, and added outside the sandbox | One Org. In the Org's namespace |
 | Knowledge-base API key | Datasets and documents | The platform's tenant |
 | The traces' provider's administrator | Projects and their keys | That instance |
 | Its service account at `ateapi` | Atespaces, templates, actors, egress policies | Global atespace creation |
@@ -879,16 +1039,15 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | The gateways' deploy keys | Deploying them | The gateways' projects |
 | Model providers' keys and OAuth clients, the gateways' tunnel secret | Copied into the gateways' variables on deploy | Read from the Secrets the Platform's `providers` name |
 
-They live in the controller's namespace, readable only by its service account. Agents never see any
+Unless the table says otherwise, they live in the controller's namespace, readable only by its service account. Agents never see any
 of them: they reach models and tools only with identity tokens, through the gateways or, if a Tool says so, at the code sandbox.
 
 ## Built with
 
-Python and [kopf](https://github.com/nolar/kopf), reusing the demo's code for Casdoor
-(`identity.py`), RAGFlow and the gateways' configuration (`generate.py`). The CRDs are written as OpenAPI schemas with
-CEL rules, so the archetype checks need no webhook. Drivers are Python packages it loads
-([DRIVERS.md](DRIVERS.md)). If the controller outgrows Python, Go with
-controller-runtime matches Substrate's own code.
+The controller: Go and [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime), with its drivers
+compiled in ([why](CONTROLLER.md#why-go)). The demo's Python code for Casdoor (`identity.py`), RAGFlow and the gateways' configuration
+(`generate.py`) is a pattern to follow, not code to reuse. The CRDs are written as OpenAPI schemas with
+CEL rules, so the archetype checks need no webhook. The schema, its checks for CI and the console are Python.
 
 ## The live demo
 

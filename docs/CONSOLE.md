@@ -26,9 +26,10 @@ state, the controller does the work, and the console is a better way to reach bo
 | **Security owner** | Decide on requested rights, see who can do what, stop something | To read a whole policy file to judge one line |
 | **Process owner**, support staff | Accept a Loop's stage, approve a call | To know what an Agent resource is |
 | **API and content owners** | See who uses their Tool or Knowledge before changing it | To ask around |
-| **Platform team** | Keep providers healthy, add Orgs, replace a model everywhere | To open each Org in turn |
+| **Platform admin** | Keep providers healthy, add Orgs, replace a model everywhere | To open each Org in turn |
+| **Org admin** | See what their Org's roles may do, before they give someone a role | To see another Org |
 
-People who chat with agents aren't in this list: they use their own front end.
+People who chat with agents aren't in this list: they use their own front end. Neither is the cluster admin, who works on Kubernetes itself. [How the three admins differ](ARCHITECTURE.md#three-admins).
 
 ## What makes this hard to run
 
@@ -178,13 +179,13 @@ Thinking through the operations found these. Gaps 1, 2 and 8 are closed in the [
    *Proposal, later:* a share of sessions first, chosen by `agent-proxy`. The page should leave room for it.
 4. **No way to ask for an action.** "Run this Eval now" and "start this task" aren't desired state.
    *Proposal:* they go to `agent-proxy` with the person's token, like approvals do, not into git.
-5. **No usage or cost.** No driver reports tokens, requests or errors, and Models have no price.
-   *Proposal:* an optional driver feature, `usage`, per agent, model and day. Without it the console says
+5. **No usage or cost.** No driver reports tokens, requests or errors.
+   *Designed:* the driver feature [`usage`](ARCHITECTURE.md#usage), and a Model's `price`. The pages for them aren't. Without the feature the console says
    "not reported".
 6. **No roles for operators.** An Org's `roles` are its users'. Nothing says who is the security owner
-   or the platform team.
-   *Proposal:* map groups from the identity provider to five console roles, per Org or for all. Git's
-   own rules (CODEOWNERS) still decide who merges.
+   or a Platform admin.
+   *Proposal:* map groups from the identity provider to six console roles, per Org or for all. Git's
+   own rules (CODEOWNERS) still decide who merges. [The Risk owner](ARCHITECTURE.md#the-risk-owner) is a role in the design, but not in the console yet.
 7. **Nobody is told.** ARCHITECTURE.md leaves open how people learn that something waits for them.
    *Proposal:* a signed webhook for a few events, which chat and paging tools can take.
 8. **History was thin.** An Agent's status held only the current and candidate revisions.
@@ -193,6 +194,8 @@ Thinking through the operations found these. Gaps 1, 2 and 8 are closed in the [
 9. **Nobody says who may read conversations.** The console lets the agent's team and the security owner, but that's its
    own rule: whoever has an account at the trace store sees what that store shows them.
    *Proposal:* the roles of gap 6 decide, and the platform gives out accounts at the store accordingly.
+10. **A Platform admin approves their own change of the Platform.** The design asks [the security owner](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
+   *Proposal:* ask for both roles, as the console does for an agent and its rights.
 
 ## How it would be built
 

@@ -19,11 +19,12 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind | Yes |
 | [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
 | [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
-| [examples/acme/](examples/acme/) | A complete platform | Yes |
-| [examples/demo/](examples/demo/) | The agents the console's demo adds to it | Yes |
-| [docs/](docs/) | The design. Its complete YAML resources are checked too | Yes |
+| [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |
+| [examples/demo/](examples/demo/) | What the console's demo adds to it: agents, and the parts that come after version 1 | Yes |
+| [docs/](docs/) | The design. Its complete YAML resources are checked too, and a test runs the agent in [AGENT-GUIDE.md](docs/AGENT-GUIDE.md) | Yes |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
+| [policies/](policies/) | Admission policies: what RBAC can't limit. Tested on a real API server only | Yes |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/) | Yes |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
 
@@ -49,14 +50,14 @@ uv run pytest tests/schema tests/drivers
 uv run pytest tests/console
 ```
 
-Tests against a real API server are skipped unless `KUBEBUILDER_ASSETS` is set ([how](tests/schema/test_apiserver.py)). Run them after a change to `model.py`, or say that you didn't: the API server
+Tests against a real API server are skipped unless `KUBEBUILDER_ASSETS` is set ([how](tests/schema/test_apiserver.py)). Run them after a change to `model.py` or `policies/`, or say that you didn't: the API server
 refuses schemas that the local checks accept.
 
 ## Rules
 
 1. **Nothing about one product goes in the API.** It belongs in that product's driver.
 2. **Refuse, never weaken.** If a driver can't enforce something, the resource that needs it is refused with the reason.
-3. **Test every rule,** and above all what it must refuse.
+3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
 5. **A new kind, field or driver, or a change to the driver contract, starts as an issue.** If the user asks for one directly, do it, and remind them of this.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
@@ -69,9 +70,20 @@ These hold in every design. A change that breaks one is wrong, however convenien
 - an agent reaches only the platform's own addresses and the hosts its egress profiles add;
 - one Org never reaches another's agents, knowledge or data.
 
+Decisions that follow from these, so that nobody has to find them again ([CONTROLLER.md](docs/CONTROLLER.md#security) has the details):
+- **A name isn't proof of ownership.** An object made for an Org or an Agent carries its owner's uid. Never use, change or delete one with another mark or none.
+- **What an Org's team writes is untrusted,** addresses above all. The process that opens them has no rights and no credentials of its own.
+- **Status is a security boundary.** It decides what serves, so only the controller writes it.
+- **A credential goes only to the hosts that its Secret names.** No person gets more than `create` on Secrets: the answer to `patch` and `delete` can hold the value.
+- **If a part can't see the newest Holds and policies, it refuses.** To report "not ready" isn't enough.
+- **A right that's taken away must leave what's running,** not only what's released next.
+- **What people say stays out of logs, traces and status.** Agents follow [the guide](docs/AGENT-GUIDE.md#personal-data), and the controller reads states, counts and times, never text.
+- **No token enters a sandbox.** The [identity broker](docs/IDENTITY-BROKER.md) adds it outside. It decides no rights: the gateways check every call.
+
 ## Writing
 
-Plain words, short sentences, British spelling. Say what isn't built or checked. Use tables to compare things, and link to a fact instead of repeating it.
+When you write or rewrite a document, use ASD-STE100 Simplified Technical English, with British spelling: at most 20 words in a sentence (15 in an instruction), one idea in each, active voice, one word
+for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harness-and-loop) defines them. Technical names stay as they are. Don't rewrite text that your change doesn't touch. Say what isn't built or checked. Use tables to compare things, and link to a fact instead of repeating it.
 
 ## Working safely
 

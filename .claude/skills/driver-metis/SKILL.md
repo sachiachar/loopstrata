@@ -10,7 +10,7 @@ Module **evals**: [metis.py](../../../src/drivers/evals/metis.py). An Eval names
 
 ## How it does its part
 
-- METIS runs in a sandbox of its own, with the identity shim. It calls models at `http://127.0.0.1:8090/model` with a placeholder key, and the shim adds `eval-runner`'s token.
+- METIS runs in a sandbox of its own. It calls models at the [identity broker](../../../docs/IDENTITY-BROKER.md#as-whom-a-call-is-made) with the placeholder key `none`, and the broker adds `eval-runner`'s token.
 - The layer's own runner signs in each persona as the test user its `metadata.user` names, and speaks A2A.
 - `reads` lists the trace stores it can grade from, and `model_api` the format it calls models in. Both are checked before anything runs.
 

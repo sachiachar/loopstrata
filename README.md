@@ -30,6 +30,7 @@ runs agents on Substrate.
 Start with:
 - [docs/API.md](docs/API.md): the kinds, what each becomes and who writes it, with an example in [examples/acme/](examples/acme/);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the controller, Substrate and the platform work together;
+- [docs/CONTROLLER.md](docs/CONTROLLER.md): the design of the controller's first version;
 - [docs/DRIVERS.md](docs/DRIVERS.md): how another vendor's product plugs in.
 
 **[All the documents](docs/README.md)**
@@ -115,40 +116,37 @@ own Agent and a line in the AccessPolicy.
 
 A **Loop** puts `task` agents in order as one business process: it repeats them until a measured goal
 is met, and stops for people where they must decide ([API.md](docs/API.md#loop)).
+[Agent, harness and Loop](docs/API.md#agent-harness-and-loop) says how the three differ.
 
 Running generated code isn't an archetype. It's a tool, `code.run`, behind the MCP Gateway (see
 [Tools and the code sandbox](#tools-and-the-code-sandbox)).
 
 ## Frameworks
 
-Any image that meets a small contract runs ([API.md](docs/API.md#what-an-image-must-do)), so there's no list of
+Any image that meets a small contract runs ([the guide for agent developers](docs/AGENT-GUIDE.md)), so there's no list of
 supported frameworks in the API. Runtime images meet it for the common ones:
 
 | Runtime image | What it adds |
 |---|---|
-| None needed | An agent that already speaks A2A and exchanges the user's token itself |
+| None needed | An agent that already speaks A2A, such as [the guide's example](docs/AGENT-GUIDE.md#a-complete-agent) |
 | Pydantic AI, LangGraph, ADK, OpenAI Agents, Claude Agent SDK | A wrapper turning an A2A message or a task's goal into the framework's run call, and its result into a reply |
 | Harnesses (Claude Code, Gemini CLI, Codex) | For `task` only: the goal becomes the prompt, `/workspace/out` the result |
 
-Every runtime image carries the **identity shim**, a small proxy inside the sandbox:
-- Inbound, it receives the request and the user's token.
-- Outbound, the framework calls `http://127.0.0.1:8090/model` and `/mcp` with a placeholder key,
-  and the shim forwards each call to the gateway with a token exchanged for that gateway's
-  audience (RFC 8693), plus `traceparent`.
+No image holds a key or a user's token. The [identity broker](docs/IDENTITY-BROKER.md), a service outside the sandboxes, adds the token to each call:
+- With each message, the agent gets an id for the request. The user's token is sealed in it, and only the broker can open it.
+- The agent calls models and tools at the broker's address, with that id and a placeholder key.
+- The broker forwards the call to the gateway with a token exchanged for that gateway's audience (RFC 8693), plus `traceparent`.
 
-So frameworks run unchanged. In `session` and `task` sandboxes, which belong to one user, the shim
-holds that user's token and refuses any other user's. In a shared `service`, a framework
-must pass the request's id through so the shim can match calls to users; an agent that needs no runtime
-image passes the token itself.
+So an agent has one thing to do: pass the request's id on. A runtime image does it for its framework.
 
 ## The API in short
 
 | Kind | Who writes it | Says |
 |---|---|---|
-| Platform | Platform team | Every product the platform uses, and which one for what |
-| Org | Platform team | A customer: its users' roles, limits, and any provider of its own |
+| Platform | Platform admin | Every product the platform uses, and which one for what |
+| Org | Platform admin | A customer: its users' roles, limits, and any provider of its own |
 | EgressProfile, AccessPolicy | Security owner | Which hosts sandboxes may reach; who may use which tool, model and agent; what a person must approve |
-| Model, Tool, Knowledge, Memory | Platform team, API owners, content owners | What agents could use, and what they may remember about a user |
+| Model, Tool, Knowledge, Memory | Platform admin, API owners, content owners | What agents could use, and what they may remember about a user |
 | Agent | Agent's team | An agent: archetype, image, settings, what it needs |
 | Eval | Agent's team | A test of agents: fixed cases, or conversations graded by a model |
 | Hold | Whoever may stop things | An emergency stop for an Agent, a Loop or the Org: the one resource that isn't in git |
@@ -180,7 +178,7 @@ stops an Agent whose `needs` aren't granted, instead of it failing on a user's f
 
 Running generated code is one such tool, `code.run`:
 
-1. The agent calls `code.run` with the code, through the shim and the MCP Gateway, as the user.
+1. The agent calls `code.run` with the code, through the identity broker and the MCP Gateway, as the user.
 2. The gateway checks that this agent and role were granted `code.run`, and forwards the call.
 3. The code sandbox names a sandbox after the user, the agent and the session, runs the code
    isolated (no files, environment or processes of the agent's), and returns its output.
@@ -228,13 +226,13 @@ An agent is tested by **Evals** every time it changes ([API.md](docs/API.md#eval
 |---|---|
 | The controller | Reconciles every kind: the identity provider, the knowledge base, the gateways (renders and deploys their configuration), Substrate (templates, sandboxes, egress policies), releases once the Evals that block pass, suspends idle `session` and `task` sandboxes, and runs the Loops |
 | `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
-| Identity shim | Inside every sandbox: the token exchange and forwarding to the gateways |
+| Identity broker | Outside the sandboxes: the token exchange, and forwarding to the gateways ([IDENTITY-BROKER.md](docs/IDENTITY-BROKER.md)) |
 | History | A bucket with each turn of a conversation and each run, so a crash doesn't lose them. Not needed for `service` agents |
 | Memory service | Lets agents recall, remember and forget things about the user asking, kept as markdown files in a bucket. Only needed with a Memory |
 | Code service | Runs generated code in Substrate sandboxes. Only needed if `use.code` is a `substrate` provider |
 | State | A PostgreSQL database for Loops' runs and people's decisions. Not needed without Loops or approvals |
 | Drivers | One per product: they speak to it, and say what it can enforce ([DRIVERS.md](docs/DRIVERS.md)) |
-| Runtime images | One per framework: the wrapper, the shim, OpenTelemetry export |
+| Runtime images | One per framework: the wrapper and OpenTelemetry export |
 | Console | Optional: defines agents through git, and shows their state. Agents run without it ([CONSOLE.md](docs/CONSOLE.md)) |
 
 Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
