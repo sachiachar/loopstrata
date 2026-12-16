@@ -57,9 +57,9 @@ def test_acme_is_for_version_1():
         where, s = key(d), d["spec"]
         assert d["kind"] not in ("Memory", "Loop"), where
         if d["kind"] == "Platform":
-            assert set(s["use"]) <= {"identity", "models", "tools", "knowledge", "traces", "sandboxes"}, where
+            assert set(s["use"]) <= {"identity", "models", "tools", "knowledge", "traces", "sandboxes", "audit"}, where
             assert {p["driver"] for p in s["providers"].values()} <= {
-                "casdoor", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate"}, where
+                "casdoor", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate", "s3"}, where
         if d["kind"] == "Org":
             assert not {"code", "history", "memory", "state"} & set(s.get("use", {})), where
             assert not {"costPerMonth", "warnAt"} & set(s.get("limits", {})), where
@@ -91,6 +91,10 @@ CASES = [
     ("Platform", "default", lambda d: d["spec"].update(frontEnds=[{"name": "x"}]), "frontEnds: unknown field"),
     ("Org", "acme", lambda d: d["metadata"].update(name="kube-acme"), "not a reserved one"),
     ("Org", "acme", lambda d: d["spec"].update(roles=[]), "should be non-empty"),
+    ("Org", "acme", lambda d: d["spec"]["audit"].update(readers=["manager"]), "the audit's readers are roles of this Org"),
+    ("Org", "acme", lambda d: d["spec"]["audit"].update(readers=[]), "should be non-empty"),
+    ("Org", "acme", lambda d: d["spec"]["audit"].pop("readers"), "'readers' is a required property"),
+    ("Org", "acme", lambda d: d["spec"]["audit"].update(record="everything"), "is not one of"),
     ("EgressProfile", "git-github", lambda d: d["spec"]["rules"][0].update(http={"hosts": ["x.example.com"]}),
      "exactly one of https and http"),
     ("EgressProfile", "git-github", lambda d: d["spec"]["rules"][0]["https"].update(hosts=["*.example.com"]),
@@ -173,7 +177,7 @@ CASES = [
     ("Loop", "example-loop", lambda d: d["spec"]["targets"][0].pop("max"), "a target sets min, max or both"),
     ("Loop", "example-loop", lambda d: d["spec"].pop("escalate"), "'escalate' is a required property"),
     *(("Platform", "default", lambda d, part=part: d["spec"]["use"].update({part: "nothing"}), f"use.{part} names one of the providers")
-      for part in ("models", "tools", "knowledge", "traces", "code", "sandboxes")),
+      for part in ("models", "tools", "knowledge", "traces", "code", "sandboxes", "audit")),
     ("Platform", "default", lambda d: d["spec"]["providers"].update(Login={"driver": "casdoor"}), "provider names are DNS labels"),
     ("Model", "claude-haiku-4-5", lambda d: d["metadata"].update(name="claude.haiku"), "a Model's name is a DNS label"),
     ("Eval", "cases-eval", lambda d: d["metadata"].update(name="cases.eval"), "an Eval's name is a DNS label"),
@@ -362,6 +366,8 @@ REFERENCES = [
      "isn't called as openai-chat"),
     ("a Loop needs state", lambda ds: spec(ds, "Platform", "default")["use"].pop("state"), "no provider for state, to record its runs"),
     ("approvals need state", lambda ds: spec(ds, "Platform", "default")["use"].pop("state"), "not Enforceable: approvals, with no provider"),
+    ("an audit record needs a place", lambda ds: spec(ds, "Platform", "default")["use"].pop("audit"), "Org/acme: not AuditReady: the Platform uses no provider for audit"),
+    ("which isn't the history's", lambda ds: spec(ds, "Platform", "default")["use"].update(audit="conversations"), "Org/acme: not AuditReady: conversations keeps the history too"),
     ("a session needs a history", lambda ds: spec(ds, "Platform", "default")["use"].pop("history"),
      "Agent/session-agent: not Recoverable: the Platform uses no provider for history, to record its sessions"),
     ("a task needs a history", lambda ds: spec(ds, "Platform", "default")["use"].pop("history"), "Agent/task-agent: not Recoverable"),
@@ -775,6 +781,22 @@ def test_an_org_may_keep_its_memories_in_a_bucket_of_its_own():
     assert [e for d in docs for e in check_resource(d, "test")] + check_references(docs) == []
 
 
+def test_an_org_may_go_without_an_audit_record():
+    docs = copy.deepcopy(EXAMPLES)
+    spec(docs, "Org", "acme").pop("audit")
+    spec(docs, "Platform", "default")["use"].pop("audit")
+    assert check_references(docs) == []
+
+
+def test_an_org_may_keep_its_audit_record_in_a_bucket_of_its_own():
+    docs = copy.deepcopy(EXAMPLES)
+    spec(docs, "Platform", "default")["use"]["audit"] = "conversations"
+    spec(docs, "Org", "acme")["use"] = {"audit": "audit-records"}
+    spec(docs, "Org", "acme")["audit"] = {"record": "conversations", "readers": ["auditor"]}
+    assert [e for d in docs for e in check_resource(d, "test")] == []
+    assert check_references(docs) == []
+
+
 def test_a_service_needs_no_history():
     docs = copy.deepcopy(EXAMPLES)
     spec(docs, "Platform", "default")["use"].pop("history")
@@ -838,7 +860,7 @@ def test_the_smallest_setup():
     assert len(docs) == 5
 
 
-@pytest.mark.parametrize("part", ["identity", "models", "tools", "knowledge", "traces", "code", "history", "memory", "state"])
+@pytest.mark.parametrize("part", ["identity", "models", "tools", "knowledge", "traces", "code", "history", "audit", "memory", "state"])
 def test_a_provider_used_for_the_wrong_part_is_reported(part):
     docs = copy.deepcopy(EXAMPLES)
     for d in docs:

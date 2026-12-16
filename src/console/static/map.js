@@ -3,7 +3,7 @@ import { ctx, effectTag, h, plural, said, state, to, toAgent, toOrg, toResource 
 
 const MOST = 14;      // agents drawn; the rest are a link away
 const WORK = { service: "Answers questions", session: "Keeps a conversation", task: "Does a job" };
-const PARTS = { history: "History", identity: "Sign-in", knowledge: "Knowledge base", memory: "Memory", traces: "Traces", code: "Code sandbox", sandboxes: "Sandboxes", state: "Database" };
+const PARTS = { history: "History", audit: "Audit record", identity: "Sign-in", knowledge: "Knowledge base", memory: "Memory", traces: "Traces", code: "Code sandbox", sandboxes: "Sandboxes", state: "Database" };
 const RANK = ["failing", "stopped", "waiting", "degraded", "releasing", "live"];
 const SVG = "http://www.w3.org/2000/svg";
 let picked = null;      // what's selected, kept while the page refreshes itself

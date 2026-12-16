@@ -194,6 +194,8 @@ This table gives each activity to a role. **Loopstrata is never accountable:** i
 | Decide a Loop's goal, targets and stages | – | – | – | – | C | C | S | – | **A/R** |
 | [Accept an agent or a Loop](#the-risk-owner) before its first use | – | – | I | I | C | **A/R** | S | – | S |
 | Run a Loop, and stop it at its limits | R | – | S | – | I | I | S | – | **A** |
+| Decide what's [recorded for an audit](#the-audit-record), and for how long | – | – | R | **A** | R | C | I | – | C |
+| Read the audit record, when there's a reason | – | – | – | I | I | **A/R** | – | – | – |
 | Review the refusals in [the decision log](DRIVERS.md#the-decision-log), and what people approved | – | – | – | I | **A/R** | R | I | – | I |
 | Decide to use a [Hold](API.md#hold) | – | – | R | I | **A/R** | R | R | – | C |
 | Make a Hold work | R | – | **A** | – | I | I | I | – | I |
@@ -220,7 +222,7 @@ compliance.
 | Accepts an agent or a Loop before its first use | Write the agent, its Evals or its rights |
 | Reads the Evals, and says if their cases and pass marks are enough | Approve a single action of an agent. The roles in `approvals` do that |
 | Creates a [Hold](API.md#hold) when an agent isn't safe | Remove a right. They ask the security owner |
-| Reads the decision log and the approvals | Change them |
+| Reads the decision log, the approvals and, with a reason, [the audit record](#the-audit-record) | Change them |
 
 - **They must not be in the agent's team,** nor be the process owner. Otherwise their review isn't independent.
 - **They accept in git, as a reviewer.** Loopstrata has no field for it and doesn't check it, so the git host must refuse a merge without their review.
@@ -429,6 +431,7 @@ an agent reads:
 | Kept in | It holds | Today |
 |---|---|---|
 | **The trace store** | Steps, sent by the agent itself. [Not what was said](AGENT-GUIDE.md#traces), unless an agent breaks the contract or an Eval with test users needs it | Unmasked. An OpenTelemetry Collector in front can mask, with its [redaction processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/redactionprocessor). **Not designed:** an Eval would then grade masked text |
+| **[The audit record](#the-audit-record)** | Calls, or whole conversations, as the Org chose | Unmasked, and encrypted. Read only with a role and a reason |
 | **The history** | Every turn, as it was said | Unmasked, since a session goes on from it. Protected by who may read it, and by `retain` |
 | **Memories** | What agents chose to keep | Unmasked. The same |
 | **The cluster's logs** | Everything an agent prints, copied by Substrate | Unmasked. [The guide](AGENT-GUIDE.md#personal-data) forbids personal data there |
@@ -711,6 +714,73 @@ None of this is built or tested.
 
 The runtime images provide all of this for framework agents.
 
+## The audit record
+
+A customer complains, or an auditor asks: "What did this agent do, for whom, and who allowed it?" Traces can't answer that, since the agent writes them itself. The audit record can. It's made outside every sandbox, so no agent can change it or leave
+something out, and an agent's developers have nothing to do for it.
+
+```mermaid
+flowchart LR
+    proxy["agent-proxy"] -- "messages and replies,<br/>if the Org asks for them" --> service
+    broker["identity broker"] -- "every call" --> service
+    service["audit service"] --> store[("audit record<br/>(a bucket)")]
+    auditor(["auditor"]) -- "a question, with a reason" --> service
+```
+
+**The Org decides,** with [`audit`](API.md#audit). Nothing is recorded without it.
+
+| `record` | Holds |
+|---|---|
+| `calls` | Each request and each call to a tool or a model, reads too: when, which agent and revision, for which user, which operation, its result (`allowed`, `failed`, or why it was refused), and the policy's hash |
+| `conversations` | The same, with each message, each reply, and what a tool was asked. **This is personal data** |
+
+What a tool *answered* isn't recorded: the business system has that, and the time and the user lead to it. Conversations of Evals aren't recorded either.
+
+| | Logs and traces | Audit record |
+|---|---|---|
+| **For** | Developers, every day | Risk and audit, when there's a reason |
+| **Written by** | The agent | `agent-proxy` and [the identity broker](IDENTITY-BROKER.md) |
+| **Holds what was said** | [Never, for real users](AGENT-GUIDE.md#personal-data) | Only with `record: conversations` |
+| **Read by** | The agent's team | The roles in `readers` |
+| **Kept** | Days | `retain`: a year unless the Org says otherwise |
+
+### From a complaint to an answer
+
+`agent-proxy` gives each request a trace's id, and seals it into the id that the agent passes on. So the same id is in the audit record, the gateways' logs and the traces, whatever the agent does.
+
+| The auditor asks | Found in |
+|---|---|
+| What was said? | The audit record, with `conversations` |
+| Which data did the agent read, and what did it change? | The audit record, then the business system |
+| Who approved it? | The [approval's record](#approving-a-call), in `state` |
+| Which version ran, and who let it in? | The revision in the record, then git |
+| Was it allowed to? | The policy's hash, then git |
+
+### Rules
+
+- **One service holds the bucket's key:** the audit service. `agent-proxy` and the broker can only add a record. They can't read, change or delete one.
+- **No record, no answer.** If a record can't be written, `agent-proxy` refuses the message, and the broker refuses the call. A message is recorded before it reaches the agent, and a reply before the user gets it. A reply that's sent as a stream
+  is recorded as far as it was sent.
+- **To read, a person signs in, has a role in `readers` and gives a reason.** They ask for a user, an agent, a time or a trace's id. Each question is recorded too, with who asked and why, and the Org's security owner can see it.
+- **A Platform admin can't read it.** Nor can the controller, which only tells the service how long to keep what.
+- **Each Org's records are encrypted with a key of their own.** When an Org is deleted, so is its key, once the last record's time is over.
+- **The security owner approves each change of `audit`.** Switching it off stops new records only. A shorter `retain` doesn't shorten what's already kept, so nobody can make evidence go away like that.
+- **It has a bucket of its own.** One that keeps the history too is refused, since more parts hold that key.
+
+### Before you switch on `conversations`
+
+- **Ask whether you may, and whether you must.** The law can require such a record in one place, and forbid it in another. We checked no law.
+- **Tell people** that what they write is recorded, in the front end they use.
+- **Start with `calls`.** It answers who did what, and often that's enough.
+
+### Not designed yet
+
+- **Proof that no record was removed.** A bucket that locks objects would give it, if yours can do that.
+- **Erasing one person's records** before their time, where a law asks for it and no other law forbids it.
+- **Keeping records longer** for one case, such as a court's.
+
+**None of this is built.**
+
 ## Seeing what an agent does
 
 **The controller can know how an agent runs, and not what it says or thinks.** Substrate, the gateways and `agent-proxy` each see a part from outside, so nothing has to be added to the agent. Only its own traces show its steps.
@@ -737,7 +807,7 @@ flowchart LR
 | Which models and tools does it call? What was refused? | The identity broker and the gateways: [usage](#usage) and [the decision log](DRIVERS.md#the-decision-log) | No | No: the security owner reads it |
 | Which hosts does it reach? | Substrate's egress gateway: a line for each connection | No | No: it goes to the platform's logs |
 | Which steps did it take, and why? | Its [traces](AGENT-GUIDE.md#traces) | **Yes.** It writes them itself, and can leave something out | No |
-| What was said? | The [history](API.md#history), for `session` and `task` | No | It holds the key, and reads it only to go on after a crash |
+| What was said? | [The audit record](#the-audit-record), if the Org asks for it. The [history](API.md#history) too, for `session` and `task` | No | Not the audit record. The history only to go on after a crash |
 
 **The same two names join them:** the sandbox's name and the trace's id. A sandbox of a `session` is named after a hash of its user and session. That stands for a person, so treat these records as personal data too.
 

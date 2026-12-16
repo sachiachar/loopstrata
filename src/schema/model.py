@@ -199,10 +199,11 @@ PARTS = {
     "code": "What runs generated code. Needed for Tools with a `codeSandbox`.",
     "sandboxes": "What runs the agents; Substrate, at its usual address, if none.",
     "history": "Where conversations and runs are recorded, turn by turn, so that they outlive their sandbox. Needed for `session` and `task` Agents.",
+    "audit": "Where the audit record is kept. Needed for an Org's `audit`. Not the provider in `history`: whoever can read that one would read this one too.",
     "memory": "Where what agents remember about each user is kept. Needed for Memories.",
     "state": "The database of Loops' runs and people's decisions. Needed for Loops and approvals.",
 }
-ORG_PARTS = ["identity", "models", "tools", "knowledge", "traces", "code", "history", "memory"]   # what an Org may have of its own
+ORG_PARTS = ["identity", "models", "tools", "knowledge", "traces", "code", "history", "audit", "memory"]   # what an Org may have of its own
 
 PROVIDER = obj("A product or service the platform uses. Every one has this same shape.", {
     "driver": driver("The driver that speaks to it."),
@@ -258,7 +259,16 @@ kind("Org", "orgs", "Cluster",
              "warnAt": WARN_AT,
              "perUser": rate("Per user of each agent, where the AccessPolicy gives none."),
          }),
-     }, required=("roles",)),
+         "audit": obj("What's recorded for an audit, outside every agent, so that no agent can change it or leave something out. Nothing if not given.", {
+             "record": string("`calls`: every call to a tool or a model, reads too, with who asked, and never what was said. "
+                              "`conversations`: also each message and reply, and what a tool was asked. That's personal data.",
+                              enum=["calls", "conversations"], default="calls"),
+             "retain": duration("How long a record is kept. A change counts for new records only.", default="8760h"),
+             "readers": roles("The roles that may read it, each time with a reason. What they read is recorded too.", min_items=1),
+         }, required=("readers",)),
+     }, required=("roles",), rules=[
+         ("!has(self.audit) || self.audit.readers.all(r, r in self.roles)", "the audit's readers are roles of this Org"),
+     ]),
      status("The customer's state.", {
          "namespace": string("Its namespace."),
          "scopes": mapping(string("The name or id of what the provider keeps for it."),
@@ -799,7 +809,7 @@ kind("Hold", "holds", "Namespaced",
 # Each kind's conditions, in the order the controller works through them; `Ready` sums them up.
 CONDITIONS = {
     "Platform": ["DriversFound", "ConfigValid", "Reachable", "GatewaysDeployed", "Ready"],
-    "Org": ["NamespaceReady", "IdentityReady", "SandboxesReady", "TracesReady", "Ready"],
+    "Org": ["NamespaceReady", "IdentityReady", "SandboxesReady", "TracesReady", "AuditReady", "Ready"],
     "EgressProfile": ["Valid", "Ready"],
     "Model": ["Available", "Ready"],
     "Tool": ["OperationsFound", "Published", "Ready"],

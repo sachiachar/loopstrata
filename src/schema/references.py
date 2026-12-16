@@ -179,6 +179,11 @@ def check_orgs(given):
         others = [x for x in given.orgs if x != n and given.provider_for("traces", x) == given.provider_for("traces", n)]
         if others and given.provider_for("traces", n) and given.lacks("org-projects", n):
             errors.append(f"Org/{n}: shares {given.provider_for('traces', n)} with {', '.join(others)}, and its driver can't keep their traces apart")
+        if "audit" in o["spec"]:
+            if not given.uses("audit", n):
+                errors.append(f"Org/{n}: not AuditReady: the Platform uses no provider for audit, to keep its record in")
+            elif given.provider_for("audit", n) == given.provider_for("history", n):
+                errors.append(f"Org/{n}: not AuditReady: {given.provider_for('audit', n)} keeps the history too, and whoever reads that could read the audit record")
         own = o["spec"].get("use", {})
         if own.get("identity", given.platform["use"]["identity"]) != given.platform["use"]["identity"]:
             for part in ("models", "tools"):

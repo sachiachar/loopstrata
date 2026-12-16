@@ -33,7 +33,7 @@ flowchart LR
 1. **Answer on your port:** `/healthz`, `/readyz` and `/message:send`.
 2. **Call models and tools only at `MODEL_URL` and `MCP_URL`.** Nothing else is open, unless an [EgressProfile](API.md#egressprofile) adds it.
 3. **Copy the header `Loopstrata-Request`** from the request to each call that you make for it, and add `Authorization: Bearer none`.
-4. **Never log what people say,** or what a model or a tool answers.
+4. **Never print what people say,** or what a model or a tool answers. [Traces](#traces) leave it out too, except in the sandbox that the platform makes for an Eval with test users.
 5. **Keep nothing about one user where another user's request can reach it.**
 
 ## A complete agent
@@ -163,6 +163,13 @@ If a step fails, set `error.type` to one word. For a call that a gateway didn't 
 **Leave out what was said.** Those conventions leave it out unless it's asked for, with the variable `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. Check that your library follows it: some are older, or use a switch of their own.
 
 An [Eval](API.md#eval) that grades conversations has to read them. So it tests a sandbox of its own, with that variable set to `SPAN_ONLY` **(new)**, and only test users talk to it. You change nothing for it.
+
+### What an auditor needs
+
+Risk and audit teams must be able to see what your agent did. **That isn't your agent's task.** The platform makes [an audit record](ARCHITECTURE.md#the-audit-record) outside your sandbox, if the Org asks for one. So don't keep one of your own, and don't write
+what was said into a log or a trace "for the audit": there it's unprotected, and proves nothing.
+
+Do this instead: pass on `Loopstrata-Request` with every call. It links the call to the right request in that record.
 
 ## Before you release
 
