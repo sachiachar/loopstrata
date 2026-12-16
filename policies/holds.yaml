@@ -1,4 +1,7 @@
-# A Hold's `by` is whoever creates it, so nobody can stop something in another's name. Install it with the CRDs.
+# Who may create and delete a Hold, besides RBAC. Install it with the CRDs.
+# - A Hold's `by` is whoever creates it, so nobody can stop something in another's name.
+# - Only that person deletes it, or someone with the right `release` on `holds` in the Org's namespace. So a team can't end a Hold on its own agent.
+#   `release` is a verb of ours, for a Role. Give it, with `delete`, to the security owner and the controller. A Role with the verb `*` has it too.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: { name: holds.loopstrata.org }
@@ -8,11 +11,17 @@ spec:
     resourceRules:
       - apiGroups: [loopstrata.org]
         apiVersions: [v1alpha1]
-        operations: [CREATE]
+        operations: [CREATE, DELETE]
         resources: [holds]
   validations:
-    - expression: object.spec.by == request.userInfo.username
+    - expression: "request.operation != 'CREATE' || object.spec.by == request.userInfo.username"
       message: a Hold's `by` is the user creating it
+    # Kubernetes empties a namespace that's being deleted.
+    - expression: >-
+        request.operation != 'DELETE' || oldObject.spec.by == request.userInfo.username
+        || authorizer.group('loopstrata.org').resource('holds').namespace(request.namespace).check('release').allowed()
+        || (namespaceObject != null && has(namespaceObject.metadata.deletionTimestamp))
+      message: only whoever created a Hold deletes it, or someone who may release it
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
