@@ -156,6 +156,11 @@ spec:
                 required:
                 - identity
                 - models
+              currency:
+                type: string
+                description: The currency of every price and of every budget in money, as its ISO 4217 code.
+                pattern: ^[A-Z]{3}$
+                default: USD
             required:
             - providers
             - use

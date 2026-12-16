@@ -62,6 +62,26 @@ spec:
                 pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                 default: openai-chat
                 maxLength: 63
+              price:
+                type: object
+                description: 'What a million tokens cost, in the Platform''s `currency`. A budget in money needs
+                  it: without a price, calls would seem free.'
+                properties:
+                  input:
+                    type: number
+                    description: Prompt tokens.
+                    minimum: 0
+                  cachedInput:
+                    type: number
+                    description: Prompt tokens read from the provider's cache; as `input` if none.
+                    minimum: 0
+                  output:
+                    type: number
+                    description: Answer tokens, reasoning included. 0 for an embedding model.
+                    minimum: 0
+                required:
+                - input
+                - output
             required:
             - provider
           status:
