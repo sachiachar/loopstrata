@@ -135,9 +135,23 @@ def check_config(schema, config, where):
     return errors
 
 
+def one_form(v):
+    """A value as the API server gives it back: 1.0 in YAML is 1 in JSON."""
+    if isinstance(v, dict):
+        return {k: one_form(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [one_form(x) for x in v]
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
 def revision_hash(spec):
-    """What makes an Agent's revision: a change to anything else applies in place."""
+    """What makes an Agent's revision: a change to anything else applies in place.
+
+    The hash is in the status of Agents that run. If it came out otherwise for the same Agent, each of them would be released again. So a change to how
+    it's made, or to a default of these four fields, is a new form with its own number: docs/CONTROLLER.md#the-revisions-hash.
+    """
     spec = copy.deepcopy(spec)
     apply_defaults(KINDS["Agent"]["spec"], spec)
     made_of = {f: spec.get(f) for f in ("image", "settings", "resources", "port")}
-    return hashlib.sha256(json.dumps(made_of, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    text = json.dumps(one_form(made_of), sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return f"1-{hashlib.sha256(text.encode()).hexdigest()[:16]}"
