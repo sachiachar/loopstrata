@@ -775,7 +775,7 @@ There's no field for the framework: any image that meets [the contract](AGENT-GU
 | All | Answers `/healthz` and `/readyz`, calls models and tools only at the addresses it's given, and [keeps what people say out of its logs and traces](AGENT-GUIDE.md#personal-data) |
 
 The **runtime images** meet it for the common frameworks, so an agent built on one only adds its own code
-([README](../README.md#frameworks)).
+([which are planned](COMPATIBILITY.md#archetypes-and-runtime-images)).
 
 ### What the controller does with an Agent
 

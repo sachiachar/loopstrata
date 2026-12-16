@@ -105,6 +105,26 @@ apart itself. It accepts connections from the gateway only.
 | Testing agents | Which Evals run when, the verdict, and whether a release goes ahead | Runs METIS in a sandbox | The trace store holds what METIS grades: Langfuse, the only one it reads |
 | Traces | The broker adds `traceparent`. [What else can be seen](#seeing-what-an-agent-does) | Adding the store's key, outside the sandbox | Any store that takes OpenTelemetry |
 
+### The pieces
+
+| Piece | Does |
+|---|---|
+| The controller | Reconciles every kind: the identity provider, the knowledge base, the gateways (renders and deploys their configuration), Substrate (templates, sandboxes, egress policies), releases once the Evals that block pass, suspends idle `session` and `task` sandboxes, and runs the Loops |
+| `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
+| Identity broker | Outside the sandboxes: the token exchange, and forwarding to the gateways ([IDENTITY-BROKER.md](IDENTITY-BROKER.md)) |
+| History | A bucket with each turn of a conversation and each run, so a crash doesn't lose them. Not needed for `service` agents |
+| Audit service | Keeps a record of what agents did, made outside them, and shows it only to a person with the role and a reason. Only needed if an Org has an [`audit`](API.md#audit) |
+| Memory service | Lets agents recall, remember and forget things about the user asking, kept as markdown files in a bucket. Only needed with a Memory |
+| Code service | Runs generated code in Substrate sandboxes. Only needed if `use.code` is a `substrate` provider |
+| State | A PostgreSQL database for Loops' runs and people's decisions. Not needed without Loops or approvals |
+| Drivers | One per product: they speak to it, and say what it can enforce ([DRIVERS.md](DRIVERS.md)) |
+| Runtime images | One per framework: the wrapper and OpenTelemetry export |
+| Console | Optional: defines agents through git, and shows their state. Agents run without it ([CONSOLE.md](CONSOLE.md)) |
+
+Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
+controller, `agent-proxy` (sessions and runs only) and the code service (its own sandboxes only) change the cluster, the last three through
+Substrate's API (`ateapi`).
+
 ### Three admins
 
 "Admin" can mean three people. Each has a different scope, so always say which one.
