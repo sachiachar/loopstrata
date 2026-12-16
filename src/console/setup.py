@@ -56,12 +56,12 @@ def steps(console, me, org):
     no_gateway = ready["platform"] and "tools" not in platform["use"]
 
     def step(id, title, text, role, done, can, kind, **more):
-        return {"id": id, "title": title, "text": text, "role": role, "owner": console.role_name(role), "may": me.has(role, org if role not in ("platform-team",) else "*"),
+        return {"id": id, "title": title, "text": text, "role": role, "owner": console.role_name(role), "may": me.has(role, org if role not in ("platform-admin",) else "*"),
                 "people": console.who_has(role, org), "done": done, "ready": can and not done, "change": opened.get(kind) if can and not done else None, **more}
     out = [
         step("platform", "Connect the platform", "Say which sign-in, gateways and model services agents go through. Nothing is installed: they're products you already run.",
-             "platform-team", ready["platform"], True, "Platform"),
-        step("org", "Add an Org", "A customer or department. Its agents, tools and rights are kept apart from every other Org's.", "platform-team", ready["org"], ready["platform"], "Org"),
+             "platform-admin", ready["platform"], True, "Platform"),
+        step("org", "Add an Org", "A customer or department. Its agents, tools and rights are kept apart from every other Org's.", "platform-admin", ready["org"], ready["platform"], "Org"),
         step("tool", "Connect a tool", "A business API or MCP server that agents may call. An agent can also do without." if not no_gateway else
              "It needs a tool gateway first, and the platform has none. Connect one on the Platform page, or go on without tools.",
              "api-owner", any(k[0] in ("Tool", *references.PUBLISHES) and k[1] == org for k in objects), ready["org"] and not no_gateway, "Tool", optional=True),
