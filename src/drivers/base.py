@@ -11,7 +11,7 @@ MODULES = {
     "memory": (["memory"], "What agents remember about each user."),
     "code": (["code"], "Generated code runs, apart from the agent."),
     "sandboxes": (["sandboxes"], "Agents run."),
-    "history": (["history"], "Conversations and runs are recorded, to outlive a crash."),
+    "history": (["history", "audit"], "Conversations and runs are recorded, to outlive a crash. For an audit too, if an Org asks for it."),
     "state": (["state"], "Runs of Loops, and people's decisions."),
     "traces": (["traces"], "What agents did, step by step."),
     "evals": (["evals"], "Whole conversations are played and graded."),

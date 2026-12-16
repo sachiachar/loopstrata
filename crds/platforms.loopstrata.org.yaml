@@ -143,6 +143,12 @@ spec:
                       sandbox. Needed for `session` and `task` Agents.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
+                  audit:
+                    type: string
+                    description: 'Where the audit record is kept. Needed for an Org''s `audit`. Not the provider
+                      in `history`: whoever can read that one would read this one too.'
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
                   memory:
                     type: string
                     description: Where what agents remember about each user is kept. Needed for Memories.
@@ -181,6 +187,8 @@ spec:
               message: use.sandboxes names one of the providers
             - rule: '!has(self.use.history) || self.use.history in self.providers'
               message: use.history names one of the providers
+            - rule: '!has(self.use.audit) || self.use.audit in self.providers'
+              message: use.audit names one of the providers
             - rule: '!has(self.use.memory) || self.use.memory in self.providers'
               message: use.memory names one of the providers
             - rule: '!has(self.use.state) || self.use.state in self.providers'

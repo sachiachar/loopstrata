@@ -78,6 +78,7 @@ Decisions that follow from these, so that nobody has to find them again ([CONTRO
 - **If a part can't see the newest Holds and policies, it refuses.** To report "not ready" isn't enough.
 - **A right that's taken away must leave what's running,** not only what's released next.
 - **What people say stays out of logs, traces and status.** Agents follow [the guide](docs/AGENT-GUIDE.md#personal-data), and the controller reads states, counts and times, never text.
+- **Evidence comes from outside the agent.** Traces are the agent's own words. An auditor uses [the audit record](docs/ARCHITECTURE.md#the-audit-record), which only the audit service can read.
 - **No token enters a sandbox.** The [identity broker](docs/IDENTITY-BROKER.md) adds it outside. It decides no rights: the gateways check every call.
 
 ## Writing

@@ -189,7 +189,7 @@ export async function change(id) {
 // --- platform and resources ---
 
 export async function platform() {
-  const d = await api("/platform"), FOR = { identity: "sign-in", models: "model gateway", tools: "tool gateway", knowledge: "knowledge base", traces: "traces", code: "code sandbox", history: "records of conversations and runs", memory: "what agents remember", state: "records of Loops and approvals", sandboxes: "sandboxes" };
+  const d = await api("/platform"), FOR = { identity: "sign-in", models: "model gateway", tools: "tool gateway", knowledge: "knowledge base", traces: "traces", code: "code sandbox", history: "records of conversations and runs", audit: "the audit record", memory: "what agents remember", state: "records of Loops and approvals", sandboxes: "sandboxes" };
   const links = (l) => l.length ? h("details", {}, h("summary", {}, plural(l.length, "agent")), l.map((a) => h("div", {}, h("a", { href: toAgent(a) }, a.name), a.fallback && h("span", { cls: "quiet small" }, `, falls back to ${a.fallback}`)))) : h("span", { cls: "quiet" }, "None");
   const bad = d.providers.filter((p) => !p.ready), may = hasRole("platform-admin");
   if (!d.providers.length) return { live: true, data: d, view: [...head("Platform", "The products every agent depends on."), h("div", { cls: "note" }, h("div", {}, h("strong", {}, "Nothing is connected yet."), h("p", {}, "Start by saying which sign-in, gateways and model services agents go through.")), h("a", { cls: "button main", href: to("setup") }, "Set up"))] };

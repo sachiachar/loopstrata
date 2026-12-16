@@ -164,6 +164,7 @@ something needs it:
 | `traces` | Seeing what agents did, and Evals with `conversations` ([which stores](#traces)) |
 | `code` | Tools with a `codeSandbox` |
 | `history` | `session` and `task` Agents: what was said and done, kept outside the sandbox ([below](#history)) |
+| `audit` | An Org's [`audit`](#audit): a record of what agents did, made outside them. Not the provider in `history` |
 | `memory` | Memories: what agents remember about each user ([below](#memory)) |
 | `state` | Loops and approvals |
 | `sandboxes` | Nothing extra: Substrate, at its usual address, if none is named |
@@ -245,7 +246,8 @@ every run of a `task`, in the provider in `use.history`: a bucket, with the `s3`
   rules must remove those too.
 - **An Org can have its own bucket,** in its `use.history`. Those that share one have a folder each.
 - **Agents can't reach it.** Only the controller and `agent-proxy` hold its key.
-- **Tool calls aren't in it:** they're in the traces.
+- **Tool calls aren't in it:** they're in the traces, and in the [audit record](#audit) if there is one.
+- **It isn't for an audit.** It's deleted soon, and `service` agents have none.
 
 It isn't a [memory](#memory): an agent gets back its own conversation, and nothing from any other. A `service` keeps
 nothing between requests and needs no history. [What happens after a crash](ARCHITECTURE.md#when-a-sandbox-crashes).
@@ -288,12 +290,27 @@ The controller keeps:
 gateway to itself. With its own identity provider behind a shared gateway, the gateway must accept several
 issuers, and let each vouch only for its own Org's agents. That's the feature `org-issuers`.
 
-**The security owner approves `use` and `defaultEgress`,** in a new Org and in each change. `use` decides where the Org's data goes. `defaultEgress` lets the Org's
-agents reach more hosts without a grant.
+**The security owner approves `use`, `defaultEgress` and `audit`,** in a new Org and in each change. `use` decides where the Org's data goes. `defaultEgress` lets the Org's
+agents reach more hosts without a grant. `audit` decides what can be proved later.
+
+### Audit
+
+```yaml
+  roles: [customer, support_staff, auditor]
+  audit: { record: calls, retain: 8760h, readers: [auditor] }
+```
+
+| Field | Says |
+|---|---|
+| `record` | `calls` (the default): who did what, reads too, and never what was said. `conversations`: also each message, each reply, and what tools were asked. That's personal data |
+| `retain` | How long a record is kept: a year if none. A change counts for new records only |
+| `readers` | The Org's roles that may read it, each time with a reason |
+
+It works for every archetype, and an agent can't see, change or avoid it. The Platform names the bucket in `use.audit`, or the Org its own. [How it works, and what to think of first](ARCHITECTURE.md#the-audit-record).
 
 An Org that's deleted stays until it's empty: [what holds it](DATA-MODEL.md#changes-and-deletion).
 
-Status: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `Ready`.
+Status: `NamespaceReady`, `IdentityReady`, `SandboxesReady`, `TracesReady`, `AuditReady`, `Ready`.
 
 ## EgressProfile
 
@@ -1014,7 +1031,8 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 |---|---|---|
 | **Sessions** (one per user conversation) | Many, short-lived, carry a user's identity | Substrate actors, managed by `agent-proxy`, and their turns in `use.history`; counted in the Agent's status |
 | **Runs** of a task | Started by a person with their token, which mustn't be stored in a resource | Substrate actors, started by `agent-proxy`; scheduled runs by the controller. Their goals and results are in `use.history` |
-| **Runs of a Loop, and approvals** | Many, they can wait for days, and they're the audit record | The database in `use.state`, written only by the controller and `agent-proxy`; the newest run is in the Loop's status |
+| **Runs of a Loop, and approvals** | Many, they can wait for days, and they show who decided what |
+| **[Audit records](#audit)** | Many, and personal data | The bucket in `use.audit`, written and read only through the audit service | The database in `use.state`, written only by the controller and `agent-proxy`; the newest run is in the Loop's status |
 | **Front ends** | An agent has an address and an audience, so any client can use it | Their own configuration, and their clients in the identity provider |
 | **Users and roles** | They belong to the identity provider | The identity provider |
 | **Eval runs** | Started by releases and schedules | Their conversations in the traces' provider, marked as evals; the report for `retain`; the newest result in the Agent's status |
@@ -1034,6 +1052,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | The traces' provider's administrator | Projects and their keys | That instance |
 | Its service account at `ateapi` | Atespaces, templates, actors, egress policies | Global atespace creation |
 | The `history` bucket's keys | Recording turns and runs, and deleting them in time | That bucket; `agent-proxy` holds them too |
+| How long each Org's audit records are kept | It tells the audit service. That service holds the `audit` bucket's keys, and the controller can't use them | – |
 | The `memory` bucket's keys | Deleting what has expired, and a Memory's with it | That bucket; the memory service holds them too |
 | The `state` database's connection string | Runs of Loops, and approvals | That database; `agent-proxy` holds one too |
 | The gateways' deploy keys | Deploying them | The gateways' projects |

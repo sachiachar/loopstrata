@@ -41,6 +41,15 @@ can't run Substrate yet.
 | An S3-compatible bucket | Akamai Object Storage | The provider in `use.history`: each turn and run, so that they outlive the sandbox | Not built. Its docs promise that a read sees the newest write |
 | Conditional writes there (`If-None-Match: *`) | — | A turn is recorded once, even with several `agent-proxy` replicas | **Not checked**: Akamai's docs don't mention them |
 
+## Required for an audit record
+
+Only if an Org has an [`audit`](API.md#audit).
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| An S3-compatible bucket of its own | Akamai Object Storage | The provider in `use.audit` | Not built. Not checked: conditional writes, as above, and whether it can lock objects against deletion |
+| The audit service | New | The only part that can read the record | Not built |
+
 ## Needed to protect what's exposed
 
 Agents run without these. [ARCHITECTURE.md](ARCHITECTURE.md#protecting-whats-exposed) says what each is for.

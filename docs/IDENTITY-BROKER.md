@@ -29,7 +29,7 @@ sequenceDiagram
     participant I as identity provider
     participant G as gateway
     U->>P: message, with the user's token
-    P->>P: seals token, sandbox's name and expiry into an id
+    P->>P: seals token, sandbox's name, trace's id and expiry into an id
     P->>A: message, with the id and without the token
     A->>E: model call, with the id
     E->>E: is the broker allowed? adds a token that names the sandbox
@@ -42,7 +42,7 @@ sequenceDiagram
     G-->>A: the answer, as a stream
 ```
 
-1. **The proxy seals.** It encrypts the user's token, the sandbox's name and an expiry time with the broker's *public* key. The result is the value of `Loopstrata-Request`. The proxy can make ids, but can't open one.
+1. **The proxy seals.** It encrypts the user's token, the sandbox's name, the trace's id and an expiry time with the broker's *public* key. The result is the value of `Loopstrata-Request`. The proxy can make ids, but can't open one.
 2. **Substrate proves who calls.** Its egress gateway replaces the header `Authorization` with a short-lived token that it gets for the calling sandbox ([`actorJwt`](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/egress-credential-injection.md#actor-jwts)). The agent can't write that token, and can't
    ask for another sandbox's.
 3. **The broker checks three things:** the proof is valid, the id was made for that sandbox and hasn't expired, and no [Hold](API.md#hold) stops the agent. Then it exchanges the user's token, with [the request that the identity driver gives](DRIVERS.md#token-requests).
@@ -79,7 +79,8 @@ It can ask for a token as any agent, so it's as sensitive as a key store. **If s
 - **In Kubernetes it may read only** that namespace, and Holds. It writes nothing there.
 - **It asks for tokens for the Org's gateways only,** at the addresses that the controller gives it.
 - **If it hasn't seen the newest Holds for 30 seconds, it refuses every call,** as the proxy does.
-- **It logs refusals** to [the decision log](DRIVERS.md#the-decision-log): which sandbox, and why. Never content, a token or an id.
+- **It sends each call to [the audit service](ARCHITECTURE.md#the-audit-record),** if the Org has an `audit`, before it makes the call. If that fails, it refuses the call. What a tool is asked goes with it only with `record: conversations`.
+- **It logs refusals** to [the decision log](DRIVERS.md#the-decision-log): which sandbox, and why. Its logs never hold content, a token or an id.
 - **Its private key has a successor.** An id names the key it was sealed with, so a new key can start before the old one stops.
 
 ## What it costs

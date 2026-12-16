@@ -252,6 +252,7 @@ The controller derives these names, so it never stores a mapping:
 | A sandbox for generated code, on Substrate | `code--c-<hash of Tool, user, agent and conversation>` | `code--c-5d20fe` |
 | A session's history, in the bucket | `<org>/<agent>/u-<hash of user>/s-<hash of user and session>/<turn>-message.json`, and `-reply.json` | `acme/my-agent/u-91bc2e/s-7f3a9c/000012-reply.json` |
 | A run's history | `<org>/<agent>/t-<run id>/` | `acme/my-agent/t-01jf2k/` |
+| An audit record | `<org>/<date>/<agent>/<trace's id>/<number>-<message, reply, model or tool>.json`, in a bucket of its own. The user is in it as a keyed hash, to find them by | `acme/2026-12-16/my-agent/4bf92f35/000002-tool.json` |
 | A memory, in the bucket | `_memory/<org>/<memory>/u-<hash of user>/<id>.md` | `_memory/acme/preferences/u-91bc2e/01jf3v.md` |
 | An eval run's sandbox | `<agent>--e-<run id>`, for the Agent tested | `my-agent--e-01jf2m` |
 | A Loop's webhook | `https://<agent-proxy's host>/trigger/<org>/loops/<loop>` | `https://agents.example.net/trigger/acme/loops/my-loop` |
@@ -307,6 +308,8 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.needs.tools[]`, `.models[]` | Agent | The AccessPolicy's grant for it | Agent not `Granted`; `status.missingGrants` |
 | `spec.egress[]` | Agent | The AccessPolicy's grant for it, or the Org's `defaultEgress` | Agent not `Granted`; `status.missingGrants` |
 | `spec.rules[]` hosts, with `internal: true` | EgressProfile | Services of the Org whose Agent uses it | That Agent not `Granted` |
+| `spec.audit` | Org | The `use.audit` of the Org or the Platform, which isn't its `use.history` | Org not `AuditReady`: `agent-proxy` refuses its requests |
+| `spec.audit.readers[]` | Org | The same Org's `roles` | Refused by a rule |
 | A `session` or `task` Agent | Agent | The `use.history` of the Org or the Platform | Agent not `Recoverable` |
 | `spec.task.attempts` above 1 | Agent | `needs.tools` that are all `read`; no `egress`, its own or the Org's `defaultEgress` | Agent not `Recoverable` |
 | `spec.stages[].agent` | Loop | A `task` Agent without a `schedule`, that declares no input the Loop lacks | Loop not `AgentsReady`; `status.missing` |
@@ -358,7 +361,7 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 
 | Deleting | Held while | Undoes |
 |---|---|---|
-| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider |
+| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider. Its [audit records](ARCHITECTURE.md#the-audit-record) stay until their time is over |
 | A provider, from the Platform | An Org or a Model names it (it stays in `status.providers`, with why) | Nothing: a deployed gateway stays, unmanaged |
 | EgressProfile | An Agent uses it | Nothing |
 | Model, Tool | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |
@@ -378,7 +381,7 @@ behind. Histories and memories are in folders named after the Org, so their driv
 | | Why not yet |
 |---|---|
 | **A memory that isn't one user's** | What an agent learns from one person could reach another, or let one mislead it about everyone. What's true for all belongs in a Knowledge, where a person reviews it. For runs nobody asks for it would be safer, but no case has asked for it |
-| **Erasing a user everywhere** | Their history and memories are one folder for each agent and each Memory. Deleting them all at once needs a command, and a record that it was done |
+| **Erasing a user everywhere** | Their history and memories are one folder for each agent and each Memory. An audit record may have to stay, by law. Deleting them all at once needs a command, and a record that it was done |
 | **Trying a run again that writes** | It needs a key on every write that the business API refuses the second time. Only approved calls carry one today |
 | **Sets shared by several Orgs** | An AccessPolicy's `sets` belong to one Org. Sharing them needs an owner above the Orgs, and no case has asked for it |
 | **Autonomy levels** on a Loop | Pauses and approvals say the same thing one step at a time. Levels are a shorthand worth having once several Loops differ in how far they're trusted |

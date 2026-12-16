@@ -108,6 +108,11 @@ spec:
                     description: One of the Platform's `providers`.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
+                  audit:
+                    type: string
+                    description: One of the Platform's `providers`.
+                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 63
                   memory:
                     type: string
                     description: One of the Platform's `providers`.
@@ -147,8 +152,45 @@ spec:
                         type: integer
                         description: Model tokens a day, prompt and answer.
                         minimum: 1
+              audit:
+                type: object
+                description: What's recorded for an audit, outside every agent, so that no agent can change it or
+                  leave something out. Nothing if not given.
+                properties:
+                  record:
+                    type: string
+                    description: '`calls`: every call to a tool or a model, reads too, with who asked, and never
+                      what was said. `conversations`: also each message and reply, and what a tool was asked. That''s
+                      personal data.'
+                    enum:
+                    - calls
+                    - conversations
+                    default: calls
+                  retain:
+                    type: string
+                    description: 'How long a record is kept. A change counts for new records only. A Go duration:
+                      `30s`, `15m`, `168h`.'
+                    pattern: ^([0-9]+(s|m|h))+$
+                    default: 8760h
+                  readers:
+                    type: array
+                    description: The roles that may read it, each time with a reason. What they read is recorded
+                      too.
+                    items:
+                      type: string
+                      description: A role.
+                      pattern: ^[A-Za-z0-9][A-Za-z0-9._:/-]*$
+                      maxLength: 128
+                    minItems: 1
+                    maxItems: 256
+                    x-kubernetes-list-type: set
+                required:
+                - readers
             required:
             - roles
+            x-kubernetes-validations:
+            - rule: '!has(self.audit) || self.audit.readers.all(r, r in self.roles)'
+              message: the audit's readers are roles of this Org
           status:
             type: object
             description: The customer's state.
