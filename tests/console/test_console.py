@@ -341,10 +341,39 @@ def test_from_an_empty_platform_to_a_live_agent(p):
 
 def test_the_people_of_the_demo_work_in_an_org_it_adds(p):
     org = {"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}}
-    assert not p.as_("ana").post("/changes", {"edits": [{"doc": {**org, "metadata": {"name": "acme"}}}], "title": "x", "reason": "x"})[0]["may"]["merge"]      # Orgs are the platform team's
+    assert not p.as_("ana").post("/changes", {"edits": [{"doc": {**org, "metadata": {"name": "acme"}}}], "title": "x", "reason": "x"})[0]["may"]["merge"]      # Orgs are the Platform admin's
     make_it(p.as_("priya"), [org])
     assert [o["name"] for o in p.as_("ana").get("/me")["orgs"]] == ["acme", "globex"]
     assert p.get("/home?org=globex")["agents"] == 0 and p.get("/home?org=acme")["agents"] == 6
+    # An Org admin works for one customer: a new Org isn't theirs.
+    assert [o["name"] for o in p.as_("omar").get("/me")["orgs"]] == ["acme"]
+    for path in ("/resources/Org/-/globex", "/catalogue/globex", "/traces/globex/x"):
+        p.get(path, status=404)
+    assert "globex" not in str([p.get(x) for x in ("/home", "/orgs", "/resources", "/platform", "/activity", "/changes")])
+
+
+def test_an_org_admin_sees_their_org_and_decides_nothing(p):
+    p.as_("ana").post("/changes", {"edits": [{"doc": new_agent()}], "title": "New agent", "reason": "test"})
+    p.as_("omar")
+    assert p.get("/home?org=acme")["agents"] == 6 and not p.get("/home")["needs"]
+    changes = p.get("/changes")
+    assert changes
+    for c in changes:
+        assert not c["may"]["merge"] and "omar" not in [d["id"] for d in c["deciders"]]
+        p.post(f"/changes/{c['id']}/merge", status=403)
+    assert not any(p.get(f"/resources/{r['kind']}/{r['org'] or '-'}/{r['name']}")["mine"] for r in p.get("/resources"))
+    p.post("/agents/acme/service-agent/stop", {"reason": "x"}, status=403)
+    traces = p.get("/traces?org=acme")["traces"]
+    assert traces and all(t["question"] is None for t in traces)
+
+
+def test_from_empty_an_org_admin_gets_the_first_org_only(p):
+    p.client.post("/api/simulation/start", json={"start": "empty"})
+    assert p.as_("omar").get("/me")["orgs"] == []
+    make_it(p.as_("priya"), [PLATFORM])
+    for name in ("first", "second"):
+        make_it(p.as_("priya"), [{"apiVersion": API, "kind": "Org", "metadata": {"name": name}, "spec": {"roles": ["user"]}}])
+    assert [o["name"] for o in p.as_("omar").get("/me")["orgs"]] == ["first"]
 
 
 def test_every_driver_has_a_name_and_its_settings(p):

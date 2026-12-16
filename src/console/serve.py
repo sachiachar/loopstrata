@@ -33,7 +33,7 @@ def make(folder, first="demo", stores=None, send=False):
         people = yaml.safe_load(open(os.path.join(HERE, "people.yaml")))
         if how == "empty":       # there's no Org to have a role in yet: they have it in each one that's added
             for role in (r for p in people for r in p["roles"]):
-                role["orgs"] = ["*"]
+                role["orgs"] = ["*"] if role["role"] != "org-admin" else []      # an Org admin has one Org: the first
         repo = Repo(os.path.join(folder, f"resources-{uuid.uuid4().hex[:8]}.git"))
         return repo, (start_empty if how == "empty" else start)(repo), people
     console = Console(None, None, [], IMAGES)

@@ -21,7 +21,7 @@ export function stepList(d) {
 
 export async function setupPage() {
   const d = await api(`/setup?org=${encodeURIComponent(ctx.org)}`), must = d.steps.filter((s) => !s.optional), done = must.filter((s) => s.done).length;
-  const mine = ctx.me.roles.some((r) => r.role === "platform-team"), agent = d.steps.at(-1).agent;
+  const mine = ctx.me.roles.some((r) => r.role === "platform-admin"), agent = d.steps.at(-1).agent;
   return { live: true, data: d, view: [
     ...head("Set up", d.org ? `From nothing to a first agent, for ${orgName(d.org)}.` : "From nothing to a first agent.", { actions: [d.done && mine && h("a", { cls: "button", href: to("setup", "org") }, "Add another Org")] }),
     h("div", { cls: "progress" }, h("div", { cls: "bar", role: "img", "aria-label": `${done} of ${must.length} steps done` }, h("span")), h("strong", {}, `${done} of ${must.length} done`)),
@@ -117,11 +117,19 @@ function providerSpec(o, p) {
   return out;
 }
 
+// Where a provider's credential may be sent: its own address, where it gets its tokens, and the gateway if that signs in to it. The controller sends it nowhere else.
+function hostsOf(o, p, providers) {
+  const gateways = driverOf(o, p).parts.includes("model-api") ? providers.filter((x) => driverOf(o, x).parts.includes("models")).map((x) => x.url) : [];
+  const host = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
+  return [...new Set([p.url, p.config.tokenUrl, ...gateways].map(host).filter(Boolean))].join(",");
+}
+
 // The Secrets that must be there first. Keys come from files, so they don't end up in the shell's history.
+// One step each, since a Platform admin may make a Secret but not change it.
 function secrets(o, providers) {
   const need = providers.map((p) => [p, keysOf(driverOf(o, p), p)]).filter(([, k]) => k.length);
-  return need.length > 0 && h("details", {}, h("summary", {}, `${plural(need.length, "Secret")} to create in the cluster`), h("p", { cls: "small" }, "The console never sees what's in them. Put each key in a file of that name, then:"),
-    h("pre", { cls: "diff", tabindex: "0" }, need.map(([p, k]) => h("span", {}, `kubectl -n ${o.namespace} create secret generic ${p.secret} ${k[0].map((x) => `--from-file=${x}`).join(" ")}`))));
+  return need.length > 0 && h("details", {}, h("summary", {}, `${plural(need.length, "Secret")} to create in the cluster`), h("p", { cls: "small" }, "The console never sees what's in them. Each says where its keys may be sent, which can't be changed later. Put each key in a file of that name, then:"),
+    h("pre", { cls: "diff", tabindex: "0" }, need.map(([p, k]) => h("span", {}, `kubectl -n ${o.namespace} create secret generic ${p.secret} ${k[0].map((x) => `--from-file=${x}`).join(" ")} --dry-run=client -o yaml | kubectl annotate --local -f - loopstrata.org/hosts=${hostsOf(o, p, providers)} -o yaml | kubectl create -f -`))));
 }
 
 // A model keeps the provider's name for it; where that can't be a resource's name, it gets one that can.
@@ -263,7 +271,7 @@ export async function toolForm(org) {
   const [cat, o] = await Promise.all([api(`/catalogue/${org}`), api("/setup/options")]), form = h("form", { onsubmit: (e) => e.preventDefault() });
   const s = { name: "", description: "", backend: "openapi", url: "", actsAs: "user", ops: [{ name: "", effect: "read", roles: [] }] };
   const named = () => s.ops.filter((x) => x.name.trim());
-  const side = review(() => !o.use.tools ? "The platform has no tool gateway yet. The platform team connects one first." : !slug(s.name) || !s.description.trim() ? "Give it a name and say what it does." : wrongUrl(s.url) || (!named().length ? "Name at least one operation." : new Set(named().map((x) => x.name.trim())).size < named().length ? "Two operations have the same name." : "")
+  const side = review(() => !o.use.tools ? "The platform has no tool gateway yet. A Platform admin connects one first." : !slug(s.name) || !s.description.trim() ? "Give it a name and say what it does." : wrongUrl(s.url) || (!named().length ? "Name at least one operation." : new Set(named().map((x) => x.name.trim())).size < named().length ? "Two operations have the same name." : "")
     || [{ doc: doc("Tool", s.name, { description: s.description.trim(), backend: { [s.backend]: { url: s.url } }, actsAs: s.actsAs, operations: Object.fromEntries(named().map((x) => [x.name.trim(), { effect: x.effect }])) }, org), new: true }],
   { opens: () => s.actsAs === "user" ? Object.fromEntries(named().map((x) => [`${s.name}.${x.name.trim()}`, x.roles])) : null, title: () => `Connect the tool ${s.name}`, done: (made) => go(made.length > 1 ? to("changes") : toChange(made[0].id)) });
   const save = (f) => (e) => { f(e.target); side.changed(); }, again = (f) => (e) => { f(e.target); side.changed(); draw(); };
