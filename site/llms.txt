@@ -16,10 +16,18 @@ In the design:
 
 Four teams oversee an organisation's agents, in the design:
 
-- security (SecOps) sets each agent's rights, sees refused calls, and can stop an agent at once (version 1);
-- cost (FinOps) advises on prices and budgets, and sees what each agent costs (version 2);
-- process (BPOps) sets the goal and who decides, and sees results against the goal (version 4);
-- risk and compliance reviews an agent in git before its first use, and can stop it.
+- security (SecOps) sets each agent's rights, sees refused calls, and can stop an agent at once;
+- cost (FinOps) advises on prices and budgets, and sees what each agent costs;
+- process (BPOps) sets the goal and who decides, and sees results against the goal;
+- risk and compliance reviews an agent before its first use, and can stop it.
+
+## Taking part
+
+Loopstrata looks for partners: companies with a process to run, people who answer for security, cost or risk, makers of products, builders of agents, and Kubernetes developers.
+
+- [Issues](https://github.com/sachiachar/loopstrata/issues): describe a process, or say where the design doesn't fit
+- [Contributing](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md): how to help
+- [Drivers](https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md): how a vendor's product plugs in
 
 ## Documents
 
@@ -32,7 +40,5 @@ Four teams oversee an organisation's agents, in the design:
 ## Optional
 
 - [Reference](https://github.com/sachiachar/loopstrata/blob/main/docs/REFERENCE.md): every field, rule and driver setting
-- [Drivers](https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md): how another vendor's product plugs in
 - [Vendor map](https://github.com/sachiachar/loopstrata/blob/main/docs/VENDOR-MAP.md): products in each layer and plane
 - [Console](https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md): how to run the console
-- [Contributing](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md): how to help
