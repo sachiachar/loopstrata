@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Loopstrata: run business processes with AI agents on Kubernetes</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Loopstrata is an open-source Kubernetes API, at the design stage, for running business processes with AI agents: each with its user’s rights, and no API keys.">
+<meta name="description" content="Let AI agents carry the repeated work, and keep people for the decisions. Loopstrata is an open-source design for running business processes with agents, looking for partners.">
 <link rel="canonical" href="https://loopstrata.org/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
@@ -12,7 +12,7 @@
 <meta property="og:locale" content="en_GB">
 <meta property="og:url" content="https://loopstrata.org/">
 <meta property="og:title" content="Loopstrata: business processes are loops. Run them with AI agents.">
-<meta property="og:description" content="An open-source Kubernetes API, designed for trust, choice and efficiency. At the design stage.">
+<meta property="og:description" content="Let agents carry the repeated work, and keep people for the decisions. An open-source design, looking for partners to build it with.">
 <meta property="og:image" content="https://loopstrata.org/card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -91,12 +91,12 @@ nav .name{font:600 22px/1 var(--display);color:#fff!important;gap:10px;margin-ri
 .needs .cols{padding-block:12px;font-weight:600;color:var(--ink);font-size:15px}
 .needs p:last-child{color:var(--ink);font-weight:600}
 .needs .cols p:last-child{color:var(--good)}
-.needs~.needs .cols{display:none}
+.needs~.needs .cols{display:none}.parties{margin-top:40px}.parties p:last-child{font-weight:400}.parties .cols p:last-child{font-weight:600;color:var(--ink)}
 .needs small{display:none}
 
 /* the teams */
 .control{margin-top:40px}.control svg{display:block;width:100%;height:auto;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif}.control .d{font-family:var(--display)}.control .phone{display:none;max-width:460px;margin:auto}
-.ops{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:40px}.ops>div{border-top:8px solid var(--c);padding-top:14px}.ops p{margin-top:6px;font-size:16px;line-height:1.5}
+.ops{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:40px}.ops>div{border-top:8px solid var(--c);padding-top:14px}.ops p{margin-top:6px;font-size:16px;line-height:1.5}.ops .gain{margin-top:12px;font-weight:600;color:var(--ink)}
 
 /* the layers */
 .layer{color:#fff;padding-block:clamp(26px,3vw,40px)}
@@ -114,11 +114,8 @@ pre{margin:0;background:var(--navy);color:#DCE6F5;border-radius:8px;padding:26px
 pre b{color:#5FE0B0;font-weight:400}
 figure{margin:0}figcaption{font-size:15px;margin-top:12px}
 
-/* where it stands */
+/* taking part */
 .soft{background:var(--soft)}
-.plan{display:grid;grid-template-columns:1.7fr repeat(4,1fr);margin:40px 0 0;gap:28px}
-.plan div{border-top:8px solid var(--line);padding-top:14px}.plan div:first-child{border-color:#17B583}
-.plan dt{font:600 20px/1.3 var(--display);color:var(--ink)}.plan dd{margin:6px 0 0;font-size:16px;line-height:1.5}
 .ask{margin-top:44px;font:600 clamp(19px,2vw,24px)/1.4 var(--display);color:var(--ink);max-width:none}
 
 /* questions */
@@ -132,7 +129,6 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
  nav .wide{display:none}
  .hero,.two,.qa,.layer .in{grid-template-columns:minmax(0,1fr)}
  .needs .cols{display:none}.needs>div{grid-template-columns:minmax(0,1fr)}.needs small{display:block;font-size:14px;font-weight:400;color:var(--text)}
- .plan{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.plan div:first-child{grid-column:1/-1}
 }
 @media(max-width:520px){.ops{grid-template-columns:minmax(0,1fr)}nav a:not(.name,.keep){display:none}pre{font-size:13px;padding:18px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -142,15 +138,15 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <header class="band top"><div class="in">
   <nav aria-label="Main">
     <a class="name" href="/"><img src="logo.svg" alt="">Loopstrata</a>
-    <a href="#loop">The loop</a><a href="#why">Why</a><a class="wide" href="#teams">Your teams</a><a href="#layers">The layers</a><a href="#status">Status</a><a class="wide" href="#questions">Questions</a>
+    <a href="#work">The value</a><a class="wide" href="#why">Why</a><a href="#teams">Your teams</a><a class="wide" href="#loop">How it works</a><a href="#join">Take part</a><a class="wide" href="#questions">Questions</a>
     <a class="keep" href="https://github.com/sachiachar/loopstrata">GitHub</a>
   </nav>
   <div class="hero">
     <div>
       <h1>Business processes are loops. Run them with AI agents.</h1>
-      <p>Agents act, the result is measured against a goal, and the work goes round again until the goal is met or a person must decide. Loopstrata is an open-source Kubernetes API, designed to run those loops securely, on any platform.</p>
-      <div class="go"><a href="https://github.com/sachiachar/loopstrata">Read the design on GitHub</a><a href="#why">Why it’s needed</a></div>
-      <p class="stage">It’s at the design stage: the controller that runs agents isn’t built yet. <a href="#status" style="color:#fff">What exists today</a></p>
+      <p>Let agents carry the repeated work, and keep people for the decisions. Loopstrata is an open-source project to give every company one secure way to do that, with the models, tools and products it chooses.</p>
+      <div class="go"><a href="#join">Help build it</a><a href="#work">See what it’s worth</a></div>
+      <p class="stage">Today it’s an open design, and we’re looking for partners to build it with.</p>
     </div>
     <ul class="stack" aria-label="The four layers, from the top">
       <li style="z-index:4"><svg viewBox="4 0 90 34" fill="none" aria-hidden="true"><defs>
@@ -173,59 +169,35 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 </div></header>
 
 <main>
-<section class="band" id="loop"><div class="in two">
-  <div>
-    <h2>Work goes round until the goal is met</h2>
-    <p class="lead">A business process is rarely one question to one agent. You write down the goal, the stages and the limits. The result is measured, not left to the agents to judge.</p>
-    <ol class="steps">
-      <li style="--c:#3A5478"><b>Measure</b>How far is the result from the goal?</li>
-      <li style="--c:#1D4FD7"><b>Act</b>Agents run the stages, each with its own rights.</li>
-      <li style="--c:#148A8A"><b>Ask</b>At a pause, a person accepts the work, sends it back or stops.</li>
-      <li style="--c:#17B583"><b>Repeat or finish</b>If the goal is met, it’s done. If the budget runs out first, people decide what’s next.</li>
-    </ol>
+<section class="band" id="work"><div class="in">
+  <h2>Start with work your teams repeat every day</h2>
+  <p class="lead">Much of it is collecting, matching and checking before someone can decide. Agents can do that part. These are the kinds of process Loopstrata is designed for.</p>
+  <div class="ops">
+    <div style="--c:#17B583"><h3>Refunds</h3><p>Agents compare every refund with the policy. Support staff decide on the exceptions.</p><p class="gain">Every refund is checked, not a sample.</p></div>
+    <div style="--c:#1CA9B5"><h3>Invoices</h3><p>Agents match each invoice to its order, and list what doesn’t fit. Finance approves the payment.</p><p class="gain">Mistakes are found before the money leaves.</p></div>
+    <div style="--c:#2563EB"><h3>Security alerts</h3><p>Agents collect the evidence for each alert. An analyst says if it’s real, and what to do.</p><p class="gain">Analysts spend their time judging, not collecting.</p></div>
+    <div style="--c:#5F7EA8"><h3>Risk cases</h3><p>Agents gather the facts and draft the case. A risk analyst makes the decision.</p><p class="gain">Evidence and decision stay together, on record.</p></div>
   </div>
-  <figure><pre tabindex="0" aria-label="An example Loop"><code><b>apiVersion:</b> loopstrata.org/v1alpha1
-<b>kind:</b> Loop
-<b>metadata:</b> { name: refunds, namespace: acme }
-<b>spec:</b>
-  <b>goal:</b> Every refund follows Acme's policy.
-  <b>targets:</b>
-    - name: open-exceptions
-      operation: refunds.count_exceptions
-      field: open
-      max: 0
-  <b>trigger:</b> { cron: "0 3 * * *" }
-  <b>stages:</b>
-    - name: review
-      agent: refund-reviewer
-      goal: Flag refunds outside the policy.
-      pause: true
-    - name: correct
-      agent: refund-corrector
-      goal: Reverse the flagged refunds.
-  <b>budget:</b> { iterations: 3, time: 2h }
-  <b>escalate:</b> { to: [support_staff], within: 72h }
-</code></pre><figcaption>Checks refunds every night, and waits for support staff before correcting any.</figcaption></figure>
 </div></section>
 
 <section class="band soft" id="why"><div class="in">
   <h2>An agent is easy to demo and hard to run a business on</h2>
   <p class="lead">Give agents real work, for real customers, and someone will ask these questions. A better prompt doesn’t answer them. The platform under the agents has to.</p>
-  <div class="idea"><h3>Trust</h3><p>An agent has only the rights of the user it works for.</p></div>
+  <div class="idea"><h3>Trust</h3><p>An agent has the rights of the user it works for. When it works alone, it has only its own.</p></div>
   <div class="needs">
     <div class="cols"><p>The question</p><p>An agent on its own</p><p>In Loopstrata’s design</p></div>
-    <div><h4>Whose data can it see?</h4><p><small>On its own</small>Whatever its API key can see, whoever is asking.</p><p><small>In Loopstrata’s design</small>Only what the signed-in user may see. It holds no keys, and one customer never reaches another’s data.</p></div>
+    <div><h4>Whose data can it see?</h4><p><small>On its own</small>Whatever its API key can see, whoever is asking.</p><p><small>In Loopstrata’s design</small>Only what the signed-in user may see. It holds no keys, and no customer reaches another’s data.</p></div>
     <div><h4>What limits it?</h4><p><small>On its own</small>Instructions, which a clever message can talk it out of.</p><p><small>In Loopstrata’s design</small>Its rights, checked outside the agent on every call to a model or a tool.</p></div>
     <div><h4>Where can it send things?</h4><p><small>On its own</small>Anywhere its network lets it.</p><p><small>In Loopstrata’s design</small>Only the platform’s own addresses, and the hosts you add.</p></div>
-    <div><h4>Who decides?</h4><p><small>On its own</small>The agent does, and people find out later.</p><p><small>In Loopstrata’s design</small>People approve what can’t be undone, and can stop an agent at once.</p></div>
+    <div><h4>Who decides?</h4><p><small>On its own</small>The agent does, and people find out later.</p><p><small>In Loopstrata’s design</small>When an agent works alone, people approve what can’t be undone. They can stop any agent at once.</p></div>
   </div>
-  <div class="idea"><h3>Choice</h3><p>Pick what fits on cost, quality or compliance.</p></div>
+  <div class="idea"><h3>Choice</h3><p>Pick the products that fit on cost, quality or compliance, and change them later.</p></div>
   <div class="needs">
     <div class="cols"><p>The question</p><p>An agent on its own</p><p>In Loopstrata’s design</p></div>
-    <div><h4>Can we change supplier?</h4><p><small>On its own</small>Only by rewriting what’s wired to the old one.</p><p><small>In Loopstrata’s design</small>Yes. Models, identity, gateways and knowledge bases each plug in through a driver. The process stays the same.</p></div>
-    <div><h4>Can teams keep their framework?</h4><p><small>On its own</small>Yes, but each one needs its own security.</p><p><small>In Loopstrata’s design</small>Yes, and every agent gets the same limits.</p></div>
+    <div><h4>Can we change supplier?</h4><p><small>On its own</small>Only by rewriting what’s wired to the old one.</p><p><small>In Loopstrata’s design</small>Yes. Models, sign-in and knowledge bases each plug in through a connector, called a driver. The process stays the same.</p></div>
+    <div><h4>Can teams keep their framework?</h4><p><small>On its own</small>Yes, but each one needs its own security.</p><p><small>In Loopstrata’s design</small>Yes, and every agent goes through the same checks.</p></div>
   </div>
-  <div class="idea"><h3>Efficiency</h3><p>The goal is large numbers of agents, without paying for idle ones.</p></div>
+  <div class="idea"><h3>Efficiency</h3><p>The goal is to run many agents without paying for idle ones.</p></div>
   <div class="needs">
     <div class="cols"><p>The question</p><p>An agent on its own</p><p>In Loopstrata’s design</p></div>
     <div><h4>What does an idle agent use?</h4><p><small>On its own</small>Its memory and CPU stay reserved.</p><p><small>In Loopstrata’s design</small>Agents that hold conversations are suspended when idle, and woken by the next message.</p></div>
@@ -235,15 +207,15 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 
 <section class="band" id="teams"><div class="in">
   <h2>Your agents do the work. Your teams stay in control.</h2>
-  <p class="lead">Any team can build an agent. The people who answer for security, cost, results and risk each need their own say in it.</p>
+  <p class="lead">Any team can build an agent. The people who answer for security, cost, results and risk each need their own say in it, and Loopstrata is designed to give it to them.</p>
   <div class="control">
-<svg class="wide" viewBox="0 92 1240 708" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
+<svg class="wide" viewBox="0 92 1240 644" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
 <radialGradient id="w-gl"><stop stop-color="#1B9CC9" stop-opacity=".42"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
 <linearGradient id="w-card" x2="0" y2="1"><stop stop-color="#22304F"/><stop offset="1" stop-color="#18233D"/></linearGradient>
 <linearGradient id="w-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
 <linearGradient id="w-ribb" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient>
 </defs>
-<rect y="92" width="1240" height="708" rx="20" fill="#0E1628"/><ellipse cx="620" cy="432" rx="470" ry="330" fill="url(#w-gl)"/>
+<rect y="92" width="1240" height="644" rx="20" fill="#0E1628"/><ellipse cx="620" cy="432" rx="470" ry="330" fill="url(#w-gl)"/>
 <path d="M380 263.0C416.0 263.0 416.0 404 452 404" fill="none" stroke="#4ADE9E" stroke-width="2.5" stroke-opacity=".85"/>
 <path d="M860 263.0C824.0 263.0 824.0 404 788 404" fill="none" stroke="#2BC4CE" stroke-width="2.5" stroke-opacity=".85"/>
 <path d="M380 565.0C416.0 565.0 416.0 436 452 436" fill="none" stroke="#7FB0FF" stroke-width="2.5" stroke-opacity=".85"/>
@@ -304,15 +276,14 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <rect x="497" y="544" width="246" height="46" rx="23" fill="#fff"/>
 <text x="620" y="573" font-size="17" font-weight="600" fill="#111A2E" text-anchor="middle">Every call is checked</text>
 <text x="620" y="618" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
-<text x="620" y="758" font-size="15.5" fill="#B4C0D3" text-anchor="middle">By design. Nothing here runs yet: control comes in version 1, costs in version 2, processes in version 4.</text>
 </svg>
-<svg class="phone" viewBox="0 0 390 1664" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
+<svg class="phone" viewBox="0 0 390 1572" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
 <radialGradient id="p-gl"><stop stop-color="#1B9CC9" stop-opacity=".42"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
 <linearGradient id="p-card" x2="0" y2="1"><stop stop-color="#22304F"/><stop offset="1" stop-color="#18233D"/></linearGradient>
 <linearGradient id="p-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
 <linearGradient id="p-ribb" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient>
 </defs>
-<rect width="390" height="1664" rx="20" fill="#0E1628"/><ellipse cx="195" cy="190" rx="300" ry="230" fill="url(#p-gl)"/>
+<rect width="390" height="1572" rx="20" fill="#0E1628"/><ellipse cx="195" cy="190" rx="300" ry="230" fill="url(#p-gl)"/>
 <path d="M195 352V1500" stroke="#4A6891" stroke-width="2.5"/>
 <rect x="24" y="372" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
 <text x="50" y="412" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECURITY</text>
@@ -366,55 +337,83 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <rect x="72" y="268" width="246" height="46" rx="23" fill="#fff"/>
 <text x="195" y="297" font-size="17" font-weight="600" fill="#111A2E" text-anchor="middle">Every call is checked</text>
 <text x="195" y="342" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
-<text x="195" y="1590" font-size="15.5" fill="#B4C0D3" text-anchor="middle">By design. Nothing here runs yet:</text>
-<text x="195" y="1613" font-size="15.5" fill="#B4C0D3" text-anchor="middle">control comes in version 1, costs in</text>
-<text x="195" y="1636" font-size="15.5" fill="#B4C0D3" text-anchor="middle">version 2, processes in version 4.</text>
 </svg>
   </div>
   <div class="ops">
-    <div style="--c:#17B583"><h3>SecOps</h3><p>Decides what each agent may do, which hosts it may reach, and what a person must approve. Sees which calls were refused, and why.</p></div>
-    <div style="--c:#1CA9B5"><h3>FinOps</h3><p>Advises on prices, budgets and when to warn. Sees what each agent costs. When a budget is spent, a cheaper model answers, or calls are refused.</p></div>
-    <div style="--c:#2563EB"><h3>BPOps</h3><p>Sets the goal, the stages and who decides. Sees the results against the goal, and accepts the work, sends it back or stops it.</p></div>
-    <div style="--c:#5F7EA8"><h3>Risk and compliance</h3><p>Reviews an agent’s tests and rights in git, before its first use. Sees the refusals and approvals, and can stop an agent.</p></div>
+    <div style="--c:#17B583"><h3>Security, or SecOps</h3><p>Decides what each agent may do, which hosts it may reach, and what a person must approve. Sees which calls were refused, and why.</p></div>
+    <div style="--c:#1CA9B5"><h3>Cost, or FinOps</h3><p>Advises on prices, budgets and when to warn. Sees what each agent costs. When a budget is spent, a cheaper model answers, or calls are refused.</p></div>
+    <div style="--c:#2563EB"><h3>Process, or BPOps</h3><p>Sets the goal, the stages and who decides. Sees the results against the goal, and accepts the work, sends it back or stops it.</p></div>
+    <div style="--c:#5F7EA8"><h3>Risk and compliance</h3><p>Reviews an agent’s tests and rights before its first use. Sees the refusals and approvals, and can stop an agent.</p></div>
   </div>
-  <p class="lead" style="margin-top:32px"><a href="https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md#who-is-responsible">Who is responsible for what</a> has every role and task.</p>
+</div></section>
+
+<section class="band soft" id="loop"><div class="in two">
+  <div>
+    <h2>How it works: the loop goes round until the goal is met</h2>
+    <p class="lead">A business process is rarely one question to one agent. You write down the goal, the stages and the limits. The result is measured, not left to the agents to judge.</p>
+    <ol class="steps">
+      <li style="--c:#3A5478"><b>Measure</b>How far is the result from the goal?</li>
+      <li style="--c:#1D4FD7"><b>Act</b>Agents run the stages, each with its own rights.</li>
+      <li style="--c:#148A8A"><b>Ask</b>At a pause, a person accepts the work, sends it back or stops.</li>
+      <li style="--c:#17B583"><b>Repeat or finish</b>If the goal is met, it’s done. If the budget runs out first, people decide what’s next.</li>
+    </ol>
+  </div>
+  <figure><pre tabindex="0" aria-label="An example Loop"><code><b>apiVersion:</b> loopstrata.org/v1alpha1
+<b>kind:</b> Loop
+<b>metadata:</b> { name: refunds, namespace: acme }
+<b>spec:</b>
+  <b>goal:</b> Every refund follows Acme's policy.
+  <b>targets:</b>
+    - name: open-exceptions
+      operation: refunds.count_exceptions
+      field: open
+      max: 0
+  <b>trigger:</b> { cron: "0 3 * * *" }
+  <b>stages:</b>
+    - name: review
+      agent: refund-reviewer
+      goal: Flag refunds outside the policy.
+      pause: true
+    - name: correct
+      agent: refund-corrector
+      goal: Reverse the flagged refunds.
+  <b>budget:</b> { iterations: 3, time: 2h }
+  <b>escalate:</b> { to: [support_staff], within: 72h }
+</code></pre><figcaption>Checks refunds every night, and waits for support staff before correcting any.</figcaption></figure>
 </div></section>
 
 <section id="layers" aria-labelledby="layers-title">
-  <div class="band"><div class="in two">
-    <div><h2 id="layers-title">Each layer relies on the one below</h2>
-    <p class="lead">So no process can do more than its agents are allowed to. You describe it all as resources in git.</p>
-    <p class="lead">Three planes run through all four layers: who is acting, what is kept, and what agents did.</p></div>
-    <img src="layers-and-planes.svg" width="1040" height="798" style="display:block;width:100%;height:auto" loading="lazy" alt="Four layers, from the top: Loops, Agents, Rights and gateways, Isolated sandboxes. Three planes cut through all of them: Identity, Data and Observation.">
-  </div></div>
+  <div class="band" style="padding-bottom:40px"><div class="in"><h2 id="layers-title">Four layers, each relying on the one below</h2>
+    <p class="lead">So no process can do more than its agents are allowed to. You describe it all in text files, so every change can be reviewed.</p></div></div>
   <div class="band layer" style="background:#12805C"><div class="in"><h3>Loops</h3><p>The business process: its goal, its stages, and where people decide.</p></div></div>
   <div class="band layer" style="background:#0F6C78"><div class="in"><h3>Agents</h3><p>What does the work, whatever framework it’s written in. A new version that fails its tests gets no traffic.</p></div></div>
-  <div class="band layer" style="background:#1D4FD7"><div class="in"><h3>Rights and gateways</h3><p>Who may do what, with which model, tool and knowledge.</p></div></div>
-  <div class="band layer" style="background:#24374F"><div class="in"><h3>Isolated sandboxes</h3><p>Where agents run, with network rules around them, on <a href="https://github.com/agent-substrate/substrate">Agent Substrate</a>.</p></div></div>
+  <div class="band layer" style="background:#1D4FD7"><div class="in"><h3>Rights and gateways</h3><p>Who may do what. Gateways check every call to a model, a tool or a knowledge base.</p></div></div>
+  <div class="band layer" style="background:#24374F"><div class="in"><h3>Isolated sandboxes</h3><p>Closed spaces where agents run, each with its own network rules. Built on <a href="https://github.com/agent-substrate/substrate">Agent Substrate</a>.</p></div></div>
 </section>
 
-<section class="band soft" id="status"><div class="in">
-  <h2>The design is ready to read. The controller comes next.</h2>
-  <p class="lead">Nothing here runs your agents yet, and nothing has been tested at scale. Now is a good time to shape it.</p>
-  <dl class="plan">
-    <div><dt>Today</dt><dd>The API’s schema, the checks that refuse unsafe or broken setups, and a console you can try on a simulated platform.</dd></div>
-    <div><dt>Version 1</dt><dd>The controller: customers, rights, gateways, tested releases and the emergency stop.</dd></div>
-    <div><dt>Version 2</dt><dd>Conversations, long tasks, crash recovery and memory.</dd></div>
-    <div><dt>Version 3</dt><dd>Schedules, and second drivers for identity and gateways.</dd></div>
-    <div><dt>Version 4</dt><dd>Loops themselves, and approvals.</dd></div>
-  </dl>
-  <p class="ask">Which business process would you run as a loop first? <a href="https://github.com/sachiachar/loopstrata/issues">Tell us on GitHub</a></p>
+<section class="band soft" id="join"><div class="in">
+  <h2>Help build the way companies run agents</h2>
+  <p class="lead">No single company should own this. Loopstrata is open source and designed to work with any vendor’s products, so it needs people who know different parts of the problem.</p>
+  <div class="needs parties">
+    <div class="cols"><p>If you</p><p>You can bring</p><p>You help shape</p></div>
+    <div><h4>Run a business process</h4><p><small>You can bring</small>One process you’d give to agents, its goal, and where a person must decide.</p><p><small>You help shape</small>Which processes come first. <a href="https://github.com/sachiachar/loopstrata/issues/new">Describe yours</a></p></div>
+    <div><h4>Answer for security, cost or risk</h4><p><small>You can bring</small>The rules your company must follow, and the questions an auditor asks.</p><p><small>You help shape</small>Which controls every agent gets. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#accesspolicy">See the rights</a></p></div>
+    <div><h4>Make a product</h4><p><small>You can bring</small>A driver for your gateway, models, sign-in, knowledge base or tracing.</p><p><small>You help shape</small>How products plug in. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">See the driver contract</a></p></div>
+    <div><h4>Build agents, or a framework for them</h4><p><small>You can bring</small>An agent that does real work, and what it needs from a platform.</p><p><small>You help shape</small>What an agent must provide to run here. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">See what’s asked</a></p></div>
+    <div><h4>Work with Kubernetes</h4><p><small>You can bring</small>Experience with controllers, isolation and running many customers on one cluster.</p><p><small>You help shape</small>How it’s built. <a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">Start here</a></p></div>
+  </div>
+  <p class="ask">Which business process would you run as a loop first? <a href="https://github.com/sachiachar/loopstrata/issues/new">Tell us on GitHub</a></p>
 </div></section>
 
 <section class="band" id="questions"><div class="in">
   <h2>Questions about Loopstrata</h2>
   <div class="qa">
-    <div><h3>What is Loopstrata?</h3><p>Loopstrata is an open-source Kubernetes API for running business processes with AI agents, for several customers on one platform. You describe the customers, the agents, their rights and the processes as resources in git. A controller will turn those into running agents. The controller isn’t built yet, so Loopstrata can’t run agents today.</p></div>
-    <div><h3>Can I use Loopstrata today?</h3><p>Not to run agents. You can read the design, check your own resources against its schema, and try <a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">the console</a> on a simulated platform.</p></div>
-    <div><h3>What is a Loop?</h3><p>A Loop is a business process written as a Kubernetes resource. It has a goal, targets that are measured, stages that agents run, a budget, and the people who decide. Loops are planned for version 4.</p></div>
-    <div><h3>How is Loopstrata different from kagent?</h3><p>Both are Kubernetes APIs for AI agents, and kagent has releases you can run today. Loopstrata’s design adds each customer’s sign-in and knowledge bases, and gives agents a user’s token made for each gateway. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">The full comparison</a>, from December 2026, covers other projects too.</p></div>
-    <div><h3>Which agent frameworks will it run?</h3><p>Any container image that meets <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">a small contract</a>. The design has ready-made wrappers for Pydantic AI, LangGraph, ADK, OpenAI Agents and the Claude Agent SDK. The first is planned for version 3.</p></div>
-    <div><h3>Which products does it connect to?</h3><p>The first drivers are designed for Casdoor, for identity; RAGFlow, for knowledge; Akamai’s AI API Manager, for the gateways; and Langfuse, for traces. None is built yet. Another product needs only <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">another driver</a>.</p></div>
+    <div><h3>What is Loopstrata?</h3><p>Loopstrata is an open-source Kubernetes API for running business processes with AI agents, for your own teams or for several customers on one platform. You describe the agents, their rights and the processes. A controller then keeps them running that way.</p></div>
+    <div><h3>Can I use Loopstrata today?</h3><p>You can’t run agents with it yet. You can read <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">the design</a>, try <a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">the console</a> on a simulated platform, and help to build the rest. <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">The roadmap</a> has the steps.</p></div>
+    <div><h3>How is Loopstrata different from kagent?</h3><p>Both are Kubernetes APIs for AI agents, and kagent has releases you can run today. Loopstrata’s design starts from the business process and from several customers on one platform: each has its own sign-in, rights and knowledge. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">The full comparison</a>, from December 2026, covers other projects too.</p></div>
+    <div><h3>Which agent frameworks will it run?</h3><p>Any agent in a container image that meets <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">a small contract</a>. Wrappers are planned for Pydantic AI, LangGraph, ADK, OpenAI Agents and the Claude Agent SDK.</p></div>
+    <div><h3>Which products does it connect to?</h3><p>The first drivers are designed for Casdoor, for sign-in; RAGFlow, for knowledge; Akamai’s AI API Manager, for the gateways; and Langfuse, for traces. Yours can be next: <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">write a driver</a>.</p></div>
+    <div><h3>Who owns it?</h3><p>It’s open source, under Apache 2.0, and contributors keep their copyright. It has one maintainer today, and wants more from other companies. <a href="https://github.com/sachiachar/loopstrata/blob/main/GOVERNANCE.md">The governance</a> says how decisions are made.</p></div>
   </div>
 </div></section>
 </main>
