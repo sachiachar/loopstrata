@@ -1,0 +1,160 @@
+package engine_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	authorizationv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	kjson "k8s.io/apimachinery/pkg/util/json"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/testcluster"
+)
+
+// If the API server took a value that its Go type can't hold, nobody could list that kind any more: one resource would stop the controller.
+func TestWhatTheAPIServerTakesFitsItsType(t *testing.T) {
+	const image = `"image": "r.example.net/a@sha256:0000000000000000000000000000000000000000000000000000000000000000"`
+	taken := 0
+	for i, spec := range []string{
+		`"Org": {"roles": ["a"], "limits": {"agents": 5.0}}`,
+		`"Org": {"roles": ["a"], "limits": {"agents": 1e3}}`,
+		`"Org": {"roles": ["a"], "limits": {"agents": 9223372036854775807}}`,
+		`"Org": {"roles": ["a"], "limits": {"agents": 9223372036854775808}}`,
+		`"Org": {"roles": ["a"], "limits": {"agents": 100000000000000000000}}`,
+		`"Org": {"roles": ["a"], "limits": {"agents": 1.5}}`,
+		`"Org": {"roles": ["a"], "limits": {"agents": null}}`,
+		`"Org": {"roles": ["a"], "use": null, "defaultEgress": null}`,
+		`"Model": {"provider": "x", "price": {"input": 10000000000000000000000000, "output": 0.1}}`,
+		`"Agent": {` + image + `, "resources": {"memory": 4294967296, "cpu": "500m"}}`,
+		`"Agent": {` + image + `, "resources": {"memory": 100000000000000000000}}`,
+		`"Agent": {` + image + `, "settings": {"n": 100000000000000000000, "f": 1.0, "deep": [null, {"a": null}]}}`,
+	} {
+		kind, _, _ := strings.Cut(strings.TrimPrefix(spec, `"`), `"`)
+		u := &unstructured.Unstructured{}
+		if err := kjson.Unmarshal([]byte("{"+strings.Replace(spec, `"`+kind+`"`, `"spec"`, 1)+"}"), &u.Object); err != nil {
+			t.Fatal(err)
+		}
+		u.SetAPIVersion("loopstrata.org/v1alpha1")
+		u.SetKind(kind)
+		u.SetName(fmt.Sprintf("extreme-%d", i))
+		if kind == "Agent" {
+			u.SetNamespace("default")
+		}
+		if err := cluster.Git.Create(t.Context(), u); err != nil {
+			t.Logf("refused: %s", spec)
+			continue
+		}
+		taken++
+		o, err := engine.Scheme().New(u.GroupVersionKind())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(u), o.(client.Object)); err != nil {
+			t.Errorf("the API server takes %s, and the type doesn't: %v", spec, err)
+		}
+		if err := cluster.Git.Delete(t.Context(), u); err != nil {
+			t.Error(err)
+		}
+	}
+	if taken < 5 {
+		t.Errorf("only %d were taken, so this tries little", taken)
+	}
+}
+
+// What the controller may do, and above all what not. policies/controller-rights.yaml says why.
+func TestTheControllersRights(t *testing.T) {
+	for _, c := range []struct {
+		verb, group, resource, namespace, name string
+		may                                    bool
+	}{
+		{"list", "loopstrata.org", "agents", "", "", true},
+		{"update", "loopstrata.org", "orgs/status", "", "acme", true},
+		{"get", "", "secrets", testcluster.Namespace, "login", true},
+		{"create", "", "namespaces", "", "", true},
+		{"get", "loopstrata.org", "orgs", "", "acme", true},
+		{"create", "", "events", testcluster.Namespace, "", true},
+		{"patch", "", "events", testcluster.Namespace, "x", true},
+
+		{"get", "loopstrata.org", "agents", "acme", "x", false},
+		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false}, // nothing needs it while that role is empty
+		{"list", "", "secrets", testcluster.Namespace, "", false},
+		{"watch", "", "secrets", testcluster.Namespace, "", false},
+		{"create", "", "secrets", testcluster.Namespace, "", false},
+		{"get", "", "secrets", "default", "x", false},
+		{"get", "", "secrets", "kube-system", "x", false},
+		{"get", "", "configmaps", testcluster.Namespace, "x", false},
+		{"update", "", "namespaces", "", "acme", false},
+		{"delete", "", "namespaces", "", "acme", false},
+		{"list", "", "namespaces", "", "", false},
+		{"update", "loopstrata.org", "orgs", "", "acme", false},
+		{"update", "loopstrata.org", "platforms", "", "default", false},
+		{"delete", "loopstrata.org", "holds", "acme", "x", false},
+		{"update", "loopstrata.org", "agents/status", "acme", "x", false},
+		{"update", "loopstrata.org", "accesspolicies/status", "acme", "default", false},
+		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "cluster-admin", false},
+		{"escalate", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false},
+		{"update", "rbac.authorization.k8s.io", "rolebindings", "acme", "x", false},
+		{"update", "coordination.k8s.io", "leases", "kube-system", "x", false},
+		{"impersonate", "", "users", "", "admin", false},
+	} {
+		resource, sub, _ := strings.Cut(c.resource, "/")
+		r := &authorizationv1.SelfSubjectAccessReview{Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{
+			Verb: c.verb, Group: c.group, Resource: resource, Subresource: sub, Namespace: c.namespace, Name: c.name}}}
+		if err := cluster.Controller.Create(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Status.Allowed != c.may {
+			t.Errorf("%s %s %s in %q: allowed is %v", c.verb, c.resource, c.name, c.namespace, r.Status.Allowed)
+		}
+	}
+}
+
+// The rights are enough for an Org's namespace, and no wider than the admission policies.
+func TestTheControllerMakesAnOrgsNamespaceAndNoOther(t *testing.T) {
+	named := func(name string, labels map[string]string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
+	}
+	binding := func(namespace string, role rbacv1.RoleRef) *rbacv1.RoleBinding {
+		return &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "loopstrata", Namespace: namespace}, RoleRef: role,
+			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "controller", Namespace: testcluster.Namespace}}}
+	}
+	ours := map[string]string{engine.OrgLabel: "rights-org", engine.OwnerLabel: "uid"}
+	wider := testcluster.OrgRole
+	wider.Name = "cluster-admin"
+	for _, c := range []struct {
+		what string
+		make client.Object
+		may  bool
+	}{
+		{"a namespace without a mark", named("rights-plain", nil), false},
+		{"an Org's namespace", named("rights-org", ours), true},
+		{"its role there", binding("rights-org", testcluster.OrgRole), true},
+		{"its role elsewhere", binding("default", testcluster.OrgRole), false},
+		{"a wider role", binding("rights-org", wider), false},
+		{"one of our kinds", &v1alpha1.Model{ObjectMeta: metav1.ObjectMeta{Name: "rights"}, Spec: v1alpha1.ModelSpec{Provider: "x"}}, false},
+	} {
+		if err := cluster.Controller.Create(t.Context(), c.make); (err == nil) != c.may {
+			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+}
+
+// The Deployment in this folder is one that the API server takes.
+func TestTheDeploymentIsValid(t *testing.T) {
+	docs, err := testcluster.Read(testcluster.Root() + "/src/controller/deployment.yaml")
+	if err != nil || len(docs) == 0 {
+		t.Fatal(err)
+	}
+	for _, d := range docs {
+		if err := cluster.Admin.Create(t.Context(), d, client.DryRunAll, client.FieldValidation("Strict")); err != nil {
+			t.Errorf("%s: %v", d.GetKind(), err)
+		}
+	}
+}

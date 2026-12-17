@@ -26,7 +26,7 @@ The layer doesn't work without these.
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
 | Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
 | The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating sandboxes and egress policies | Checked in Substrate's docs |
-| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Release checked on 14 Dec; not built with. Substrate 1.0.1 uses 0.24.1 itself |
+| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Built with it, and tested on a Kubernetes 1.37.0 API server, not in a cluster. Substrate 1.0.1 uses 0.24.1 itself |
 | Substrate's Go package, `go.ate.dev/substrate` (Apache 2.0) | 1.0.1, as Substrate | The client for `ateapi` | Checked: it's published, with the generated client. Not built with |
 
 On Akamai Cloud this means **standard LKE 1.37**. LKE Enterprise offers 1.36 at most today, so it

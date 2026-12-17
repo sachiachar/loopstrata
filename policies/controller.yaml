@@ -28,6 +28,7 @@ spec:
   validationActions: [Deny]
 ---
 # The controller has rights in every namespace with the label `loopstrata.org/org`. So the label is set once, by the controller, when it creates the namespace.
+# A write of a subresource can change labels too, and a rule for `namespaces` doesn't cover those.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: { name: namespaces.loopstrata.org }
@@ -38,7 +39,7 @@ spec:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE, DELETE]
-        resources: [namespaces]
+        resources: [namespaces, namespaces/status, namespaces/finalize]
   variables:
     - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
     - { name: org, expression: "object == null ? '' : object.metadata.?labels['loopstrata.org/org'].orValue('')" }

@@ -1,6 +1,6 @@
 # Loopstrata
 
-> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running business processes with AI agents, for several customers on one platform. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The controller and the drivers aren't built (of the controller, only its checks exist), so it can't run agents yet.
+> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running business processes with AI agents, for several customers on one platform. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The controller and the drivers aren't built (of the controller, its checks and a program that only elects a leader exist), so it can't run agents yet.
 
 A business process is written as a Loop: agents act, the result is measured against a goal, and the work goes round again until the goal is met or a person must decide.
 

@@ -1,0 +1,51 @@
+// The controller. It elects a leader among its replicas, and watches our kinds. It has no loop and no driver yet, so it changes nothing else.
+package main
+
+import (
+	"flag"
+	"log/slog"
+	"os"
+
+	"github.com/go-logr/logr"
+	"k8s.io/klog/v2"
+	ctrl "sigs.k8s.io/controller-runtime"
+
+	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/engine"
+)
+
+// What this program has. A stand-in for a product never gets in here: without its driver, a provider isn't DriversFound.
+var (
+	compiledIn = drivers.Set{}
+	loops      = []engine.Loop{}
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
+	klog.SetSlogLogger(log) // what the Kubernetes client logs
+
+	var s engine.Settings
+	flag.StringVar(&s.Namespace, "namespace", "loopstrata-system", "the controller's own namespace. The admission policies expect this one")
+	flag.StringVar(&s.HealthAddress, "health-address", ":8081", "where /healthz and /readyz are")
+	flag.Parse()
+
+	// When this returns, the Lease may be another's. So nothing comes after it.
+	if err := run(s); err != nil {
+		log.Error("the controller stops", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(s engine.Settings) error {
+	ctx := ctrl.SetupSignalHandler()
+	to, err := ctrl.GetConfig() // in a pod, its service account. Elsewhere, the flag --kubeconfig
+	if err != nil {
+		return err
+	}
+	mgr, err := engine.New(ctx, to, s, compiledIn, loops)
+	if err != nil {
+		return err
+	}
+	return mgr.Start(ctx)
+}

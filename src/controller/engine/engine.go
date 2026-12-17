@@ -1,0 +1,204 @@
+// Package engine is what every loop runs in: it starts them, wakes them, tries again, and reads and writes for them. It knows no kind's rules
+// and no product. docs/CONTROLLER.md#the-shape has the design.
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"slices"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/workqueue"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/config"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/drivers"
+)
+
+// Settings is what's set at installation. docs/CONTROLLER.md#settings has those of all steps.
+type Settings struct {
+	Namespace     string // the controller's own: its Lease, and the Secrets of the Platform's providers
+	HealthAddress string // where it answers /healthz and /readyz. "0" for nowhere
+}
+
+// Lease is the name of the Lease in the controller's namespace. Who holds it is the leader.
+const Lease = "controller"
+
+const (
+	// longestRun ends a run that a provider holds up. The Deployment's terminationGracePeriodSeconds must be longer: a pod that's killed
+	// doesn't give up its Lease, and the other replica waits until that expires.
+	longestRun = time.Minute
+
+	// A run that failed is tried again after 1 s, and then twice as long each time, up to 5 min.
+	firstRetry, lastRetry = time.Second, 5 * time.Minute
+
+	// atOnce is the runs of one loop at the same time. If this many wait for a provider that hangs, all others wait too. So a loop doesn't call
+	// a provider that's known to give no answer.
+	atOnce = 4
+)
+
+// Scheme is the types that the controller reads and writes.
+func Scheme() *runtime.Scheme {
+	s := runtime.NewScheme()
+	if err := errors.Join(clientgoscheme.AddToScheme(s), v1alpha1.AddToScheme(s)); err != nil {
+		panic(err) // a bug, seen at the first start
+	}
+	return s
+}
+
+// New makes the controller, with these drivers and loops. It works once it's started, and has the Lease.
+func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loops []Loop) (ctrl.Manager, error) {
+	mgr, err := ctrl.NewManager(to, ctrl.Options{
+		Scheme: Scheme(),
+		Cache: cache.Options{
+			// Without this, to read one Secret would start a copy in memory of every Secret in the cluster.
+			ReaderFailOnMissingInformer: true,
+			DefaultTransform:            cache.TransformStripManagedFields(),
+		},
+		Controller: config.Controller{
+			EnableWarmup:            new(true), // the replica that waits has its copy ready
+			ReconciliationTimeout:   longestRun,
+			MaxConcurrentReconciles: atOnce,
+			SkipNameValidation:      new(true), // it's for metrics, and refuses a second controller in one test program
+		},
+		LeaderElection:          true,
+		LeaderElectionID:        Lease,
+		LeaderElectionNamespace: s.Namespace,
+		// On a stop, the Lease is given up at once, but only when no loop works any more: the next leader must not work beside this one.
+		LeaderElectionReleaseOnCancel: true,
+		GracefulShutdownTimeout:       new(time.Duration(-1)), // no limit: longestRun is one
+		HealthProbeBindAddress:        s.HealthAddress,
+		Metrics:                       metricsserver.Options{BindAddress: "0"}, // off. If it's empty, they're open to everybody
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// The checks need every kind, so each is watched, also one without a loop.
+	for _, k := range v1alpha1.Kinds {
+		if _, err := mgr.GetCache().GetInformer(ctx, k.Object, cache.BlockUntilSynced(false)); err != nil {
+			return nil, fmt.Errorf("can't watch %T: are the CRDs installed? %w", k.Object, err)
+		}
+	}
+	kit := &Kit{Reader: mgr.GetCache(), Live: mgr.GetAPIReader(), Writer: mgr.GetClient(), status: mgr.GetClient().Status(), Drivers: set, Namespace: s.Namespace}
+	for _, loop := range loops {
+		if err := loop(mgr, kit); err != nil {
+			return nil, err
+		}
+	}
+
+	// Ready doesn't mean leader: the replica that waits is ready to take over.
+	ready := func(r *http.Request) error {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			return errors.New("hasn't read every resource yet")
+		}
+		return nil
+	}
+	return mgr, errors.Join(mgr.AddHealthzCheck("ping", healthz.Ping), mgr.AddReadyzCheck("resources", ready))
+}
+
+// news is what wakes a loop: a resource that's made, deleted or has another spec. A status is no news, since each write of one would wake loops
+// again, and they call products. The uid counts because a resource can be deleted and made again while the watch is away. That looks like
+// a change, and both can have generation 1.
+var news = builder.WithPredicates(predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+	return e.ObjectOld.GetUID() != e.ObjectNew.GetUID() || e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration()
+}})
+
+// Loop is the work for one kind. For makes it, and New takes it.
+type Loop func(ctrl.Manager, *Kit) error
+
+// For makes the loop of a kind. A file in loops/ has one line that does it:
+//
+//	var Org = engine.For(org, &v1alpha1.Platform{})
+//
+// `run` compares what one resource wants with what's there, and takes the next step. It gets a copy that it may change. It says after how long
+// to look again, for what nobody tells us of. An error means: try again soon, and then later and later. The log shows that error, so it's one of
+// Kubernetes' or an *Error of a driver.
+//
+// What wakes it: a change of the resource's spec, one of the spec of any resource of the kinds in `wokenBy`, and the time that it asked for.
+// The Platform's status counts as well, since it says which providers answer. If a loop reads another status, that must count here too.
+//
+// A resource that's being deleted isn't run, so nothing new is made for it. Nothing is cleaned up either: no resource has a finalizer before
+// step 9 of docs/CONTROLLER.md#the-order-to-build-it-in. What was made for it stays, with its owner's mark.
+func For[T v1alpha1.Object](run func(context.Context, *Kit, T) (again time.Duration, err error), wokenBy ...client.Object) Loop {
+	return func(mgr ctrl.Manager, k *Kit) error {
+		i := slices.IndexFunc(v1alpha1.Kinds, func(k v1alpha1.Kind) bool { _, ok := k.Object.(T); return ok })
+		kind := v1alpha1.Kinds[i]
+		b := ctrl.NewControllerManagedBy(mgr).
+			For(kind.Object, news).
+			WithOptions(controller.Options{RateLimiter: withChance{workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](firstRetry, lastRetry)}})
+		for _, other := range wokenBy {
+			only := []builder.WatchesOption{news}
+			if _, is := other.(*v1alpha1.Platform); is {
+				only = nil
+			}
+			b = b.Watches(other, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request { return k.every(ctx, kind) }), only...)
+		}
+		return b.Complete(reconcile.Func(func(ctx context.Context, r reconcile.Request) (reconcile.Result, error) {
+			found := kind.Object.DeepCopyObject().(T)
+			if err := k.Get(ctx, r.NamespacedName, found); err != nil {
+				return reconcile.Result{}, client.IgnoreNotFound(err)
+			}
+			if !found.GetDeletionTimestamp().IsZero() {
+				return reconcile.Result{}, nil
+			}
+			again, err := run(ctx, k, found)
+			if apierrors.IsConflict(err) {
+				// The copy in memory is a moment behind, often because of the loop's own last write. It's no fault, so it isn't logged as one.
+				ctrl.LoggerFrom(ctx).Info("something changed meanwhile, so the loop reads again")
+				return reconcile.Result{RequeueAfter: later(firstRetry)}, nil
+			}
+			if err != nil {
+				return reconcile.Result{}, err
+			}
+			return reconcile.Result{RequeueAfter: later(again)}, nil
+		}))
+	}
+}
+
+// every is all the resources of a kind, to run the loop for each.
+func (k *Kit) every(ctx context.Context, kind v1alpha1.Kind) []reconcile.Request {
+	found, err := k.list(ctx, kind)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "can't wake a loop. It runs again by itself later")
+	}
+	var out []reconcile.Request
+	for _, o := range found {
+		out = append(out, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}})
+	}
+	return out
+}
+
+// later adds some chance to a time, a tenth at most, so that all that began together don't go on together.
+func later(d time.Duration) time.Duration { return d + rand.N(cmp.Or(d/10, 1)) }
+
+// withChance does so for what is tried again.
+type withChance struct {
+	workqueue.TypedRateLimiter[reconcile.Request]
+}
+
+func (w withChance) When(r reconcile.Request) time.Duration {
+	return min(later(w.TypedRateLimiter.When(r)), lastRetry)
+}
