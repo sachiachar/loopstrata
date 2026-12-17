@@ -16,6 +16,24 @@ exist. Of the controller, only [its checks](src/controller/README.md) exist, and
 For a typo or a small fix, go straight to a pull request. For a new kind, field or driver, open an issue first.
 Report a vulnerability [privately](SECURITY.md), never in an issue.
 
+## Titles and labels
+
+GitHub offers a template for [a decision](.github/ISSUE_TEMPLATE/decision.md) and one for [a problem](.github/ISSUE_TEMPLATE/problem.md). Keep its headings, so that all issues read the same.
+
+**A title starts with its area in brackets.** Then it says the decision or the problem in plain words, in 70 characters at most. An example is `[Sign-in] Let the driver describe how to check a user's token`.
+
+The areas are Drivers, Gateways, Sign-in, Agent status, Agent contract, Traces, Audit, Evals, Knowledge, Access and Budgets. If none fits, choose a short new one.
+
+| Label | Means |
+|---|---|
+| `decision` | A choice that's open for comments, for at least [a week](GOVERNANCE.md#decisions) |
+| `problem` | A bug, or a place where the API doesn't fit |
+| `area: gateways` | The same area as in the title |
+| `blocks: step 3` | That step of [the build order](docs/CONTROLLER.md#the-order-to-build-it-in) waits for the answer |
+| `already merged` | It's in `main` already, at least in part. An objection can still change it |
+
+Each template adds its own label, `decision` or `problem`. Only a maintainer can add the others, so leave them out if you can't.
+
 ## Setting up
 
 You need git and [uv](https://docs.astral.sh/uv/). `uv run` fetches the rest, in the versions of `uv.lock`.
