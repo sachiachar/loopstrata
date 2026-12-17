@@ -23,6 +23,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |
 | [examples/demo/](examples/demo/) | What the console's demo adds to it: agents, and the parts that come after version 1 | Yes |
 | [docs/](docs/) | The design. Its complete YAML resources are checked too, and a test runs the agent in [AGENT-GUIDE.md](docs/AGENT-GUIDE.md) | Yes |
+| [docs/decisions/](docs/decisions/README.md) | Why the design is as it is: a file for each decision that's hard to undo. Its YAML isn't checked | **Only for a maintainer.** For anyone else, propose it in an issue. In an accepted file, change only the status and the links |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Tested on a real API server only | Yes |

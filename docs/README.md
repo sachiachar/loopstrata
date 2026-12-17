@@ -13,6 +13,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 | [AGENT-PROXY.md](AGENT-PROXY.md) | How does a user's request reach an agent, who is refused, and how is it built? |
 | [IDENTITY-BROKER.md](IDENTITY-BROKER.md) | How does an agent's call get the right user's token, without the agent ever holding one? |
 | [DATA-MODEL.md](DATA-MODEL.md) | How do the kinds relate? What names are derived, and how are references checked? |
+| [decisions/](decisions/README.md) | Why is the design as it is, and what was refused? Architecture decisions, a file for each |
 | [LANDSCAPE.md](LANDSCAPE.md) | Which open-source projects are similar, and how does this differ? |
 | [VENDOR-MAP.md](VENDOR-MAP.md) | Which products work in each layer and plane? A picture, and the same list with links |
 
