@@ -99,7 +99,7 @@ never takes over, changes or removes an object with another mark or none. If the
 
 | Part | Must | So that |
 |---|---|---|
-| **identity** | Keep an Org's place and roles; keep a client for each agent, and report its id and audience; never enable an earlier agent's client again; keep a client for each Org's `eval-runner`; give the token requests ([below](#token-requests)) | Agents act as the user, or as themselves, with a token for one gateway only |
+| **identity** | Keep an Org's place and roles; keep a client for each agent, and report its id and audience; never enable an earlier agent's client again; keep a client for each Org's `eval-runner`, after version 1; give the token requests ([below](#token-requests)) | Agents act as the user, or as themselves, with a token for one gateway only |
 | **models** | Render and deploy the configuration; report what's live, and only once every node has it; check the token's issuer and audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens; refuse a call if a limit can't be counted; count an Eval's calls against [`eval-runner`'s budget](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget); keep [the decision log](#the-decision-log) | No agent holds a model key |
 | **tools** | The same for tools; reach only the Services that published Tools name, if it has a way into the cluster; check the user's role and the agent's grant on every call; keep [the decision log](#the-decision-log); give the backend the caller's identity, or the key in the Tool's `credential` | The AccessPolicy holds on every call |
 | **knowledge** | Keep a dataset in step with given documents; answer searches over MCP, in that dataset only | A Knowledge is one Tool |
@@ -130,7 +130,7 @@ client credential, which no sandbox can reach.
 ## The decision log
 
 A security owner asks: "Who was refused, and why?" Traces can't answer that. The agent sends them itself, so a bad agent can leave something out. So each part that decides about a call writes down its decision:
-the gateways, a code sandbox that's reached directly, and [`agent-proxy`](CONTROLLER.md#what-it-needs-from-agent-proxy). The idea is from
+the gateways, a code sandbox that's reached directly, and [`agent-proxy`](AGENT-PROXY.md#the-decision-log). The idea is from
 [Open Policy Agent](https://www.openpolicyagent.org/docs/management-decision-logs).
 
 | Logged | Because |
@@ -156,8 +156,8 @@ Each entry is one JSON object:
 
 | `reason` | Means |
 |---|---|
-| `NotSignedIn` | The token is missing, expired, or for another audience or issuer |
-| `NotGranted` | The agent isn't granted the operation or the model |
+| `NotSignedIn` | The token is missing or expired, or it's for another audience, issuer or Org |
+| `NotGranted` | The agent isn't granted the operation or the model, or the policy in force doesn't name the agent |
 | `RoleMissing` | The user's role may not use the operation or the agent |
 | `ApprovalMissing` | Nobody approved the call |
 | `LimitReached` | A rate or a budget is spent |

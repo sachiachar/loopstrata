@@ -110,7 +110,7 @@ apart itself. It accepts connections from the gateway only.
 | Piece | Does |
 |---|---|
 | The controller | Reconciles every kind: the identity provider, the knowledge base, the gateways (renders and deploys their configuration), Substrate (templates, sandboxes, egress policies), releases once the Evals that block pass, suspends idle `session` and `task` sandboxes, and runs the Loops |
-| `agent-proxy` | The only way in to agents. It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
+| `agent-proxy` | The only way in to agents ([AGENT-PROXY.md](AGENT-PROXY.md)). It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
 | Identity broker | Outside the sandboxes: the token exchange, and forwarding to the gateways ([IDENTITY-BROKER.md](IDENTITY-BROKER.md)) |
 | History | A bucket with each turn of a conversation and each run, so a crash doesn't lose them. Not needed for `service` agents |
 | Audit service | Keeps a record of what agents did, made outside them, and shows it only to a person with the role and a reason. Only needed if an Org has an [`audit`](API.md#audit) |
@@ -431,10 +431,11 @@ None of this is built.
 ### The edge
 
 Any product that forwards HTTP can stand there, such as a web application firewall with bot protection ([some of them](VENDOR-MAP.md#around-the-platform)). It must:
-- **Be the only way in.** `agent-proxy` accepts connections from it alone, by a client certificate or a private link. Otherwise anyone who finds the address goes round it.
+- **Be the only way in.** `agent-proxy` accepts users' connections from it alone, by a client certificate or a private link. The controller has [a port of its own](AGENT-PROXY.md#the-address-for-the-controller). Otherwise anyone who finds the address goes round it.
 - **Tell programs from browsers.** An A2A client can't run a page's script or solve a challenge, so a rule made for browsers blocks it. Challenge only the pages people use. For agents' addresses, use
   the token, limits for each client, and a list of known ones.
-- **Not hold back or cut off an answer.** Replies can be streamed, and a run can take minutes.
+- **Not hold back or cut off an answer.** Nothing may come for as long as [the longest request](AGENT-PROXY.md#streaming-and-time), 5 minutes at most.
+- **Never repeat a `POST` by itself.** The agent could act twice. Many such products repeat a request that failed, unless that's switched off.
 - **Not log bodies or tokens.**
 
 ### Masking
@@ -598,9 +599,9 @@ sequenceDiagram
   report command succeeds whatever the scores. The controller reads `report.json` and applies
   `minPass` and `mustPass`.
 - **A sandbox of its own for the agent too.** METIS grades what was said, and agents leave that out of their traces. So a `conversations` Eval tests a sandbox made for it, of the same revision, with
-  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY`. Only `eval-runner` reaches it, as test users.
-- **A specific revision.** `agent-proxy` lets only `eval-runner` name a revision to talk to, and marks
-  the conversation as an eval, so its traces stay out of usage figures.
+  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY`. Only the Eval reaches it, as test users.
+- **A specific revision.** `agent-proxy` lets only the controller name a revision to talk to, and marks
+  the request as an eval in [its id](AGENT-PROXY.md#the-requests-id), so that the audit record leaves out what's said. [Usage](#usage) knows an Eval by its test users. How the framework's sandbox names a revision [isn't designed yet](AGENT-PROXY.md#not-designed).
 
 None of this has run: the demo's specification and runner were checked offline only.
 
@@ -754,7 +755,7 @@ flowchart LR
 | `calls` | Each request and each call to a tool or a model, reads too: when, which agent and revision, for which user, which operation, its result (`allowed`, `failed`, or why it was refused), and the policy's hash |
 | `conversations` | The same, with each message, each reply, and what a tool was asked. **This is personal data** |
 
-What a tool *answered* isn't recorded: the business system has that, and the time and the user lead to it. Conversations of Evals aren't recorded either.
+A request that `agent-proxy` refuses at once is in [the decision log](DRIVERS.md#the-decision-log) only ([why](AGENT-PROXY.md#to-decide)). What a tool *answered* isn't recorded: the business system has that, and the time and the user lead to it. Conversations of Evals aren't recorded either.
 
 | | Logs and traces | Audit record |
 |---|---|---|
@@ -766,7 +767,7 @@ What a tool *answered* isn't recorded: the business system has that, and the tim
 
 ### From a complaint to an answer
 
-`agent-proxy` gives each request a trace's id, and seals it into the id that the agent passes on. So the same id is in the audit record, the gateways' logs and the traces, whatever the agent does.
+`agent-proxy` gives each request a trace's id, and seals it into the id that the agent passes on. So the same id is in the audit record and the gateways' logs, whatever the agent does. It's in the traces too, if the agent [continues the trace](AGENT-GUIDE.md#what-every-agent-does). The user gets it with the answer.
 
 | The auditor asks | Found in |
 |---|---|
@@ -810,7 +811,7 @@ flowchart LR
     subgraph sandbox["sandbox"]
         agent["agent"]
     end
-    proxy["agent-proxy"] -- "requests under way,<br/>/healthz" --> controller
+    proxy["agent-proxy"] -- "who doesn't answer<br/>/healthz" --> controller
     ateapi["ateapi"] -- "running, suspended, crashed" --> controller["controller"]
     controller --> status["status, Events, metrics"]
     sandbox -- "CPU, memory, output" --> logs["platform's logs and metrics"]
@@ -822,7 +823,7 @@ flowchart LR
 | Question | Answered by | Can the agent fake it? | Does the controller read it? |
 |---|---|---|---|
 | Does it run? Why did it crash? | `ateapi`: the state, and the reason for a crash | No | Yes, every 15 seconds |
-| Does it hang? | `agent-proxy`: `/healthz`, requests under way, and how long the oldest has taken | It could say that it's well. It can't hide a request that's late | Yes |
+| Does it hang? | `agent-proxy`, with `/healthz` | It could say that it's well. It can't hide a request that's late: the proxy's metrics count those | Yes |
 | How much CPU and memory does it use? | Substrate's workers: a record for each sandbox, every minute | No | No: it goes to the platform's metrics |
 | Which models and tools does it call? What was refused? | The identity broker and the gateways: [usage](#usage) and [the decision log](DRIVERS.md#the-decision-log) | No | No: the security owner reads it |
 | Which hosts does it reach? | Substrate's egress gateway: a line for each connection | No | No: it goes to the platform's logs |
@@ -843,8 +844,8 @@ flowchart LR
 Substrate 1.0.1 reports a sandbox that dies, and the controller replaces it. **It doesn't report an agent's process that exits or hangs while its sandbox stays up:** the sandbox still counts as running. 1.1 writes a log line for
 one that exits, and still doesn't change its state.
 
-So `agent-proxy` asks `/healthz` of each running sandbox that it sends requests to, every 15 seconds. After three failures it sends a `service`'s requests to another replica, and the controller replaces the sandbox as if it had crashed. It never
-asks a suspended one, since that would wake it. A run that hangs ends at `task.timeout`.
+So `agent-proxy` asks `/healthz` of each sandbox that it sends requests to, every 15 seconds. After three failures it sends a `service`'s requests to another replica, and the controller replaces the sandbox as if it had crashed. It asks
+only those that the controller says it has started, since a request [starts or wakes](AGENT-PROXY.md#health-checks-of-agents) any other. A run that hangs ends at `task.timeout`.
 
 ### Switched on at installation
 

@@ -30,6 +30,9 @@ Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#
 - **A sandbox has the name of its template,** `<agent>--v<n>-<hash>`. Which one serves is in `status.revisions.current.template`: don't derive it.
 - **A template can't be changed,** and has no labels. Make another, under another name.
 - There's no watch: list the actors of an atespace.
+- **The router wakes a suspended sandbox for any request,** `/healthz` too, and starts one that was never started. It goes on with a start after the caller has left.
+- **It accepts a `CONNECT` tunnel before it looks for the sandbox,** so an open tunnel proves nothing. It ends a tunnel after 5 minutes without a byte, and no flag changes that.
+- **Its certificate comes from the signer `servicedns`,** and a client's from `podidentity`. Each has a trust bundle of its own, and lives for 24 hours at most. These three were read in the code of 1.0.1 and not run: [what `agent-proxy` does about them](../../../docs/AGENT-PROXY.md#choosing-a-sandbox).
 - **Everything an agent prints goes to its worker pod's log, unchanged.** Substrate hides nothing in it.
 - **A sandbox that dies is reported** (`CRASHED`, with a reason), by the gVisor worker too. The observability guide of 1.0.1 and 1.1.0 still says that it isn't: the code is right.
 - **An agent's process that exits or hangs isn't,** while its sandbox stays up. 1.1.0 logs an exit (`Actor container exited`) and leaves the state at `RUNNING`.

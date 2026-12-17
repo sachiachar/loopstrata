@@ -29,12 +29,12 @@ sequenceDiagram
     participant I as identity provider
     participant G as gateway
     U->>P: message, with the user's token
-    P->>P: seals token, sandbox's name, trace's id and expiry into an id
+    P->>P: seals token, sandbox's name, trace's id and expiry into an id, and signs it
     P->>A: message, with the id and without the token
     A->>E: model call, with the id
     E->>E: is the broker allowed? adds a token that names the sandbox
     E->>B: the call
-    B->>B: opens the id. Same sandbox? Still valid? No Hold?
+    B->>B: opens the id. From the proxy? Same sandbox? Still valid? No Hold?
     B->>I: exchange the user's token, as this agent
     I-->>B: token for this gateway, kept until it expires
     B->>G: the call, with that token
@@ -42,10 +42,11 @@ sequenceDiagram
     G-->>A: the answer, as a stream
 ```
 
-1. **The proxy seals.** It encrypts the user's token, the sandbox's name, the trace's id and an expiry time with the broker's *public* key. The result is the value of `Loopstrata-Request`. The proxy can make ids, but can't open one.
+1. **The proxy seals.** It encrypts the user's token, the sandbox's name, the trace's id and an expiry time with the broker's *public* key. It signs the result with a key of its own. This is the value of `Loopstrata-Request` ([its format](AGENT-PROXY.md#the-requests-id)). The proxy can make ids, but can't open one. Nobody else can make one.
 2. **Substrate proves who calls.** Its egress gateway replaces the header `Authorization` with a short-lived token that it gets for the calling sandbox ([`actorJwt`](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/egress-credential-injection.md#actor-jwts)). The agent can't write that token, and can't
    ask for another sandbox's.
-3. **The broker checks three things:** the proof is valid, the id was made for that sandbox and hasn't expired, and no [Hold](API.md#hold) stops the agent. Then it exchanges the user's token, with [the request that the identity driver gives](DRIVERS.md#token-requests).
+3. **The broker checks four things:** the proof is valid, the proxy signed the id, the id was made for that sandbox and hasn't expired, and no [Hold](API.md#hold) stops the agent. Then it exchanges the user's token, with [the request that the identity driver gives](DRIVERS.md#token-requests).
+   **One exception:** an id with [`eval: candidate`](AGENT-PROXY.md#the-requests-id) passes a Hold on the Agent, and not one on the Org. Without it, no new revision could pass its Evals [during a Hold](API.md#hold). Only the proxy can sign such an id, and it's good for the candidate's sandbox only.
 4. **The gateways check the call.** The broker decides no rights, so it isn't a second policy to keep in step.
 
 **The broker keeps no list of requests.** All that it needs is in the id, so any replica can serve any call, and a restart loses nothing.
@@ -55,7 +56,7 @@ sequenceDiagram
 | The call has | The broker calls the gateway as |
 |---|---|
 | An id made for a user's request | That user, through this agent |
-| An id made for a run that nobody asked for | The agent itself |
+| An id made for a run that nobody asked for. Version 1 has none, and refuses an id without a user's token | The agent itself |
 | No id, from the sandbox that runs an Eval's framework | `eval-runner`. METIS can't add a header, and no user is behind its calls to models |
 | No id, from any other sandbox | Nobody: it's refused |
 | No proof of the sandbox, or a wrong one | Nobody: it's refused |
@@ -66,7 +67,7 @@ sequenceDiagram
 
 - **No user's token enters a sandbox,** its snapshot or its logs. A sealed id is of no use from another sandbox, or after it has expired.
 - **No agent can use its own credential.** Only the broker has it. A sandbox can't reach the identity provider or the gateways at all.
-- **A Hold stops the next call at once,** also in a request that's under way.
+- **A Hold stops the next call at once,** also in a request that's under way. Only the Evals of [a new revision](#a-call-step-by-step) go on.
 - **An agent's image needs nothing of ours,** and a new version of the broker doesn't touch the sandboxes.
 
 ## How it's guarded
@@ -81,13 +82,13 @@ It can ask for a token as any agent, so it's as sensitive as a key store. **If s
 - **If it hasn't seen the newest Holds for 30 seconds, it refuses every call,** as the proxy does.
 - **It sends each call to [the audit service](ARCHITECTURE.md#the-audit-record),** if the Org has an `audit`, before it makes the call. If that fails, it refuses the call. What a tool is asked goes with it only with `record: conversations`.
 - **It logs refusals** to [the decision log](DRIVERS.md#the-decision-log): which sandbox, and why. Its logs never hold content, a token or an id.
-- **Its private key has a successor.** An id names the key it was sealed with, so a new key can start before the old one stops.
+- **Its private key has a successor.** An id names the key it was sealed with, so a new key can start before the old one stops ([the steps](AGENT-PROXY.md#the-requests-id)). The same holds for the proxy's public key, which is set when the broker is installed. Without one, it refuses every id. The broker refuses an id whose key was removed.
 
 ## What it costs
 
 - **It's shared.** If no replica answers, every agent's calls fail. So it has at least two, on different nodes.
 - **It adds one step to each call,** inside the cluster. How long that takes isn't measured. It isn't the first shared part: all calls pass Substrate's egress gateway already.
-- **An id stays valid for a while after its request has ended:** until its expiry, which is [the longest request](CONTROLLER.md#settings) after its start, 5 minutes unless set. For a run it's `task.timeout`.
+- **An id stays valid for a while after its request has ended:** until its expiry, which is [the longest request](CONTROLLER.md#settings) after its start, 5 minutes at most. For a run it's `task.timeout`.
 - **An agent must send `Authorization: Bearer none`.** Substrate replaces that header only if it's there. Without it there's no proof, and the call is refused. Most model libraries want a key, so they send it anyway.
 
 ## Two limits of Substrate 1.0.1

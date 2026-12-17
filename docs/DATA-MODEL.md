@@ -240,7 +240,7 @@ The controller derives these names, so it never stores a mapping:
 | Namespace, and the Org's place at each provider | The Org's name; `status.scopes` has what each provider calls it | `acme` |
 | Its atespace, on Substrate | `<org>-<first 8 characters of the Org's uid>`, since [a name mustn't be used twice](CONTROLLER.md#org): `status.scopes.sandboxes` | `acme-3f9c21ab` |
 | An agent's identity client | `agent-<org>--<agent>`. Its id and audience are the provider's to choose: `status.identityClient`, `status.audience` | `agent-acme--my-agent` |
-| An Org's client for its Evals, and its Secret in the controller's namespace | `service-<org>--eval-runner` | `service-acme--eval-runner` |
+| After version 1: an Org's client for the models that [an Eval's framework](ARCHITECTURE.md#running-an-eval) calls, and its Secret in the broker's namespace | `service-<org>--eval-runner` | `service-acme--eval-runner` |
 | Its client credential's Secret | `<org>--<agent>`, in [the broker's namespace](IDENTITY-BROKER.md#how-its-guarded) | `acme--my-agent` |
 | Its endpoint | `https://<agent-proxy's host>/<org>/<agent>` | `https://agents.example.net/acme/my-agent` |
 | A Knowledge's Tool, and its operation | `knowledge-<name>`, operation `search` | `knowledge-policies.search` |

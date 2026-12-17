@@ -10,6 +10,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How do the controller, Substrate and the platform work together? What happens to a request, a release, a crash? |
 | [CONTROLLER.md](CONTROLLER.md) | What is the controller, and what is it for? How will version 1 work, what does it refuse, how is it run, and in which order is it built? It also explains the terms |
+| [AGENT-PROXY.md](AGENT-PROXY.md) | How does a user's request reach an agent, who is refused, and how is it built? |
 | [IDENTITY-BROKER.md](IDENTITY-BROKER.md) | How does an agent's call get the right user's token, without the agent ever holding one? |
 | [DATA-MODEL.md](DATA-MODEL.md) | How do the kinds relate? What names are derived, and how are references checked? |
 | [LANDSCAPE.md](LANDSCAPE.md) | Which open-source projects are similar, and how does this differ? |
