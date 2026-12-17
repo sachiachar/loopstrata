@@ -12,6 +12,10 @@ What is in `main`, and not in a release yet. Each pull request adds its entry he
 
 - A rule that every pull request adds an entry to this changelog.
 
+### Fixed
+
+- The 0.1.0 section below now says the same about sign-in as the release notes: it will probably start with Keycloak, not Casdoor.
+
 ## 0.1.0 (17 December 2026)
 
 The first release. It has the API, its checks, a console over a simulated platform, and the first part of the controller.
@@ -34,7 +38,7 @@ The first release. It has the API, its checks, a console over a simulated platfo
 
 | For | Products |
 |---|---|
-| Identity | Casdoor |
+| Identity | Casdoor, as a description only. Its driver isn't planned first: see below |
 | Model and tool gateways | Akamai AI and API Manager |
 | Model services | Anthropic, and any service with an OpenAI-compatible API |
 | Sandboxes | Agent Substrate |
@@ -45,6 +49,8 @@ The first release. It has the API, its checks, a console over a simulated platfo
 | Traces | Langfuse, and any store that accepts OTLP |
 | State | PostgreSQL |
 | History and the audit record | S3-compatible storage |
+
+**Sign-in will probably start with Keycloak, not Casdoor.** [Issue 54](https://github.com/sachiachar/loopstrata/issues/54) proposes it, and is open for comments until 24 December 2026. Nothing for Keycloak is in this release.
 
 **The controller: step 1 and a part of step 2, of [ten](docs/CONTROLLER.md#the-order-to-build-it-in)**
 - [The program](src/controller/README.md), in Go, with loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
