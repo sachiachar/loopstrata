@@ -52,10 +52,13 @@ esac
 mkdir -p "$WORK/docker"
 printf '#!/bin/sh\n[ "$*" = info ]\n' >"$WORK/docker/docker"
 chmod 700 "$WORK/docker/docker"
-(cd "$source" && env -i HOME="$HOME" PATH="$WORK/docker:$PATH" TMPDIR="${TMPDIR:-/tmp}" "$DIR/bin/ate-setup" deploy ate-system \
+# CONTROLLER=1 is for driver.sh: with the credential provider, and with the controller as an owner beside the installer's own account.
+credentials='{"enabled":false}' owners=system:serviceaccount:ate-system:ate-client
+if [ -n "${CONTROLLER:-}" ]; then credentials='{"name":"k8s.io"}' owners=$owners,spiffe://cluster.local/ns/loopstrata-system/sa/controller; fi
+(cd "$source" && env -i HOME="$HOME" PATH="$WORK/docker:$PATH" TMPDIR="${TMPDIR:-/tmp}" ATE_API_AUTHZ_BOOTSTRAP_OWNERS="$owners" "$DIR/bin/ate-setup" deploy ate-system \
     --kind --kubeconfig "$KUBE" --context "$(k config current-context)" --record-dir "$DIR/ate-setup" --no-report-defaults \
     --image-repo ghcr.io/agent-substrate/substrate --image-tag $version --sandbox-classes gvisor --rollout-timeout 10m \
-    --credential-provider '{"enabled":false}' --ingress-allowed-spiffe-ids spiffe://cluster.local/ns/ate-system/sa/atenet-client)
+    --credential-provider "$credentials" --ingress-allowed-spiffe-ids spiffe://cluster.local/ns/ate-system/sa/atenet-client)
 
 k -n ate-system get pods -o wide
 # The pods can be ready while every call is refused. So ask it something.

@@ -15,8 +15,8 @@ The layer doesn't work without these.
 
 | Dependency | Version | Why | Status |
 |---|---|---|---|
-| [Agent Substrate](https://github.com/agent-substrate/substrate) | **1.0.1** exactly | Runs every sandbox; the layer calls its API (`ateapi`) | Checked (docs and code). Tested on LKE: sandboxes, egress policies, proof of the sandbox, the router. The layer's own calls aren't built |
-| Kubernetes | **1.37 or newer** | Substrate's workload identities need `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest`, on by default from 1.37 | Tested: 1.37.4 on LKE |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) | **1.0.1** exactly | Runs every sandbox; the layer calls its API (`ateapi`) | Checked (docs and code). Tested on LKE: sandboxes, egress policies, proof of the sandbox, the router. Of the layer's own calls, those for an Org are [built and tested there](../tests/cluster/README.md#the-driver), and the others aren't built |
+| Kubernetes | **1.37 or newer** | Substrate's workload identities need `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest`, on by default from 1.37 | Tested: 1.37.4 and 1.37.1 on LKE |
 | Worker kernel | **Linux 6.7 or newer**, or 6.6.23 and later | Substrate's image cache mounts with `lowerdir+` through `fsconfig` | Tested: LKE 1.37.4 had 6.12.118 on 17 Dec 2026, with containerd 2.4.2 |
 | Sandbox | **gVisor** | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | gVisor tested on LKE. MicroVMs: checked |
 | CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Tested: standard LKE has Calico, and it stops a call |
@@ -25,9 +25,9 @@ The layer doesn't work without these.
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
 | Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
-| The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating sandboxes and egress policies | Checked in Substrate's docs |
-| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Built with it, and tested on a Kubernetes 1.37.0 API server, not in a cluster. Substrate 1.0.1 uses 0.24.1 itself |
-| Substrate's Go package, `go.ate.dev/substrate` (Apache 2.0) | 1.0.1, as Substrate | The client for `ateapi` | Checked: it's published, with the generated client. Not built with |
+| The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating atespaces, sandboxes and egress policies | Tested on LKE for atespaces. An account that isn't an owner was refused |
+| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Built with it, and tested on a Kubernetes 1.37.0 API server. The program also ran once [in a cluster](../tests/cluster/README.md#the-driver). Substrate 1.0.1 uses 0.24.1 itself |
+| Substrate's Go package, `go.ate.dev/substrate` (Apache 2.0) | 1.0.1, as Substrate | The client for `ateapi` | Built with it, and tested on LKE |
 
 On Akamai Cloud this means **standard LKE 1.37**. LKE Enterprise offers 1.36 at most today, so it
 can't run Substrate yet.

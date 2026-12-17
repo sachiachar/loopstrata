@@ -2,6 +2,7 @@ package drivers
 
 import (
 	"fmt"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -11,6 +12,9 @@ type Error struct {
 	Reason  string // docs/CONTROLLER.md#the-reasons has them all
 	Message string // whose turn it is, and what to do
 	Again   bool   // it may go away by itself, so trying again soon helps. If not, a person must act
+	// After is when to look again, if the driver knows: it waits for something, and nothing failed. Without it, a loop tries again soon, and
+	// then later and later.
+	After time.Duration
 }
 
 func (e *Error) Error() string { return e.Reason + ": " + e.Message }

@@ -1,12 +1,14 @@
 # The controller's rights: what the steps that are built need, and no more. docs/CONTROLLER.md#security has those of the whole of version 1.
 # A cluster admin installs it with the CRDs and the admission policies, which limit these rights further.
+# Its rights in Substrate's namespace are in controller-substrate.yaml, which needs that namespace.
 # Never add these:
 #   secrets: list, watch     one mistake in the program would put every Secret in its memory
 #   secrets in all namespaces, or in an Org's that isn't bound below
 #   our kinds: create, update, patch, delete, except where a step needs them. The controller decides no rights
 apiVersion: v1
 kind: Namespace
-metadata: { name: loopstrata-system }
+# Substrate's API takes calls from such a namespace only.
+metadata: { name: loopstrata-system, labels: { ate.dev/api-access: "true" } }
 ---
 apiVersion: v1
 kind: ServiceAccount

@@ -1,14 +1,14 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. **No driver is built, so it can't use any product, and no agent runs.** The loops were tested with stand-ins for the products, which the program doesn't have.
+the loops for Platform, Org, Model and EgressProfile. **Of the drivers, only Substrate's is begun:** it does [what an Org needs](../../docs/CONTROLLER.md#org). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have.
 
 So in a cluster, the program would do only this today:
 
 | Kind | It |
 |---|---|
-| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound` |
-| Org | Makes the Org's namespace and a RoleBinding in it. Then `IdentityReady` is `False`, with the same reason |
+| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the drivers for sign-in and the gateways are missing |
+| Org | Makes the Org's namespace and a RoleBinding in it. Then `IdentityReady` is `False`, with the same reason. So it doesn't come to the sandboxes yet |
 | Model | Says `Available` is `False`, with the same reason |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | The other eight | Reads them, and writes nothing |
@@ -22,12 +22,13 @@ So in a cluster, the program would do only this today:
 | [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, and writing a status |
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
+| [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [cmd/controller/](cmd/controller/) | The program |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
-| [deployment.yaml](deployment.yaml) | Two replicas of it. No image is published, and nobody has run it in a cluster. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) |
+| [deployment.yaml](deployment.yaml) | Two replicas of it. No image is published. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
 
 **Not here yet:**
-- The loops of the other kinds, the drivers, the gateways and the releases.
+- The loops of the other kinds, the other drivers, the gateways and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
 - What only a running controller can check, such as `NewOwner` and `NotApproved` ([the reasons](../../docs/CONTROLLER.md#the-reasons)).
@@ -156,4 +157,6 @@ The simulator isn't corrected yet.
 ## Dependencies
 
 [cel-go](https://github.com/cel-expr/cel-go) runs the CEL rules in the drivers' schemas, as the API server does for ours. [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) 0.25.3 runs the loops, with
-the Kubernetes modules 0.37.0, which it was tested with. Update them together. The rest comes with these two: 66 modules are in the program. The licences are Apache-2.0, BSD, MIT and ISC.
+the Kubernetes modules 0.37.0, which it was tested with. Update them together.
+[Substrate's own Go package](https://pkg.go.dev/go.ate.dev/substrate) 1.0.1 and gRPC call Substrate. Keep it at exactly the version that's installed.
+The rest comes with these: 68 modules are in the program. The licences are Apache-2.0, BSD, MIT and ISC.

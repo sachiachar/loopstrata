@@ -1,5 +1,5 @@
-# The controller: two replicas, one at work. Install policies/ and crds/ first. No image is published, so set `image` to one that you built.
-# The admission policies expect the names `controller` and `loopstrata-system`. Nobody has run this in a cluster yet.
+# The controller: two replicas, one at work. Install Substrate, policies/ and crds/ first: without Substrate, the pods wait for their certificate. No image is published, so set `image` to one that you built.
+# The admission policies expect the names `controller` and `loopstrata-system`. It ran in a cluster once, on 17 Dec 2026.
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: controller, namespace: loopstrata-system, labels: { app: controller } }
@@ -24,6 +24,17 @@ spec:
           readinessProbe: { httpGet: { path: /readyz, port: health } }
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: substrate, mountPath: /run/substrate, readOnly: true }]
+      volumes:
+        # How the controller and Substrate's API prove to each other who they are. The kubelet renews both files.
+        - name: substrate
+          projected:
+            sources:
+              - podCertificate: { signerName: podidentity.podcert.ate.dev/identity, keyType: ECDSAP256, credentialBundlePath: credential-bundle.pem }
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
+                  path: trust-bundle.pem
 ---
 # Nothing connects to it but the node, for the two probes.
 apiVersion: networking.k8s.io/v1
