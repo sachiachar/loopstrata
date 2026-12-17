@@ -15,7 +15,7 @@
 Much of a company's work repeats: someone collects, matches and checks, and then someone decides. Agents can carry the first part, and people can keep the decisions. Loopstrata is an open-source project to give every company one secure way to do
 that, with the models, tools and products it chooses.
 
-**Today it's an open design, and we're looking for partners to build it with.** What you read here is what it's designed to do. You can already [run the console](#run-the-console).
+**Today it's an open design with its first working code, and we're looking for partners to build it with.** What you read here is what it's designed to do. No agent runs on it yet. You can already [run the console](#run-the-console), and [see the first part of the controller work](#see-the-controller-work).
 
 [![Watch the introduction to Loopstrata. The picture: your agents do the work, and your teams stay in control. Security asks: are our agents safe? Cost: what do they cost us? Process: do they deliver? Risk: can we trust them?](site/video.svg)](https://youtu.be/sL0r6LuGa94)
 
@@ -36,9 +36,15 @@ uv run src/console/serve.py          # then open http://127.0.0.1:8700
 Choose *Explore the demo* to begin with a customer and its agents, or *Set up your own* to begin with nothing. **The platform behind it is simulated:** no agent runs, no other system is reached, and all is gone when you stop it.
 [A tour in eight steps, and the other options](src/console/README.md#try-this-in-the-demo).
 
+## See the controller work
+
+The controller is the program that makes real what you describe. Its first part is written, in Go: it handles a Platform, its customers (Orgs), the models, and the hosts that agents may reach.
+
+A test starts it on a real Kubernetes API server, with the example customer "acme". Two products go down and come back, and you see in a table what each resource says. **The products are stand-ins:** the first real drivers come next. [How to run it](src/controller/README.md#see-it-work).
+
 ## How it works
 
-Loopstrata is a Kubernetes API, and later a controller. You describe customers, agents, rights and processes as files in git. The controller will turn them into running agents, and set up the products that you choose.
+Loopstrata is a Kubernetes API and its controller. You describe customers, agents, rights and processes as files in git. The controller is designed to turn them into running agents, and to set up the products that you choose.
 
 ![Four layers, from the top: Loops, Agents, Rights and gateways, Isolated sandboxes. Three planes cut through all four: Identity, Data and Observation](site/layers-and-planes.svg)
 
@@ -120,6 +126,7 @@ Add tools, knowledge, tests and Loops when you need them. [examples/acme/](examp
 | **Use the API** | [API.md](docs/API.md): what each kind is for, with examples<br>[REFERENCE.md](docs/REFERENCE.md): every field, rule and driver setting<br>[COMPATIBILITY.md](docs/COMPATIBILITY.md): what it needs, in which versions, and what was tested |
 | **Build an agent** | [AGENT-GUIDE.md](docs/AGENT-GUIDE.md): the contract, a complete example, and how to protect personal data |
 | **Connect a product** | [DRIVERS.md](docs/DRIVERS.md): what a driver must do<br>[VENDOR-MAP.md](docs/VENDOR-MAP.md): products in each layer |
+| **Work on the controller** | [src/controller/](src/controller/README.md): what runs today, how to test it, and how to write a loop |
 | **Use the console** | [CONSOLE.md](docs/CONSOLE.md): what it does, and why<br>[src/console/](src/console/README.md): how to run it |
 | **Compare** | [LANDSCAPE.md](docs/LANDSCAPE.md): similar projects, and how this differs |
 | **Follow the project** | [ROADMAP.md](ROADMAP.md): what comes next<br>[CONTRIBUTING.md](CONTRIBUTING.md): how to help<br>[GOVERNANCE.md](GOVERNANCE.md): how decisions are made<br>[SECURITY.md](SECURITY.md): how to report a vulnerability |
