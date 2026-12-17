@@ -1,8 +1,10 @@
 # Loopstrata
 
-> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running business processes with AI agents, for several customers on one platform. It's at the design stage: the schema, its checks and a console over a simulated platform exist. No driver is built, and the controller handles only its first four kinds (Platform, Org, Model and EgressProfile), tested with stand-ins for the products. So it can't run agents yet.
+> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the schema, its checks and a console over a simulated platform exist. No driver is built, and the controller handles only its first four kinds (Platform, Org, Model and EgressProfile), tested with stand-ins for the products. So it can't run agents yet.
 
-A business process is written as a Loop: agents act, the result is measured against a goal, and the work goes round again until the goal is met or a person must decide.
+It's vendor-neutral by design. An agent is any container image that meets a small contract, in any language and with any framework. Models, sign-in, gateways, knowledge bases and traces each plug in through a driver. Agents that run only in a vendor's own cloud aren't covered.
+
+A business process is written as a Loop: agents act, the result is measured against a goal, and the work goes round again until the goal is met or a person must decide. The website's example is fixing critical flaws in a company's apps: one agent plans, a lead engineer decides, a second agent opens pull requests, and the loop counts what's left. Loopstrata's part is to start each agent in its own sandbox without keys, check every call, wait for the person's decision, and measure before another round.
 
 There are four layers, each relying on the one below: Loops, Agents, Rights and gateways, and Isolated sandboxes (on Agent Substrate). Three planes cut through them: Identity, Data and Observation.
 
@@ -16,10 +18,10 @@ In the design:
 
 Four teams oversee an organisation's agents, in the design:
 
+- process (Process Ops) sets the goal, the stages and who decides, and sees results against the goal;
 - security (SecOps) sets each agent's rights, sees refused calls, and can stop an agent at once;
-- cost (FinOps) advises on prices and budgets, and sees what each agent costs;
-- process (BPOps) sets the goal and who decides, and sees results against the goal;
-- risk and compliance reviews an agent before its first use, and can stop it.
+- cost (FinOps) advises on models, prices and budgets, and sees what each agent and each result costs. Nothing measures this yet;
+- risk and compliance reviews an agent or a Loop before its first use, sees refusals and approvals, and can stop an agent.
 
 ## Taking part
 

@@ -2,21 +2,21 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Loopstrata: run business processes with AI agents on Kubernetes</title>
+<title>Loopstrata: any agent, any vendor, one platform on Kubernetes</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Let AI agents carry the repeated work, and keep people for the decisions. Loopstrata is an open-source design for running business processes with agents, looking for partners.">
+<meta name="description" content="Every vendor has an agent now. Loopstrata is an open-source design for running them all on Kubernetes, with your people in charge. It’s early: it can’t run agents yet.">
 <link rel="canonical" href="https://loopstrata.org/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Loopstrata">
 <meta property="og:locale" content="en_GB">
 <meta property="og:url" content="https://loopstrata.org/">
-<meta property="og:title" content="Loopstrata: business processes are loops. Run them with AI agents.">
-<meta property="og:description" content="Let agents carry the repeated work, and keep people for the decisions. An open-source design, looking for partners to build it with.">
+<meta property="og:title" content="Loopstrata: any agent. Any vendor. One platform.">
+<meta property="og:description" content="Every vendor has an agent now. Loopstrata is an open-source design for running them all on Kubernetes, with your people in charge. It’s early: it can’t run agents yet.">
 <meta property="og:image" content="https://loopstrata.org/card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Business processes are loops. Run them with AI agents. Four stacked loops: Loops, Agents, Rights and gateways, Isolated sandboxes.">
+<meta property="og:image:alt" content="Any agent. Any vendor. One platform. Four stacked loops: Loops, Agents, Rights and gateways, Isolated sandboxes.">
 <meta name="twitter:card" content="summary_large_image">
 <!-- For search engines: the site's name, and what the project is. Say only what the page says too. -->
 <script type="application/ld+json">
@@ -36,14 +36,14 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://loopstrata.org/#project",
       "name": "Loopstrata",
-      "description": "An open-source Kubernetes API for running business processes with AI agents, for several customers. It's at the design stage: the first part of its controller works in tests, and no agent runs on it yet.",
+      "description": "An open-source Kubernetes API for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the first part of its controller works in tests, and no agent runs on it yet.",
       "url": "https://loopstrata.org/",
       "image": "https://loopstrata.org/card.png",
       "codeRepository": "https://github.com/sachiachar/loopstrata",
       "sameAs": "https://github.com/sachiachar/loopstrata",
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "creativeWorkStatus": "Design stage",
-      "keywords": ["AI agents", "Kubernetes", "business processes", "multi-tenant", "agent security"]
+      "keywords": ["AI agents", "Kubernetes", "vendor-neutral", "business processes", "multi-tenant", "agent security"]
     }
   ]
 }
@@ -53,187 +53,140 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Poppins:wght@600&display=swap">
 <style>
 /* The brand's colours are the console's: src/console/static/theme.css */
-:root{color-scheme:light dark;--navy:#111A2E;--bg:light-dark(#fff,#0C1322);--ink:light-dark(#111A2E,#F1F5FB);--text:light-dark(#46536A,#B4C0D3);--line:light-dark(#CBD4E0,#33435F);--link:light-dark(#1D4FD7,#8DB4FF);--soft:light-dark(#EDF1F6,#16213A);--good:light-dark(#12805C,#4ADE9E);--display:Poppins,Montserrat,"Segoe UI",Roboto,Arial,sans-serif}
+:root{color-scheme:light dark;--night:#0C1322;--navy:#111A2E;--bg:light-dark(#fff,#111A2E);--ink:light-dark(#111A2E,#F1F5FB);--text:light-dark(#46536A,#B4C0D3);--soft:light-dark(#EDF1F6,#16213A);--edge:#8593AA;--display:Poppins,Montserrat,"Segoe UI",Roboto,Arial,sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:24px}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:var(--display);font-weight:600;color:var(--ink);line-height:1.12;letter-spacing:-.015em;margin:0;text-wrap:balance}
-h1{font-size:clamp(34px,4.5vw,52px);line-height:1.06}h2{font-size:clamp(28px,3.4vw,40px)}h3{font-size:20px;letter-spacing:0;line-height:1.3}
-p{margin:0;max-width:62ch;text-wrap:pretty}a{color:var(--link)}
+h1,h2,h3{font-family:var(--display);font-weight:600;color:var(--ink);line-height:1.14;letter-spacing:-.015em;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,5.6vw,68px);line-height:1.05;letter-spacing:-.025em}h1 span{white-space:nowrap}h2{font-size:clamp(28px,3.6vw,42px)}h3{font-size:23px}
+p{margin:0;text-wrap:pretty}a{color:inherit}
 :focus-visible{outline:3px solid #2BC4CE;outline-offset:3px}
-.band{padding-block:clamp(48px,7vw,96px);padding-inline:max(5vw,16px)}
-.in{max-width:1180px;margin:auto}
-.lead{margin-top:16px;font-size:18px}
+.band{padding:clamp(52px,6.5vw,80px) max(5vw,20px)}.in{max-width:1180px;margin:auto}
+.night{background:var(--night);color:#C9D3E2;--ink:#fff}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+.go a{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border:1px solid var(--edge);border-radius:8px;color:var(--ink);font-weight:600;text-decoration:none}
+.go a:first-child{background:var(--ink);border-color:var(--ink);color:var(--bg)}.night .go a:first-child{color:var(--navy)}.go a:hover{opacity:.85}
 
 /* first screen */
-.top{background:var(--navy);color:#C9D3E2;padding-block:0 clamp(40px,5vw,72px)}
-.top h1{color:#fff}.top nav a{color:#C9D3E2}
-nav{display:flex;flex-wrap:wrap;align-items:center;gap:0 28px;padding-block:14px}
-nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}nav a:hover{text-decoration:underline}
-nav .name{font:600 22px/1 var(--display);color:#fff!important;gap:10px;margin-right:auto;text-decoration:none!important}
-.name img{height:32px}
-.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,64px);align-items:center;padding-top:clamp(20px,3vw,44px)}
-.hero p{margin-top:20px;font-size:18px}
-.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
-.go a{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:6px;font-weight:600;text-decoration:none;color:#fff;border:1px solid #6B7C97}
-.go a:first-child{background:#fff;border-color:#fff;color:var(--navy)}.go a:hover{background:#DCE6F5;color:var(--navy)}
-.hero .stage{font-size:15px;margin-top:24px}
-.stack{list-style:none;margin:0;padding:0}
-.stack li{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,1fr);gap:14px;align-items:center;position:relative;margin-top:-9.5%;font:600 clamp(15px,1.35vw,18px)/1.25 var(--display);color:#fff}
-.stack li:first-child{margin-top:0}
-.stack svg{display:block;width:100%;overflow:visible}
+.top{padding-top:0}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:0 26px;padding-block:16px;font-size:16px}
+nav a{display:inline-flex;align-items:center;min-height:44px;color:#F1F5FB;text-decoration:none}nav a:hover{text-decoration:underline}
+nav .name{font:600 21px/1 var(--display);gap:10px;margin-right:auto}.name img{height:32px}
+.hero{display:grid;gap:22px;padding-block:clamp(28px,4vw,52px) 48px}.hero p{max-width:37em;font-size:20px}.hero .stage{font-size:16px}
 
-/* the video */
-.video{display:block;position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#0E1628;color:#fff;text-decoration:none;font-weight:600}.video svg{display:block;width:100%;height:100%}.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.video span{position:absolute;left:20px;bottom:14px}.video span+span{left:auto;right:20px;font-weight:400}.video .play{transition:r .15s}.video:hover .play{r:45px}
+/* the example: without the script, its four steps are a list */
+.demo{margin-top:32px;background:#16213A;border-radius:16px;overflow:hidden}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.tabs[hidden],.step[hidden]{display:none}
+.tabs button{min-height:68px;padding:8px 2px;border:0;border-bottom:4px solid #33435F;background:none;color:#fff;font:600 clamp(13px,1.6vw,19px)/1.2 var(--display);cursor:pointer}
+.tabs button:focus-visible{outline-offset:-5px}.tabs button:hover{background:#1C2945}
+.tabs [aria-selected=true]{background:#22304E;border-color:#2BC4CE}
+.step{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px 36px;align-items:center;padding:clamp(24px,4.5vw,56px);font-size:18px}
+.tabs:not([hidden])~.step{min-height:350px}
+.step h3{font-size:clamp(25px,3vw,36px);margin-block:10px}.time{color:#8FE3C2;font-weight:600}
+.card{background:#fff;color:#46536A;border-radius:12px;padding:26px;font-size:16px}
+.card dl{margin:10px 0 0}.card dl div{display:flex;justify-content:space-between;gap:4px 20px;padding-block:10px;border-top:1px solid #CBD4E0}
+.card dt{color:#46536A}.card dd{margin:0;text-align:right;font-weight:600;color:#111A2E}
+.card .yes,.card .no{flex:none}.card .yes{color:#12805C}.card .yes::before{content:"✓ "}.card .no{color:#B3261E}.card .no::before{content:"✕ "}
+.note{margin-top:16px;font-size:15px}
+details{margin-top:10px}summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:600;color:#fff;text-decoration:underline;text-underline-offset:4px}
+pre{margin:8px 0 0;background:#16213A;color:#DCE6F5;border-radius:12px;padding:24px;overflow-x:auto;font:14px/1.7 Menlo,Consolas,"Liberation Mono",monospace}
 
-/* the need */
-.idea{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:baseline;margin-top:52px}.idea h3{font-size:clamp(24px,2.4vw,30px)}.idea p{font-size:18px}
-.needs{margin-top:14px;border-top:2px solid var(--ink)}h4{margin:0;font:600 18px/1.4 var(--display);color:var(--ink)}
-.needs>div{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:8px 36px;padding-block:22px;border-bottom:1px solid var(--line)}
-.needs .cols{padding-block:12px;font-weight:600;color:var(--ink);font-size:15px}
-.needs p:last-child{color:var(--ink);font-weight:600}
-.needs .cols p:last-child{color:var(--good)}
-.needs~.needs .cols{display:none}.parties{margin-top:40px}.parties p:last-child{font-weight:400}.parties .cols p:last-child{font-weight:600;color:var(--ink)}
-.needs small{display:none}
-
-/* the teams */
-.control{margin-top:40px}.control svg{display:block;width:100%;height:auto;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif}.control .d{font-family:var(--display)}.control .phone{display:none;max-width:460px;margin:auto}
-.ops{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:40px}.ops>div{border-top:8px solid var(--c);padding-top:14px}.ops p{margin-top:6px;font-size:16px;line-height:1.5}.ops .gain{margin-top:12px;font-weight:600;color:var(--ink)}
-
-/* the layers */
-.layer{color:#fff;padding-block:clamp(26px,3vw,40px)}
-.layer .in{display:grid;grid-template-columns:1fr 2.15fr;gap:8px 36px;align-items:baseline}
-.layer h3{color:#fff;font-size:clamp(22px,2.2vw,28px)}.layer p{font-size:18px}.layer a{color:#fff}
-
-/* a loop */
-.two{display:grid;grid-template-columns:1fr 1.15fr;gap:clamp(28px,5vw,72px);align-items:center}
-ol.steps{margin:28px 0 0;padding:0;list-style:none}
-.steps li{position:relative;padding:0 0 22px 34px}
-.steps li::before{content:"";position:absolute;left:0;top:6px;width:14px;height:14px;border-radius:50%;background:var(--c)}
-.steps li:not(:last-child)::after{content:"";position:absolute;left:6px;top:24px;bottom:-2px;width:2px;background:var(--line)}
-.steps b{display:block;color:var(--ink)}
-pre{margin:0;background:var(--navy);color:#DCE6F5;border-radius:8px;padding:26px;overflow-x:auto;font:14px/1.75 Consolas,"Liberation Mono",Menlo,monospace}
-pre b{color:#5FE0B0;font-weight:400}
-figure{margin:0}figcaption{font-size:15px;margin-top:12px}
-
-/* taking part */
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:36px 56px;margin-top:36px}.three p{margin-top:10px}
+.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:36px 32px}.lead{margin-top:14px;max-width:37em;font-size:18px}.four+.lead{margin-top:32px;font-size:17px}
+/* the teams: a wide picture, and a tall one for small screens */
+.control{margin-top:36px}.control svg{display:block;width:100%;height:auto;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif}.control .d{font-family:var(--display)}.control .phone{display:none;max-width:460px;margin:auto}
+@media(max-width:900px){.control .wide{display:none}.control .phone{display:block}}
 .soft{background:var(--soft)}
-.ask{margin-top:44px;font:600 clamp(19px,2vw,24px)/1.4 var(--display);color:var(--ink);max-width:none}
-
-/* questions */
-.qa{display:grid;grid-template-columns:1fr 1fr;gap:36px clamp(28px,5vw,72px);margin-top:40px}.qa p{margin-top:8px}
-
-footer.band{background:var(--navy);color:#C9D3E2;padding-block:32px}
-footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{color:#fff;display:inline-flex;align-items:center;min-height:44px}footer p{margin-right:auto}
-
-@media(max-width:1000px){.control .wide{display:none}.control .phone{display:block}.ops{grid-template-columns:1fr 1fr}}
-@media(max-width:860px){
- nav .wide{display:none}
- .hero,.two,.qa,.layer .in{grid-template-columns:minmax(0,1fr)}
- .needs .cols{display:none}.needs>div{grid-template-columns:minmax(0,1fr)}.needs small{display:block;font-size:14px;font-weight:400;color:var(--text)}
-}
-@media(max-width:520px){.ops{grid-template-columns:minmax(0,1fr)}nav a:not(.name,.keep){display:none}pre{font-size:13px;padding:18px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.video .play{transition:none}}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:32px 72px;align-items:center;font-size:18px}.two p{margin-top:14px}.two .go{font-size:17px}
+footer.band{padding-block:24px;font-size:15px}footer .in{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px}footer p{margin-right:auto}footer a{display:inline-flex;align-items:center;min-height:44px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<header class="band top"><div class="in">
+<header class="band top night" style="padding-bottom:0"><div class="in">
   <nav aria-label="Main">
-    <a class="name" href="/"><img src="logo.svg" alt="">Loopstrata</a>
-    <a href="#work">The value</a><a class="wide" href="#why">Why</a><a href="#teams">Your teams</a><a class="wide" href="#loop">How it works</a><a href="#join">Take part</a><a class="wide" href="#questions">Questions</a>
-    <a class="keep" href="https://github.com/sachiachar/loopstrata">GitHub</a>
+    <a class="name" href="/"><img src="logo.svg" alt="" width="44" height="32">Loopstrata</a>
+    <a href="#how">How it works</a>
+    <a href="#teams">Your teams</a>
+    <a href="#status">Where we are</a>
+    <a href="https://github.com/sachiachar/loopstrata">GitHub</a>
   </nav>
   <div class="hero">
-    <div>
-      <h1>Business processes are loops. Run them with AI agents.</h1>
-      <p>Let agents carry the repeated work, and keep people for the decisions. Loopstrata is an open-source project to give every company one secure way to do that, with the models, tools and products it chooses.</p>
-      <div class="go"><a href="#join">Help build it</a><a href="#work">See what it’s worth</a></div>
-      <p class="stage">Today it’s an open design with its first working code, and we’re looking for partners to build it with.</p>
-    </div>
-    <ul class="stack" aria-label="The four layers, from the top">
-      <li style="z-index:4"><svg viewBox="4 0 90 34" fill="none" aria-hidden="true"><defs>
-        <path id="back" d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40"/>
-        <path id="front" d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40"/>
-        <linearGradient id="g1" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#17B583"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
-        <linearGradient id="g2" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#1B9CC9"/><stop offset="1" stop-color="#1CC7A5"/></linearGradient>
-        <linearGradient id="g3" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset="1" stop-color="#17AEDB"/></linearGradient>
-        <linearGradient id="g4" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#4A6891"/><stop offset="1" stop-color="#7391BA"/></linearGradient>
-        <linearGradient id="k1" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#23BE89"/><stop offset=".35" stop-color="#159C72"/><stop offset=".65" stop-color="#159C72"/><stop offset="1" stop-color="#3AD195"/></linearGradient>
-        <linearGradient id="k2" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#1BA6C1"/><stop offset=".35" stop-color="#148A8A"/><stop offset=".65" stop-color="#148A8A"/><stop offset="1" stop-color="#1CB9B1"/></linearGradient>
-        <linearGradient id="k3" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2274E7"/><stop offset=".35" stop-color="#1F4FC0"/><stop offset=".65" stop-color="#1F4FC0"/><stop offset="1" stop-color="#1B96E0"/></linearGradient>
-        <linearGradient id="k4" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#506E98"/><stop offset=".35" stop-color="#3A5478"/><stop offset=".65" stop-color="#3A5478"/><stop offset="1" stop-color="#6B89B2"/></linearGradient>
-      </defs><g transform="scale(1 .6)" stroke-width="8"><g stroke="#0E7E5B"><use href="#back" y="4.5"/><use href="#front" y="4.5"/></g><use href="#back" stroke="url(#k1)"/><use href="#front" stroke="url(#g1)"/></g></svg>Loops</li>
-      <li style="z-index:3"><svg viewBox="4 0 90 34" fill="none" aria-hidden="true"><g transform="scale(1 .6)" stroke-width="8"><g stroke="#0F6C78"><use href="#back" y="4.5"/><use href="#front" y="4.5"/></g><use href="#back" stroke="url(#k2)"/><use href="#front" stroke="url(#g2)"/></g></svg>Agents</li>
-      <li style="z-index:2"><svg viewBox="4 0 90 34" fill="none" aria-hidden="true"><g transform="scale(1 .6)" stroke-width="8"><g stroke="#173A9E"><use href="#back" y="4.5"/><use href="#front" y="4.5"/></g><use href="#back" stroke="url(#k3)"/><use href="#front" stroke="url(#g3)"/></g></svg>Rights and gateways</li>
-      <li style="z-index:1"><svg viewBox="4 0 90 34" fill="none" aria-hidden="true"><g transform="scale(1 .6)" stroke-width="8"><g stroke="#2B3F5E"><use href="#back" y="4.5"/><use href="#front" y="4.5"/></g><use href="#back" stroke="url(#k4)"/><use href="#front" stroke="url(#g4)"/></g></svg>Isolated sandboxes</li>
-    </ul>
+    <h1><span>Any agent.</span> <span>Any vendor.</span><br><span>One platform.</span></h1>
+    <p>Every vendor has an agent now, and your teams will pick different ones. Loopstrata is an open-source project to run them all on Kubernetes, whatever the framework or language, with your people in charge.</p>
+    <div class="go"><a href="https://github.com/sachiachar/loopstrata">Help us build it</a><a href="https://youtu.be/sL0r6LuGa94">Watch the intro (3:25)</a></div>
+    <p class="stage">It’s early. You can explore the design today, but it can’t run agents yet.</p>
   </div>
 </div></header>
-
 <main>
-<section class="band soft" id="video"><div class="in two">
-  <div>
-    <h2>Watch the introduction</h2>
-    <p class="lead">Loopstrata in three and a half minutes.</p>
+<section class="band night" id="how" style="padding-top:0"><div class="in">
+  <h2>What Loopstrata does while your agents work</h2>
+  <p class="lead">Say the job is to fix critical flaws in your apps. One agent plans and another writes the fixes. They use different tools, and Loopstrata looks after both.</p>
+  <div class="demo">
+      <div class="tabs" role="tablist" aria-label="What Loopstrata does, step by step" hidden>
+        <button type="button" role="tab" id="tab-0" aria-controls="step-0">Start</button>
+        <button type="button" role="tab" id="tab-1" aria-controls="step-1">Check</button>
+        <button type="button" role="tab" id="tab-2" aria-controls="step-2">Ask</button>
+        <button type="button" role="tab" id="tab-3" aria-controls="step-3">Repeat</button>
+      </div>
+      <div class="step" id="step-0">
+        <div><p class="time">2:00 am</p><h3>Loopstrata starts the agent</h3><p>It gives the agent a closed space of its own, a goal and a model. It doesn’t give it any keys or passwords.</p></div>
+        <div class="card"><p>Planning agent</p><dl><div><dt>Built with</dt><dd>LangGraph, in Python</dd></div><div><dt>Model</dt><dd>Claude</dd></div><div><dt>Runs in</dt><dd>Its own sandbox</dd></div><div><dt>Keys it holds</dt><dd>None</dd></div></dl></div>
+      </div>
+      <div class="step" id="step-1">
+        <div><p class="time">2:01 am</p><h3>Loopstrata checks every call</h3><p>The agent asks for what it needs. Only what you allowed gets through, whatever the agent was told to do.</p></div>
+        <div class="card"><p>What the agent asked for</p><dl><div><dt>Read the scanner’s report</dt><dd class=yes>Allowed</dd></div><div><dt>Ask Claude for help</dt><dd class=yes>Allowed</dd></div><div><dt>Change the code</dt><dd class=no>Refused</dd></div><div><dt>Send a file to an unknown site</dt><dd class=no>Refused</dd></div></dl></div>
+      </div>
+      <div class="step" id="step-2">
+        <div><p class="time">2:20 am</p><h3>Loopstrata waits for a person</h3><p>The plan is ready, so everything pauses. Sam, who leads the engineers, can accept it, send it back or stop the work.</p></div>
+        <div class="card"><p>Waiting for Sam</p><dl><div><dt>The plan</dt><dd class=yes>Ready to review</dd></div><div><dt>The fixing agent</dt><dd>On hold</dd></div><div><dt>Time to answer</dt><dd>24 hours</dd></div><div><dt>If nobody answers</dt><dd>The work stops</dd></div></dl></div>
+      </div>
+      <div class="step" id="step-3">
+        <div><p class="time">9:30 am</p><h3>Loopstrata counts, then goes again</h3><p>Sam said yes, so a second agent wrote fixes under the same rules. Loopstrata counts what’s left, and starts another round.</p></div>
+        <div class="card"><p>After round 1</p><dl><div><dt>Fixing agent</dt><dd>Your own code, in Go</dd></div><div><dt>Flaws without a fix</dt><dd class=yes>12, now 3</dd></div><div><dt>Rounds used</dt><dd>1 of 3</dd></div><div><dt>Model budget used</dt><dd>40%</dd></div></dl></div>
+      </div>
   </div>
-  <figure>
-    <a class="video" href="https://youtu.be/sL0r6LuGa94" aria-label="Play the video: Loopstrata introduction, 3 minutes 25 seconds">
-      <svg viewBox="0 0 640 360" aria-hidden="true"><defs>
-        <linearGradient id="v-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
-        <linearGradient id="v-back" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient>
-        <radialGradient id="v-glow"><stop stop-color="#1B9CC9" stop-opacity=".45"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient></defs>
-        <rect width="640" height="360" fill="#0E1628"/><ellipse cx="320" cy="180" rx="330" ry="220" fill="url(#v-glow)"/>
-        <g transform="translate(129.1 70.6) scale(3.9 3.9) " fill="none" stroke-width="8.5"><use href="#back" stroke="url(#v-back)"/><use href="#front" stroke="url(#v-rib)"/></g>
-        <circle class="play" cx="320" cy="174" r="40" fill="#fff"/><path d="M309 156L340 174L309 192z" fill="#111A2E" stroke="#111A2E" stroke-width="4" stroke-linejoin="round"/></svg>
-      <span>Loopstrata introduction</span><span>3:25</span>
-    </a>
-    <figcaption>Press play to load the video from YouTube.</figcaption>
-  </figure>
+  <p class="note">A made-up example of how it’s designed to work. Fraud cases, customer checks and supplier invoices fit the same pattern.</p>
+  <details><summary>See what you’d write to set this up</summary>
+<pre tabindex="0">apiVersion: loopstrata.org/v1alpha1
+kind: Loop
+metadata: { name: critical-flaws, namespace: engineering }
+spec:
+  goal: Every critical flaw in our apps has a fix to review.
+  targets:
+    - name: without-a-fix
+      operation: scanner.count_critical_without_fix
+      field: open
+      max: 0
+  trigger: { cron: "0 2 * * *" }
+  stages:
+    - name: plan
+      agent: fix-planner
+      goal: Say which apps are affected, what to update, and what could break.
+      pause: true
+    - name: fix
+      agent: fix-writer
+      goal: Open a pull request for each fix in the accepted plan.
+  budget: { iterations: 3, time: 4h, modelTokens: 2000000 }
+  escalate: { to: [engineering_lead], within: 24h }</pre>
+  </details>
 </div></section>
 
-<section class="band" id="work"><div class="in">
-  <h2>Start with work your teams repeat every day</h2>
-  <p class="lead">Much of it is collecting, matching and checking before someone can decide. Agents can do that part. These are the kinds of process Loopstrata is designed for.</p>
-  <div class="ops">
-    <div style="--c:#17B583"><h3>Refunds</h3><p>Agents compare every refund with the policy. Support staff decide on the exceptions.</p><p class="gain">Every refund is checked, not a sample.</p></div>
-    <div style="--c:#1CA9B5"><h3>Invoices</h3><p>Agents match each invoice to its order, and list what doesn’t fit. Finance approves the payment.</p><p class="gain">Mistakes are found before the money leaves.</p></div>
-    <div style="--c:#2563EB"><h3>Security alerts</h3><p>Agents collect the evidence for each alert. An analyst says if it’s real, and what to do.</p><p class="gain">Analysts spend their time judging, not collecting.</p></div>
-    <div style="--c:#5F7EA8"><h3>Risk cases</h3><p>Agents gather the facts and draft the case. A risk analyst makes the decision.</p><p class="gain">Evidence and decision stay together, on record.</p></div>
+<section class="band"><div class="in">
+  <h2>Mix freely. Govern once.</h2>
+  <div class="three">
+    <div><h3>Any agent</h3><p>LangGraph in Python, your own code in Go, or one you bought. If it fits in a container and follows <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/AGENT-GUIDE.md">a small contract</a>, it can join.</p></div>
+    <div><h3>Any vendor</h3><p>Models, sign-in, gateways and knowledge bases plug in. Replace one without rebuilding the rest.</p></div>
+    <div><h3>One set of rules</h3><p>Every call to a model or a tool is checked outside the agent. It doesn’t matter who made it, or how clever the prompt is.</p></div>
   </div>
 </div></section>
 
-<section class="band soft" id="why"><div class="in">
-  <h2>An agent is easy to demo and hard to run a business on</h2>
-  <p class="lead">Give agents real work, for real customers, and someone will ask these questions. A better prompt doesn’t answer them. The platform under the agents has to.</p>
-  <div class="idea"><h3>Trust</h3><p>An agent has the rights of the user it works for. When it works alone, it has only its own.</p></div>
-  <div class="needs">
-    <div class="cols"><p>The question</p><p>An agent on its own</p><p>In Loopstrata’s design</p></div>
-    <div><h4>Whose data can it see?</h4><p><small>On its own</small>Whatever its API key can see, whoever is asking.</p><p><small>In Loopstrata’s design</small>Only what the signed-in user may see. It holds no keys, and no customer reaches another’s data.</p></div>
-    <div><h4>What limits it?</h4><p><small>On its own</small>Instructions, which a clever message can talk it out of.</p><p><small>In Loopstrata’s design</small>Its rights, checked outside the agent on every call to a model or a tool.</p></div>
-    <div><h4>Where can it send things?</h4><p><small>On its own</small>Anywhere its network lets it.</p><p><small>In Loopstrata’s design</small>Only the platform’s own addresses, and the hosts you add.</p></div>
-    <div><h4>Who decides?</h4><p><small>On its own</small>The agent does, and people find out later.</p><p><small>In Loopstrata’s design</small>When an agent works alone, people approve what can’t be undone. They can stop any agent at once.</p></div>
-  </div>
-  <div class="idea"><h3>Choice</h3><p>Pick the products that fit on cost, quality or compliance, and change them later.</p></div>
-  <div class="needs">
-    <div class="cols"><p>The question</p><p>An agent on its own</p><p>In Loopstrata’s design</p></div>
-    <div><h4>Can we change supplier?</h4><p><small>On its own</small>Only by rewriting what’s wired to the old one.</p><p><small>In Loopstrata’s design</small>Yes. Models, sign-in and knowledge bases each plug in through a connector, called a driver. The process stays the same.</p></div>
-    <div><h4>Can teams keep their framework?</h4><p><small>On its own</small>Yes, but each one needs its own security.</p><p><small>In Loopstrata’s design</small>Yes, and every agent goes through the same checks.</p></div>
-  </div>
-  <div class="idea"><h3>Efficiency</h3><p>The goal is to run many agents without paying for idle ones.</p></div>
-  <div class="needs">
-    <div class="cols"><p>The question</p><p>An agent on its own</p><p>In Loopstrata’s design</p></div>
-    <div><h4>What does an idle agent use?</h4><p><small>On its own</small>Its memory and CPU stay reserved.</p><p><small>In Loopstrata’s design</small>Agents that hold conversations are suspended when idle, and woken by the next message.</p></div>
-    <div><h4>What stops a runaway process?</h4><p><small>On its own</small>Someone notices the bill.</p><p><small>In Loopstrata’s design</small>Every loop has a limit on rounds and time, and you can cap its model tokens too.</p></div>
-  </div>
-</div></section>
-
-<section class="band" id="teams"><div class="in">
-  <h2>Your agents do the work. Your teams stay in control.</h2>
-  <p class="lead">Any team can build an agent. The people who answer for security, cost, results and risk each need their own say in it, and Loopstrata is designed to give it to them.</p>
+<section class="band soft" id="teams"><div class="in">
+  <h2>Agents do the work. Your teams stay in charge.</h2>
+  <p class="lead">This is what we’re designing for each team.</p>
   <div class="control">
-<svg class="wide" viewBox="0 92 1240 644" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
+<svg class="wide" viewBox="0 92 1240 644" role="img" aria-label="Agents do the work, and your teams stay in charge. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. SecOps, for the CISO, asks “Are our agents safe?”: set the agents’ rights, and stop any agent at once. FinOps, for the CFO, asks “What do they cost us?”: plan the budget, and see what each agent spends. Process Ops, for the COO, asks “Do they deliver?”: set the goal, and see if it’s met. Risk, for the CRO, asks “Can we trust them?”: check each agent before its first use."><defs>
 <radialGradient id="w-gl"><stop stop-color="#1B9CC9" stop-opacity=".42"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
 <linearGradient id="w-card" x2="0" y2="1"><stop stop-color="#22304F"/><stop offset="1" stop-color="#18233D"/></linearGradient>
 <linearGradient id="w-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
@@ -245,7 +198,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <path d="M380 565.0C416.0 565.0 416.0 436 452 436" fill="none" stroke="#7FB0FF" stroke-width="2.5" stroke-opacity=".85"/>
 <path d="M860 565.0C824.0 565.0 824.0 436 788 436" fill="none" stroke="#C3D2EA" stroke-width="2.5" stroke-opacity=".85"/>
 <rect x="36" y="122" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
-<text x="62" y="162" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECURITY</text>
+<text x="62" y="162" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECOPS</text>
 <text x="354" y="162" font-size="15" fill="#B4C0D3" text-anchor="end">For the CISO</text>
 <text x="62" y="206" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Are our agents</text>
 <text x="62" y="239" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">safe?</text>
@@ -255,18 +208,18 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <text x="78" y="357" font-size="16" font-weight="600" fill="#fff">Agent stopped</text>
 <rect x="286" y="337" width="52" height="28" rx="14" fill="#4ADE9E"/><circle cx="324" cy="351" r="10.5" fill="#0E1628"/>
 <rect x="860" y="122" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
-<text x="886" y="162" font-size="15" font-weight="600" fill="#2BC4CE" letter-spacing="1.6">COST</text>
+<text x="886" y="162" font-size="15" font-weight="600" fill="#2BC4CE" letter-spacing="1.6">FINOPS</text>
 <text x="1178" y="162" font-size="15" fill="#B4C0D3" text-anchor="end">For the CFO</text>
 <text x="886" y="206" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">What do they</text>
 <text x="886" y="239" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">cost us?</text>
-<text x="886" y="275" font-size="17" fill="#DCE6F5">Set a budget.</text>
+<text x="886" y="275" font-size="17" fill="#DCE6F5">Plan the budget.</text>
 <text x="886" y="299" font-size="17" fill="#DCE6F5">See what each agent spends.</text>
 <rect x="886" y="322" width="292" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
 <text x="902" y="347" font-size="15" font-weight="600" fill="#fff">Budget</text>
 <text x="1162" y="347" font-size="13.5" fill="#B4C0D3" text-anchor="end">Warn here</text>
 <rect x="902" y="359" width="260" height="9" rx="4.5" fill="#33435F"/><rect x="902" y="359" width="145.60000000000002" height="9" rx="4.5" fill="#2BC4CE"/><path d="M1128 354v19" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
 <rect x="36" y="424" width="344" height="282" rx="20" fill="url(#w-card)" stroke="#3B4C70" stroke-width="1.5"/>
-<text x="62" y="464" font-size="15" font-weight="600" fill="#7FB0FF" letter-spacing="1.6">PROCESS</text>
+<text x="62" y="464" font-size="15" font-weight="600" fill="#7FB0FF" letter-spacing="1.6">PROCESS OPS</text>
 <text x="354" y="464" font-size="15" fill="#B4C0D3" text-anchor="end">For the COO</text>
 <text x="62" y="508" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Do they</text>
 <text x="62" y="541" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">deliver?</text>
@@ -301,7 +254,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <text x="620" y="573" font-size="17" font-weight="600" fill="#111A2E" text-anchor="middle">Every call is checked</text>
 <text x="620" y="618" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
 </svg>
-<svg class="phone" viewBox="0 0 390 1572" role="img" aria-label="Your agents do the work, and your teams stay in control. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. Security, for the CISO: set the agents’ rights, and stop any agent at once. Cost, for the CFO: set a budget, and see what each agent spends. Process, for the COO: set the goal, and see if it’s met. Risk, for the CRO: check each agent before its first use."><defs>
+<svg class="phone" viewBox="0 0 390 1572" role="img" aria-label="Agents do the work, and your teams stay in charge. Loopstrata runs the agents in the middle and checks every call they make. Around them are four teams. SecOps, for the CISO, asks “Are our agents safe?”: set the agents’ rights, and stop any agent at once. FinOps, for the CFO, asks “What do they cost us?”: plan the budget, and see what each agent spends. Process Ops, for the COO, asks “Do they deliver?”: set the goal, and see if it’s met. Risk, for the CRO, asks “Can we trust them?”: check each agent before its first use."><defs>
 <radialGradient id="p-gl"><stop stop-color="#1B9CC9" stop-opacity=".42"/><stop offset=".55" stop-color="#2563EB" stop-opacity=".16"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
 <linearGradient id="p-card" x2="0" y2="1"><stop stop-color="#22304F"/><stop offset="1" stop-color="#18233D"/></linearGradient>
 <linearGradient id="p-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
@@ -310,7 +263,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <rect width="390" height="1572" rx="20" fill="#0E1628"/><ellipse cx="195" cy="190" rx="300" ry="230" fill="url(#p-gl)"/>
 <path d="M195 352V1500" stroke="#4A6891" stroke-width="2.5"/>
 <rect x="24" y="372" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
-<text x="50" y="412" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECURITY</text>
+<text x="50" y="412" font-size="15" font-weight="600" fill="#4ADE9E" letter-spacing="1.6">SECOPS</text>
 <text x="340" y="412" font-size="15" fill="#B4C0D3" text-anchor="end">For the CISO</text>
 <text x="50" y="456" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Are our agents</text>
 <text x="50" y="489" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">safe?</text>
@@ -320,18 +273,18 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <text x="66" y="607" font-size="16" font-weight="600" fill="#fff">Agent stopped</text>
 <rect x="272" y="587" width="52" height="28" rx="14" fill="#4ADE9E"/><circle cx="310" cy="601" r="10.5" fill="#0E1628"/>
 <rect x="24" y="670" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
-<text x="50" y="710" font-size="15" font-weight="600" fill="#2BC4CE" letter-spacing="1.6">COST</text>
+<text x="50" y="710" font-size="15" font-weight="600" fill="#2BC4CE" letter-spacing="1.6">FINOPS</text>
 <text x="340" y="710" font-size="15" fill="#B4C0D3" text-anchor="end">For the CFO</text>
 <text x="50" y="754" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">What do they</text>
 <text x="50" y="787" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">cost us?</text>
-<text x="50" y="823" font-size="17" fill="#DCE6F5">Set a budget.</text>
+<text x="50" y="823" font-size="17" fill="#DCE6F5">Plan the budget.</text>
 <text x="50" y="847" font-size="17" fill="#DCE6F5">See what each agent spends.</text>
 <rect x="50" y="870" width="290" height="58" rx="12" fill="#0E1628" fill-opacity=".75"/>
 <text x="66" y="895" font-size="15" font-weight="600" fill="#fff">Budget</text>
 <text x="324" y="895" font-size="13.5" fill="#B4C0D3" text-anchor="end">Warn here</text>
 <rect x="66" y="907" width="258" height="9" rx="4.5" fill="#33435F"/><rect x="66" y="907" width="144.48000000000002" height="9" rx="4.5" fill="#2BC4CE"/><path d="M290 902v19" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
 <rect x="24" y="968" width="342" height="282" rx="20" fill="url(#p-card)" stroke="#3B4C70" stroke-width="1.5"/>
-<text x="50" y="1008" font-size="15" font-weight="600" fill="#7FB0FF" letter-spacing="1.6">PROCESS</text>
+<text x="50" y="1008" font-size="15" font-weight="600" fill="#7FB0FF" letter-spacing="1.6">PROCESS OPS</text>
 <text x="340" y="1008" font-size="15" fill="#B4C0D3" text-anchor="end">For the COO</text>
 <text x="50" y="1052" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">Do they</text>
 <text x="50" y="1085" class="d" font-size="29" font-weight="600" fill="#fff" letter-spacing="-.4">deliver?</text>
@@ -363,101 +316,56 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
 <text x="195" y="342" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
 </svg>
   </div>
-  <div class="ops">
-    <div style="--c:#17B583"><h3>Security, or SecOps</h3><p>Decides what each agent may do, which hosts it may reach, and what a person must approve. Sees which calls were refused, and why.</p></div>
-    <div style="--c:#1CA9B5"><h3>Cost, or FinOps</h3><p>Advises on prices, budgets and when to warn. Sees what each agent costs. When a budget is spent, a cheaper model answers, or calls are refused.</p></div>
-    <div style="--c:#2563EB"><h3>Process, or BPOps</h3><p>Sets the goal, the stages and who decides. Sees the results against the goal, and accepts the work, sends it back or stops it.</p></div>
-    <div style="--c:#5F7EA8"><h3>Risk and compliance</h3><p>Reviews an agent’s tests and rights before its first use. Sees the refusals and approvals, and can stop an agent.</p></div>
+  <div class="three four">
+    <div><h3>SecOps</h3><p>Decides what each agent may see, change and reach. Sees every refused call, and can stop an agent at once.</p></div>
+    <div><h3>FinOps</h3><p>Advises on models and budgets. Sees what each agent costs, and what each result costs.</p></div>
+    <div><h3>Process Ops</h3><p>Sets the goal, the steps and who decides. Sees how close each loop gets to its goal.</p></div>
+    <div><h3>Risk</h3><p>Reviews an agent or a loop before its first use. Sees what was refused and what people approved, and can stop an agent.</p></div>
   </div>
+  <p class="lead"><a href="https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md#who-is-responsible">See who is responsible for what</a></p>
 </div></section>
 
-<section class="band soft" id="loop"><div class="in two">
+<section class="band" id="status"><div class="in two">
   <div>
-    <h2>How it works: the loop goes round until the goal is met</h2>
-    <p class="lead">A business process is rarely one question to one agent. You write down the goal, the stages and the limits. The result is measured, not left to the agents to judge.</p>
-    <ol class="steps">
-      <li style="--c:#3A5478"><b>Measure</b>How far is the result from the goal?</li>
-      <li style="--c:#1D4FD7"><b>Act</b>Agents run the stages, each with its own rights.</li>
-      <li style="--c:#148A8A"><b>Ask</b>At a pause, a person accepts the work, sends it back or stops.</li>
-      <li style="--c:#17B583"><b>Repeat or finish</b>If the goal is met, it’s done. If the budget runs out first, people decide what’s next.</li>
-    </ol>
+    <h2>The groundwork is in. Come build the rest with us.</h2>
+    <p>The design is open, the first code works in tests, and you can try the console today on a simulated platform. Next come the first vendor connectors, and then the first running agents.</p>
+    <p>Do you make a product or build agents? This is the best time to shape how yours fits in.</p>
   </div>
-  <figure><pre tabindex="0" aria-label="An example Loop"><code><b>apiVersion:</b> loopstrata.org/v1alpha1
-<b>kind:</b> Loop
-<b>metadata:</b> { name: refunds, namespace: acme }
-<b>spec:</b>
-  <b>goal:</b> Every refund follows Acme's policy.
-  <b>targets:</b>
-    - name: open-exceptions
-      operation: refunds.count_exceptions
-      field: open
-      max: 0
-  <b>trigger:</b> { cron: "0 3 * * *" }
-  <b>stages:</b>
-    - name: review
-      agent: refund-reviewer
-      goal: Flag refunds outside the policy.
-      pause: true
-    - name: correct
-      agent: refund-corrector
-      goal: Reverse the flagged refunds.
-  <b>budget:</b> { iterations: 3, time: 2h }
-  <b>escalate:</b> { to: [support_staff], within: 72h }
-</code></pre><figcaption>Checks refunds every night, and waits for support staff before correcting any.</figcaption></figure>
-</div></section>
-
-<section id="layers" aria-labelledby="layers-title">
-  <div class="band" style="padding-bottom:40px"><div class="in"><h2 id="layers-title">Four layers, each relying on the one below</h2>
-    <p class="lead">So no process can do more than its agents are allowed to. You describe it all in text files, so every change can be reviewed.</p></div></div>
-  <div class="band layer" style="background:#12805C"><div class="in"><h3>Loops</h3><p>The business process: its goal, its stages, and where people decide.</p></div></div>
-  <div class="band layer" style="background:#0F6C78"><div class="in"><h3>Agents</h3><p>What does the work, whatever framework it’s written in. A new version that fails its tests gets no traffic.</p></div></div>
-  <div class="band layer" style="background:#1D4FD7"><div class="in"><h3>Rights and gateways</h3><p>Who may do what. Gateways check every call to a model, a tool or a knowledge base.</p></div></div>
-  <div class="band layer" style="background:#24374F"><div class="in"><h3>Isolated sandboxes</h3><p>Closed spaces where agents run, each with its own network rules. Built on <a href="https://github.com/agent-substrate/substrate">Agent Substrate</a>.</p></div></div>
-</section>
-
-<section class="band soft" id="join"><div class="in">
-  <h2>Help build the way companies run agents</h2>
-  <p class="lead">No single company should own this. Loopstrata is open source and designed to work with any vendor’s products, so it needs people who know different parts of the problem.</p>
-  <div class="needs parties">
-    <div class="cols"><p>If you</p><p>You can bring</p><p>You help shape</p></div>
-    <div><h4>Run a business process</h4><p><small>You can bring</small>One process you’d give to agents, its goal, and where a person must decide.</p><p><small>You help shape</small>Which processes come first. <a href="https://github.com/sachiachar/loopstrata/issues/new">Describe yours</a></p></div>
-    <div><h4>Answer for security, cost or risk</h4><p><small>You can bring</small>The rules your company must follow, and the questions an auditor asks.</p><p><small>You help shape</small>Which controls every agent gets. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#accesspolicy">See the rights</a></p></div>
-    <div><h4>Make a product</h4><p><small>You can bring</small>A driver for your gateway, models, sign-in, knowledge base or tracing.</p><p><small>You help shape</small>How products plug in. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">See the driver contract</a></p></div>
-    <div><h4>Build agents, or a framework for them</h4><p><small>You can bring</small>An agent that does real work, and what it needs from a platform.</p><p><small>You help shape</small>What an agent must provide to run here. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">See what’s asked</a></p></div>
-    <div><h4>Work with Kubernetes</h4><p><small>You can bring</small>Experience with controllers, isolation and running many customers on one cluster.</p><p><small>You help shape</small>How it’s built. <a href="https://github.com/sachiachar/loopstrata/blob/main/src/controller/README.md">See the controller</a></p></div>
-  </div>
-  <p class="ask">Which business process would you run as a loop first? <a href="https://github.com/sachiachar/loopstrata/issues/new">Tell us on GitHub</a></p>
-</div></section>
-
-<section class="band" id="questions"><div class="in">
-  <h2>Questions about Loopstrata</h2>
-  <div class="qa">
-    <div><h3>What is Loopstrata?</h3><p>Loopstrata is an open-source Kubernetes API for running business processes with AI agents, for your own teams or for several customers on one platform. You describe the agents, their rights and the processes. A controller then keeps them running that way.</p></div>
-    <div><h3>Can I use Loopstrata today?</h3><p>You can’t run agents with it yet. You can read <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">the design</a>, try <a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">the console</a> on a simulated platform, see <a href="https://github.com/sachiachar/loopstrata/blob/main/src/controller/README.md">the first part of the controller</a> work in a test, and help to build the rest. <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">The roadmap</a> has the steps.</p></div>
-    <div><h3>How is Loopstrata different from kagent?</h3><p>Both are Kubernetes APIs for AI agents, and kagent has releases you can run today. Loopstrata’s design starts from the business process and from several customers on one platform: each has its own sign-in, rights and knowledge. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">The full comparison</a>, from December 2026, covers other projects too.</p></div>
-    <div><h3>Which agent frameworks will it run?</h3><p>Any agent in a container image that meets <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">a small contract</a>. Wrappers are planned for Pydantic AI, LangGraph, ADK, OpenAI Agents and the Claude Agent SDK.</p></div>
-    <div><h3>Which products does it connect to?</h3><p>The first drivers are designed for Casdoor, for sign-in; RAGFlow, for knowledge; Akamai’s AI API Manager, for the gateways; and Langfuse, for traces. Yours can be next: <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">write a driver</a>.</p></div>
-    <div><h3>Who owns it?</h3><p>It’s open source, under Apache 2.0, and contributors keep their copyright. It has one maintainer today, and wants more from other companies. <a href="https://github.com/sachiachar/loopstrata/blob/main/GOVERNANCE.md">The governance</a> says how decisions are made.</p></div>
-  </div>
+  <div class="go"><a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">Try the console</a><a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">Connect your product</a></div>
 </div></section>
 </main>
-
-<footer class="band"><div class="in">
-  <p>Loopstrata is open source, under Apache 2.0.</p>
-  <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">Documents</a><a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">Roadmap</a><a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/sachiachar/loopstrata/blob/main/SECURITY.md">Security</a>
+<footer class="band night"><div class="in">
+  <p>Open source, Apache 2.0.</p>
+  <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">Roadmap</a>
+  <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">Similar projects</a>
+  <a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">Contribute</a>
+  <a href="https://github.com/sachiachar/loopstrata/blob/main/SECURITY.md">Security</a>
 </div></footer>
 <script>
-// YouTube is loaded only when somebody presses play. Without this script, the link leads there.
-document.querySelector("a.video").addEventListener("click", (e) => {
-  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-  e.preventDefault();
-  const box = document.createElement("div"), player = document.createElement("iframe");
-  box.className = "video";
-  Object.assign(player, { src: "https://www.youtube-nocookie.com/embed/sL0r6LuGa94?autoplay=1&rel=0", title: "Loopstrata introduction", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin" });
-  box.append(player);
-  e.currentTarget.replaceWith(box);
-  player.focus();
-});
+// Turns the example's list of steps into tabs.
+{
+  const list = document.querySelector(".tabs"), tabs = [...list.children], steps = [...document.querySelectorAll(".step")];
+  const show = (n) => tabs.forEach((tab, i) => {
+    tab.setAttribute("aria-selected", i === n);
+    tab.tabIndex = i === n ? 0 : -1;
+    steps[i].hidden = i !== n;
+  });
+  tabs.forEach((tab, i) => {
+    steps[i].setAttribute("role", "tabpanel");
+    steps[i].setAttribute("aria-labelledby", tab.id);
+    tab.addEventListener("click", () => show(i));
+    tab.addEventListener("keydown", (e) => {
+      const to = { ArrowRight: (i + 1) % 4, ArrowLeft: (i + 3) % 4, Home: 0, End: 3 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      show(to);
+      tabs[to].focus();
+    });
+  });
+  list.hidden = false;
+  show(0);
+}
 </script>
 <!-- Counts visits, with Vercel Web Analytics: no cookies. Vercel serves the script, so it's missing when the page runs elsewhere. -->
 <script defer src="/_vercel/insights/script.js"></script>

@@ -2,7 +2,7 @@
 
 <h1 align="center">Loopstrata</h1>
 
-<p align="center"><b>Business processes are loops. Run them with AI agents.</b></p>
+<p align="center"><b>Any agent. Any vendor. One platform.</b></p>
 
 <p align="center">
 <a href="https://loopstrata.org">Website</a> ·
@@ -12,8 +12,8 @@
 <a href="#help-build-it">Help build it</a>
 </p>
 
-Much of a company's work repeats: someone collects, matches and checks, and then someone decides. Agents can carry the first part, and people can keep the decisions. Loopstrata is an open-source project to give every company one secure way to do
-that, with the models, tools and products it chooses.
+Each team in a company picks its own agents, frameworks and models. Loopstrata is an open-source project to run them all on one secure platform, on Kubernetes. An agent can be in any language, with any framework, if its container image meets
+[a small contract](docs/AGENT-GUIDE.md). Models, sign-in, gateways and knowledge bases plug in, so you can replace one and keep the rest. Agents do the repeated work, and people keep the decisions.
 
 **Today it's an open design with its first working code, and we're looking for partners to build it with.** What you read here is what it's designed to do. No agent runs on it yet. You can already [run the console](#run-the-console), and [see the first part of the controller work](#see-the-controller-work).
 
@@ -21,7 +21,7 @@ that, with the models, tools and products it chooses.
 
 <p align="center"><a href="https://youtu.be/sL0r6LuGa94"><b>Watch the introduction</b></a> (3:25)</p>
 
-[The website](https://loopstrata.org) says what it's worth to a business, and why agents need a platform. This page is the short technical side.
+[The website](https://loopstrata.org) shows the idea with one example: fixing critical flaws in a company's apps. This page is the short technical side.
 
 ## Run the console
 
