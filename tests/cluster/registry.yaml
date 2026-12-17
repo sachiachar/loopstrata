@@ -1,0 +1,83 @@
+# The test image's registry, inside the cluster, so that nothing is published. For image.sh, after Substrate is installed.
+# An image is always called localhost:5001/... Three programs read that name, each in its own way:
+#   your computer   through `kubectl port-forward`
+#   the kubelet     finds the mirror on its own node, below. It allows plain HTTP for localhost only
+#   Substrate       replaces localhost by kind-registry:5000, because install.sh uses its --kind profile
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: kind-registry, namespace: ate-system }
+data:
+  # Without the image's own debug port, which is 5001 too.
+  registry.yml: |
+    version: 0.1
+    storage: { filesystem: { rootdirectory: /var/lib/registry } }
+    http: { addr: ":5000" }
+  mirror.yml: |
+    version: 0.1
+    storage: { filesystem: { rootdirectory: /var/lib/registry } }
+    http: { addr: "127.0.0.1:5001" }
+    proxy: { remoteurl: "http://kind-registry.ate-system.svc.cluster.local:5000" }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kind-registry, namespace: ate-system }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: kind-registry } }
+  template:
+    metadata: { labels: { app: kind-registry } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsUser: 65532, runAsGroup: 65532, runAsNonRoot: true, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: registry
+          image: registry:3.1.4@sha256:41d26afe8fcc6a4207477775043700b6a3af939268b9d5b44b8af9bd6aeef2c0
+          args: [serve, /etc/registry/registry.yml]
+          env: [{ name: OTEL_TRACES_EXPORTER, value: none }]
+          ports: [{ containerPort: 5000 }]
+          readinessProbe: { httpGet: { path: /v2/, port: 5000 }, periodSeconds: 2 }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: config, mountPath: /etc/registry }, { name: data, mountPath: /var/lib/registry }]
+      volumes:
+        - { name: config, configMap: { name: kind-registry } }
+        - { name: data, emptyDir: { sizeLimit: 2Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kind-registry, namespace: ate-system }
+spec: { selector: { app: kind-registry }, ports: [{ port: 5000 }] }
+---
+# Substrate lets nothing into ate-system unless a policy says so. The mirrors call from the nodes' own addresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: kind-registry, namespace: ate-system }
+spec:
+  podSelector: { matchLabels: { app: kind-registry } }
+  policyTypes: [Ingress]
+  ingress: [{ ports: [{ port: 5000 }] }]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: kind-registry-mirror, namespace: ate-system }
+spec:
+  selector: { matchLabels: { app: kind-registry-mirror } }
+  template:
+    metadata: { labels: { app: kind-registry-mirror } }
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext: { runAsUser: 65532, runAsGroup: 65532, runAsNonRoot: true, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: mirror
+          image: registry:3.1.4@sha256:41d26afe8fcc6a4207477775043700b6a3af939268b9d5b44b8af9bd6aeef2c0
+          args: [serve, /etc/registry/mirror.yml]
+          env: [{ name: OTEL_TRACES_EXPORTER, value: none }]
+          readinessProbe: { httpGet: { host: 127.0.0.1, path: /v2/, port: 5001 }, periodSeconds: 2 }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: config, mountPath: /etc/registry }, { name: data, mountPath: /var/lib/registry }]
+      volumes:
+        - { name: config, configMap: { name: kind-registry } }
+        - { name: data, emptyDir: { sizeLimit: 2Gi } }

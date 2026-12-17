@@ -1,0 +1,11 @@
+# The volumes of the test cluster. Each is deleted with its claim, and carries the cluster's name as a tag at Linode: destroy.sh looks for it.
+# NAME is replaced by install.sh.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: throwaway
+  annotations: { storageclass.kubernetes.io/is-default-class: "true" }
+provisioner: linodebs.csi.linode.com
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+parameters: { linodebs.csi.linode.com/volumeTags: NAME }

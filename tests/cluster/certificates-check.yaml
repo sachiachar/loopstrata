@@ -1,0 +1,13 @@
+# preflight.sh asks the API server to accept this pod, and makes none. A server without the features drops the fields or refuses them.
+apiVersion: v1
+kind: Pod
+metadata: { name: certificates-check, namespace: default }
+spec:
+  automountServiceAccountToken: false
+  containers: [{ name: none, image: registry.k8s.io/pause:3.10 }]
+  volumes:
+    - name: certificates
+      projected:
+        sources:
+          - podCertificate: { signerName: example.net/test, keyType: ECDSAP256, credentialBundlePath: bundle.pem }
+          - clusterTrustBundle: { signerName: example.net/test, labelSelector: {}, path: trust.pem, optional: true }

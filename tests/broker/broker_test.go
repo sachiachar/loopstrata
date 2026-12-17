@@ -313,7 +313,7 @@ func TestNoAnswerIsCutOffWhenItBegins(t *testing.T) {
 	for range 100 {
 		all.Go(func() {
 			for range 200 {
-				s, err := a.open(a.broker+"/mcp/tool?silence=1ms", id, `{"jsonrpc":"2.0","id":1,"method":"tools/call"}`)
+				s, err := a.open(a.broker+"/mcp/tool?silence=1ms", id, `{"jsonrpc":"2.0","id":1,"method":"tools/call"}`, 10*time.Second)
 				if err != nil {
 					lost.Add(1)
 					continue

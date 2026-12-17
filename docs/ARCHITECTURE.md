@@ -329,7 +329,7 @@ The controller builds the policy when it creates an actor, and again when a prof
    | `http: { hosts }` (`internal` only) | `http: { hostnames }` |
 
 6. **Apply** it with `CreateActorEgressPolicy` on a new actor, or `UpdateActorEgressPolicy` on
-   every running actor of the agent.
+   every running actor of the agent. Substrate leaves open connections as they are, so if the policy takes something away, the controller [replaces those actors](CONTROLLER.md#connections-that-stay-open) too.
 
 Substrate's egress gateway then terminates each HTTPS connection, checks its hostname against the
 policy, and adds the credential when the request carries that header. Everything else is
@@ -658,7 +658,7 @@ waiting for them, how an agent learns that it must make the call again, how a we
 1. A message arrives at `agent-proxy` with the user's token and a session id. The proxy checks the
    token (issuer, audience `agent-<org>--<agent>`, expiry) and that the user's role may use the agent.
 2. It computes the actor name from the user and session. If the actor doesn't exist, it creates it
-   from the agent's warm snapshot tag, so the agent doesn't start cold (the time isn't measured yet).
+   from the agent's warm snapshot tag, so the agent doesn't start cold. That took [about 0.6 seconds](CONTROLLER.md#answered) with a small test image.
 3. It records the message in `history`, then forwards it through the router. A suspended actor is woken first. The
    reply is recorded before it's returned.
 4. The message carries an id with the user's token sealed in it. With it, the [identity broker](IDENTITY-BROKER.md) does the exchanges for the
@@ -856,4 +856,4 @@ only those that the controller says it has started, since a request [starts or w
 
 Give the store of an agent's output the same protection as customer data, and a short time to keep it. [The guide](AGENT-GUIDE.md#personal-data) forbids personal data there, but nothing can check every image.
 
-What's said here of Substrate was read in the docs and code of 1.0.1 and 1.1.0 on 16 Dec 2026, and not run. **None of our part is built.**
+What's said here of Substrate was read in the docs and code of 1.0.1 and 1.1.0 on 16 Dec 2026. Two things were also run with 1.0.1: a worker's usage records and a sandbox's changes of state [arrive at a collector](CONTROLLER.md#answered), and `/healthz` wakes a suspended sandbox. **None of our part is built.**

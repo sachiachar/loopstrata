@@ -246,7 +246,7 @@ The controller derives these names, so it never stores a mapping:
 | A Knowledge's Tool, and its operation | `knowledge-<name>`, operation `search` | `knowledge-policies.search` |
 | A Memory's Tool, and its operations | `memory-<name>`, operations `recall`, `remember` and `forget` | `memory-preferences.recall` |
 | A revision's template | `<agent>--v<revision>-<6 characters of the hash of the platform's part>`: `status.revisions.current.template` | `my-agent--v3-a1b2c3` |
-| A revision's sandbox | Its template's name, and `-<n>` from the second replica | `my-agent--v3-a1b2c3`, `my-agent--v3-a1b2c3-2` |
+| A revision's sandbox | Its template's name, and `-<n>` from the second replica, or after [a replacement](CONTROLLER.md#connections-that-stay-open) | `my-agent--v3-a1b2c3`, `my-agent--v3-a1b2c3-2` |
 | A session's sandbox | `<agent>--s-<hash of user and session>` | `my-agent--s-7f3a9c` |
 | A run's sandbox | `<agent>--t-<run id>` | `my-agent--t-01jf2k` |
 | A sandbox for generated code, on Substrate | `code--c-<hash of Tool, user, agent and conversation>` | `code--c-5d20fe` |
@@ -359,6 +359,7 @@ make a Loop less `Ready`: `Ready` says it can run, `status.targets` whether it's
   Going back to a revision that passed and served isn't a new one: it returns under its old number,
   without its Evals ([API.md](API.md#going-back)).
 - **Applied in place:** a change to `egress`, `needs`, `fallback`, `replicas`, `idle`, `retain`, `task`, `schedule`, `evals` or `card`.
+  If a host or a credential is taken away, the sandboxes are [replaced](CONTROLLER.md#connections-that-stay-open), without a new revision.
 
 **Changes to an Eval** don't run it again by themselves: the next revision or its `cron` does.
 

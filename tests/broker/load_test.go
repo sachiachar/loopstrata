@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -88,6 +89,80 @@ func TestOneOfTwoReplicasIsStopped(t *testing.T) {
 	if !strings.Contains(report.String(), "\nPASSED") || !strings.Contains(report.String(), "at 2 replicas") {
 		t.Error("the load test failed")
 	}
+	if !lostNone(report.String(), "two") || lostNone(report.String(), "one") {
+		t.Error("the stopped replica, and only that one, has to lose its streams")
+	}
+}
+
+// lostNone: the report says that all of the replica's streams came to their end.
+func lostNone(report, replica string) bool {
+	found := regexp.MustCompile(` ` + replica + `: (\d+) of (\d+) streams`).FindStringSubmatch(report)
+	return found != nil && found[1] == found[2]
+}
+
+// A run in which no replica stops proves nothing about losing one.
+func TestLoadFailsIfNoReplicaIsStopped(t *testing.T) {
+	var next atomic.Int64
+	report := loadReport(t, "streams=4&calls=1&watch=100ms&hold=300ms&most=1s", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp/tool" {
+			w.Header().Set("X-Broker-Replica", strconv.FormatInt(next.Add(1)%2, 10))
+			io.WriteString(w, "first\n")
+			http.NewResponseController(w).Flush()
+			time.Sleep(200 * time.Millisecond)
+			io.WriteString(w, "last\n")
+		}
+	})
+	if !strings.Contains(report, "only its streams were lost: saw 0 of 2 replicas lost streams") || !strings.Contains(report, "\nFAILED: 1 of 5") {
+		t.Errorf("nobody lost a stream, and the report is\n%s", report)
+	}
+}
+
+// An answer can stop after its headers. That call has failed too.
+func TestACallThatHangsAfterItsHeadersHasFailed(t *testing.T) {
+	report := loadReport(t, "streams=0&calls=2&watch=0s&hold=100ms&limit=100ms", func(w http.ResponseWriter, r *http.Request) {
+		http.NewResponseController(w).Flush()
+		if r.URL.Path == "/model/short" {
+			<-r.Context().Done()
+		}
+	})
+	if !strings.Contains(report, "FAIL  2 short calls each way: saw 2 that failed") {
+		t.Errorf("the calls never ended, and the report is\n%s", report)
+	}
+}
+
+// The broker can also hang before a stream's first event, with or without its headers.
+func TestStreamsThatNeverOpenAreReported(t *testing.T) {
+	for _, headers := range []bool{false, true} {
+		report := loadReport(t, "streams=3&calls=0&watch=0s&hold=100ms&open=200ms", func(w http.ResponseWriter, r *http.Request) {
+			io.Copy(io.Discard, r.Body)
+			if headers {
+				http.NewResponseController(w).Flush()
+			}
+			<-r.Context().Done()
+		})
+		if !strings.Contains(report, "saw 3 that didn't: didn't open in 200ms") {
+			t.Errorf("with headers: %v, the report is\n%s", headers, report)
+		}
+	}
+}
+
+// loadReport runs the load test against a broker that does what the handler says.
+func loadReport(t *testing.T, query string, broker http.HandlerFunc) string {
+	b := httptest.NewServer(broker)
+	defer b.Close()
+	a := httptest.NewServer(newAgent(b.URL, b.URL+"/direct").handler())
+	defer a.Close()
+	client := &http.Client{Timeout: 30 * time.Second}
+	got, err := client.Get(a.URL + "/load?" + query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Body.Close()
+	report, err := io.ReadAll(got.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(report)
 }
 
 // balancer sends each new connection to the next address that answers.
@@ -120,4 +195,25 @@ func balancer(t *testing.T, to []string) string {
 		}
 	}()
 	return "http://" + in.Addr().String()
+}
+
+// A replica that dies suddenly can leave calls and streams that never answer and never fail. The test must say so, and end.
+func TestLoadEndsWhenTheBrokerHangs(t *testing.T) {
+	var calls atomic.Int64
+	report := loadReport(t, "streams=3&calls=1&watch=1s&hold=1s&grace=500ms&limit=200ms&most=1s", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp/tool" {
+			w.Header().Set("X-Broker-Replica", "dead")
+			io.WriteString(w, "first\n")
+			http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+		} else if calls.Add(1) == 4 {
+			<-r.Context().Done()
+		}
+	})
+	for _, want := range []string{"1 of them because nothing came in 200ms", "PASS  new calls go on", "dead: 0 of 3 streams came to their end, 3 hung without an error",
+		"saw 1 of 1 replicas lost streams"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("no %q in\n%s", want, report)
+		}
+	}
 }

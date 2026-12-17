@@ -25,28 +25,42 @@ Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#
   the gateways never answers there, so a `service` has these snapshots [turned off](../../../docs/CONTROLLER.md#sandboxes-of-a-service).
 - **An atespace's name mustn't be used twice,** so it has part of the Org's uid. Take it from `status.scopes.sandboxes`.
 - **The credential provider reads its namespace policy only when it starts** (1.0.1). Restart it after a change, and expect token requests to fail meanwhile.
-- **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic. Not checked: whether a new policy closes connections that are open.
+- **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic.
+- **A new egress policy stops new calls, and leaves open ones.** In the one try on a cluster, the first new call was refused. The result doesn't show which part refused it: the lookup of the name or the gateway. Two open streams went on to their normal end. So [the controller replaces the sandboxes](../../../docs/CONTROLLER.md#connections-that-stay-open).
+  A suspend closes a sandbox's connections first (`tunnel.Deactivate`, in the gVisor worker's checkpoint): read in the code of 1.0.1, not run.
+- **The egress gateway can use an old policy for up to 14 seconds.** That holds for a new sandbox under the same name too. It keeps a policy for 10 seconds (`--egress-policy-cache-ttl`) by atespace and name, and a fetch can take 4.
+  The DNS relay keeps its own copy for 5 seconds. Read in the code of 1.0.1 (`policycache.go`, `egresspolicy.go`), not run. So [the controller waits 15 seconds](../../../docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer) before it starts one again.
+- **`kubectl ate get egress-policy` ends with 0 when the sandbox has none,** and says so in words only. So look for `rules` in its JSON. A sandbox without a policy can look up no name, which looks like a fault of DNS.
 - **Egress rules have no path.** A credential is added to every request to that host that carries the header.
 - **A sandbox has the name of its template,** `<agent>--v<n>-<hash>`. Which one serves is in `status.revisions.current.template`: don't derive it.
 - **A template can't be changed,** and has no labels. Make another, under another name.
 - There's no watch: list the actors of an atespace.
-- **The router wakes a suspended sandbox for any request,** `/healthz` too, and starts one that was never started. It goes on with a start after the caller has left.
-- **It accepts a `CONNECT` tunnel before it looks for the sandbox,** so an open tunnel proves nothing. It ends a tunnel after 5 minutes without a byte, and no flag changes that.
-- **Its certificate comes from the signer `servicedns`,** and a client's from `podidentity`. Each has a trust bundle of its own, and lives for 24 hours at most. These three were read in the code of 1.0.1 and not run: [what `agent-proxy` does about them](../../../docs/AGENT-PROXY.md#choosing-a-sandbox).
+- **The router wakes a suspended sandbox for any request,** `/healthz` too, and starts one that was never started. On a cluster, `/healthz` got a 200 from a suspended sandbox, which then ran. It goes on with a start after the caller has left.
+- **It accepts a `CONNECT` tunnel before it looks for the sandbox,** so an open tunnel proves nothing. It ends a tunnel after 5 minutes without a byte, and no flag changes that: read, not run.
+- **The router ends a request after 5 minutes,** the default of `--route-timeout`. It counts the whole request, and not its silence. On a cluster we ran into it at 300 seconds. Envoy's log then has the flag `UT`. A longer setting wasn't tried.
+- **An agent may listen on another port than 80.** `CONNECT` through the router reached one on 8080, also when it was suspended. Port 80 of that sandbox gave 503. Only Substrate's own client was tried, and no pod certificate of another namespace.
+- **Its certificate comes from the signer `servicedns`,** and a client's from `podidentity`. Each has a trust bundle of its own, and lives for 24 hours at most. This was read in the code of 1.0.1 and not run: [what `agent-proxy` does about them](../../../docs/AGENT-PROXY.md#choosing-a-sandbox).
 - **Everything an agent prints goes to its worker pod's log, unchanged.** Substrate hides nothing in it.
 - **A sandbox that dies is reported** (`CRASHED`, with a reason), by the gVisor worker too. The observability guide of 1.0.1 and 1.1.0 still says that it isn't: the code is right.
 - **An agent's process that exits or hangs isn't,** while its sandbox stays up. 1.1.0 logs an exit (`Actor container exited`) and leaves the state at `RUNNING`.
-- **The egress gateway can prove which sandbox calls** (`actorJwt` in an egress policy): [the identity broker](../../../docs/IDENTITY-BROKER.md) relies on it. It replaces a header only if the request has it, and its token is kept by the sandbox's name, so the uid in it can be old.
+- **In a sandbox, only names in its egress policy can be looked up.** The DNS relay answers `NXDOMAIN` for all others, and `broker.ns.svc` is looked up as `broker.ns.svc.cluster.local`. So a rule for a host in the cluster
+  needs both names. Read in the code of 1.0.1 (`internal/atunnel/dns`). With both names it worked on a cluster. With one, it wasn't tried.
+- **`ate-setup` knows two issuers of service accounts' tokens,** `https://kubernetes.default.svc`, with or without `.cluster.local`. With another one that only the cluster can reach, the install succeeds and `kubectl ate` should be refused. Then write the ConfigMap
+  `ate-api-authentication` first, with the authority and the token file. [install.sh](../../../tests/cluster/install.sh) does.
+- **The egress gateway can prove which sandbox calls** (`actorJwt` in an egress policy): [the identity broker](../../../docs/IDENTITY-BROKER.md) relies on it. It replaces a header only if the request has it, and its token is kept by the sandbox's name, so the uid in it can be old. On a cluster, no sandbox could pass as another one in 19 checks.
 - **It trusts only public certificate authorities** when it connects with `https` (1.0.1). 1.1 can trust a private one.
-- **CPU and memory of each sandbox aren't in `ateapi`.** The workers send a record a minute (`ate.actor.usage_sampled`), best effort, to the logs or over OTLP. [What can be seen, and by whom](../../../docs/ARCHITECTURE.md#seeing-what-an-agent-does).
+- **CPU and memory of each sandbox aren't in `ateapi`.** The workers send a record a minute (`ate.actor.usage_sampled`), best effort, to the logs or over OTLP. On a cluster they arrived at an OpenTelemetry collector. Don't look for them in that collector's log afterwards: it's so long that Kubernetes cuts it. Follow it instead. [What can be seen, and by whom](../../../docs/ARCHITECTURE.md#seeing-what-an-agent-does).
+- **Its installer (`ate-setup` 1.0.1) has two profiles.** The default needs Google Cloud's storage and account. Only `--kind` keeps snapshots in the cluster. It stops unless `docker info` works. It also works on LKE 1.37.4.
+  [tests/cluster](../../../tests/cluster/README.md) uses it. `--credential-provider` has no default: without it, the installer stops.
 - Substrate's authorization is for a whole atespace. The code service must itself keep to actors named `code--c-…`.
 - gVisor only. MicroVMs need `/dev/kvm`, which the platform doesn't offer.
-- It needs Kubernetes 1.37 and a worker kernel of 6.8 or newer. LKE Enterprise is too old today.
+- It needs Kubernetes 1.37 and a worker kernel of 6.7 or newer, or 6.6.23 and later. LKE 1.37.4 has 6.12.118, and runs it. LKE Enterprise is too old today.
 - The two files may add to each other but not disagree: loading fails on a different title, `url` or keys, or the same setting twice.
 - Agents need no provider for it: without `use.sandboxes`, it's `substrate`. Generated code does: name a provider with this driver in `use.code`.
 
 ## Not built or checked
 
-- Designed against **1.0.1 exactly**, read in its docs and code and not run by the layer. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
+- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker and not with the layer. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
+- **Half of the starts there took about 0.5 s cold and 0.6 s warm.** The image was small, and the nodes had it already. The first start on a node also fetches the image and gVisor, which wasn't measured. The network worked after a warm start.
 - **1.1** changes egress and the form of `credentialUri`: [what to check](../../../docs/COMPATIBILITY.md#substrate-11) before moving.
-- The code service and its image aren't built. The 15-minute limit is our choice, not Substrate's, and the time to start from a snapshot isn't measured.
+- The code service and its image aren't built. The 15-minute limit is our choice, not Substrate's, and its own image's time to start isn't measured.

@@ -5,6 +5,7 @@
 **Status: design. No controller runs.** Only [step 1](#the-order-to-build-it-in) is built, in [src/controller/](../src/controller/README.md): [the checks it shares with CI](#one-set-of-rules-in-two-languages), in Go, and how conditions are summed up.
 Nothing there watches a cluster or changes one. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. Only [the admission policies](#what-the-admission-policies-refuse) have been run, on an API server without a controller.
+A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
 | To learn | Read |
 |---|---|
@@ -337,6 +338,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `WrongModel` | The Model is of another kind or format than this needs | Both |
 | `WrongOperation` | A Loop's target isn't a `read` operation that acts as the agent | Both |
 | `WrongPart` | The provider's driver can't be used for that part | Both |
+| `ConnectionsOpen` | A host or a credential was taken away, and [a sandbox that could use it](#connections-that-stay-open) still runs. The condition is `Unknown` | Controller |
 | `Crashing` | The revision's sandbox [crashed three times](#when-the-platforms-part-changes) in 10 minutes | Controller |
 | `DeletionBlocked` | A provider is down, so [the deletion](#deleting-and-cleaning-up) waits | Controller |
 | `DeployFailed` | This change alone makes [a gateway's deploy](#gateways) fail | Controller |
@@ -573,9 +575,9 @@ The agent continues to serve, without that right. Nothing new is released until 
 
 | Taken away | Who stops it | When |
 |---|---|---|
-| A tool or a model | The gateways | When the deploy is live |
+| A tool or a model | The gateways | New calls: when the deploy is live. Open streams: not known, [to try first](#to-try-first) |
 | A role that may use the agent | `agent-proxy` | When the policy is `Enforceable` |
-| An EgressProfile | The controller, on each running sandbox | At the next run of the loop. It waits for no gateway and no release |
+| An EgressProfile | The controller, on each running sandbox | New calls: at the next run of the loop, and [up to 14 seconds](#the-old-policy-lasts-a-little-longer) more. It waits for no gateway and no release. Open connections: 15 minutes later at most, if the controller, the API server and `ateapi` work. [If they don't](#connections-that-stay-open), it takes longer |
 
 **A sandbox's egress policy has only the profiles that are `Valid` now, and granted now or in the Org's `defaultEgress`.** The controller makes it from the policy in force, never from what the Agent asks for:
 - A profile can lose its grant, be deleted or stop being `Valid`. The controller then removes its hosts and its credential from each running sandbox.
@@ -584,6 +586,57 @@ The agent continues to serve, without that right. Nothing new is released until 
 - If `ateapi` does not answer, the sandbox keeps the old policy. `RevisionReady` is then `False` with the reason `EgressNotApplied`.
 
 An AccessPolicy that isn't `Enforceable` takes nothing away, since the version before stays in force. When it can't wait, use a Hold.
+
+##### Connections that stay open
+
+**A new egress policy stops new calls, and not those under way.** We [saw this on a cluster](../tests/cluster/README.md#results): in the one try that we made, the first new call was refused. Two open streams went on to their normal end.
+So an agent could keep a connection to a host for a long time after it was taken away. The controller therefore applies the new policy at once, and then replaces the sandboxes:
+
+1. Write the names of the sandboxes that must go in `current.replacing`, each with the time ([a proposal](#proposals-to-settle)).
+2. Apply the new policy to all of them.
+3. Wait [15 seconds](#the-old-policy-lasts-a-little-longer). Then make new sandboxes with the new policy, beside the old ones. The template is the same, so each takes the lowest number that's free.
+4. When all answer `/readyz`, write the new names in `current.sandboxes`, in one write. The old ones get no new requests.
+5. Do step 8 of [a release](#releasing). Compare the sandboxes' names, since the template doesn't change. Then delete the old ones, and take their names off `replacing`.
+
+**After 15 minutes it waits no longer.** New sandboxes may not start, or a replica of the proxy may not answer. Without a limit, the connections would stay open for as long as that lasts. So 15 minutes after step 1:
+- If the new sandboxes serve, it deletes the old ones.
+- If they don't, it deletes the new ones. It takes the old ones off the list one by one, suspends each, resumes it and puts it back.
+- If the status can't be written, it suspends each of them all the same, as for [a Hold](#holds).
+- If a suspend or a resume fails, it deletes that sandbox. It then makes it again, as after a crash.
+
+This cuts off requests under way. With one replica, the agent is away for that moment. Substrate closes a sandbox's connections before it suspends it: read in the code of 1.0.1, [not run](#to-try-first).
+
+###### The old policy lasts a little longer
+
+**For 15 seconds after the change, the controller starts and resumes no sandbox of this Agent.** The time begins when no sandbox has the old policy: each has the new one, or is deleted.
+
+Substrate's egress gateway keeps a policy for 10 seconds, under the sandbox's name and not its uid. A fetch that's under way can add 4 seconds. So a sandbox that's made again under its old name could open a connection with the old policy. Nobody would look for that connection.
+
+- **A name stays in `replacing` for these 15 seconds at least,** also after a crash or a Hold. After a restart, the controller applies the policy again and begins to count again.
+- **A longer `--egress-policy-cache-ttl` at the gateway needs a longer wait.** 10 seconds is its default.
+- This was read in the code of 1.0.1, and [not run](#to-try-first). Our one try doesn't show the limit.
+
+###### What counts, and what can go wrong
+
+**What counts as taken away.** The controller compares the policy that a sandbox has with the new one. A host or a port that's missing counts, and so does a credential that's missing or has changed. A policy that only adds something is applied, and replaces no sandbox.
+
+**What status says.** While `replacing` has a name, `RevisionReady` is `Unknown` with the reason `ConnectionsOpen`. Often the Agent still asks for the profile, so it isn't `Granted`, and `RevisionReady` is only `Waiting`. So the message of `Granted` then says it too. The same holds for `EgressNotApplied`.
+
+| If | Then |
+|---|---|
+| The Agent has one replica | The new sandbox starts beside the old one, so the agent isn't away |
+| A release or a roll is under way | A sandbox that gets no users' requests yet doesn't get the new policy: it's deleted, and made again with it after the 15 seconds. A candidate's Evals start again. Those that step 8 waits for are in `replacing` too, and go after 15 minutes at the latest. If the template changes too, one roll does both |
+| Something more is taken away meanwhile | The new sandboxes must go too, and their names are added. Each name keeps its first time |
+| The Agent is held, or a Hold comes meanwhile | The Hold suspends the sandboxes, and that ends their connections. The new policy is applied to them. Their names leave `replacing` once they're suspended and the 15 seconds are over. Only then can they be resumed. New ones that aren't on the list yet are deleted |
+| A sandbox crashes | Its connections are gone. The gateway can still have the old policy for its name. So it's made again only when the 15 seconds are over, also if it crashed just before the change |
+| The controller stops | The next one finds the names and the times in `replacing`, applies the policy again and goes on |
+| The status can't be written | The policy is applied all the same, and the write is tried again. If the controller also stops before that, nobody knows of the open connections. Use a Hold to be sure |
+| `ateapi` is down | Nothing changes at the sandboxes: `EgressNotApplied`. The 15 minutes can then pass, and the controller acts when `ateapi` is back |
+| The API server is down | The controller can't see that something was taken away. If it goes down later, the controller loses its lease and stops. The 15 minutes can then pass, and the next one goes on |
+
+- **Who can't wait uses a Hold.** It suspends the sandboxes at once.
+- **Version 2 needs another way.** The sandbox of a session or a run holds its state, so a new one can't take its place. To suspend and resume it could do. That isn't designed.
+- **A model or a tool that's taken away replaces no sandbox.** Nobody tried what a gateway does with an open stream when a deploy takes the right away. [We need to know](#to-try-first) if it cuts the stream or lets it end, and how long a stream can last.
 
 ### Eval
 
@@ -733,7 +786,7 @@ More rules:
 
 **They start cold, for now.** Substrate can make a warm snapshot for each template, by starting a first sandbox and waiting for its wake-up probe. In 1.0.1 that first sandbox has no egress
 policy unless a preview feature, `GoldenEgressPolicy`, is on. An agent that needs the network to start, for example to list its tools, would fail there. The controller therefore
-turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself needs no network, so most agents could start warm: [to try first](#to-try-first). How long a cold start takes isn't measured.
+turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself needs no network, so most agents could start warm, and [our test agent did](#answered). But its warm start wasn't faster than its cold one: half took about 0.6 s warm, and about 0.5 s cold. A large image can differ, which wasn't tried.
 
 **A template** can't be changed once it's made. It has:
 
@@ -761,7 +814,7 @@ It also puts the broker's address in each sandbox's egress policy, with the rule
 #### When the platform's part changes
 
 The traces' address can change, for example. The revision is then the same, but its template isn't. So the template's name is `<agent>--v<number>-<6 characters of the hash of the platform's part>`. A sandbox has the
-name of its template, and `-<n>` from the second replica. `status.revisions.current.template` has the name that serves.
+name of its template, and `-<n>` from the second replica. After [a replacement](#connections-that-stay-open) the numbers can be others. `status.revisions.current.template` has the name that serves.
 
 The controller does a **roll**. It is like a release, without Evals and without a new number:
 1. Make the new template and all its sandboxes, beside those that serve.
@@ -773,7 +826,7 @@ The controller does a **roll**. It is like a release, without Evals and without 
 - **The hash covers the values only,** such as the addresses. A new version of the controller with the same values starts no roll.
 - **If a candidate is being tested,** it's made again from the new template, and its Evals start again.
 
-**Applied in place:** `replicas`, and the egress policy. For fewer `replicas`, the controller first takes the names off `current.sandboxes`. It does step 8 of a release before it deletes a sandbox, so that no request is cut off. A new policy replaces the old one on every sandbox, and Substrate applies it to a running one's names within about 5 seconds.
+**Applied in place:** `replicas`, and the egress policy. For fewer `replicas`, the controller first takes the names off `current.sandboxes`. It does step 8 of a release before it deletes a sandbox, so that no request is cut off. A new policy replaces the old one on every sandbox. Substrate uses it for a running one [within 14 seconds](#the-old-policy-lasts-a-little-longer). If the policy takes something away, the controller [replaces the sandboxes](#connections-that-stay-open) too.
 
 **When one crashes,** its name leaves `current.sandboxes`. It's deleted and made again under the same name, and gets back on the list when it answers. From then on, only [failures that began later](AGENT-PROXY.md#the-address-for-the-controller) count. After a restart, the controller counts only those that began after its start. After three crashes in 10 minutes `RevisionReady` is false with the reason `Crashing`, and it's tried again
 every 5 minutes. **The controller never goes back to an older revision by itself:** a person [does that](API.md#going-back).
@@ -784,10 +837,11 @@ Starts, Evals and reads have limits for the whole installation. Without a rule, 
 
 | Order for starts | |
 |---|---|
-| 1 | A sandbox that replaces a crashed one, or one that a Hold stopped. Two places are kept for these |
+| 1 | A sandbox that replaces a crashed one, or one that a Hold stopped. One that was suspended [to end its connections](#connections-that-stay-open). Two places are kept for these |
 | 2 | The first sandbox of an agent that has none |
-| 3 | Releases |
-| 4 | Rolls |
+| 3 | A sandbox that replaces one [after something was taken away](#connections-that-stay-open) |
+| 4 | Releases |
+| 5 | Rolls |
 
 While another Org waits, one Org has at most half of the places. A release's own steps don't change: if it waits for a place, its status says so.
 
@@ -819,7 +873,7 @@ While another Org waits, one Org has at most half of the places. A release's own
 5. At `until`, it deletes the Hold.
 6. Once no Hold is left, it resumes them, and puts each on the list when it answers. The proxy then sends it requests again.
 
-- **A crashed sandbox counts as stopped,** and isn't made again while it's held. More `replicas` and a roll also wait until no Hold is left.
+- **A crashed sandbox counts as stopped,** and isn't made again while it's held. More `replicas`, a roll and [a replacement](#connections-that-stay-open) also wait until no Hold is left.
 - **A Hold on an Agent doesn't stop its next release,** whose candidate runs for its Evals. If that becomes `current`, its sandboxes are then suspended too.
 - **A Hold on the Org** also stops candidates and Evals under way.
 - **A replica of the proxy that doesn't answer** keeps `InForce` at `Unknown`. The controller suspends without waiting for it. `Stopped` can then still be true, from the lists alone.
@@ -992,10 +1046,11 @@ A new version accepts resources that this one refuses. An AccessPolicy that was 
 | `agent-proxy` | No user reaches an agent. Evals are `Errored` | Holds not `InForce`. **The controller still suspends what they hold** |
 | Substrate's router | The same. When one replica of it is replaced, [long requests are cut](AGENT-PROXY.md#replacing-it) | Agents as they were, and Evals `Errored` |
 | The identity broker | Nothing that calls a model or a tool. Messages still arrive, and the agent can say that it can't answer | Platform not `Reachable` |
+| One replica of the broker, suddenly | New calls, at the other replica. Calls through the dead one [can hang without an error](IDENTITY-BROKER.md#when-a-replica-ends) | Nothing |
 | Identity provider | Agents, as long as the tokens that the broker keeps are valid, and [for an hour at most](AGENT-PROXY.md#keys-and-their-rotation). A replica of `agent-proxy` that starts meanwhile has no keys, and refuses | Platform not `Reachable`. New Agents wait at `IdentityReady`; those that have a client keep it true |
 | A gateway | Nothing that uses it | Platform not `Reachable` |
 | A gateway's deploys | The live configuration | Platform not `GatewaysDeployed`; policies not `Published` |
-| `ateapi` | Sandboxes that run | Agents' `RevisionReady` unchanged, with a message. **A Hold refuses, but isn't `Stopped`** |
+| `ateapi` | Sandboxes that run, with the egress policy that they have | Agents' `RevisionReady` unchanged, with a message. If something was taken away: `EgressNotApplied`. **A Hold refuses, but isn't `Stopped`** |
 | Knowledge base | Agents, without its answers | Knowledge not `DatasetReady` |
 | A source of documents | The documents ingested before | Knowledge not `Ingested` |
 | Trace store | Agents | Platform not `Reachable` |
@@ -1019,7 +1074,8 @@ Status is for the people who wrote a resource. Metrics are for the Platform admi
 | Cold start, deploy and Eval times | What the defaults in [Settings](#settings) should be | — |
 | The identity broker: calls refused by reason, calls under way, time added to a call | A fault that hits all agents | No replica answers, or refusals without a proof rise |
 | Sandboxes that don't answer `/healthz`, by Agent | An agent that hangs | One doesn't answer for 2 minutes |
-| `EgressNotApplied` | A right that was taken away, and still works | There's one for 1 minute |
+| Sandboxes with an older egress policy (`EgressNotApplied`) | A right that was taken away, and still works | There's one for 1 minute |
+| Names in `replacing` (`ConnectionsOpen`) | Connections that can still be open to what was taken away | There's one for 20 minutes |
 | `NotOurs` | A name that was used before, or somebody else's object | There's one |
 | An AccessPolicy that isn't `Enforceable` | The version before is in force, with rights that the new one removes | For 10 minutes |
 | `DeployFailed`, `NewOwner`, `NotApproved` | A change that's left out, and waits for a person | There's one for 10 minutes |
@@ -1153,6 +1209,7 @@ Set at installation. Everything else is in the resources.
 | `agent-proxy`'s host and its Service | None: required |
 | The longest request. `agent-proxy` ends one after this time, and step 8 waits for it. Substrate's `--route-timeout` must be longer. With Substrate 1.0.1, [more than 5 minutes isn't possible](AGENT-PROXY.md#streaming-and-time), and the controller doesn't start with more | 5 min |
 | How long a sandbox may take to start | 120 s |
+| How long [a connection may stay open](#connections-that-stay-open) after its host or credential was taken away. It must be longer than the longest request, a start and [the 15 seconds](#the-old-policy-lasts-a-little-longer) together | 15 min |
 | The identity broker's address, and its public key for `agent-proxy` | None: required |
 | The identity broker's replicas | 2, on different nodes |
 | Sandboxes started at once, [for all Orgs](#who-goes-first) | 10 |
@@ -1169,7 +1226,7 @@ The defaults are guesses until they're measured.
 |---|---|
 | **Shared cases** | The Go checks give the same findings as the Python ones. **Built,** with random changes too |
 | **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer |
-| **Crashes** | The controller is stopped after every step of the release table, of a roll, of a deploy and of a deletion. The end must be the same |
+| **Crashes** | The controller is stopped after every step of the release table. The same for a roll, [a replacement](#connections-that-stay-open), a deploy and a deletion. The end must be the same |
 | **Switches** | One replica of the proxy sees a switch late. No request is cut off, for a release and for a roll of an agent with one replica |
 | **Turns** | One Org releases 50 agents. Another Org's crashed sandbox is replaced within 1 minute of its cold start |
 | **Clean-up** | Nothing is left at any provider after an Org is deleted, and nothing that's in use is removed. An Org with a customer's Service in its namespace stays |
@@ -1181,13 +1238,13 @@ The defaults are guesses until they're measured.
 | **Grants and owners** | An Agent or a Tool made after its grant, or made again, gets nothing until the policy changes. A Tool's new host isn't published until it's approved |
 | **Deploys that fail** | One Org's change makes a deploy fail. The others' changes go live, and its removed rights go too |
 | **Holds** | The held team can't delete a Hold. The person in `by` and a security owner can. A sandbox that wakes just after it was suspended is suspended again, and `Stopped` isn't true before. With a Hold, an Eval by `cron` waits and the candidate's Evals run |
-| **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. An Eval's call from the candidate passes a Hold on the Agent, and not one on the Org. An Eval's call from the revision that serves passes neither. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
+| **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. An Eval's call from the candidate passes a Hold on the Agent, and not one on the Org. An Eval's call from the revision that serves passes neither. A gateway dies during a call: the broker ends the call [when its id expires](IDENTITY-BROKER.md#not-designed-yet) at the latest. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
 | **The audit record** | A `service` that sends no traces still has each of its calls in the record. With the service stopped, requests and calls are refused. A reader without the role, or without a reason, sees nothing, and neither does a Platform admin |
 | **Tokens** | A user's token from another Org, and an agent's own token, are refused by `agent-proxy`. An agent can't exchange a token for another agent's audience |
 | **The reader** | It can't reach another Org's Service, the API server, `ateapi` or a metadata address: by name, by alias, by redirect, by a server in a document, or by a name whose address changes |
 | **Budgets** | An Eval leaves the agent's budget as it was. When the gateway can't count, calls are refused |
 | **Secrets** | No credential leaves for a host that its Secret doesn't name: after a change of a `url`, a `tokenUrl`, a model gateway, a Tool's backend, a repository and an EgressProfile |
-| **Rights taken away** | Each row of [the table](#when-a-right-is-taken-away), on a sandbox that runs |
+| **Rights taken away** | Each row of [the table](#when-a-right-is-taken-away), on a sandbox that runs. A stream is open to a host that's removed. New calls are refused within 15 seconds. If the controller, the API server and `ateapi` work, the stream is gone after 15 minutes at most. The same if the new sandboxes don't start, or a replica of the proxy doesn't answer. A sandbox crashes just after the change, and a candidate is made again: neither opens a connection to that host. The same when a Hold ends, and after a suspend. Each row of [the cases](#connections-that-stay-open) is tested too. No user's request is cut off if all goes well. A policy that only adds a host replaces nothing |
 | **The proxy** | [Its own tests](AGENT-PROXY.md#testing-it). Above all: cut off from the API server, it refuses within 30 seconds, also on an open connection |
 | **Drivers** | Each against its real product, above all for what it must refuse ([DRIVERS.md](DRIVERS.md#adding-one)) |
 
@@ -1200,7 +1257,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate | Questions: Substrate's Go package, what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
-| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: the cold start, open connections, [the broker's four tests](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
+| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
 | 7 | Holds | Nothing more |
@@ -1210,18 +1267,32 @@ Each step ends with its tests passing. A step can't start until what's in the la
 
 ### To try first
 
-Each of these could change the design, and none needs the controller. Try them on a real cluster before step 2:
+Each of these could change the design, and none needs the controller. Try them on a real cluster before step 2. [Scripts](../tests/cluster/README.md) make one, and try some of those that need only Substrate.
+
+#### Answered
+
+On 17 Dec 2026, on LKE with Kubernetes 1.37.4 and Substrate 1.0.1, with [a small test agent](../tests/broker/README.md). [The results](../tests/cluster/README.md#results) have the numbers.
+
+| Question | Answer | So |
+|---|---|---|
+| Do Substrate's records of each sandbox arrive? | Yes, at an OpenTelemetry collector | Nothing changes |
+| How long is a cold start? | Half within 0.52 s, in five starts of a small image that the nodes had already | Going back is quick enough with such an image. A large image, or a node without it, wasn't measured. An agent's own start comes on top |
+| Does a new egress policy also close connections that are open to a host it removes? | No. New calls are refused, and open streams go on | The controller [replaces the sandboxes](#connections-that-stay-open) |
+| Can an agent start from a warm snapshot that was made without a network? | Yes, and the network works after it. Half within 0.58 s | Agents go on starting cold, since it isn't faster. An agent that opens connections before it's ready wasn't tried |
+| [The identity broker's](IDENTITY-BROKER.md#test-first) proof, streams and load | Passed, with a test broker | The design stays |
+
+#### Still open
 
 | Question | If not |
 |---|---|
 | Does controller-runtime 0.25.3 build with Substrate's Go package? Substrate itself uses 0.24.1 | Use 0.24.1, or generate a client from the `.proto` |
-| Do Substrate's records of each sandbox arrive? | Say in ARCHITECTURE.md what can't be seen |
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
-| How long is a cold start? | If it's minutes, going back is too slow for an emergency: say so in API.md |
 | Can the gateway report a hash in a header, and how long is a deploy? | Another way to know what's live. Without one, `Published` can't be true |
 | What else does Casdoor allow a client with that credential? | Limit it there. Only the broker has that credential, so this is a second line of defence |
 | Where can Casdoor, Langfuse and RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? | Part of the uid in the name |
-| Does a new egress policy also close connections that are open to a host it removes? | Restart the sandbox when an EgressProfile is taken away |
+| Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.0.1 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
+| Does a suspend end a sandbox's open connections? The code of 1.0.1 closes them | After 15 minutes, delete the old sandboxes, also if no new one serves |
+| What does a gateway do with an open stream when a deploy takes its right away? How long can a stream last there? | If it goes on, the identity broker ends each call when its id expires |
 | How does the gateway show that each of its nodes has a configuration? | Wait for a fixed time after the first answer, and say in status that it's a guess |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
@@ -1233,9 +1304,8 @@ Each of these could change the design, and none needs the controller. Try them o
 | What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval |
 | When a tool acts as the agent, how does the gateway see which user asked, to check the role? | It can't check the role for those tools. Say so in API.md: the grant alone decides |
 | Can the gateway send an Eval's calls to a fallback model when asked? | A fallback model is untested: say so in API.md |
-| [The identity broker's four tests](IDENTITY-BROKER.md#test-first): proof, streams, load, encryption | Each has its own answer there |
+| [The identity broker's](IDENTITY-BROKER.md#test-first) encryption, and its streams through the real gateways | Each has its own answer there |
 | [What `agent-proxy` needs to know](AGENT-PROXY.md#to-try-first) of Substrate's router and Casdoor's tokens | The same |
-| Can an agent start from a warm snapshot that was made without a network? | Agents go on starting cold |
 | Can the controller [renew a knowledge base's token](#a-knowledge-base-and-the-model-gateway) for the model gateway, until the identity broker can serve a knowledge base? | Refuse `embeddingModel` for all of version 1 |
 
 #### A knowledge base and the model gateway
@@ -1293,6 +1363,7 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
 | **identity** says how `agent-proxy` checks a token: the issuer, its keys, and where the Org, the user, the roles and the kind of caller are | [The proxy](AGENT-PROXY.md#tokens) must know no product |
 | `port` and `sandboxes` in the current revision and the candidate, in an Agent's status | While a release changes the port, [the proxy can't know](AGENT-PROXY.md#to-decide) where the one that serves listens. And it must not ask a sandbox that isn't started, since that starts it |
+| `replacing` in the current revision, in an Agent's status: the sandboxes that must go after something was taken away, and since when | Once the new policy is applied, nothing else shows [which sandboxes can have old connections](#connections-that-stay-open). Without it, a restart of the controller forgets them |
 | Streaming to users: `/message:stream` in the contract, and a field in `card` | The contract has only `/message:send`, so [version 1 doesn't stream](AGENT-PROXY.md#streaming-and-time) to users |
 | **traces** says whether its key can read | If it can, the agents' traces go through a collector |
 | A field for the Evals that the security owner requires of an agent, which its team can't remove | Today the team that the gate checks can remove the gate |

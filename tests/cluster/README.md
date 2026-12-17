@@ -1,0 +1,266 @@
+<a href="../../README.md"><img src="../../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
+# A throwaway test cluster
+
+These scripts make a Kubernetes cluster on Akamai Cloud in Singapore, and install Substrate 1.0.1 on it. They run [the identity broker's four tests](../../docs/IDENTITY-BROKER.md#test-first) and
+the Substrate questions from [To try first](../../docs/CONTROLLER.md#to-try-first). Then they delete everything.
+
+**Status: they ran on LKE on 17 Dec 2026,** from `up.sh` to `destroy.sh`, in about 50 minutes. Nothing was left at Linode. [The results](#results) are below. The encryption test hasn't run, and [What isn't checked](#what-isnt-checked) has the rest.
+
+**It costs about USD 0.147 an hour, or 3.53 a day, until you run `destroy.sh`.** Nothing else stops the cost. Prices were read on 16 Dec 2026; `cost.sh` reads them again.
+
+Never put real data, real tokens or real agents on this cluster. Its storage has a well-known password, and its registry has none.
+
+```mermaid
+flowchart LR
+    token["token"] --> up["up.sh"]
+    up --> tests["broker-tests.sh"] --> questions["questions.sh"] --> destroy["destroy.sh"] --> revoke["revoke<br/>the token"]
+```
+
+## What you need
+
+- A Mac or Linux computer with `bash`, `curl` 7.76 or newer, `jq`, `perl`, `git`, `go` 1.27 and `kubectl`. Docker isn't needed.
+- `kubectl` 1.36, 1.37 or 1.38. Kubernetes supports one minor version of difference from the cluster. The scripts take the first on `PATH` that fits. If none does, set `KUBECTL` to the path of one.
+- About 2 GB of free disk space for Substrate's source and the builds.
+- A Linode account that can pay for two more Linodes, and a token.
+
+## The token
+
+**1. Make it.** In [Cloud Manager](https://cloud.linode.com/profile/tokens), choose *Create a Personal Access Token*. Give it the shortest expiry on offer. Set every product to *No Access*, except these:
+
+| Product | Access | Why |
+|---|---|---|
+| Kubernetes | Read/Write (`lke:read_write`) | Make the cluster, read its kubeconfig, delete it |
+| Linodes | Read Only (`linodes:read_only`) | See if a node is left behind |
+| Volumes | Read Only (`volumes:read_only`) | See if a volume is left behind |
+| NodeBalancers | Read Only (`nodebalancers:read_only`) | See if one is left behind. The install makes none |
+
+So the token can delete clusters, and nothing else. [The cluster deletes its own volumes](#delete-it-all).
+
+**2. Give it to your terminal.** Type this line, press Enter, then paste the token and press Enter again. Nothing is shown, and the token isn't in the shell's history.
+
+```sh
+read -rs LINODE_TOKEN && export LINODE_TOKEN
+```
+
+**Never put the token in a chat, a file, a command or an issue.** If a coding agent must run the scripts, start it from the terminal where you typed the token.
+
+The scripts send it to `api.linode.com` only. They don't print it or write it down, and no other program that they start gets it: only `curl` does, on its standard input.
+
+**3. Revoke it in Cloud Manager** when `destroy.sh` has finished.
+
+The kubeconfig is as powerful as the token, for this cluster. It's in a file of its own with mode 600, and never in `~/.kube/config`.
+
+## The kernel
+
+Substrate's image cache needs OverlayFS `lowerdir+`: Linux 6.7 or newer, or 6.6.23 and later. **LKE 1.37.4 had 6.12.118 on 17 Dec 2026, which is new enough.** LKE can change it.
+
+`preflight.sh` checks it before anything is installed. If it says `FAIL` for the kernel, no test can run on this cluster:
+
+1. Run `destroy.sh` at once. It has cost some cents.
+2. Write the kernel down in [COMPATIBILITY.md](../../docs/COMPATIBILITY.md).
+3. Use another cluster, whose nodes have a newer kernel. These scripts can't make one: follow [the steps by hand](../broker/README.md#on-a-cluster).
+
+## Make the cluster
+
+```sh
+tests/cluster/up.sh
+```
+
+If a step fails, correct the cause and run it again. It goes on where it stopped, and doesn't make a second cluster.
+
+**A cluster can't get lost.** `create.sh` writes its name to the disk before it asks Linode for it, and asks only once. If the answer is lost, the next run looks for that name at Linode. If the record is lost too,
+`create.sh` and `destroy.sh` still find the cluster by its mark: its label is also a tag. Then `create.sh` makes nothing, and says which cluster there is.
+
+`up.sh` does these steps, and each is also a script:
+
+| Script | Does |
+|---|---|
+| `cost.sh` | Shows the price. It needs no token |
+| `create.sh` | Makes the cluster and gets the kubeconfig. It stops if LKE doesn't offer Kubernetes 1.37 |
+| `preflight.sh` | Checks the kernel (6.7 or newer, or 6.6.23 and later), the API groups, and what the nodes can allocate. It notes the network plugin and the issuer of tokens |
+| `network-check.sh` | Tries whether a NetworkPolicy really stops a call |
+| `install.sh` | Installs Substrate 1.0.1, then asks it something with `kubectl-ate` |
+| `image.sh` | Builds the test broker's image, and puts it in a registry inside the cluster |
+
+You can set these before `up.sh`:
+
+| Variable | Default | |
+|---|---|---|
+| `REGION` | `sg-sin-2` | `ap-south` is the other one in Singapore |
+| `NODE_TYPE` | `g6-standard-4` | 4 shared CPUs, 8 GB |
+| `NODES` | 2 | |
+| `LOOPSTRATA_CLUSTER_DIR` | `~/.loopstrata-test-cluster` | The record, the kubeconfig, the programs and the results. It can't be in the repository or in a temporary folder |
+| `KUBECTL` | the first on `PATH` that fits | Set it for every script |
+| `SUBSTRATE_DIR` | — | Substrate's source, if you have it. It must be 1.0.1: this isn't checked |
+
+## Run the tests
+
+```sh
+tests/cluster/broker-tests.sh           # proof, streams, load: about 15 minutes
+tests/cluster/questions.sh              # cold, warm, healthz, policy, usage, port: about 18 minutes
+```
+
+The times are estimates from the tests' own waits. Give names to run only some, such as `questions.sh cold`. Each run writes a file in `~/.loopstrata-test-cluster/results`, with the versions.
+
+| Test | Passes if |
+|---|---|
+| `proof` | Both sandboxes end with `PASSED`, and all 19 checks ran |
+| `streams` | Both streams end after 4 minutes of silence. Only the test's own upstream is behind the broker. [The real gateways](../broker/README.md#through-the-real-gateways) are a step by hand |
+| `load` | Both sandboxes end with `PASSED`, with 1,000 streams each, while the script stops one replica. Exactly one replica must lose streams. `BROKER_STOP` says how, see below |
+| `encryption` | Both sandboxes end with `PASSED` over `https`. It needs [a name and a certificate](#the-encryption) |
+
+`BROKER_STOP` is for `load`. The two ways [gave different results](#results), so run both:
+
+| `BROKER_STOP` | Plays |
+|---|---|
+| `crash`, the default | A replica that dies suddenly: its pod is deleted without a grace period |
+| `replace` | A replica that ends in order, as in an upgrade: its pod is deleted as usual |
+
+```sh
+BROKER_STOP=replace tests/cluster/broker-tests.sh load
+```
+
+A question has an answer, and neither answer is an error. `NO ANSWER` means that what was seen proves nothing, such as a connection that broke. Then the script fails: run that question again.
+
+| Question | How it's tried | What the answer changes |
+|---|---|---|
+| `cold` | Five new sandboxes start without a snapshot. `RUNS` changes the number | Minutes: going back is too slow for an emergency |
+| `warm` | The same from Substrate's warm snapshot, made without a network. Then one must reach the broker under its own name | No: agents go on starting cold |
+| `healthz` | One `/healthz` to a suspended sandbox, through the router | It wakes: `agent-proxy` must not ask sleeping sandboxes |
+| `policy` | Two silent streams must last 90 seconds. Then two more are open while a new policy removes their host | They stay open: [replace the sandboxes](../../docs/CONTROLLER.md#connections-that-stay-open) when a profile is taken away |
+| `usage` | Counts the usage records that a worker writes, and those that reach the collector. The changes of state must arrive too. The installer's `--kind` profile sends both, and its base settings send neither | None arrive: ARCHITECTURE.md says what can't be seen |
+| `port` | An agent listens on 8080 only. One `/healthz` goes to 8080 and one to 80, through the router. Then one goes to 8080 while the sandbox is suspended | No: every agent must listen on port 80 |
+
+To use the cluster by hand, with `kubectl ate` too:
+
+```sh
+export KUBECONFIG=~/.loopstrata-test-cluster/kubeconfig PATH=~/.loopstrata-test-cluster/bin:$PATH
+```
+
+### The encryption
+
+Substrate 1.0.1 trusts public certificate authorities only. So you need a name in a domain of yours.
+
+1. Choose a name, such as `broker.example.net`. Get a public certificate for it, with a DNS challenge.
+2. Set `BROKER_NAME`, `BROKER_CERT` and `BROKER_CERT_KEY`. The last two are files.
+3. Run `broker-tests.sh encryption`. The first time, it stops and says which address the name must lead to.
+4. Make a DNS record of type A with that address. Then run it again.
+
+The certificate's key goes into a Secret on the cluster. Use a certificate for this test only, and revoke it afterwards.
+
+## Delete it all
+
+```sh
+tests/cluster/destroy.sh
+```
+
+It does this, in this order:
+
+1. It checks that the cluster is ours: its id, its label with the random end, and its tag are the recorded ones.
+2. Inside the cluster, it deletes each namespace that has a volume claim or a load balancer. Kubernetes then deletes the volumes and NodeBalancers at Linode.
+3. It waits until Linode lists none of them. **If one stays, the cluster stays too, and goes on costing money.** Only the cluster can delete them for you.
+4. It deletes the cluster, and waits until its Linodes are gone.
+5. It lists once more what is left of ours. If there's anything, it names it, fails and keeps the record.
+
+It says "Nothing of … is left" only if the same run saw the cluster go, and Linode's lists then show nothing. Otherwise it says what this token's lists show. These things count as ours:
+
+| What | If |
+|---|---|
+| Linodes | They belong to the cluster's id, or did when a script looked before |
+| NodeBalancers | They belong to the cluster's id, or did when the script looked before |
+| Volumes | They have the cluster's name as a tag, or are attached to its Linodes, or were seen so before |
+
+A volume named `pvc…` that was made in the same region after the cluster may be ours too. The script says `PERHAPS NOT OURS`, with its label and tags. **Look whose it is before you delete it.** If it isn't from this cluster, run `destroy.sh --not-ours=<id>`.
+The script never deletes a volume itself.
+
+If it stops, it says why. These are the cases that need you:
+
+| It says | Do |
+|---|---|
+| `IT MAY STILL APPEAR` | Linode gave no clear answer when the cluster was made. Run it again in an hour. If Cloud Manager doesn't show the name then, run `destroy.sh --anyway`. Within the hour it refuses that |
+| `these don't go` | Run it again. If that doesn't help, run `destroy.sh --anyway`. It deletes the cluster, and names the volumes. Delete yours in Cloud Manager, then run it again |
+| `PERHAPS NOT OURS` | Look whose volume it is. If it isn't from this cluster, add `--not-ours=<id>` |
+| `Is the token of another account?` | It also says this if it was cut off before it saw the cluster go. Look for the name in Cloud Manager. If the cluster is gone, run `destroy.sh --anyway` |
+| `no cluster is recorded` | It names the clusters of these scripts at Linode. Run `destroy.sh <name>` if one is yours |
+| `several clusters with our name` | Delete all but one in Cloud Manager, then run it again |
+
+The name has a random end, such as `throwaway-20261216-1205-3f9a2c`, with the time in UTC. When all is gone, the record stays as `<name>.gone.json`.
+
+## Results
+
+Write down each run here.
+
+| Date | Kubernetes, kernel, nodes | Proof | Streams | Load | Encryption |
+|---|---|---|---|---|---|
+| 17 Dec 2026 | 1.37.4; 6.12.118, containerd 2.4.2; 2 `g6-standard-4` in `sg-sin-2`. Substrate 1.0.1 with Envoy | **Passed,** 19 of 19 checks | **Passed,** 4 of 4, with 4 minutes of silence | **Passed,** once with `crash` and once with `replace` | Not run |
+
+| Date | Cold start | Warm start without a network | `/healthz` wakes a sandbox | A new policy closes connections | Usage records arrive | Another port than 80 |
+|---|---|---|---|---|---|---|
+| 17 Dec 2026 | Half within 0.52 s | Works. Half within 0.58 s | Yes | **No** | Yes | Works |
+
+**The load,** with 1,000 streams for each of two sandboxes, at two replicas of the broker:
+
+| | `crash`, sandbox 1 | `crash`, sandbox 2 | `replace`, sandbox 1 | `replace`, sandbox 2 |
+|---|---|---|---|---|
+| Half of the short calls, without the broker | 2.46 ms | 2.00 ms | 2.50 ms | 1.98 ms |
+| The same, through the broker | 3.18 ms | 2.64 ms | 3.28 ms | 2.62 ms |
+| So half gain | 0.72 ms | 0.64 ms | 0.78 ms | 0.64 ms |
+| New calls that failed after the stop | 0 of 1,046 | 1 of 1,061 | 0 of 1,060 | 0 of 1,063 |
+| Streams at the replica that stopped | 491, all **hung without an error** | 491, the same | 245, all failed at once | 247, the same |
+| Streams at the other one | 509, all came to their end | 509, the same | 755, the same | 753, the same |
+
+The streams that hung did so for more than 3 minutes, until the test closed them. [What that means](../../docs/IDENTITY-BROKER.md#when-a-replica-ends) for agents.
+
+**The questions:**
+- **Starts.** Five of each, from 0.47 to 0.78 s cold and from 0.47 to 0.91 s warm. The command itself takes 0.36 to 0.38 s of that. The test image is small. The first start on each node also fetches the image and gVisor, and these nodes had done that before.
+- **`/healthz`** got a 200 from a suspended sandbox, which then ran.
+- **The policy.** The first new call after it was refused, in the one try that we made. The result doesn't show how soon, or which part refused it: the lookup of the name or the gateway. The script now writes both down. Both open streams came to their normal end, 90 seconds after they began.
+- **Usage.** The worker wrote 12 records, and 3 arrived while the test listened, with 2 changes of state. An earlier run found none, because Kubernetes had cut the collector's log. The script now follows that log.
+- **The port.** 8080 gave 200 and 80 gave 503. A request to 8080 woke the sandbox. This ran as a script of its own: `questions.sh port` does the same, and was run against the stand-in only.
+- **The router** ended a request of an earlier load test at 300 seconds, its default `--route-timeout`. The tests now end sooner.
+
+After this run, the scripts and the test's agent got stricter: they count the checks that ran, and limit how long a stream may take to open. These changes ran on one computer only.
+
+Not tried:
+- a longer `--route-timeout`;
+- a reply after almost 5 minutes of silence;
+- the replacement of a router;
+- a sandbox that wakes late [after a Hold](../../docs/AGENT-PROXY.md#holds).
+
+## Why it's made this way
+
+| Choice | Why |
+|---|---|
+| `sg-sin-2`, and not `ap-south` | Both have LKE at the same price. Only `sg-sin-2` lists Object Storage, which [the bucket's questions](../../docs/CONTROLLER.md#to-try-first) need later |
+| Two nodes with 8 GB | The pods ask for 1.6 CPUs and 3.1 GiB. Two sandboxes use up to 2 CPUs and 2 GiB more. Twelve pods and LKE's own ask for little or nothing, and need room too. One node with 16 GB costs the same, but no call would cross the network |
+| Shared CPUs | They cost a third less than dedicated ones. A neighbour can disturb the load test: if it just fails, try `NODE_TYPE=g6-dedicated-4` |
+| Substrate's released images | `ghcr.io/agent-substrate/substrate` has them for 1.0.1. The manifests come from the same release, at a fixed commit |
+| The installer's `--kind` profile | Only this one keeps the snapshots inside the cluster, so no bucket is needed. The other one needs Google Cloud |
+| A stand-in for `docker` during the install | That profile stops unless `docker info` works, and uses Docker for nothing else here |
+| No credential provider | The tests add proof of the sandbox, and no Secret |
+| A StorageClass of our own | LKE can keep a volume after its claim is gone. Ours deletes it, and tags it |
+| The token can't delete volumes | It would be a right over every volume of the account. The cluster has a token of its own for its volumes |
+| `crane` and a registry in the cluster | It needs no Docker, and nothing is published |
+
+## Test the scripts
+
+```sh
+uv run pytest tests/cluster             # KUBEBUILDER_ASSETS adds the checks on a real API server
+```
+
+It needs no token and reaches nothing outside this computer. It takes about seven minutes, and uses the ports 8001 to 8007.
+
+## What isn't checked
+
+One cluster, on one day, showed that `preflight.sh`, the network policies, the install, the image and `destroy.sh` work at LKE. These stay open:
+- the encryption test on a cluster;
+- faults at the real Linode, such as a lost answer or a volume that stays. These were tested against the stand-in only;
+- whether LKE's volume driver sets the tag and names volumes `pvc…`. [Its source](https://github.com/linode/linode-blockstorage-csi-driver) does both. No volume was left after the run, but nobody noted how they were marked;
+- whether Linode clears a node's link to its cluster. The scripts remember the nodes' ids, in case it does;
+- how soon Linode lists a new cluster after a lost answer. The hour above is a guess;
+- other regions, other types of nodes, and other versions of LKE.
+
+Two things no script can see. If you change the token after the cluster went, its lists can't show what the first account still has. And a cluster that Linode lists only after the hour isn't found by `destroy.sh`: the next `create.sh` names it.
+
+The scripts weren't checked with ShellCheck.

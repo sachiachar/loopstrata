@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -88,7 +90,11 @@ func (r *report) end() {
 
 // call asks the broker. What's in `authorization` is sent as it is, one header for each.
 func (a *agent) call(method, address, id string, authorization ...string) (int, map[string]any, error) {
-	r, err := http.NewRequest(method, address, nil)
+	return a.callWithin(context.Background(), method, address, id, authorization...)
+}
+
+func (a *agent) callWithin(ctx context.Context, method, address, id string, authorization ...string) (int, map[string]any, error) {
+	r, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -103,8 +109,12 @@ func (a *agent) call(method, address, id string, authorization ...string) (int, 
 		return 0, nil, err
 	}
 	defer got.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(got.Body, 1<<20))
+	if err != nil {
+		return got.StatusCode, nil, err // an answer that stops after its headers is no answer
+	}
 	body := map[string]any{}
-	json.NewDecoder(io.LimitReader(got.Body, 1<<20)).Decode(&body)
+	json.Unmarshal(raw, &body) // not every answer is JSON
 	return got.StatusCode, body, nil
 }
 
@@ -171,9 +181,14 @@ type opened struct {
 	by    string // the broker's replica
 }
 
-func (a *agent) open(address, id, body string) (*opened, error) {
-	r, err := http.NewRequest("POST", address, strings.NewReader(body))
+// open waits for the first event, but no longer than the limit.
+func (a *agent) open(address, id, body string, limit time.Duration) (*opened, error) {
+	ctx, cancel := context.WithCancel(context.Background()) // it also ends a read that waits for a dead connection
+	late := time.AfterFunc(limit, cancel)
+	defer late.Stop()
+	r, err := http.NewRequestWithContext(ctx, "POST", address, strings.NewReader(body))
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/json")
@@ -183,11 +198,19 @@ func (a *agent) open(address, id, body string) (*opened, error) {
 	start := time.Now()
 	got, err := a.client.Do(r)
 	if err != nil {
+		cancel()
+		if !late.Stop() {
+			err = fmt.Errorf("didn't open in %s", limit)
+		}
 		return nil, err
 	}
-	s := &opened{rest: bufio.NewScanner(got.Body), close: func() { got.Body.Close() }, by: got.Header.Get("X-Broker-Replica")}
-	if got.StatusCode != 200 || !s.until("first") {
-		got.Body.Close()
+	s := &opened{rest: bufio.NewScanner(got.Body), close: cancel, by: got.Header.Get("X-Broker-Replica")}
+	first := got.StatusCode == 200 && s.until("first")
+	if !late.Stop() {
+		return nil, fmt.Errorf("didn't open in %s", limit)
+	}
+	if !first {
+		s.close()
 		return nil, fmt.Errorf("status %d, without a first event", got.StatusCode)
 	}
 	s.first = time.Since(start)
@@ -217,7 +240,7 @@ func (a *agent) streams(out *report, q url.Values) {
 	} {
 		wait.Go(func() {
 			start := time.Now()
-			s, err := a.open(c.address, q.Get("id"), c.body)
+			s, err := a.open(c.address, q.Get("id"), c.body, duration(q, "open", 10*time.Second))
 			mu.Lock()
 			out.check(err == nil && s.first < 2*time.Second, c.what+": the first event comes at once", fmt.Sprint(s, err))
 			mu.Unlock()
@@ -240,9 +263,12 @@ func (a *agent) load(out *report, q url.Values) {
 	id, streams, calls := q.Get("id"), count(q, "streams", 1000), count(q, "calls", 500)
 	watch, most := duration(q, "watch", time.Minute), duration(q, "most", 10*time.Millisecond)
 	hold := duration(q, "hold", watch+2*time.Minute)
+	// A call or a stream to a replica that died suddenly can hang: no answer, and no error either. So nothing here waits without end.
+	limit, grace, toOpen := duration(q, "limit", 3*time.Second), duration(q, "grace", 15*time.Second), duration(q, "open", 10*time.Second)
 
 	found := make(chan *opened, streams)
 	var failed atomic.Int64
+	var reason atomic.Value // why the first one didn't open
 	var opening sync.WaitGroup
 	places := make(chan struct{}, 100) // open at most so many at once
 	begin := time.Now()
@@ -250,11 +276,10 @@ func (a *agent) load(out *report, q url.Values) {
 		places <- struct{}{}
 		opening.Go(func() {
 			defer func() { <-places }()
-			s, err := a.open(a.broker+"/mcp/tool?silence="+hold.String(), id, `{"jsonrpc":"2.0","id":1,"method":"tools/call"}`)
+			s, err := a.open(a.broker+"/mcp/tool?silence="+hold.String(), id, `{"jsonrpc":"2.0","id":1,"method":"tools/call"}`, toOpen)
 			if err != nil {
-				if failed.Add(1) == 1 {
-					log.Printf("a stream didn't open: %v", err)
-				}
+				failed.Add(1)
+				reason.CompareAndSwap(nil, err.Error())
 				return
 			}
 			found <- s
@@ -267,9 +292,16 @@ func (a *agent) load(out *report, q url.Values) {
 		all = append(all, s)
 		by[s.by]++
 	}
-	out.check(failed.Load() == 0, fmt.Sprintf("%d streams open, in %s, at %d replicas %v", streams, time.Since(begin).Round(time.Millisecond), len(by), by), fmt.Sprintf("%d that didn't", failed.Load()))
+	out.check(failed.Load() == 0, fmt.Sprintf("%d streams open, in %s, at %d replicas %v", streams, time.Since(begin).Round(time.Millisecond), len(by), by), fmt.Sprintf("%d that didn't: %v", failed.Load(), reason.Load()))
 	var mu sync.Mutex
-	finished, why := map[string]int{}, map[string]string{}
+	finished, hung, why := map[string]int{}, map[string]int{}, map[string]string{}
+	var late atomic.Bool
+	defer time.AfterFunc(hold+grace, func() {
+		late.Store(true)
+		for _, s := range all {
+			s.close()
+		}
+	}).Stop()
 	var ending sync.WaitGroup
 	for _, s := range all {
 		ending.Go(func() {
@@ -279,6 +311,8 @@ func (a *agent) load(out *report, q url.Values) {
 			defer mu.Unlock()
 			if last {
 				finished[s.by]++
+			} else if late.Load() {
+				hung[s.by]++
 			} else if why[s.by] == "" {
 				why[s.by] = fmt.Sprintf("%v, %s after it began", s.rest.Err(), time.Since(begin).Round(time.Millisecond))
 			}
@@ -288,7 +322,9 @@ func (a *agent) load(out *report, q url.Values) {
 	// One of each in turn, so that both meet the same conditions.
 	short := func(address string) (time.Duration, error) {
 		start := time.Now()
-		status, _, err := a.call("GET", address+"/short", id, placeholder)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		defer cancel()
+		status, _, err := a.callWithin(ctx, "GET", address+"/short", id, placeholder)
 		if err == nil && status != 200 {
 			err = fmt.Errorf("status %d", status)
 		}
@@ -317,36 +353,42 @@ func (a *agent) load(out *report, q url.Values) {
 
 	if watch > 0 {
 		out.say("\nNow stop one of the broker's replicas. Watching for %s ...", watch)
-		lost, asked, longest, since := 0, 0, time.Duration(0), time.Time{}
+		lost, silent, asked, longest, since := 0, 0, 0, time.Duration(0), time.Time{}
 		for end := time.Now().Add(watch); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 			asked++
+			began := time.Now()
 			if _, err := short(a.broker + "/model"); err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					silent++
+				}
 				if lost++; since.IsZero() {
-					since = time.Now()
+					since = began
 				}
 				longest = max(longest, time.Since(since))
 			} else {
 				since = time.Time{}
 			}
 		}
-		out.say("      %d of %d new calls failed; the longest time without an answer was %s", lost, asked, longest.Round(time.Millisecond))
+		out.say("      %d of %d new calls failed, %d of them because nothing came in %s; the longest time without an answer was %s", lost, asked, silent, limit, longest.Round(time.Millisecond))
 		out.check(longest < 5*time.Second && since.IsZero(), "new calls go on", longest)
 	}
-	out.say("waiting for the streams, at most %s ...", hold)
+	out.say("waiting for the streams, until %s after they began ...", hold+grace)
 	ending.Wait()
 	// A stopped replica loses its streams. No other may lose one.
 	cut := 0
 	for replica, opened := range by {
-		out.say("      %s: %d of %d streams came to their end %s", replica, finished[replica], opened, why[replica])
+		out.say("      %s: %d of %d streams came to their end, %d hung without an error %s", replica, finished[replica], opened, hung[replica], why[replica])
 		if finished[replica] < opened {
 			cut++
 		}
 	}
-	allowed := 0
+	saw := fmt.Sprintf("%d of %d replicas lost streams", cut, len(by))
 	if watch > 0 {
-		allowed = 1
+		// If none lost a stream, or there was only one, the run says nothing about losing a replica.
+		out.check(len(by) >= 2 && cut == 1, "one of several replicas was stopped, and only its streams were lost", saw)
+	} else {
+		out.check(cut == 0, "no replica lost a stream", saw)
 	}
-	out.check(cut <= allowed, fmt.Sprintf("at most %d replica lost a stream", allowed), cut)
 }
 
 func at(all []time.Duration, percent int) time.Duration {
