@@ -43,6 +43,7 @@ Loopstrata looks for partners: companies with a process to run, people who answe
 
 ## Optional
 
+- [Controller](https://github.com/sachiachar/loopstrata/blob/main/src/controller/README.md): what its first part does, and how to see it work
 - [Reference](https://github.com/sachiachar/loopstrata/blob/main/docs/REFERENCE.md): every field, rule and driver setting
 - [Vendor map](https://github.com/sachiachar/loopstrata/blob/main/docs/VENDOR-MAP.md): products in each layer and plane
 - [Console](https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md): how to run the console

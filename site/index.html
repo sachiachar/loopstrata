@@ -36,7 +36,7 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://loopstrata.org/#project",
       "name": "Loopstrata",
-      "description": "An open-source Kubernetes API for running business processes with AI agents, for several customers. It's at the design stage: the controller that runs agents isn't built yet.",
+      "description": "An open-source Kubernetes API for running business processes with AI agents, for several customers. It's at the design stage: the first part of its controller works in tests, and no agent runs on it yet.",
       "url": "https://loopstrata.org/",
       "image": "https://loopstrata.org/card.png",
       "codeRepository": "https://github.com/sachiachar/loopstrata",
@@ -150,7 +150,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
       <h1>Business processes are loops. Run them with AI agents.</h1>
       <p>Let agents carry the repeated work, and keep people for the decisions. Loopstrata is an open-source project to give every company one secure way to do that, with the models, tools and products it chooses.</p>
       <div class="go"><a href="#join">Help build it</a><a href="#work">See what it’s worth</a></div>
-      <p class="stage">Today it’s an open design, and we’re looking for partners to build it with.</p>
+      <p class="stage">Today it’s an open design with its first working code, and we’re looking for partners to build it with.</p>
     </div>
     <ul class="stack" aria-label="The four layers, from the top">
       <li style="z-index:4"><svg viewBox="4 0 90 34" fill="none" aria-hidden="true"><defs>
@@ -424,7 +424,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
     <div><h4>Answer for security, cost or risk</h4><p><small>You can bring</small>The rules your company must follow, and the questions an auditor asks.</p><p><small>You help shape</small>Which controls every agent gets. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#accesspolicy">See the rights</a></p></div>
     <div><h4>Make a product</h4><p><small>You can bring</small>A driver for your gateway, models, sign-in, knowledge base or tracing.</p><p><small>You help shape</small>How products plug in. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">See the driver contract</a></p></div>
     <div><h4>Build agents, or a framework for them</h4><p><small>You can bring</small>An agent that does real work, and what it needs from a platform.</p><p><small>You help shape</small>What an agent must provide to run here. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">See what’s asked</a></p></div>
-    <div><h4>Work with Kubernetes</h4><p><small>You can bring</small>Experience with controllers, isolation and running many customers on one cluster.</p><p><small>You help shape</small>How it’s built. <a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">Start here</a></p></div>
+    <div><h4>Work with Kubernetes</h4><p><small>You can bring</small>Experience with controllers, isolation and running many customers on one cluster.</p><p><small>You help shape</small>How it’s built. <a href="https://github.com/sachiachar/loopstrata/blob/main/src/controller/README.md">See the controller</a></p></div>
   </div>
   <p class="ask">Which business process would you run as a loop first? <a href="https://github.com/sachiachar/loopstrata/issues/new">Tell us on GitHub</a></p>
 </div></section>
@@ -433,7 +433,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}footer a{
   <h2>Questions about Loopstrata</h2>
   <div class="qa">
     <div><h3>What is Loopstrata?</h3><p>Loopstrata is an open-source Kubernetes API for running business processes with AI agents, for your own teams or for several customers on one platform. You describe the agents, their rights and the processes. A controller then keeps them running that way.</p></div>
-    <div><h3>Can I use Loopstrata today?</h3><p>You can’t run agents with it yet. You can read <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">the design</a>, try <a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">the console</a> on a simulated platform, and help to build the rest. <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">The roadmap</a> has the steps.</p></div>
+    <div><h3>Can I use Loopstrata today?</h3><p>You can’t run agents with it yet. You can read <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">the design</a>, try <a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">the console</a> on a simulated platform, see <a href="https://github.com/sachiachar/loopstrata/blob/main/src/controller/README.md">the first part of the controller</a> work in a test, and help to build the rest. <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">The roadmap</a> has the steps.</p></div>
     <div><h3>How is Loopstrata different from kagent?</h3><p>Both are Kubernetes APIs for AI agents, and kagent has releases you can run today. Loopstrata’s design starts from the business process and from several customers on one platform: each has its own sign-in, rights and knowledge. <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">The full comparison</a>, from December 2026, covers other projects too.</p></div>
     <div><h3>Which agent frameworks will it run?</h3><p>Any agent in a container image that meets <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/API.md#what-an-image-must-do">a small contract</a>. Wrappers are planned for Pydantic AI, LangGraph, ADK, OpenAI Agents and the Claude Agent SDK.</p></div>
     <div><h3>Which products does it connect to?</h3><p>The first drivers are designed for Casdoor, for sign-in; RAGFlow, for knowledge; Akamai’s AI API Manager, for the gateways; and Langfuse, for traces. Yours can be next: <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">write a driver</a>.</p></div>
