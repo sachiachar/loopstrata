@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. No controller and no driver is built. Never write as if one were.
+exist. Of the controller, only [its checks](src/controller/README.md) exist, in Go. No controller runs, and no driver is built. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -16,7 +16,8 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/schema/model.py](src/schema/model.py) | Every kind, field, default, limit and rule | Yes: the only source |
 | [src/drivers/](src/drivers/) | What each driver says about itself: `<module>/<provider>.py` | Yes |
 | [src/schema/checks.py](src/schema/checks.py) | Is one resource valid: the schema, defaults and rules | Yes |
-| [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind | Yes |
+| [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind. What's wrong is a [Finding](src/schema/findings.py), with [a reason](docs/CONTROLLER.md#the-reasons) | Yes |
+| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py`, and the summing up of conditions. [Change both together](src/controller/README.md#change-a-check) | Yes, except `catalogue/*.json`: run `generate.py` |
 | [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
 | [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |
@@ -25,7 +26,8 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Tested on a real API server only | Yes |
-| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster | Yes |
+| [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
+| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster | Yes |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
 
 ## Skills
@@ -39,15 +41,20 @@ When you learn something about a product, put it in its skill in the same change
 
 ## Commands
 
-You need [uv](https://docs.astral.sh/uv/), and nothing else.
+You need [uv](https://docs.astral.sh/uv/). For `src/controller/` you also need Go, in the version of [go.mod](src/controller/go.mod) or a newer one.
 
 ```sh
 # Regenerate, and check the examples and docs. With --check, only report what's out of date.
 uv run python src/schema/generate.py
+# After a change to references.py or to the cases in test_model.py: write the cases that Go shares.
+uv run python tests/schema/cases.py
 # The schema's tests, the drivers' and the skills'.
 uv run pytest tests/schema tests/drivers
 # The console's tests. It uses the schema and the drivers, so run them after a change to either.
 uv run pytest tests/console
+# The controller's tests. They compare with Python, so run them after a change to the schema's checks or to a driver.
+# Keep -count=1: Go's cache doesn't see a change in Python or in the shared cases.
+(cd src/controller && gofmt -l . && go vet ./... && go test -count=1 -race ./...)
 ```
 
 Tests against a real API server are skipped unless `KUBEBUILDER_ASSETS` is set ([how](tests/schema/test_apiserver.py)). Run them after a change to `model.py` or `policies/`, or say that you didn't: the API server
@@ -106,7 +113,7 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 ## Before you say it's done
 
 1. `generate.py` ran, and `--check` passes.
-2. The schema's and the console's tests pass.
+2. The schema's, the console's and the controller's tests pass.
 3. The docs, the examples and any driver's skill match the change.
 4. `git diff --check` is clean, and the diff has only what you meant to change.
 5. You've told the user what you didn't check.

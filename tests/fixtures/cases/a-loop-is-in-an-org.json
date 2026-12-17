@@ -1,0 +1,74 @@
+{
+ "name": "a Loop is in an Org",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Loop",
+   "metadata": {
+    "name": "example-loop",
+    "namespace": "nowhere"
+   },
+   "spec": {
+    "goal": "Every refund follows Acme's refund policy.",
+    "targets": [
+     {
+      "name": "open-exceptions",
+      "operation": "refunds.count_exceptions",
+      "field": "open",
+      "max": 0
+     }
+    ],
+    "scope": [
+     "refunds"
+    ],
+    "priority": 60,
+    "trigger": {
+     "cron": "0 3 * * *"
+    },
+    "stages": [
+     {
+      "name": "review",
+      "agent": "first-stage",
+      "goal": "Flag refunds outside the policy; say which rule each breaks.",
+      "pause": true
+     },
+     {
+      "name": "correct",
+      "agent": "second-stage",
+      "goal": "Reverse the flagged refunds that were accepted.",
+      "pause": false
+     }
+    ],
+    "budget": {
+     "iterations": 3,
+     "time": "2h",
+     "modelTokens": 500000
+    },
+    "escalate": {
+     "to": [
+      "support_staff"
+     ],
+     "within": "72h"
+    },
+    "suspended": false
+   }
+  }
+ ],
+ "remove": [
+  {
+   "kind": "Loop",
+   "namespace": "acme",
+   "name": "example-loop"
+  }
+ ],
+ "findings": [
+  {
+   "kind": "Loop",
+   "org": "nowhere",
+   "name": "example-loop",
+   "condition": "StateReady",
+   "reason": "NotAnOrg",
+   "message": "namespace nowhere is not an Org"
+  }
+ ]
+}

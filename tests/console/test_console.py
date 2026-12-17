@@ -661,3 +661,146 @@ def test_the_past_is_sent_once(p, lf):
     again = Sender(p.console)
     again.once()
     assert len(lf.kept) <= count + 10
+
+
+def test_what_the_checks_refuse_is_refused_in_its_own_org_only(p):
+    """Two Orgs have an agent of one name. Only acme's is granted what no role may use, and only globex has too many agents."""
+    docs = p.console.repo.tree().docs()
+    def find(kind, name):
+        return next(d for d in docs if d["kind"] == kind and d["metadata"]["name"] == name)
+    of_globex = [copy.deepcopy(find(*k)) for k in (("Org", "acme"), ("Tool", "orders"), ("Knowledge", "policies"), ("Eval", "cases-eval"), ("AccessPolicy", "default"), ("Agent", "service-agent"))]
+    for d in of_globex:
+        d["metadata"].update({"name": "globex"} if d["kind"] == "Org" else {"namespace": "globex"})
+    of_globex[-1]["spec"]["evals"] = []
+    another = {**copy.deepcopy(of_globex[-1]), "metadata": {"name": "a-newer-one", "namespace": "globex"}}
+    of_globex[4]["spec"]["agents"]["a-newer-one"] = of_globex[4]["spec"]["agents"]["service-agent"]
+    find("AccessPolicy", "default")["spec"]["agents"]["service-agent"]["tools"].append("refunds.flag_refund")
+    p.sim.sync(docs + of_globex)
+    p.later(5)
+    of_globex[0]["spec"]["limits"]["agents"] = 1
+    p.sim.sync(docs + [*of_globex, another])
+    p.later()
+
+    def granted(org, name):
+        return next(c for c in p.sim.objects[("Agent", org, name)]["status"]["conditions"] if c["type"] == "Granted")
+    assert granted("acme", "service-agent")["status"] == "False" and "no role may use it" in granted("acme", "service-agent")["message"]
+    assert granted("globex", "service-agent")["status"] == "True"
+    assert granted("globex", "a-newer-one")["status"] == "False" and "limits.agents, 1" in granted("globex", "a-newer-one")["message"]
+
+
+def test_a_persons_warnings_are_of_the_orgs_they_see(p):
+    base = p.console.repo.tree()
+    two = type(base)(base.files)
+    agent = p.spec("service-agent")
+    two.put({"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
+    two.put({**agent, "metadata": {"name": "service-agent", "namespace": "globex"}})
+    said = {who: p.console.warnings(p.console.people[who], base, two) for who in ("priya", "omar")}
+    assert any(w.startswith("Agent/service-agent: not Granted: ") for w in said["priya"]) and said["omar"] == []
+    # A mistake in one Org doesn't hide the same one in another.
+    wrong = {**agent["spec"], "egress": ["nothing"]}
+    two.put({**agent, "metadata": {"name": "service-agent", "namespace": "globex"}, "spec": wrong})
+    both = type(base)(two.files)
+    both.put({**agent, "spec": wrong})
+    assert "Agent/service-agent: egress nothing is not an EgressProfile" in p.console.warnings(p.console.people["omar"], two, both)
+
+
+def conditions(p, *k):
+    return {c["type"]: (c["status"], c["reason"]) for c in p.sim.objects[k]["status"]["conditions"]}
+
+
+def change(p, *changes):
+    """Another main, with these changes to the specs, and the time to settle."""
+    docs = {key(d): copy.deepcopy(d) for d in p.console.repo.tree().docs()}
+    for k, what in changes:
+        what(docs[k]["spec"])
+    p.sim.sync(list(docs.values()))
+    p.later()
+
+
+ORG, POLICY, SERVICE = ("Org", None, "acme"), ("AccessPolicy", "acme", "default"), ("Agent", "acme", "service-agent")
+
+
+def test_the_first_condition_that_stops_stops_the_rest(p):
+    """As docs/CONTROLLER.md#status says. `Ready` is as the one that stops: under way isn't failed."""
+    change(p, (SERVICE, lambda s: s["settings"].update(instructions="new.md")))
+    p.sim.sync([{**d, "spec": {**d["spec"], "image": "registry.example.com/agent@sha256:" + "b" * 64}} if key(d) == SERVICE else d for d in p.console.repo.tree().docs()])
+    at = conditions(p, *SERVICE)
+    assert at["RevisionReady"] == at["Ready"] == ("Unknown", "Creating") and at["GatePassed"] == ("Unknown", "Waiting")
+    change(p, (SERVICE, lambda s: s.update(egress=["nothing"])), (POLICY, lambda s: s["agents"]["service-agent"]["tools"].append("refunds.flag_refund")))
+    at = conditions(p, *SERVICE)
+    assert at["Granted"][0] == at["Ready"][0] == "False" and at["Granted"] == at["Ready"]
+    assert {at[t] for t in ("Recoverable", "GatewaysReady", "RevisionReady", "GatePassed")} == {("Unknown", "Waiting")}
+    assert statuses_fit(p) == []
+
+
+@pytest.mark.parametrize("k,what,condition,reason", [
+    (("Platform", None, "default"), lambda s: s["providers"]["tracing"].update(driver="nothing"), "DriversFound", "DriverNotFound"),
+    (("Platform", None, "default"), lambda s: s["providers"]["knowledge-base"].pop("url"), "ConfigValid", "UrlMissing"),
+    (ORG, lambda s: s.update(use={"audit": "conversations"}), "AuditReady", "SharedProvider"),
+    (ORG, lambda s: s.update(defaultEgress=["nothing"]), "Ready", "NotFound"),
+    (("Model", None, "claude-haiku-4-5"), lambda s: s.update(provider="nothing"), "Available", "NotFound"),
+    (("Tool", "acme", "orders"), lambda s: s["backend"]["openapi"].update(url="http://orders.birch.svc/x"), "OperationsFound", "HostNotAllowed"),
+    (("Tool", "acme", "code"), lambda s: s["backend"]["codeSandbox"].update(timeout="60s"), "Published", "NotSupported"),
+    (("Knowledge", "acme", "policies"), lambda s: s.update(sources=[{"git": {"repo": "https://git.birch.svc/x"}}]), "Ingested", "HostNotAllowed"),
+    (("Memory", "acme", "preferences"), lambda s: s.update(entries=1001), "StoreReady", "NotSupported"),
+    (("Loop", "acme", "example-loop"), lambda s: s["stages"][0].update(agent="service-agent"), "AgentsReady", "WrongAgent"),
+    (SERVICE, lambda s: s.update(egress=["nothing"]), "Granted", "NotGranted"),
+    (("Agent", "acme", "first-stage"), lambda s: s.update(task={"attempts": 2}), "Recoverable", "NotRepeatable"),
+    (SERVICE, lambda s: s["evals"][0].update(name="nothing", blocks=True), "GatePassed", "NotFound"),
+])
+def test_a_finding_is_shown_at_its_own_condition(p, k, what, condition, reason):
+    change(p, (k, what))
+    at = conditions(p, *k)
+    assert at[condition] == at["Ready"] == ("False", reason)
+    order = list(at)[:-1]
+    if condition != "Ready":
+        assert {at[t][0] for t in order[:order.index(condition)]} <= {"True"} and {at[t] for t in order[order.index(condition) + 1:]} <= {("Unknown", "Waiting")}
+    if k[0] == "Agent" and reason != "NotGranted":
+        e = p.as_("ana").get(f"/agents/acme/{k[2]}")
+        assert e["explain"]["state"] == "failing" and e["explain"]["action"] == {"text": "Edit the agent", "edit": True}
+        assert next(s["status"] for s in e["steps"] if s["status"] != "True") == "False"
+    assert statuses_fit(p) == []
+
+
+def test_an_eval_that_only_reports_holds_no_agent_back(p):
+    change(p, (SERVICE, lambda s: s.update(evals=[{"name": "nothing", "blocks": False}])))
+    assert conditions(p, *SERVICE)["Ready"] == ("True", "Ready")
+
+
+def inside(p):
+    """An `internal` EgressProfile that reaches another Org's Service, for service-agent."""
+    docs = copy.deepcopy(p.console.repo.tree().docs())
+    docs.append({"apiVersion": API, "kind": "EgressProfile", "metadata": {"name": "inside"}, "spec": {"description": "x", "internal": True, "rules": [{"http": {"hosts": ["orders.birch.svc"]}}]}})
+    next(d for d in docs if key(d) == SERVICE)["spec"]["egress"] = ["inside"]
+    next(d for d in docs if key(d) == POLICY)["spec"]["agents"]["service-agent"]["egress"] = ["inside"]
+    p.sim.sync(docs)
+    p.later()
+
+
+@pytest.mark.parametrize("make_wrong,who,person,at", [
+    (lambda p: change(p, (ORG, lambda s: s["limits"].update(agents=2))), "Platform admin", "priya", {"kind": "Org", "org": None, "name": "acme"}),
+    (lambda p: change(p, (POLICY, lambda s: s["agents"]["service-agent"]["tools"].append("refunds.flag_refund"))), "security owner", "sam", {"kind": "AccessPolicy", "org": "acme", "name": "default"}),
+    (inside, "security owner", "sam", {"kind": "EgressProfile", "org": None, "name": "inside"}),
+], ids=["OverLimit", "NoRole", "HostNotAllowed"])
+def test_who_can_repair_it_is_asked(p, make_wrong, who, person, at):
+    """Editing the agent repairs none of these, so its team isn't asked to."""
+    make_wrong(p)
+    for someone in ("priya", "sam", "ana"):
+        home = p.as_(someone).get("/home")
+        mine = [a["name"] for a in home["all"] if a["state"] == "failing"]
+        assert mine and sorted(n["agent"]["name"] for n in home["needs" if someone == person else "now"] if n["kind"] in ("Fix", "Failing")) == sorted(mine)
+        assert someone == person or not [n for n in home["needs"] if n["kind"] == "Fix"]
+    e = p.get(f"/agents/acme/{mine[0]}")["explain"]
+    assert e["who"] == who and e["action"] == {"text": f"Open the {at['kind']}", "resource": at}
+
+
+def test_a_tool_with_a_memorys_name_is_reported_and_changes_nothing(p):
+    docs = copy.deepcopy(p.console.repo.tree().docs())
+    tool = copy.deepcopy(next(d for d in docs if key(d) == ("Tool", "acme", "orders")))
+    tool["metadata"]["name"] = "memory-preferences"
+    p.sim.sync([tool, *docs])
+    ops = {t["name"]: t["effect"] for t in p.as_("ana").get("/catalogue/acme")["tools"] if t["tool"] == "memory-preferences"}
+    assert ops == {f"memory-preferences.{op}": effect for op, effect in checks.model.MEMORY_OPERATIONS.items()}
+    assert next(t for t in p.get("/map/acme")["tools"] if t["name"] == "memory-preferences")["kind"] == "Memory"
+    published = next(c for c in p.sim.objects[key(tool)]["status"]["conditions"] if c["type"] == "Published")
+    assert (published["status"], published["reason"]) == ("False", "NameTaken")

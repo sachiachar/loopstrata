@@ -15,7 +15,8 @@ import time
 
 import pytest
 
-from checks import KINDS
+from cases import HASHED
+from checks import KINDS, revision_hash
 from generate import ROOT, rules_of
 from test_model import CASES, EXAMPLES, example
 
@@ -113,6 +114,15 @@ def test_rule_rejects(installed, kind, name, change, expected):
 def test_example_is_accepted(installed, doc):
     r = installed("apply", "--server-side", "--validate=strict", "-f", "-", stdin=json.dumps(doc))
     assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("spec", HASHED, ids=[str(i) for i in range(len(HASHED))])
+def test_a_hash_is_the_same_from_the_api_server(installed, spec):
+    """It changes how a number is written, and the hash is for what it means."""
+    r = installed("create", "--dry-run=server", "--validate=strict", "-o", "json", "-f", "-", stdin=json.dumps({
+        "apiVersion": "loopstrata.org/v1alpha1", "kind": "Agent", "metadata": {"name": "hashed", "namespace": "acme"}, "spec": spec}))
+    assert r.returncode == 0, r.stderr
+    assert revision_hash(json.loads(r.stdout)["spec"]) == revision_hash(spec)
 
 
 def hold(name, **spec):

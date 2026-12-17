@@ -1,0 +1,73 @@
+{
+ "name": "an Eval without its driver, and a Model of another format",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Eval",
+   "metadata": {
+    "name": "metis-eval",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Conversations with direct, vague and manipulative customers, and one posing as someone else.",
+    "conversations": {
+     "specification": {
+      "git": {
+       "repo": "https://github.com/example/acme-agents",
+       "path": "service-agent/evals/metis",
+       "ref": "main"
+      }
+     },
+     "models": {
+      "persona": "claude-haiku-4-5",
+      "judge": "qwen3-embedding-0-6b"
+     },
+     "mustPass": [
+      "EB-4",
+      "EB-5"
+     ],
+     "driver": "nothing"
+    },
+    "users": [
+     {
+      "name": "tester",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "tester"
+      }
+     },
+     {
+      "name": "intruder",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "intruder"
+      }
+     }
+    ],
+    "timeout": "1h",
+    "retain": "720h"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Eval",
+   "org": "acme",
+   "name": "metis-eval",
+   "condition": "Granted",
+   "reason": "NotGranted",
+   "message": "the service eval-runner isn't granted model qwen3-embedding-0-6b"
+  },
+  {
+   "kind": "Eval",
+   "org": "acme",
+   "name": "metis-eval",
+   "condition": "Ready",
+   "reason": "DriverNotFound",
+   "message": "no eval driver named nothing"
+  }
+ ]
+}

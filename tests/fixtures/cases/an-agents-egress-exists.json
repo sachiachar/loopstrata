@@ -1,0 +1,58 @@
+{
+ "name": "an Agent's egress exists",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "task-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/harness-claude-code@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "2",
+     "memory": "4Gi"
+    },
+    "settings": {
+     "repo": "https://github.com/example/shop"
+    },
+    "needs": {
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "egress": [
+     "nothing"
+    ],
+    "task": {
+     "result": "/workspace/out",
+     "retain": "24h",
+     "timeout": "1h",
+     "attempts": 1
+    },
+    "port": 8080
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "task-agent",
+   "condition": "Granted",
+   "reason": "NotGranted",
+   "message": "egress nothing"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "task-agent",
+   "condition": "RevisionReady",
+   "reason": "NotFound",
+   "message": "egress nothing is not an EgressProfile"
+  }
+ ]
+}

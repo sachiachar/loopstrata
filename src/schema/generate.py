@@ -1,4 +1,4 @@
-"""Generate the CRDs and docs/REFERENCE.md from src/schema/model.py, and check the examples against them.
+"""Generate the CRDs, docs/REFERENCE.md and what the controller needs, from src/schema/model.py and src/drivers/, and check the examples against them.
 
   uv run python src/schema/generate.py           write, then check
   uv run python src/schema/generate.py --check   fail if out of date
@@ -9,6 +9,7 @@ resources (what the controller reports in conditions such as `Granted`).
 """
 import glob
 import html
+import json
 import os
 import re
 import sys
@@ -222,6 +223,35 @@ def reference():
     return "\n".join(parts + driver_catalogue()) + "\n"
 
 
+# --- src/controller/catalogue/ ---------------------------------------------------------------
+
+def bare(s, only=None):
+    """A schema without its descriptions, or with `only` these keywords. A property may be named as a keyword is, so this goes by the schema."""
+    out = {}
+    for k, v in s.items():
+        if k == "properties":
+            v = {n: bare(c, only) for n, c in v.items()}
+        elif k in ("items", "additionalProperties") and isinstance(v, dict):
+            v = bare(v, only)
+        if k != "description" and (only is None or k in only):
+            out[k] = v
+    return out
+
+
+def controller_files():
+    """What the controller's checks and status need, in Go: the drivers, and what it takes from the model."""
+    for_people = ("title", "about", "keys_note")
+    found = {n: {k: bare(v) if k in ("config", "resource_config") and v else v for k, v in d.items() if k not in for_people} for n, d in drivers.DRIVERS.items()}
+    features = {f: {"parts": [p.strip() for p in parts.split(",")], "asks": asks} for f, (parts, asks) in drivers.FEATURES.items()}
+    # The revision's hash covers these four fields with their defaults: revision_hash in checks.py.
+    agent = next(k["spec"] for k in model.KINDS if k["kind"] == "Agent")
+    revision = bare({"type": "object", "properties": {f: agent["properties"][f] for f in ("image", "settings", "resources", "port")}},
+                    only=("type", "properties", "additionalProperties", "items", "default"))
+    files = {"drivers.json": {"drivers": found, "features": features},
+             "model.json": {"conditions": model.CONDITIONS, "memoryOperations": model.MEMORY_OPERATIONS, "revision": revision}}
+    return {os.path.join(ROOT, "src", "controller", "catalogue", n): json.dumps(c, indent=2, sort_keys=True, ensure_ascii=False) + "\n" for n, c in files.items()}
+
+
 # --- checking the examples and the docs ------------------------------------------------------
 
 # The examples, each a whole platform: its folders, where a later one's resource replaces an earlier one's.
@@ -257,6 +287,7 @@ def main():
     check_only = "--check" in sys.argv
     outputs = {os.path.join(ROOT, "crds", f"{k['plural']}.{model.GROUP}.yaml"): dump(crd(k)) for k in model.KINDS}
     outputs[os.path.join(ROOT, "docs", "REFERENCE.md")] = reference()
+    outputs.update(controller_files())
     extra = [p for p in glob.glob(os.path.join(ROOT, "crds", "*.yaml")) if p not in outputs]
     stale = extra + [p for p, c in outputs.items() if not os.path.exists(p) or open(p).read() != c]
     if check_only and stale:

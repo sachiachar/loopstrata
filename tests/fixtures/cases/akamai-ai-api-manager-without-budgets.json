@@ -1,0 +1,19 @@
+{
+ "name": "akamai-ai-api-manager without budgets",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-ai-api-manager",
+  "feature": "budgets"
+ },
+ "findings": [
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce"
+  }
+ ]
+}

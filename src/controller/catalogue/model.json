@@ -1,0 +1,105 @@
+{
+  "conditions": {
+    "AccessPolicy": [
+      "Enforceable",
+      "Published",
+      "Ready"
+    ],
+    "Agent": [
+      "IdentityReady",
+      "Granted",
+      "Recoverable",
+      "GatewaysReady",
+      "RevisionReady",
+      "GatePassed",
+      "Ready"
+    ],
+    "EgressProfile": [
+      "Valid",
+      "Ready"
+    ],
+    "Eval": [
+      "SourceReady",
+      "Granted",
+      "Ready"
+    ],
+    "Hold": [
+      "InForce",
+      "Stopped",
+      "Ready"
+    ],
+    "Knowledge": [
+      "DatasetReady",
+      "Ingested",
+      "ToolPublished",
+      "Ready"
+    ],
+    "Loop": [
+      "StateReady",
+      "AgentsReady",
+      "Granted",
+      "Ready"
+    ],
+    "Memory": [
+      "StoreReady",
+      "ToolPublished",
+      "Ready"
+    ],
+    "Model": [
+      "Available",
+      "Ready"
+    ],
+    "Org": [
+      "NamespaceReady",
+      "IdentityReady",
+      "SandboxesReady",
+      "TracesReady",
+      "AuditReady",
+      "Ready"
+    ],
+    "Platform": [
+      "DriversFound",
+      "ConfigValid",
+      "Reachable",
+      "GatewaysDeployed",
+      "Ready"
+    ],
+    "Tool": [
+      "OperationsFound",
+      "Published",
+      "Ready"
+    ]
+  },
+  "memoryOperations": {
+    "forget": "irreversible",
+    "recall": "read",
+    "remember": "reversible"
+  },
+  "revision": {
+    "properties": {
+      "image": {
+        "type": "string"
+      },
+      "port": {
+        "default": 8080,
+        "type": "integer"
+      },
+      "resources": {
+        "default": {},
+        "properties": {
+          "cpu": {
+            "default": "1"
+          },
+          "memory": {
+            "default": "1Gi"
+          }
+        },
+        "type": "object"
+      },
+      "settings": {
+        "type": "object"
+      }
+    },
+    "type": "object"
+  }
+}

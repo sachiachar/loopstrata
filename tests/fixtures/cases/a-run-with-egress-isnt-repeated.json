@@ -1,0 +1,50 @@
+{
+ "name": "a run with egress isn't repeated",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "task-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/harness-claude-code@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "2",
+     "memory": "4Gi"
+    },
+    "settings": {
+     "repo": "https://github.com/example/shop"
+    },
+    "needs": {
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "egress": [
+     "git-github"
+    ],
+    "task": {
+     "result": "/workspace/out",
+     "retain": "24h",
+     "timeout": "1h",
+     "attempts": 2
+    },
+    "port": 8080
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "task-agent",
+   "condition": "Recoverable",
+   "reason": "NotRepeatable",
+   "message": "attempts could repeat what it does through egress git-github, which nothing here can see"
+  }
+ ]
+}

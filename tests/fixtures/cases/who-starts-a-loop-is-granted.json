@@ -1,0 +1,68 @@
+{
+ "name": "who starts a Loop is granted",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Loop",
+   "metadata": {
+    "name": "example-loop",
+    "namespace": "acme"
+   },
+   "spec": {
+    "goal": "Every refund follows Acme's refund policy.",
+    "targets": [
+     {
+      "name": "open-exceptions",
+      "operation": "refunds.count_exceptions",
+      "field": "open",
+      "max": 0
+     }
+    ],
+    "scope": [
+     "refunds"
+    ],
+    "priority": 60,
+    "trigger": {
+     "person": true
+    },
+    "stages": [
+     {
+      "name": "review",
+      "agent": "first-stage",
+      "goal": "Flag refunds outside the policy; say which rule each breaks.",
+      "pause": true
+     },
+     {
+      "name": "correct",
+      "agent": "second-stage",
+      "goal": "Reverse the flagged refunds that were accepted.",
+      "pause": false
+     }
+    ],
+    "budget": {
+     "iterations": 3,
+     "time": "2h",
+     "modelTokens": 500000
+    },
+    "escalate": {
+     "to": [
+      "support_staff"
+     ],
+     "within": "72h"
+    },
+    "suspended": false
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Loop",
+   "org": "acme",
+   "name": "example-loop",
+   "condition": "Granted",
+   "reason": "NoStarter",
+   "message": "people start it, and the AccessPolicy's loops don't say who may"
+  }
+ ]
+}

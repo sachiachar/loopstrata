@@ -1,0 +1,83 @@
+{
+ "name": "a Memory is in an Org",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Memory",
+   "metadata": {
+    "name": "preferences",
+    "namespace": "nowhere"
+   },
+   "spec": {
+    "description": "How the user likes to be helped: language, contact, sizes, standing wishes. Never payment details, passwords, health, or anything about someone else.",
+    "retain": "2160h",
+    "entries": 200
+   }
+  }
+ ],
+ "remove": [
+  {
+   "kind": "Memory",
+   "namespace": "acme",
+   "name": "preferences"
+  }
+ ],
+ "findings": [
+  {
+   "kind": "Memory",
+   "org": "nowhere",
+   "name": "preferences",
+   "condition": "StoreReady",
+   "reason": "NotAnOrg",
+   "message": "namespace nowhere is not an Org"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted memory-preferences.forget, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted memory-preferences.recall, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted memory-preferences.remember, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names memory-preferences.forget, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names memory-preferences.recall, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names memory-preferences.remember, which no Tool, Knowledge or Memory publishes"
+  }
+ ]
+}

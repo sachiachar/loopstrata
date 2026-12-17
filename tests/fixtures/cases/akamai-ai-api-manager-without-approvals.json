@@ -1,0 +1,19 @@
+{
+ "name": "akamai-ai-api-manager without approvals",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-ai-api-manager",
+  "feature": "approvals"
+ },
+ "findings": [
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "AccessPolicy `approvals`, which the gateway's driver can't enforce"
+  }
+ ]
+}

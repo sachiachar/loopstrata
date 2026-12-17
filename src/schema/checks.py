@@ -68,8 +68,17 @@ def compiled(rule):
     return CEL.program(CEL.compile(rule))
 
 
+def for_cel(v):
+    """An integer of more than 64 bits is a double, as on the API server: CEL has no larger one."""
+    if isinstance(v, dict):
+        return {k: for_cel(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [for_cel(x) for x in v]
+    return float(v) if isinstance(v, int) and not -2**63 <= v < 2**63 else v
+
+
 def cel(rule, value):
-    result = compiled(rule).evaluate({"self": celpy.json_to_cel(value)})
+    result = compiled(rule).evaluate({"self": celpy.json_to_cel(for_cel(value))})
     if isinstance(result, Exception):
         raise result
     return bool(result)
@@ -82,8 +91,8 @@ def check_rules(s, v, path, errors):
         try:
             if not cel(r["rule"], v):
                 errors.append(f"{path}: {r['message']}")
-        except Exception as e:  # a rule that fails to evaluate is a bug in the model
-            errors.append(f"{path}: rule {r['rule']!r} failed: {e}")
+        except Exception as e:  # a rule that fails to evaluate is a bug in the model. Its text could hold the value, which could be a secret
+            errors.append(f"{path}: rule {r['rule']!r} failed: {type(e).__name__}")
     if s.get("type") == "object" and "properties" in s and isinstance(v, dict):
         for n, c in s["properties"].items():
             if n in v:
@@ -117,17 +126,34 @@ def check_resource(doc, where):
     if k["scope"] == "Cluster" and "namespace" in doc["metadata"]:
         errors.append(f"{label}: a cluster-wide kind has no namespace")
     for r, m in k["root_rules"]:
-        if not cel(r, doc):
-            errors.append(f"{label}: {m}")
+        try:
+            if not cel(r, doc):
+                errors.append(f"{label}: {m}")
+        except Exception as e:
+            errors.append(f"{label}: rule {r!r} failed: {type(e).__name__}")
     check_rules(k["spec"], doc["spec"], f"{label} spec", errors)
     return errors
 
 
+WRONG = {"type": "needs the type {}", "pattern": "doesn't match {}", "minimum": "is less than {}", "maximum": "is more than {}",
+         "minLength": "needs at least {} characters", "maxLength": "has more than {} characters", "minItems": "needs at least {} items", "maxItems": "has more than {} items",
+         "minProperties": "needs at least {} fields", "maxProperties": "has more than {} fields"}
+
+
+def wrong_setting(e):
+    """What's wrong with a setting, without its value: somebody could have put a credential there by mistake, and the library's message repeats it."""
+    if e.validator == "required":
+        return e.message        # only the name of the field
+    if e.validator == "enum":
+        return f"needs one of {', '.join(map(str, e.validator_value))}"
+    return WRONG.get(e.validator, f"doesn't fit the schema's {e.validator}").format(e.validator_value)
+
+
 def check_config(schema, config, where):
-    """A driver's settings against the schema it publishes."""
+    """A driver's settings against the schema it publishes. Never repeats a value."""
     config = copy.deepcopy(config)
     apply_defaults(schema, config)
-    errors = [f"{where}: {'.'.join(str(p) for p in e.absolute_path) or 'config'}: {e.message}"
+    errors = [f"{where}: {'.'.join(str(p) for p in e.absolute_path) or 'config'}: {wrong_setting(e)}"
               for e in jsonschema.Draft7Validator(schema).iter_errors(config)]
     check_unknown(schema, config, where, errors)
     if not errors:
@@ -136,11 +162,13 @@ def check_config(schema, config, where):
 
 
 def one_form(v):
-    """A value as the API server gives it back: 1.0 in YAML is 1 in JSON."""
+    """A value as the API server gives it back: 1.0 in YAML is 1 in JSON, and an integer of more than 64 bits is the nearest double."""
     if isinstance(v, dict):
         return {k: one_form(x) for k, x in v.items()}
     if isinstance(v, list):
         return [one_form(x) for x in v]
+    if isinstance(v, int) and not -2**63 <= v < 2**63:
+        v = float(v)
     return int(v) if isinstance(v, float) and v.is_integer() else v
 
 

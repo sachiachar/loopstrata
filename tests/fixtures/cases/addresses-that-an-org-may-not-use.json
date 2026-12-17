@@ -1,0 +1,675 @@
+{
+ "name": "addresses that an Org may not use",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-0",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://orders.birch.svc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-1",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://ORDERS.Birch.SVC.cluster.local./x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-2",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://acme.birch.svc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-3",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://acme.svc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-4",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://api.ate-system.svc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-5",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://kubernetes.default.svc/api"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-6",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://10-0-0-1.acme.pod.cluster.local/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-7",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://metadata.google.internal/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-8",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://orders.birch:8080/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-9",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://api.example.com/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-10",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://orders/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-11",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://localhost:8080/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-12",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "http://[::1]/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-13",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://169.254.169.254/latest"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-14",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://127.1/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-15",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://0x7f.1/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-16",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://0x7f.0x1/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-17",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://2130706433/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-18",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://orders.acme.svc@birch.example.com/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-19",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://api.example.com\\@orders.birch.svc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-20",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://user:made-up@orders.birch.svc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-21",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://orders.birch%2esvc/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "at-22",
+    "namespace": "acme"
+   },
+   "spec": {
+    "backend": {
+     "openapi": {
+      "url": "https://api.example.com:port/x"
+     }
+    },
+    "operations": {
+     "read": {
+      "effect": "read"
+     }
+    },
+    "actsAs": "user"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-6",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://10-0-0-1.acme.pod.cluster.local is a name inside the cluster or its network"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-1",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://ORDERS.Birch.SVC.cluster.local. is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-12",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://[::1] needs a full host name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-2",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://acme.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-3",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://acme.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-4",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://api.ate-system.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-9",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://api.example.com needs https: http is only for a Service in the Org's namespace"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-11",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://localhost:8080 needs a full host name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-7",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://metadata.google.internal is a name inside the cluster or its network"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-10",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://orders needs a full host name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-0",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://orders.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-8",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi http://orders.birch:8080 needs https: http is only for a Service in the Org's namespace"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-16",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi https://0x7f.0x1 is an IP address: use a name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-15",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi https://0x7f.1 is an IP address: use a name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-14",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi https://127.1 is an IP address: use a name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-13",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi https://169.254.169.254 is an IP address: use a name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-17",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi https://2130706433 needs a full host name"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-5",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi https://kubernetes.default.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-18",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi url has a user name or a backslash in it"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-19",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi url has a user name or a backslash in it"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-20",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi url has a user name or a backslash in it"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-22",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi url isn't an address"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "at-21",
+   "condition": "OperationsFound",
+   "reason": "HostNotAllowed",
+   "message": "openapi url needs a full host name"
+  }
+ ]
+}

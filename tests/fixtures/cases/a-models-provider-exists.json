@@ -1,0 +1,27 @@
+{
+ "name": "a Model's provider exists",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "claude-haiku-4-5"
+   },
+   "spec": {
+    "provider": "nothing",
+    "api": "openai-chat"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Model",
+   "org": null,
+   "name": "claude-haiku-4-5",
+   "condition": "Available",
+   "reason": "NotFound",
+   "message": "provider nothing is not one of the Platform's providers"
+  }
+ ]
+}

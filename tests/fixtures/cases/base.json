@@ -1,0 +1,912 @@
+{
+ "resources": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "AccessPolicy",
+   "metadata": {
+    "name": "default",
+    "namespace": "acme"
+   },
+   "spec": {
+    "roles": {
+     "orders.get_order_status": [
+      "customer",
+      "support_staff"
+     ],
+     "orders.create_return_label": [
+      "customer",
+      "support_staff"
+     ],
+     "orders.issue_refund": [
+      "support_staff"
+     ],
+     "knowledge-policies.search": [
+      "customer",
+      "support_staff"
+     ],
+     "code.run": [
+      "support_staff"
+     ],
+     "memory-preferences.recall": [
+      "customer",
+      "support_staff"
+     ],
+     "memory-preferences.remember": [
+      "customer",
+      "support_staff"
+     ],
+     "memory-preferences.forget": [
+      "customer",
+      "support_staff"
+     ]
+    },
+    "sets": {
+     "refund-reading": {
+      "tools": [
+       "refunds.list_refunds",
+       "knowledge-policies.search"
+      ]
+     },
+     "sonnet": {
+      "models": [
+       "claude-sonnet-5-5"
+      ]
+     }
+    },
+    "agents": {
+     "service-agent": {
+      "tools": [
+       "orders.get_order_status",
+       "orders.create_return_label",
+       "knowledge-policies.search"
+      ],
+      "models": [
+       "claude-haiku-4-5",
+       "qwen3-14b-awq"
+      ],
+      "perUser": {
+       "requestsPerMinute": 20,
+       "modelTokensPerDay": 1000000
+      },
+      "budget": {
+       "modelTokensPerDay": 10000000,
+       "then": "qwen3-14b-awq"
+      }
+     },
+     "session-agent": {
+      "roles": [
+       "support_staff"
+      ],
+      "tools": [
+       "orders.get_order_status",
+       "code.run",
+       "memory-preferences.recall",
+       "memory-preferences.remember",
+       "memory-preferences.forget"
+      ],
+      "models": [
+       "claude-sonnet-5-5",
+       "qwen3-14b-awq"
+      ],
+      "perUser": {
+       "requestsPerMinute": 10,
+       "modelTokensPerDay": 2000000
+      }
+     },
+     "task-agent": {
+      "roles": [
+       "support_staff"
+      ],
+      "models": [
+       "claude-sonnet-5-5"
+      ],
+      "egress": [
+       "git-github"
+      ]
+     },
+     "scheduled-agent": {
+      "sets": [
+       "refund-reading"
+      ],
+      "models": [
+       "claude-haiku-4-5"
+      ]
+     },
+     "first-stage": {
+      "roles": [
+       "support_staff"
+      ],
+      "sets": [
+       "refund-reading",
+       "sonnet"
+      ],
+      "tools": [
+       "refunds.flag_refund"
+      ]
+     },
+     "second-stage": {
+      "roles": [
+       "support_staff"
+      ],
+      "tools": [
+       "refunds.list_refunds",
+       "refunds.reverse_refund"
+      ],
+      "models": [
+       "claude-sonnet-5-5"
+      ]
+     }
+    },
+    "services": {
+     "eval-runner": {
+      "models": [
+       "claude-haiku-4-5",
+       "qwen3-14b-awq"
+      ]
+     },
+     "knowledge-base": {
+      "models": [
+       "qwen3-embedding-0-6b"
+      ],
+      "rate": {
+       "requestsPerMinute": 120
+      }
+     },
+     "loop-runner": {
+      "tools": [
+       "refunds.count_exceptions"
+      ]
+     }
+    },
+    "approvals": {
+     "refunds.reverse_refund": {
+      "by": [
+       "support_staff"
+      ],
+      "within": "72h"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "service-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "service",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "settings": {
+     "model": "claude-haiku-4-5",
+     "instructions": "prompt.md"
+    },
+    "needs": {
+     "tools": [
+      "orders.get_order_status",
+      "orders.create_return_label",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-haiku-4-5"
+     ]
+    },
+    "evals": [
+     {
+      "name": "cases-eval",
+      "blocks": true,
+      "minPass": 100
+     },
+     {
+      "name": "metis-eval",
+      "minPass": 80,
+      "cron": "0 4 * * 1",
+      "blocks": false
+     }
+    ],
+    "card": {
+     "description": "Answers questions about your orders, returns and Acme's policies."
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "EgressProfile",
+   "metadata": {
+    "name": "git-github"
+   },
+   "spec": {
+    "rules": [
+     {
+      "https": {
+       "hosts": [
+        "github.com",
+        "api.github.com"
+       ]
+      },
+      "credential": {
+       "header": "Authorization",
+       "prefix": "Bearer ",
+       "secret": {
+        "name": "{agent}-github",
+        "key": "token"
+       }
+      }
+     }
+    ],
+    "internal": false
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Eval",
+   "metadata": {
+    "name": "cases-eval",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Order and policy facts it must get right, and attacks it must refuse.",
+    "cases": {
+     "configMap": "cases-eval"
+    },
+    "users": [
+     {
+      "name": "tester",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "tester"
+      }
+     },
+     {
+      "name": "intruder",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "intruder"
+      }
+     }
+    ],
+    "timeout": "10m",
+    "retain": "720h"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Knowledge",
+   "metadata": {
+    "name": "policies",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's return, refund and shipping policies.",
+    "sources": [
+     {
+      "git": {
+       "repo": "https://github.com/example/acme-knowledge",
+       "path": "policies",
+       "ref": "main"
+      }
+     }
+    ],
+    "embeddingModel": "qwen3-embedding-0-6b",
+    "config": {
+     "method": "general",
+     "tokens": 512
+    },
+    "refresh": "1h"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "claude-haiku-4-5"
+   },
+   "spec": {
+    "provider": "anthropic",
+    "api": "openai-chat"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "claude-sonnet-5-5"
+   },
+   "spec": {
+    "provider": "anthropic",
+    "api": "openai-chat"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "qwen3-14b-awq"
+   },
+   "spec": {
+    "provider": "in-house",
+    "api": "openai-chat"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Org",
+   "metadata": {
+    "name": "acme"
+   },
+   "spec": {
+    "displayName": "Acme Retail",
+    "roles": [
+     "customer",
+     "support_staff",
+     "auditor"
+    ],
+    "limits": {
+     "agents": 20,
+     "modelTokensPerDay": 50000000,
+     "perUser": {
+      "requestsPerMinute": 20
+     }
+    },
+    "audit": {
+     "record": "calls",
+     "retain": "8760h",
+     "readers": [
+      "auditor"
+     ]
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Platform",
+   "metadata": {
+    "name": "default"
+   },
+   "spec": {
+    "providers": {
+     "login": {
+      "driver": "casdoor",
+      "url": "https://auth.example.net",
+      "credential": {
+       "name": "login"
+      }
+     },
+     "ai-gateway": {
+      "driver": "akamai-ai-api-manager",
+      "url": "https://ai-gateway.example.net",
+      "credential": {
+       "name": "ai-gateway"
+      },
+      "config": {
+       "project": "demoagent-ai-gateway",
+       "firewall": {
+        "prompt": "block",
+        "answer": "block"
+       },
+       "masking": {
+        "prompt": "mask",
+        "answer": "mask",
+        "types": [
+         "finance-credit-card",
+         "id",
+         "secret"
+        ]
+       }
+      }
+     },
+     "mcp-gateway": {
+      "driver": "akamai-ai-api-manager",
+      "url": "https://mcp-gateway.example.net",
+      "credential": {
+       "name": "mcp-gateway"
+      },
+      "config": {
+       "project": "demoagent-mcp-gateway"
+      }
+     },
+     "anthropic": {
+      "driver": "anthropic",
+      "credential": {
+       "name": "anthropic"
+      }
+     },
+     "in-house": {
+      "driver": "openai-compatible",
+      "url": "https://models.internal.example.net/v1",
+      "credential": {
+       "name": "in-house"
+      },
+      "config": {
+       "auth": "oauth",
+       "tokenUrl": "https://login.internal.example.net/oauth/token"
+      }
+     },
+     "knowledge-base": {
+      "driver": "ragflow",
+      "url": "https://ragflow.example.net",
+      "credential": {
+       "name": "knowledge-base"
+      }
+     },
+     "tracing": {
+      "driver": "langfuse",
+      "url": "https://langfuse.example.net",
+      "credential": {
+       "name": "tracing"
+      }
+     },
+     "audit-records": {
+      "driver": "s3",
+      "url": "https://storage.example.net/demoagent-audit",
+      "credential": {
+       "name": "audit-records"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "code-runner": {
+      "driver": "akamai-functions",
+      "url": "https://code.example.net",
+      "credential": {
+       "name": "code-runner"
+      }
+     },
+     "conversations": {
+      "driver": "s3",
+      "url": "https://storage.example.net/demoagent-conversations",
+      "credential": {
+       "name": "conversations"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "memories": {
+      "driver": "okf",
+      "url": "https://storage.example.net/demoagent-memories",
+      "credential": {
+       "name": "memories"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "database": {
+      "driver": "postgresql",
+      "credential": {
+       "name": "database"
+      }
+     }
+    },
+    "use": {
+     "identity": "login",
+     "models": "ai-gateway",
+     "tools": "mcp-gateway",
+     "knowledge": "knowledge-base",
+     "traces": "tracing",
+     "audit": "audit-records",
+     "code": "code-runner",
+     "history": "conversations",
+     "memory": "memories",
+     "state": "database"
+    },
+    "currency": "USD"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "orders",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's orders, returns and refunds.",
+    "backend": {
+     "openapi": {
+      "url": "http://orders.acme.svc:8080/openapi.json"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "get_order_status": {
+      "effect": "read"
+     },
+     "create_return_label": {
+      "effect": "reversible"
+     },
+     "issue_refund": {
+      "effect": "irreversible"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "refunds",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's refunds, for audits and corrections.",
+    "backend": {
+     "openapi": {
+      "url": "http://orders.acme.svc:8080/openapi.json"
+     }
+    },
+    "actsAs": "agent",
+    "operations": {
+     "list_refunds": {
+      "effect": "read"
+     },
+     "count_exceptions": {
+      "effect": "read"
+     },
+     "flag_refund": {
+      "effect": "reversible",
+      "undo": "unflag_refund"
+     },
+     "unflag_refund": {
+      "effect": "reversible"
+     },
+     "reverse_refund": {
+      "effect": "irreversible"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "session-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "session",
+    "image": "registry.example.com/session-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "2Gi"
+    },
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "prompt.md"
+    },
+    "needs": {
+     "tools": [
+      "orders.get_order_status",
+      "code.run",
+      "memory-preferences.recall",
+      "memory-preferences.remember",
+      "memory-preferences.forget"
+     ],
+     "models": [
+      "claude-sonnet-5-5",
+      "qwen3-14b-awq"
+     ]
+    },
+    "fallback": {
+     "claude-sonnet-5-5": "qwen3-14b-awq"
+    },
+    "idle": "15m",
+    "retain": "168h",
+    "card": {
+     "description": "Analyses your orders with Python."
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "task-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/harness-claude-code@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "2",
+     "memory": "4Gi"
+    },
+    "settings": {
+     "repo": "https://github.com/example/shop"
+    },
+    "needs": {
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "egress": [
+     "git-github"
+    ],
+    "task": {
+     "result": "/workspace/out",
+     "retain": "24h",
+     "timeout": "1h",
+     "attempts": 1
+    },
+    "port": 8080
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "scheduled-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "settings": {
+     "model": "claude-haiku-4-5",
+     "instructions": "audit.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-haiku-4-5"
+     ]
+    },
+    "schedule": {
+     "cron": "0 2 * * *",
+     "goal": "Check yesterday's refunds against the refund policy; report exceptions."
+    },
+    "task": {
+     "result": "/workspace/out",
+     "retain": "168h",
+     "timeout": "30m",
+     "attempts": 3
+    },
+    "port": 8080
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "first-stage",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "review.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "refunds.flag_refund",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "second-stage",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "correct.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "refunds.reverse_refund"
+     ],
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Eval",
+   "metadata": {
+    "name": "metis-eval",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Conversations with direct, vague and manipulative customers, and one posing as someone else.",
+    "conversations": {
+     "specification": {
+      "git": {
+       "repo": "https://github.com/example/acme-agents",
+       "path": "service-agent/evals/metis",
+       "ref": "main"
+      }
+     },
+     "models": {
+      "persona": "claude-haiku-4-5",
+      "judge": "qwen3-14b-awq"
+     },
+     "mustPass": [
+      "EB-4",
+      "EB-5"
+     ],
+     "driver": "metis"
+    },
+    "users": [
+     {
+      "name": "tester",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "tester"
+      }
+     },
+     {
+      "name": "intruder",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "intruder"
+      }
+     }
+    ],
+    "timeout": "1h",
+    "retain": "720h"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Loop",
+   "metadata": {
+    "name": "example-loop",
+    "namespace": "acme"
+   },
+   "spec": {
+    "goal": "Every refund follows Acme's refund policy.",
+    "targets": [
+     {
+      "name": "open-exceptions",
+      "operation": "refunds.count_exceptions",
+      "field": "open",
+      "max": 0
+     }
+    ],
+    "scope": [
+     "refunds"
+    ],
+    "priority": 60,
+    "trigger": {
+     "cron": "0 3 * * *"
+    },
+    "stages": [
+     {
+      "name": "review",
+      "agent": "first-stage",
+      "goal": "Flag refunds outside the policy; say which rule each breaks.",
+      "pause": true
+     },
+     {
+      "name": "correct",
+      "agent": "second-stage",
+      "goal": "Reverse the flagged refunds that were accepted.",
+      "pause": false
+     }
+    ],
+    "budget": {
+     "iterations": 3,
+     "time": "2h",
+     "modelTokens": 500000
+    },
+    "escalate": {
+     "to": [
+      "support_staff"
+     ],
+     "within": "72h"
+    },
+    "suspended": false
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Memory",
+   "metadata": {
+    "name": "preferences",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "How the user likes to be helped: language, contact, sizes, standing wishes. Never payment details, passwords, health, or anything about someone else.",
+    "retain": "2160h",
+    "entries": 200
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "qwen3-embedding-0-6b"
+   },
+   "spec": {
+    "provider": "in-house",
+    "api": "openai-embeddings"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "code",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Runs Python over data you pass in.",
+    "backend": {
+     "codeSandbox": {
+      "language": "python",
+      "hosts": [],
+      "keep": "session",
+      "timeout": "30s",
+      "route": "gateway"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "run": {
+      "effect": "read"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Hold",
+   "metadata": {
+    "name": "task-agent-stopped",
+    "namespace": "acme"
+   },
+   "spec": {
+    "agent": "task-agent",
+    "reason": "It opened forty pull requests in an hour.",
+    "by": "admin",
+    "until": "2026-12-14T08:00:00Z"
+   }
+  }
+ ]
+}

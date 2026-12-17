@@ -1,0 +1,21 @@
+{
+ "name": "there is a Platform",
+ "put": [],
+ "remove": [
+  {
+   "kind": "Platform",
+   "namespace": null,
+   "name": "default"
+  }
+ ],
+ "findings": [
+  {
+   "kind": "Platform",
+   "org": null,
+   "name": "default",
+   "condition": null,
+   "reason": "NoPlatform",
+   "message": "no Platform named default"
+  }
+ ]
+}

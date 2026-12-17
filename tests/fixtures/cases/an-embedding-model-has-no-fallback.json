@@ -1,0 +1,46 @@
+{
+ "name": "an embedding model has no fallback",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "claude-sonnet-5-5"
+   },
+   "spec": {
+    "provider": "anthropic",
+    "api": "openai-embeddings"
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "qwen3-14b-awq"
+   },
+   "spec": {
+    "provider": "in-house",
+    "api": "openai-embeddings"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "GatewaysReady",
+   "reason": "WrongModel",
+   "message": "claude-sonnet-5-5 is an embedding model, which has no fallback: two models' vectors can't be compared"
+  },
+  {
+   "kind": "Eval",
+   "org": "acme",
+   "name": "metis-eval",
+   "condition": "Granted",
+   "reason": "WrongModel",
+   "message": "judge model qwen3-14b-awq isn't called as openai-chat, the only format its driver speaks"
+  }
+ ]
+}

@@ -1,0 +1,44 @@
+{
+ "name": "a Tool can't have the name of a Memory's",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "memory-preferences",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's orders, returns and refunds.",
+    "backend": {
+     "openapi": {
+      "url": "http://orders.acme.svc:8080/openapi.json"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "get_order_status": {
+      "effect": "read"
+     },
+     "create_return_label": {
+      "effect": "reversible"
+     },
+     "issue_refund": {
+      "effect": "irreversible"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "memory-preferences",
+   "condition": "Published",
+   "reason": "NameTaken",
+   "message": "has the name of the Tool that Memory preferences publishes: use another name"
+  }
+ ]
+}

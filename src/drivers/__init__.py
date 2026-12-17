@@ -55,7 +55,8 @@ for _found in CATALOGUE.values():
 
 def auth_of(provider):
     """How the model gateway signs in to a model service: its `config.auth`, or the driver's only way."""
-    return provider.get("config", {}).get("auth") or DRIVERS.get(provider["driver"], {}).get("auth")
+    auth = provider.get("config", {}).get("auth")
+    return auth if auth and isinstance(auth, str) else DRIVERS.get(provider["driver"], {}).get("auth")
 
 
 def keys_of(provider):

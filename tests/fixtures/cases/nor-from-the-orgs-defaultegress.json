@@ -1,0 +1,107 @@
+{
+ "name": "nor from the Org's defaultEgress",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Org",
+   "metadata": {
+    "name": "acme"
+   },
+   "spec": {
+    "displayName": "Acme Retail",
+    "roles": [
+     "customer",
+     "support_staff",
+     "auditor"
+    ],
+    "limits": {
+     "agents": 20,
+     "modelTokensPerDay": 50000000,
+     "perUser": {
+      "requestsPerMinute": 20
+     }
+    },
+    "audit": {
+     "record": "calls",
+     "retain": "8760h",
+     "readers": [
+      "auditor"
+     ]
+    },
+    "defaultEgress": [
+     "inside"
+    ]
+   }
+  },
+  {
+   "kind": "EgressProfile",
+   "metadata": {
+    "name": "inside"
+   },
+   "spec": {
+    "internal": true,
+    "rules": [
+     {
+      "http": {
+       "hosts": [
+        "orders.birch.svc"
+       ]
+      }
+     }
+    ]
+   },
+   "apiVersion": "loopstrata.org/v1alpha1"
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "first-stage",
+   "condition": "Granted",
+   "reason": "HostNotAllowed",
+   "message": "egress inside: http://orders.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Granted",
+   "reason": "HostNotAllowed",
+   "message": "egress inside: http://orders.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "second-stage",
+   "condition": "Granted",
+   "reason": "HostNotAllowed",
+   "message": "egress inside: http://orders.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "service-agent",
+   "condition": "Granted",
+   "reason": "HostNotAllowed",
+   "message": "egress inside: http://orders.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "Granted",
+   "reason": "HostNotAllowed",
+   "message": "egress inside: http://orders.birch.svc is a Service outside the Org's namespace, acme"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Recoverable",
+   "reason": "NotRepeatable",
+   "message": "attempts could repeat what it does through egress inside, which nothing here can see"
+  }
+ ]
+}

@@ -1,0 +1,45 @@
+{
+ "name": "an Org may have so many Agents",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Org",
+   "metadata": {
+    "name": "acme"
+   },
+   "spec": {
+    "displayName": "Acme Retail",
+    "roles": [
+     "customer",
+     "support_staff",
+     "auditor"
+    ],
+    "limits": {
+     "agents": 4,
+     "modelTokensPerDay": 50000000,
+     "perUser": {
+      "requestsPerMinute": 20
+     }
+    },
+    "audit": {
+     "record": "calls",
+     "retain": "8760h",
+     "readers": [
+      "auditor"
+     ]
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Org",
+   "org": null,
+   "name": "acme",
+   "condition": null,
+   "reason": "OverLimit",
+   "message": "has 6 Agents, and its limits.agents is 4: the newest won't be Granted"
+  }
+ ]
+}

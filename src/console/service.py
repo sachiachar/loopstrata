@@ -41,8 +41,8 @@ def said(names, word="and"):
 
 
 def publisher(objects, ns, tool):
-    """The Tool, or the Knowledge or Memory that publishes one of that name."""
-    return objects.get(("Tool", ns, tool)) or next(objects[(k, ns, tool.removeprefix(p))] for k, p in references.PUBLISHES.items() if (k, ns, tool.removeprefix(p)) in objects and tool.startswith(p))
+    """The Knowledge or Memory that publishes a Tool of that name, which counts first, as in the checks. Or the Tool."""
+    return next((objects[(k, ns, tool.removeprefix(p))] for k, p in references.PUBLISHES.items() if (k, ns, tool.removeprefix(p)) in objects and tool.startswith(p)), None) or objects[("Tool", ns, tool)]
 
 
 def goes_direct(objects, ns, tool):
@@ -133,6 +133,18 @@ class Console:
                 out.append((o["doc"]["spec"]["provider"], m, m))
         return out
 
+    def repaired_in(self, ns, spec, condition):
+        """The resource that repairs what a check refused, if it isn't the agent itself: the owner of that resource can act, and the agent's team can't."""
+        if condition["reason"] == "OverLimit":
+            return {"kind": "Org", "org": None, "name": ns}
+        if condition["reason"] == "NoRole":
+            return {"kind": "AccessPolicy", "org": ns, "name": "default"}
+        if condition["reason"] == "HostNotAllowed":
+            o = self.cluster.objects
+            used = spec.get("egress") or o[("Org", None, ns)]["doc"]["spec"].get("defaultEgress", [])
+            return next({"kind": "EgressProfile", "org": None, "name": e} for e in used if ("EgressProfile", None, e) in o and references.outside(o[("EgressProfile", None, e)]["doc"], ns))
+        return None
+
     def explain(self, ns, name):
         """An agent's state in words: what's happening, who can do something about it, and what."""
         o = self.cluster.objects[("Agent", ns, name)]
@@ -158,8 +170,13 @@ class Console:
             detail = f"Not granted: {said(st['missingGrants'])}. " + ("" if not cur else "Those calls are refused." if not cand else serving)
             return is_("waiting" if not cur else "failing", "Waiting for rights", detail, "security-owner",
                        {"text": "See the request", "change": asked[0]} if asked else {"text": "Request these rights", "request": True})
-        if conds["Granted"]["status"] == "False":
-            return is_("failing", "Its settings don't fit the platform", conds["Granted"]["message"], "agent-team", {"text": "Edit the agent", "edit": True})
+        # An Eval that failed isn't a finding: it's below.
+        wrong = next((c for c in st["conditions"][:-1] if c["status"] == "False" and (c["type"], c["reason"]) != ("GatePassed", "Failed")), None)
+        if wrong:
+            at = self.repaired_in(ns, spec, wrong)
+            if at:
+                return is_("failing", "The platform doesn't allow it", wrong["message"], OWNERS[at["kind"]], {"text": f"Open the {at['kind']}", "resource": at})
+            return is_("failing", "Its settings don't fit the platform", wrong["message"], "agent-team", {"text": "Edit the agent", "edit": True})
         if cand and cand["gate"] in ("Failed", "Errored"):
             return is_("failing", f"v{cand['number']} didn't pass its Evals", serving, "agent-team", {"text": "See what failed", "tab": "evals"})
         if cand:
@@ -189,6 +206,8 @@ class Console:
         k, st, spec = ("Agent", ns, name), o["status"], o["doc"]["spec"]
         conds = {c["type"]: c for c in st["conditions"]}
         cand = st["revisions"].get("candidate")
+        if conds["Granted"]["status"] == "True":
+            conds["Granted"] = conds["Recoverable"]        # one step for both: what the checks say before anything is deployed
         steps = [{"label": label, "status": conds[t]["status"], "message": conds[t]["message"], "since": conds[t]["lastTransitionTime"]} for t, label in STEPS]
         commits = self.repo.history(k)
         numbers = {r["hash"]: r["number"] for r in [st["revisions"].get("current"), cand, *st["revisions"].get("history", [])] if r}
@@ -719,6 +738,11 @@ class Console:
             out.put(raw)
         return out, [e.strip() for e in errors]
 
+    def warnings(self, me, base, after):
+        """What a change makes wrong that wasn't, in the Orgs that this person sees."""
+        before, now = (set(references.check_references([defaults(d) for d in tree.docs()])) for tree in (base, after))
+        return sorted({str(f) for f in now - before if me.sees(self.org_of((f.kind, f.org, f.name)))})
+
     def draft(self, me, edits, used_by=None, rights=True, opens=None):
         """What a change would be: what's wrong, what it does, and the changes it takes, one for each owner."""
         base = self.repo.tree()
@@ -736,7 +760,7 @@ class Console:
                 if d["kind"] == "Agent":
                     full, more = self.grants(full, d["metadata"]["namespace"], d["metadata"]["name"], used_by)
                     missing += more
-        warnings = sorted(set(references.check_references([defaults(d) for d in full.docs()])) - set(references.check_references([defaults(d) for d in base.docs()])))
+        warnings = self.warnings(me, base, full)
         by_owner = {}
         for k, old, new in self.differences(base, full):
             by_owner.setdefault(OWNERS[k[0]], []).append((k, new))
@@ -803,10 +827,9 @@ class Console:
                    deciders=[{"id": p.id, "name": p.name} for p in self.people.values() if roles and all(p.has(r, org) for r, org in roles) and not (p.email == c["email"] and any(r == "security-owner" for r, _ in roles))],
                    may={"merge": not why, "why": why, "close": c["email"] == me.email or not lacks})
         if detail:
-            before_errors = set(references.check_references([defaults(d) for d in base.docs()]))
             links = [r for r in self.repo.changes() if r["id"] in c["related"] or change in r["related"]]
             out.update(effect=self.effect(base, after), files=base.diff(after), related=[{"id": r["id"], "title": r["title"]} for r in links],
-                       warnings=sorted(set(references.check_references([defaults(d) for d in after.docs()])) - before_errors))
+                       warnings=self.warnings(me, base, after))
         return out
 
     def changes(self, me):
@@ -851,11 +874,13 @@ class Console:
                 (needs if me.has("platform-admin", "*") else now).append(item)
         for a in agents:
             e, link = a["explain"], {"agent": {"org": a["org"], "name": a["name"]}}
-            if e["state"] in ("live", "degraded") or (e["state"] == "failing" and e["who"] == ROLE_NAMES["platform-admin"]):
+            at = (e["action"] or {}).get("resource")       # what someone else must repair
+            if e["state"] in ("live", "degraded") or (e["state"] == "failing" and e["who"] == ROLE_NAMES["platform-admin"] and not at):
                 continue      # a provider's failure is listed once, above
             item = {"kind": {"failing": "Failing", "waiting": "Waiting", "stopped": "Stopped", "releasing": "Releasing"}[e["state"]], "title": f"{a['name']}: {e['title'][0].lower() + e['title'][1:]}", "detail": e["detail"], **link}
             asked = (e["action"] or {}).get("change")
-            if e["state"] in ("failing", "waiting") and me.has("agent-team", a["org"]) and not asked:
+            can = me.has(OWNERS[at["kind"]], self.org_of((at["kind"], at["org"], at["name"]))) if at else me.has("agent-team", a["org"])
+            if e["state"] in ("failing", "waiting") and can and not asked:
                 needs.append({**item, "kind": "Fix"})
             elif not asked:
                 now.append(item)

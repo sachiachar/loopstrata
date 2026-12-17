@@ -1,0 +1,27 @@
+{
+ "name": "akamai-ai-api-manager without openapi",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-ai-api-manager",
+  "feature": "openapi"
+ },
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "orders",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the tool gateway's driver can't serve an openapi backend"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "refunds",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the tool gateway's driver can't serve an openapi backend"
+  }
+ ]
+}

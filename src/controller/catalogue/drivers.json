@@ -1,0 +1,569 @@
+{
+  "drivers": {
+    "akamai-ai-api-manager": {
+      "config": {
+        "properties": {
+          "batch": {
+            "default": "60s",
+            "pattern": "^([0-9]+(s|m|h))+$",
+            "type": "string"
+          },
+          "environment": {
+            "default": "main",
+            "type": "string"
+          },
+          "firewall": {
+            "default": {},
+            "properties": {
+              "answer": {
+                "default": "block",
+                "enum": [
+                  "off",
+                  "monitor",
+                  "block"
+                ],
+                "type": "string"
+              },
+              "prompt": {
+                "default": "block",
+                "enum": [
+                  "off",
+                  "monitor",
+                  "block"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "masking": {
+            "properties": {
+              "answer": {
+                "default": "off",
+                "enum": [
+                  "off",
+                  "monitor",
+                  "mask",
+                  "block"
+                ],
+                "type": "string"
+              },
+              "prompt": {
+                "default": "off",
+                "enum": [
+                  "off",
+                  "monitor",
+                  "mask",
+                  "block"
+                ],
+                "type": "string"
+              },
+              "toolResult": {
+                "default": "off",
+                "enum": [
+                  "off",
+                  "monitor",
+                  "mask",
+                  "block"
+                ],
+                "type": "string"
+              },
+              "types": {
+                "items": {
+                  "maxLength": 63,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array",
+                "x-kubernetes-list-type": "set"
+              }
+            },
+            "required": [
+              "types"
+            ],
+            "type": "object",
+            "x-kubernetes-validations": [
+              {
+                "message": "masking needs prompt, answer or toolResult: with all of them off, it does nothing",
+                "rule": "self.prompt != 'off' || self.answer != 'off' || self.toolResult != 'off'"
+              }
+            ]
+          },
+          "project": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "type": "object"
+      },
+      "features": [
+        "rate-limits",
+        "budgets",
+        "cost-budgets",
+        "usage",
+        "fallback",
+        "openapi",
+        "approvals"
+      ],
+      "keys": [
+        [
+          "deploy-key"
+        ]
+      ],
+      "parts": [
+        "models",
+        "tools"
+      ],
+      "signs": [
+        "api-key",
+        "oauth"
+      ],
+      "url": true
+    },
+    "akamai-functions": {
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [
+        "code-sessions",
+        "direct"
+      ],
+      "keys": [
+        [
+          "api-key"
+        ]
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "longest": "30s",
+      "parts": [
+        "code"
+      ],
+      "url": true
+    },
+    "anthropic": {
+      "auth": "api-key",
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [],
+      "keys": [
+        [
+          "api-key"
+        ]
+      ],
+      "parts": [
+        "model-api"
+      ],
+      "url": false
+    },
+    "casdoor": {
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [],
+      "keys": [
+        [
+          "client-id",
+          "client-secret"
+        ],
+        [
+          "client-id",
+          "username",
+          "password"
+        ]
+      ],
+      "parts": [
+        "identity"
+      ],
+      "url": true
+    },
+    "langfuse": {
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [
+        "org-projects"
+      ],
+      "keys": [
+        [
+          "public-key",
+          "secret-key"
+        ]
+      ],
+      "parts": [
+        "traces"
+      ],
+      "read_api": "langfuse-v4",
+      "url": true
+    },
+    "metis": {
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [],
+      "keys": [],
+      "model_api": "openai-chat",
+      "parts": [
+        "evals"
+      ],
+      "reads": [
+        "langfuse-v4"
+      ],
+      "url": false
+    },
+    "okf": {
+      "config": {
+        "properties": {
+          "prefix": {
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*/$",
+            "type": "string"
+          },
+          "region": {
+            "default": "us-east-1",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "features": [],
+      "keys": [
+        [
+          "accessKeyId",
+          "secretAccessKey"
+        ]
+      ],
+      "most": 1000,
+      "parts": [
+        "memory"
+      ],
+      "url": true
+    },
+    "openai-compatible": {
+      "auth": "api-key",
+      "config": {
+        "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "auth": {
+            "default": "api-key",
+            "enum": [
+              "api-key",
+              "oauth",
+              "none"
+            ],
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "tokenUrl": {
+            "pattern": "^https?://[^\\s]+$",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "x-kubernetes-validations": [
+          {
+            "message": "auth: oauth needs a tokenUrl, and only it has one",
+            "rule": "(self.auth == 'oauth') == has(self.tokenUrl)"
+          },
+          {
+            "message": "scope and audience are for auth: oauth",
+            "rule": "self.auth == 'oauth' || (!has(self.scope) && !has(self.audience))"
+          },
+          {
+            "message": "tokenUrl is https: the credential is sent to it",
+            "rule": "!has(self.tokenUrl) || self.tokenUrl.startsWith('https://')"
+          }
+        ]
+      },
+      "features": [],
+      "keys": [],
+      "keys_by_auth": {
+        "api-key": [
+          [
+            "api-key"
+          ]
+        ],
+        "none": [],
+        "oauth": [
+          [
+            "client-id",
+            "client-secret"
+          ],
+          [
+            "client-id",
+            "username",
+            "password"
+          ]
+        ]
+      },
+      "parts": [
+        "model-api"
+      ],
+      "url": true
+    },
+    "otlp": {
+      "config": {
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 512,
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "features": [],
+      "keys": [],
+      "parts": [
+        "traces"
+      ],
+      "read_api": null,
+      "url": true
+    },
+    "postgresql": {
+      "config": {
+        "properties": {
+          "retain": {
+            "default": "8760h",
+            "pattern": "^([0-9]+(s|m|h))+$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "features": [],
+      "keys": [
+        [
+          "url"
+        ]
+      ],
+      "parts": [
+        "state"
+      ],
+      "url": false
+    },
+    "ragflow": {
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [],
+      "keys": [
+        [
+          "api-key"
+        ]
+      ],
+      "parts": [
+        "knowledge"
+      ],
+      "resource_config": {
+        "properties": {
+          "method": {
+            "default": "general",
+            "enum": [
+              "general",
+              "qa",
+              "manual",
+              "paper",
+              "book",
+              "laws",
+              "table"
+            ],
+            "type": "string"
+          },
+          "tokens": {
+            "maximum": 8192,
+            "minimum": 64,
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "x-kubernetes-validations": [
+          {
+            "message": "tokens is only for the method general: RAGFlow's others split by the document's structure",
+            "rule": "!has(self.tokens) || self.method == 'general'"
+          }
+        ]
+      },
+      "url": true
+    },
+    "s3": {
+      "config": {
+        "properties": {
+          "prefix": {
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*/$",
+            "type": "string"
+          },
+          "region": {
+            "default": "us-east-1",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "features": [],
+      "keys": [
+        [
+          "accessKeyId",
+          "secretAccessKey"
+        ]
+      ],
+      "parts": [
+        "history",
+        "audit"
+      ],
+      "url": true
+    },
+    "substrate": {
+      "config": {
+        "properties": {
+          "code": {
+            "default": {},
+            "properties": {
+              "cpu": {
+                "default": "1",
+                "pattern": "^[0-9]+(\\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$",
+                "type": "string"
+              },
+              "idle": {
+                "default": "5m",
+                "pattern": "^([0-9]+(s|m|h))+$",
+                "type": "string"
+              },
+              "image": {
+                "pattern": "^[^\\s@]+@sha256:[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "memory": {
+                "default": "1Gi",
+                "pattern": "^[0-9]+(\\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$",
+                "type": "string"
+              },
+              "retain": {
+                "default": "24h",
+                "pattern": "^([0-9]+(s|m|h))+$",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "features": [
+        "code-sessions",
+        "direct",
+        "suspend"
+      ],
+      "keys": [],
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "longest": "15m",
+      "parts": [
+        "code",
+        "sandboxes"
+      ],
+      "url": false
+    }
+  },
+  "features": {
+    "approvals": {
+      "asks": "AccessPolicy `approvals`",
+      "parts": [
+        "tools"
+      ]
+    },
+    "budgets": {
+      "asks": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`",
+      "parts": [
+        "models"
+      ]
+    },
+    "code-sessions": {
+      "asks": "a `codeSandbox` with `keep: session`",
+      "parts": [
+        "code"
+      ]
+    },
+    "cost-budgets": {
+      "asks": "budgets in money, `costPerMonth`",
+      "parts": [
+        "models"
+      ]
+    },
+    "direct": {
+      "asks": "a `codeSandbox` with `route: direct`",
+      "parts": [
+        "code"
+      ]
+    },
+    "fallback": {
+      "asks": "an Agent's `fallback`",
+      "parts": [
+        "models"
+      ]
+    },
+    "openapi": {
+      "asks": "Tools with an `openapi` backend",
+      "parts": [
+        "tools"
+      ]
+    },
+    "org-issuers": {
+      "asks": "an Org with its own identity provider behind a shared gateway, or a shared code sandbox reached directly",
+      "parts": [
+        "models",
+        "tools",
+        "code"
+      ]
+    },
+    "org-projects": {
+      "asks": "several Orgs sharing one trace store",
+      "parts": [
+        "traces"
+      ]
+    },
+    "rate-limits": {
+      "asks": "`perUser` and `rate` limits",
+      "parts": [
+        "models"
+      ]
+    },
+    "suspend": {
+      "asks": "`session` agents",
+      "parts": [
+        "sandboxes"
+      ]
+    },
+    "usage": {
+      "asks": "reporting what was used, which `warnAt` needs",
+      "parts": [
+        "models"
+      ]
+    }
+  }
+}

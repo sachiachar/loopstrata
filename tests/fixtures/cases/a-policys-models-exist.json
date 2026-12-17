@@ -1,0 +1,185 @@
+{
+ "name": "a policy's Models exist",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "AccessPolicy",
+   "metadata": {
+    "name": "default",
+    "namespace": "acme"
+   },
+   "spec": {
+    "roles": {
+     "orders.get_order_status": [
+      "customer",
+      "support_staff"
+     ],
+     "orders.create_return_label": [
+      "customer",
+      "support_staff"
+     ],
+     "orders.issue_refund": [
+      "support_staff"
+     ],
+     "knowledge-policies.search": [
+      "customer",
+      "support_staff"
+     ],
+     "code.run": [
+      "support_staff"
+     ],
+     "memory-preferences.recall": [
+      "customer",
+      "support_staff"
+     ],
+     "memory-preferences.remember": [
+      "customer",
+      "support_staff"
+     ],
+     "memory-preferences.forget": [
+      "customer",
+      "support_staff"
+     ]
+    },
+    "sets": {
+     "refund-reading": {
+      "tools": [
+       "refunds.list_refunds",
+       "knowledge-policies.search"
+      ]
+     },
+     "sonnet": {
+      "models": [
+       "claude-sonnet-5-5"
+      ]
+     }
+    },
+    "agents": {
+     "service-agent": {
+      "tools": [
+       "orders.get_order_status",
+       "orders.create_return_label",
+       "knowledge-policies.search"
+      ],
+      "models": [
+       "claude-haiku-4-5",
+       "qwen3-14b-awq"
+      ],
+      "perUser": {
+       "requestsPerMinute": 20,
+       "modelTokensPerDay": 1000000
+      },
+      "budget": {
+       "modelTokensPerDay": 10000000,
+       "then": "qwen3-14b-awq"
+      }
+     },
+     "session-agent": {
+      "roles": [
+       "support_staff"
+      ],
+      "tools": [
+       "orders.get_order_status",
+       "code.run",
+       "memory-preferences.recall",
+       "memory-preferences.remember",
+       "memory-preferences.forget"
+      ],
+      "models": [
+       "claude-sonnet-5-5",
+       "qwen3-14b-awq"
+      ],
+      "perUser": {
+       "requestsPerMinute": 10,
+       "modelTokensPerDay": 2000000
+      }
+     },
+     "task-agent": {
+      "roles": [
+       "support_staff"
+      ],
+      "models": [
+       "claude-sonnet-5-5",
+       "nothing"
+      ],
+      "egress": [
+       "git-github"
+      ]
+     },
+     "scheduled-agent": {
+      "sets": [
+       "refund-reading"
+      ],
+      "models": [
+       "claude-haiku-4-5"
+      ]
+     },
+     "first-stage": {
+      "roles": [
+       "support_staff"
+      ],
+      "sets": [
+       "refund-reading",
+       "sonnet"
+      ],
+      "tools": [
+       "refunds.flag_refund"
+      ]
+     },
+     "second-stage": {
+      "roles": [
+       "support_staff"
+      ],
+      "tools": [
+       "refunds.list_refunds",
+       "refunds.reverse_refund"
+      ],
+      "models": [
+       "claude-sonnet-5-5"
+      ]
+     }
+    },
+    "services": {
+     "eval-runner": {
+      "models": [
+       "claude-haiku-4-5",
+       "qwen3-14b-awq"
+      ]
+     },
+     "knowledge-base": {
+      "models": [
+       "qwen3-embedding-0-6b"
+      ],
+      "rate": {
+       "requestsPerMinute": 120
+      }
+     },
+     "loop-runner": {
+      "tools": [
+       "refunds.count_exceptions"
+      ]
+     }
+    },
+    "approvals": {
+     "refunds.reverse_refund": {
+      "by": [
+       "support_staff"
+      ],
+      "within": "72h"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.task-agent is granted model nothing, which isn't a Model"
+  }
+ ]
+}
