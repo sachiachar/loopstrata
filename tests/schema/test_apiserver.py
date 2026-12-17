@@ -227,6 +227,16 @@ def test_a_namespace_cannot_become_an_orgs_or_stop_being_one(guarded, by, name, 
     refuses(guarded("label", "--overwrite", "namespace", name, label, by=by), "can't be added, changed or removed")
 
 
+@pytest.mark.parametrize("subresource", ["status", "finalize"])
+@pytest.mark.parametrize("name,labels", [("kube-system", {"loopstrata.org/org": "kube-system", OWNER: "x"}), ("birch", {OWNER: "other"}), ("birch", {})])
+def test_a_namespaces_subresources_are_no_way_round(guarded, subresource, name, labels):
+    there = json.loads(guarded("get", "namespace", name, "-o", "json").stdout)
+    write = ("replace", "--raw", f"/api/v1/namespaces/{name}/{subresource}?dryRun=All", "-f", "-")
+    assert guarded(*write, doc=there).returncode == 0      # Kubernetes' own controller writes these, and changes no label
+    there["metadata"]["labels"] = labels
+    refuses(guarded(*write, doc=there), "can't be added, changed or removed")
+
+
 def test_the_controller_changes_only_orgs_namespaces(guarded):
     refuses(guarded("label", "namespace", "a-team", "x=y", by=CONTROLLER), "changes only an Org's namespace")
     refuses(guarded("delete", "namespace", "a-team", "--dry-run=server", by=CONTROLLER), "changes only an Org's namespace")

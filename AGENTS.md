@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, only [its checks](src/controller/README.md) exist, in Go. No controller runs, and no driver is built. Never write as if one did.
+exist. Of the controller, [its checks and its foundation](src/controller/README.md) exist, in Go: the program starts and elects a leader, and sets up nothing. No loop and no driver is built. Never write as if one were.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -17,7 +17,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/drivers/](src/drivers/) | What each driver says about itself: `<module>/<provider>.py` | Yes |
 | [src/schema/checks.py](src/schema/checks.py) | Is one resource valid: the schema, defaults and rules | Yes |
 | [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind. What's wrong is a [Finding](src/schema/findings.py), with [a reason](docs/CONTROLLER.md#the-reasons) | Yes |
-| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py`, and the summing up of conditions. [Change both together](src/controller/README.md#change-a-check) | Yes, except `catalogue/*.json`: run `generate.py` |
+| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py` ([change both together](src/controller/README.md#change-a-check)), and what [a loop](src/controller/README.md#write-a-loop) runs in | Yes, except `catalogue/*.json` and `api/v1alpha1/types.go`: run `generate.py` |
 | [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
 | [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |
@@ -26,7 +26,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [docs/decisions/](docs/decisions/README.md) | Why the design is as it is: a file for each decision that's hard to undo. Its YAML isn't checked | **Only for a maintainer.** For anyone else, propose it in an issue. In an accepted file, change only the status and the links |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
-| [policies/](policies/) | Admission policies: what RBAC can't limit. Tested on a real API server only | Yes |
+| [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller and of a Platform admin. Tested on a real API server only | Yes |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster | Yes |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
@@ -58,7 +58,7 @@ uv run pytest tests/console
 (cd src/controller && gofmt -l . && go vet ./... && go test -count=1 -race ./...)
 ```
 
-Tests against a real API server are skipped unless `KUBEBUILDER_ASSETS` is set ([how](tests/schema/test_apiserver.py)). Run them after a change to `model.py` or `policies/`, or say that you didn't: the API server
+Tests against a real API server, in Python and in Go, are skipped unless `KUBEBUILDER_ASSETS` is set ([how](tests/schema/test_apiserver.py)). Run them after a change to `model.py` or `policies/`, or say that you didn't: the API server
 refuses schemas that the local checks accept.
 
 ## Rules

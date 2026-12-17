@@ -1,0 +1,58 @@
+# The controller's rights: what the steps that are built need, and no more. docs/CONTROLLER.md#security has those of the whole of version 1.
+# A cluster admin installs it with the CRDs and the admission policies, which limit these rights further.
+# Never add these:
+#   secrets: list, watch     one mistake in the program would put every Secret in its memory
+#   secrets in all namespaces, or in an Org's that isn't bound below
+#   our kinds: create, update, patch, delete, except where a step needs them. The controller decides no rights
+apiVersion: v1
+kind: Namespace
+metadata: { name: loopstrata-system }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: controller, namespace: loopstrata-system }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: loopstrata-controller }
+rules:
+  # The checks need every kind.
+  - apiGroups: [loopstrata.org]
+    resources: [accesspolicies, agents, egressprofiles, evals, holds, knowledges, loops, memories, models, orgs, platforms, tools]
+    verbs: [list, watch]
+  # An Org is read again just before anything is made for it.
+  - { apiGroups: [loopstrata.org], resources: [orgs], verbs: [get] }
+  # The kinds of step 2.
+  - { apiGroups: [loopstrata.org], resources: [egressprofiles/status, models/status, orgs/status, platforms/status], verbs: [update] }
+  # An Org's namespace, and the controller's own rights in it. policies/controller.yaml refuses every other namespace and role.
+  - { apiGroups: [""], resources: [namespaces], verbs: [get, create] }
+  - { apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings], verbs: [get, create] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: loopstrata-controller }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: loopstrata-controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
+---
+# What the controller may do in an Org's namespace, where it binds this role to itself. Nothing yet: no step that's built reads or writes there.
+# The step that adds the first rule must also give the controller the verb `bind` on this role. Without it, Kubernetes refuses the RoleBinding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: loopstrata-org }
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: controller, namespace: loopstrata-system }
+rules:
+  # The Secrets of the Platform's providers, each by its name when it's needed.
+  - { apiGroups: [""], resources: [secrets], verbs: [get] }
+  # The election of a leader, and its Events.
+  - { apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, create, update] }
+  - { apiGroups: [""], resources: [events], verbs: [create, patch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: controller, namespace: loopstrata-system }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]

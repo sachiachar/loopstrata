@@ -7,7 +7,7 @@ description: How to add a driver to this repository, or a module or optional fea
 
 A driver connects one product to one or more modules of the platform. Adding one changes **no kind and no field**: if it seems to need that, stop at step 2.
 
-No controller runs yet, so today a driver is its **description**: what the checks, the catalogue and the console need to know about it. Never write that it works.
+No driver is built yet, so today a driver is its **description**: what the checks, the catalogue and the console need to know about it. Never write that it works.
 Its operations come later, in Go ([CONTROLLER.md](../../../docs/CONTROLLER.md#where-the-code-goes)).
 
 ## 1. Is a new driver needed?

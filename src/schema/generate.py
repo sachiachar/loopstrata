@@ -21,6 +21,7 @@ sys.path[:0] = [os.path.join(ROOT, "src", "schema"), os.path.join(ROOT, "src")] 
 import drivers  # noqa: E402
 import model  # noqa: E402
 from checks import API_VERSION, check_resource  # noqa: E402
+from gotypes import go_types  # noqa: E402
 from references import check_platform, check_references  # noqa: E402
 
 
@@ -288,6 +289,7 @@ def main():
     outputs = {os.path.join(ROOT, "crds", f"{k['plural']}.{model.GROUP}.yaml"): dump(crd(k)) for k in model.KINDS}
     outputs[os.path.join(ROOT, "docs", "REFERENCE.md")] = reference()
     outputs.update(controller_files())
+    outputs[os.path.join(ROOT, "src", "controller", "api", model.VERSION, "types.go")] = go_types()
     extra = [p for p in glob.glob(os.path.join(ROOT, "crds", "*.yaml")) if p not in outputs]
     stale = extra + [p for p, c in outputs.items() if not os.path.exists(p) or open(p).read() != c]
     if check_only and stale:

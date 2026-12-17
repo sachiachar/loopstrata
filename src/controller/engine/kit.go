@@ -1,0 +1,286 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+
+	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/catalogue"
+	"loopstrata.org/controller/checks"
+	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/status"
+)
+
+// Kit is what a loop works with.
+type Kit struct {
+	// Get and List read our own kinds only, from the copy in memory. It can be a moment old. Any other kind is an error there.
+	client.Reader
+	// Live reads from the API server: every other kind, and what must be true now, such as an owner mark before a change.
+	Live client.Reader
+	// Create and the like. WriteStatus is for a status.
+	client.Writer
+	status client.SubResourceWriter
+
+	Drivers   drivers.Set
+	Namespace string // the controller's own
+}
+
+// --- what's wrong ---
+
+// Judged is what's known of a resource's conditions. The first thing that's wrong with a condition stays.
+type Judged map[string]status.Judged
+
+// True says that a condition holds, unless something is wrong with it already.
+func (j Judged) True(condition string) {
+	if _, there := j[condition]; !there {
+		j[condition] = status.Judged{Status: status.True, Reason: condition}
+	}
+}
+
+// False says what's wrong. A second cause is added to the message.
+func (j Judged) False(condition, reason, message string) {
+	if old, there := j[condition]; there && old.Status == status.False {
+		reason, message = old.Reason, old.Message+"; "+message
+	}
+	j[condition] = status.Judged{Status: status.False, Reason: reason, Message: message}
+}
+
+// Judge takes what a driver answered. None means True. It returns the error only if trying again soon helps: the loop returns that after it
+// wrote the status.
+func (j Judged) Judge(condition string, answer error) error {
+	if answer == nil {
+		j.True(condition)
+		return nil
+	}
+	e, ours := errors.AsType[*drivers.Error](answer)
+	if !ours { // a bug in the driver. The text could hold a provider's answer
+		e = &drivers.Error{Reason: "NoAnswer", Message: fmt.Sprintf("the driver failed, and doesn't say why (%T)", answer), Again: true}
+	}
+	j.False(condition, e.Reason, e.Message)
+	if e.Again {
+		return e
+	}
+	return nil
+}
+
+// Check is where a loop begins: what the shared checks say of a resource. A condition without a finding isn't in it: the loop must judge that, or
+// it stays NotChecked. What has no condition is left out.
+func (k *Kit) Check(ctx context.Context, of v1alpha1.Object) (Judged, error) {
+	kind, err := kindOf(of)
+	if err != nil {
+		return nil, err
+	}
+	world, err := k.World(ctx)
+	if err != nil {
+		return nil, err
+	}
+	j := Judged{}
+	for _, f := range checks.References(world, catalogue.Drivers()) {
+		switch {
+		case f.Reason == "NoPlatform": // nothing was checked, so nothing goes on
+			j.False(catalogue.TheModel().Conditions[kind][0], f.Reason, f.Message)
+		case f.Condition != "" && f.Kind == kind && f.Org == of.GetNamespace() && f.Name == of.GetName():
+			j.False(f.Condition, f.Reason, f.Message)
+		}
+	}
+	return j, nil
+}
+
+// Ask calls a driver, for a time at most. One that takes longer, or crashes, gave no answer: a mistake in one driver must not stop the others.
+func Ask(ctx context.Context, atMost time.Duration, call func(context.Context) error) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, atMost)
+	defer cancel()
+	defer func() {
+		if recover() != nil { // what it says isn't logged: it could have a credential in it
+			ctrl.LoggerFrom(ctx).Info("a driver crashed", "stack", string(debug.Stack()))
+			err = drivers.TryAgain("the driver crashed")
+		}
+	}()
+	err = call(ctx)
+	if _, known := errors.AsType[*drivers.Error](err); err != nil && !known && ctx.Err() != nil {
+		return drivers.TryAgain("no answer within %s", atMost)
+	}
+	return err
+}
+
+// --- reading ---
+
+// World is every resource of ours, as the API server has it: with the defaults, the uid and the time it was made. Don't change them.
+// To make it and to check it took 15 ms on a laptop, for 1,150 resources. So each run of a loop does it again.
+func (k *Kit) World(ctx context.Context) ([]checks.Resource, error) {
+	var world []checks.Resource
+	for _, kind := range v1alpha1.Kinds {
+		found, err := k.list(ctx, kind)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range found {
+			r, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+			if err != nil {
+				return nil, err
+			}
+			name, err := kindOf(o)
+			if err != nil {
+				return nil, err
+			}
+			r["apiVersion"], r["kind"] = v1alpha1.GroupVersion.String(), name // a list leaves them out
+			world = append(world, r)
+		}
+	}
+	return world, nil
+}
+
+// list is the resources of a kind, from the copy in memory and not copied again: only for what doesn't change them.
+func (k *Kit) list(ctx context.Context, kind v1alpha1.Kind) ([]v1alpha1.Object, error) {
+	l := kind.List.DeepCopyObject().(v1alpha1.ObjectList)
+	if err := k.List(ctx, l, client.UnsafeDisableDeepCopy); err != nil {
+		return nil, err
+	}
+	var out []v1alpha1.Object
+	err := meta.EachListItem(l, func(o runtime.Object) error { out = append(out, o.(v1alpha1.Object)); return nil })
+	return out, err
+}
+
+var scheme = Scheme()
+
+// kindOf goes by the type, since the field `kind` is often empty.
+func kindOf(o v1alpha1.Object) (string, error) {
+	gvk, err := apiutil.GVKForObject(o, scheme)
+	return gvk.Kind, err
+}
+
+// Provider is what a driver needs to reach one of the Platform's providers. It reads the Secret each time, and keeps it nowhere.
+//
+// It's an *Error if the settings are wrong, a url is missing, the Secret isn't there or lacks a key, or the Secret doesn't name a host that the
+// driver sends it to. What's here holds for every use, so each loop gets its provider from here, and not only the Platform's.
+func (k *Kit) Provider(ctx context.Context, platform *v1alpha1.Platform, name string) (drivers.Provider, error) {
+	none := drivers.Provider{}
+	wrong := func(reason, format string, args ...any) error {
+		return &drivers.Error{Reason: reason, Message: "provider " + name + ": " + fmt.Sprintf(format, args...)}
+	}
+	p, ok := platform.Spec.Providers[name]
+	if !ok {
+		return none, wrong("NotFound", "isn't one of the Platform's providers")
+	}
+	driver, about := k.Drivers[p.Driver], catalogue.Drivers().Drivers[p.Driver]
+	if driver == nil || about.Config == nil {
+		return none, wrong("DriverNotFound", "this program has no driver %s", p.Driver)
+	}
+	given := p.Config
+	if given == nil {
+		given = map[string]any{}
+	}
+	if problems := checks.Config(about.Config, given, "config"); len(problems) > 0 {
+		return none, wrong("ConfigInvalid", "%s", strings.Join(problems, "; "))
+	}
+	if about.URL && p.URL == "" {
+		return none, wrong("UrlMissing", "driver %s needs a url", p.Driver)
+	}
+	out := drivers.Provider{Name: name, URL: p.URL, Config: about.Config.WithDefaults(given).(map[string]any)}
+	sets, err := catalogue.Drivers().KeysOf(map[string]any{"driver": p.Driver, "config": out.Config})
+	if err != nil {
+		return none, wrong("ConfigInvalid", "%v", err)
+	}
+	if len(sets) == 0 {
+		return out, nil // it needs none. One that's named all the same isn't read
+	}
+	if p.Credential == nil {
+		return none, wrong("CredentialMissing", "needs a credential")
+	}
+
+	secret := &corev1.Secret{}
+	if err := k.Live.Get(ctx, types.NamespacedName{Namespace: k.Namespace, Name: p.Credential.Name}, secret); apierrors.IsNotFound(err) {
+		return none, wrong("CredentialMissing", "there's no Secret %s in %s", p.Credential.Name, k.Namespace)
+	} else if err != nil {
+		return none, err
+	}
+	out.Credential = drivers.NewCredential(secret)
+	complete, asked := false, []string{}
+	for _, keys := range sets {
+		complete = complete || out.Credential.Has(keys...)
+		asked = append(asked, strings.Join(keys, " + "))
+	}
+	if !complete {
+		return none, wrong("CredentialMissing", "Secret %s needs %s", secret.Name, strings.Join(asked, " or "))
+	}
+	var hosts []string
+	if err := Ask(ctx, longestRun, func(context.Context) error { hosts = driver.Hosts(out); return nil }); err != nil {
+		return none, err
+	}
+	if p.URL != "" {
+		address, err := url.Parse(p.URL)
+		if err != nil { // not the error itself: it has the whole address
+			return none, wrong("HostNotAllowed", "its url can't be read")
+		}
+		hosts = append(hosts, address.Hostname())
+	}
+	if err := out.Credential.Allows(hosts...); err != nil {
+		return none, err
+	}
+	return out, nil
+}
+
+// --- the owner mark ---
+
+const (
+	// OwnerLabel is the owner mark on an object in the cluster: the uid of the Org, or of the Agent, that it was made for.
+	OwnerLabel = "loopstrata.org/owner"
+	// OrgLabel is on an Org's namespace, with the Org's name.
+	OrgLabel = "loopstrata.org/org"
+)
+
+// Ours is an *Error, NotOurs, if an object doesn't have the owner's mark. Ask with what Live read, before each use, change or deletion, and write
+// with its resourceVersion. `what` names the object for people, such as `namespace acme`.
+func Ours(o client.Object, owner types.UID, what string) error {
+	if mark := o.GetLabels()[OwnerLabel]; mark == "" || mark != string(owner) {
+		return drivers.NotOurs(what, owner)
+	}
+	return nil
+}
+
+// --- writing a status ---
+
+// WriteStatus writes what a loop found. `before` is the resource as the loop got it. `after` is a copy with the other fields of its status, or
+// `before` itself if there are none. The conditions come from `judged`.
+//
+// It writes only if something changed, and only on the version that the loop read: after a change meanwhile it's an error (a conflict), and the
+// loop runs again.
+func (k *Kit) WriteStatus(ctx context.Context, before, after v1alpha1.Object, judged Judged) error {
+	kind, err := kindOf(before)
+	if err != nil {
+		return err
+	}
+	if before.GetResourceVersion() == "" || before.GetResourceVersion() != after.GetResourceVersion() {
+		return errors.New("a status is written only on the version that was read")
+	}
+	conditions, err := status.Conditions(status.Resource{Kind: kind, Generation: before.GetGeneration(), Old: before.Head().Conditions}, judged, time.Now())
+	if err != nil {
+		return err
+	}
+	after = after.DeepCopyObject().(v1alpha1.Object)
+	after.Head().ObservedGeneration, after.Head().Conditions = before.GetGeneration(), conditions
+	if equality.Semantic.DeepEqual(before, after) {
+		return nil
+	}
+	if err := k.status.Update(ctx, after); err != nil {
+		return err
+	}
+	ready := conditions[len(conditions)-1]
+	ctrl.LoggerFrom(ctx).Info("wrote the status", "ready", ready.Status, "reason", ready.Reason, "generation", before.GetGeneration())
+	return nil
+}

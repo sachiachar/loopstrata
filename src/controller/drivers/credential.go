@@ -1,0 +1,61 @@
+package drivers
+
+import (
+	"fmt"
+	"io"
+	"net/url"
+	"slices"
+	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+)
+
+// HostsAnnotation is on a Secret, and says where its values may be sent: host names with commas between them, and no wildcards.
+const HostsAnnotation = "loopstrata.org/hosts"
+
+// Credential is a Secret's values. It gives one only for a host that the Secret names: whoever can change an address can't have a credential
+// sent there. Printed or logged, it shows nothing.
+type Credential struct {
+	secret string
+	// value is a function, since fmt prints all else that it finds: in another struct's unexported field, it doesn't call Format.
+	value func(key string) []byte
+	hosts []string
+}
+
+func NewCredential(s *corev1.Secret) Credential {
+	c := Credential{secret: s.Name, value: func(key string) []byte { return s.Data[key] }}
+	for h := range strings.SplitSeq(s.Annotations[HostsAnnotation], ",") {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			c.hosts = append(c.hosts, h)
+		}
+	}
+	return c
+}
+
+// Has says whether the Secret has a value for each of the keys.
+func (c Credential) Has(keys ...string) bool {
+	return !slices.ContainsFunc(keys, func(k string) bool { return c.value == nil || len(c.value(k)) == 0 })
+}
+
+// Allows says whether the Secret names each of the hosts. Ask before anything else is done with them.
+func (c Credential) Allows(hosts ...string) error {
+	for _, h := range hosts {
+		if !slices.Contains(c.hosts, strings.ToLower(h)) {
+			return &Error{Reason: "HostNotAllowed", Message: fmt.Sprintf("Secret %s doesn't name the host %s in its annotation %s, so nothing was sent there", c.secret, h, HostsAnnotation)}
+		}
+	}
+	return nil
+}
+
+// Value is the value of a key, to send to this address and no other. Ask for it at each request, with the address of that request.
+func (c Credential) Value(key string, to *url.URL) (string, error) {
+	if err := c.Allows(to.Hostname()); err != nil {
+		return "", err
+	}
+	if !c.Has(key) {
+		return "", &Error{Reason: "CredentialMissing", Message: fmt.Sprintf("Secret %s has no key %s", c.secret, key)}
+	}
+	return string(c.value(key)), nil
+}
+
+func (Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "(a credential)") }

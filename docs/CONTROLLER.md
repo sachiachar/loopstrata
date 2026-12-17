@@ -2,9 +2,9 @@
 
 # The controller, version 1
 
-**Status: design. No controller runs.** Only [step 1](#the-order-to-build-it-in) is built, in [src/controller/](../src/controller/README.md): [the checks it shares with CI](#one-set-of-rules-in-two-languages), in Go, and how conditions are summed up.
-Nothing there watches a cluster or changes one. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
-0.25.3, on 14 Dec 2026. Only [the admission policies](#what-the-admission-policies-refuse) have been run, on an API server without a controller.
+**Status: design. No controller that does this runs.** [Step 1](#the-order-to-build-it-in) and the foundation of step 2 are built, in [src/controller/](../src/controller/README.md). The program starts, watches our kinds and elects a leader.
+It has no loop and no driver, so it writes no status and sets up nothing. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) and the program have been run on an API server, and not in a cluster.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
 | To learn | Read |
@@ -182,7 +182,7 @@ flowchart LR
 - **A loop never waits for something slow.** Starting a sandbox, running an Eval and ingesting documents happen beside it, at most one at a time for each resource.
   When one ends, the loop runs again.
 - **The controller never opens an address that an Org's team wrote.** A second process without rights does: [the reader](#reading-what-an-org-points-to).
-- **Each write says which version it read.** Kubernetes and `ateapi` both refuse a write based on an old version. The loop then reads again.
+- **Each write says which version it read.** Kubernetes and `ateapi` both refuse a write based on an old version. The loop then reads again. This is normal, so the log doesn't show it as an error.
 
 ### What wakes a loop
 
@@ -218,25 +218,30 @@ The first two rows decided it. That Substrate is written in Go helps, but its AP
 ## Where the code goes
 
 ```
-src/controller/            a Go module             (only catalogue/, checks/ and status/ exist)
-  cmd/controller/          starts it: settings, leader election, the loops
+src/controller/            a Go module
+  cmd/controller/          the program: its settings, its drivers and its loops
   cmd/reader/              reads documents and repositories, without rights
   api/v1alpha1/            the kinds as Go types        (generated)
   catalogue/               the drivers' descriptions, and parts of the model    (generated)
   checks/                  references, rights, a driver's settings, the revision's hash
   status/                  conditions, in their order
+  engine/                  what every loop runs in: leader election, waking, retries, reading, writing a status
+  testcluster/             an API server for tests, with the policies and the controller's rights
   loops/                   one file for each kind
   gateways/                collect, render, batch, deploy, confirm
   release/                 an Agent's revisions
   evals/                   runs `cases`
-  drivers/<module>/<provider>/   what each driver does
+  drivers/                 the parts' interfaces, a credential and its hosts
+    <module>/<provider>/   what each driver does
 src/proxy/                 agent-proxy: a program of its own
 src/broker/                the identity broker: another, with nothing of the controller's
 src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-- **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue, and `--check` fails if it's out of date. The Go types will come the same way. They aren't built.
+**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, and the interfaces in `drivers/`.
+
+- **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
   The audit service has `s3`, which the controller doesn't use itself. A driver that's described but in neither list isn't `DriversFound`.
 - **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
@@ -304,13 +309,13 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 ### The reasons
 
-Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know. [status/](../src/controller/status/status.go) can write `Held`, `NotChecked` and `Waiting`. Nothing gives the others yet.
+Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know. [status/](../src/controller/status/status.go) can write `Held`, `NotChecked` and `Waiting`. [engine/](../src/controller/engine/kit.go) and [drivers/](../src/controller/drivers/errors.go) can give `NoAnswer`, `NotOurs` and `Refused`. Nothing gives the others yet.
 
 | Reason | Means | Given by |
 |---|---|---|
 | `CannotSignIn` | The model gateway of an Org has no way to sign in to the Model's provider | Both |
 | `ConfigInvalid` | A `config` doesn't pass its driver's schema | Both |
-| `CredentialMissing` | A provider names no Secret, and its driver needs one | Both |
+| `CredentialMissing` | A provider names no Secret, and its driver needs one. In the controller, also a Secret that isn't there or lacks a key | Both |
 | `DriverNotFound` | No driver has that name | Both |
 | `HostNotAllowed` | An address that the platform doesn't open ([a Tool's or a source's](#reading-what-an-org-points-to), [an `internal` profile's](#egressprofile)). In the controller, also a host that [a Secret doesn't name](#where-a-secret-may-be-sent) | Both |
 | `InputMissing` | A Loop doesn't give a stage's Agent an input that it takes | Both |
@@ -346,12 +351,14 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `GateFailed` | A blocking Eval failed on the revision that serves, after [a new right](#agent) | Controller |
 | `Held` | [A Hold](#hold) stops it. Only `Ready` has this reason | Controller |
 | `NamespaceInUse` | The Org is being deleted, and [its namespace](#deleting-and-cleaning-up) has a customer's own objects | Controller |
+| `NoAnswer` | A provider is down, slow or busy. The controller tries again | Controller |
 | `NewOwner` | The grant was for [an earlier Agent or Tool](#accesspolicy) of that name | Controller |
 | `NoSearch` | The [search service](#knowledge) isn't there | Controller |
 | `NotApproved` | The security owner hasn't approved [the Tool's host or uid](#tool) | Controller |
 | `NotATestUser` | An Eval's user doesn't have [the mark of a test user](#eval) | Controller |
 | `NotInThisVersion` | [Version 1](#what-version-1-covers) doesn't have it | Controller |
 | `NotOurs` | The object has [another owner mark, or none](#the-owner-mark) | Controller |
+| `Refused` | A provider, or the API server, said no. An example is a credential that isn't accepted. A person must act | Controller |
 | `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
 | `StartFailed` | The candidate's sandbox [doesn't start](#sandboxes-of-a-service) | Controller |
 | `TooLarge` | The AccessPolicy is [more than 400 KiB](#what-it-stores) | Controller |
@@ -660,6 +667,11 @@ test user is asking, and answer differently. What protects users is the grants, 
 
 ## Deleting and cleaning up
 
+**None of this is built before [step 9](#the-order-to-build-it-in).** Until then:
+- No resource has a finalizer, so a deleted one is gone at once.
+- If something else holds it, no loop runs for it. So the controller makes nothing new for it.
+- What was made for it stays, with its [owner mark](#the-owner-mark): an Org's namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. A new Org of the same name gets `NotOurs`, until a person removes them.
+
 [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
 
 | Deleting | Steps, in order |
@@ -908,15 +920,16 @@ In version 1 it needs **no rights at `ateapi`**: the controller makes every sand
 
 ## Security
 
-The controller has more rights than any other part of the platform. [API.md](API.md#credentials-the-controller-holds) lists its credentials. These are its rights:
+The controller has more rights than any other part of the platform. [API.md](API.md#credentials-the-controller-holds) lists its credentials. These are its rights in the whole of version 1.
+[policies/controller-rights.yaml](../policies/controller-rights.yaml) has only those that step 2 needs, and each step adds its own:
 
 | Where | It may |
 |---|---|
 | Our kinds, everywhere | Read them, write their status and finalizers; create, change and delete Tools; delete Holds |
 | Namespaces | Read, create, label and delete |
-| RoleBindings | Create them, for the ClusterRole `loopstrata-org` only |
+| RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only |
 | An Org's namespace, through that role | Get, create, change and delete Secrets; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
-| Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease |
+| Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease; create Events, which the election of a leader writes |
 | The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps |
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
 | `agent-proxy`'s namespace, `loopstrata-proxy` | List the proxy's pods |
@@ -936,7 +949,7 @@ RBAC can't set all the limits. [policies/controller.yaml](../policies/controller
 | | A change by the controller, except to finalizers and to the Tools that a Knowledge or a Memory publishes | It decides no rights |
 | **Holds** | A create in another's name | `by` says who stopped it |
 | | A delete by anyone but the person in `by` and those with the right `release` | A team that's held could end the Hold |
-| **Namespaces** | The labels `loopstrata.org/org` and `loopstrata.org/owner`, from anyone but the controller, or at any time but creation | The label gives the controller rights in that namespace. On `kube-system` it would give away the cluster |
+| **Namespaces** | The labels `loopstrata.org/org` and `loopstrata.org/owner`, from anyone but the controller, or at any time but creation. Also in a write to `namespaces/status` or `namespaces/finalize` | The label gives the controller rights in that namespace. On `kube-system` it would give away the cluster |
 | | A change by the controller to a namespace without the label | That namespace is not an Org's |
 | **RoleBindings** | One by the controller outside an Org's namespace, for another role, or for another subject | It must give rights to itself only |
 | **Secrets** | A change by the controller to a Secret that it did not make | A team's Secret can have the name `traces` |
@@ -956,7 +969,7 @@ A cluster admin can change these policies. Nothing here protects against that pe
 
 ### Secrets
 
-- **The controller reads a Secret only when it needs it.** It never lists or watches Secrets, and keeps none in the copy in memory. controller-runtime does that by default, so turn it off.
+- **The controller reads a Secret only when it needs it.** It never lists or watches Secrets, and keeps none in the copy in memory. controller-runtime does that by default, so it's turned off. The controller has no right to list them either.
 - **Give no person the right to read Secrets in the namespace `loopstrata-broker` or in an Org's.** Whoever reads an agent's credential can act as that agent, and whoever reads `traces` can write in the Org's traces.
 - **To put a Secret in place, a person needs `create` only.** Never add `update`, `patch` or `delete`: the API server's answer can hold the whole Secret. We saw this on version 1.37.0, with a server-side apply and with
   a delete that has `propagationPolicy: Foreground`. [policies/platform-admin.yaml](../policies/platform-admin.yaml) has the rights of a Platform admin, and tests show that they can't see a value.
@@ -990,7 +1003,7 @@ The annotation is a list of host names with commas between them, and no wildcard
 
 - **The controller compares the hosts each time before it uses the value.** It does this also before it gives an address to [the reader](#reading-what-an-org-points-to) or a rule to Substrate.
 - **If a host isn't named, or the annotation is missing,** it sends nothing. The condition that needs the Secret is `False` with the reason `HostNotAllowed`, and the message names the host. What's live at a gateway stays.
-- **An address that's fixed in a driver's code needs no entry,** since nobody can change it in the Platform.
+- **An address that's fixed in a driver's code needs an entry too,** if the driver sends the credential there. The program checks each request in the same way, and has no exception.
 - **The controller sets the annotation on the Secrets that it makes,** and changes it when the provider's address changes.
 
 **The hosts are not enough alone.** Another project at the same host can belong to somebody else, and `config` names the project. So [the security owner approves each change of the Platform](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
@@ -1029,7 +1042,7 @@ issuer and audience.
 
 ### Network and logs
 
-- **The controller listens for health checks and metrics only.** A NetworkPolicy closes the rest. Metrics need a token with the right to read them, since they name Orgs and Agents.
+- **The controller listens for health checks and metrics only.** A NetworkPolicy closes the rest. Metrics need a token with the right to read them, since they name Orgs and Agents. They're off until that check is built.
 - **The controller connects only to** the API server, the Platform's providers, `ateapi`, `agent-proxy` and the reader.
 - **No answer from a provider is logged whole.** A log has the resource, the step and the kind of error.
 
@@ -1096,13 +1109,20 @@ controller-runtime has metrics for its queues and errors. The others are ours to
 
 | Rule | So that |
 |---|---|
-| **A replica stops work before it gives up the Lease** | Two versions never work at the same time |
+| **A replica stops work before it gives up the Lease** | Two versions don't work at the same time. [One case is left](#when-two-replicas-can-overlap) |
 | **Each record in a ConfigMap has the number of its format.** A version reads its own format and the one before it | The new version can continue what the old one began |
 | **A new format takes two versions:** the first can read it, the second writes it | Going back one version always works |
 | **A version that finds a format it doesn't know stops.** It changes nothing, and says so | An old version doesn't damage a new one's records |
 | **Within `v1alpha1`, CRDs only get new optional fields** | An old version can still read every resource |
 
 Agents continue to answer during an upgrade. A step that was under way continues as [after a crash](#releasing). **To go back,** install the version before. Do not go back more than one version.
+
+#### When two replicas can overlap
+
+A replica that's paused, for example with its node, can't see that its Lease has expired. When it goes on, it can end a call that it began, while the new leader already works.
+No Lease can prevent this. So each step can be done twice, each write says which version it read, and the owner mark is read just before a change.
+
+The time that a pod has to stop must be longer than one run of a loop, which ends after 1 minute. A pod that's killed doesn't give up its Lease. The other replica then waits for 15 seconds, until the Lease expires.
 
 ### Backup and restore
 
@@ -1182,7 +1202,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **No controller runs, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **No loop is built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1208,6 +1228,8 @@ Set at installation. Everything else is in the resources.
 
 | Setting | Default |
 |---|---|
+| The controller's namespace, `--namespace`. [The admission policies](#what-the-admission-policies-refuse) expect the default | `loopstrata-system` |
+| Where the controller answers health checks, `--health-address` | `:8081` |
 | `agent-proxy`'s host and its Service | None: required |
 | The longest request. `agent-proxy` ends one after this time, and step 8 waits for it. Substrate's `--route-timeout` must be longer. With Substrate 1.0.1, [more than 5 minutes isn't possible](AGENT-PROXY.md#streaming-and-time), and the controller doesn't start with more | 5 min |
 | How long a sandbox may take to start | 120 s |
@@ -1257,7 +1279,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate | Questions: Substrate's Go package, what else a client may do, where the owner mark goes |
+| 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate. **Built:** [what the loops run in](../src/controller/README.md#write-a-loop), and no loop | Questions: what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
@@ -1281,13 +1303,13 @@ On 17 Dec 2026, on LKE with Kubernetes 1.37.4 and Substrate 1.0.1, with [a small
 | How long is a cold start? | Half within 0.52 s, in five starts of a small image that the nodes had already | Going back is quick enough with such an image. A large image, or a node without it, wasn't measured. An agent's own start comes on top |
 | Does a new egress policy also close connections that are open to a host it removes? | No. New calls are refused, and open streams go on | The controller [replaces the sandboxes](#connections-that-stay-open) |
 | Can an agent start from a warm snapshot that was made without a network? | Yes, and the network works after it. Half within 0.58 s | Agents go on starting cold, since it isn't faster. An agent that opens connections before it's ready wasn't tried |
+| Does controller-runtime 0.25.3 build with Substrate's Go package? | Yes, on a laptop and not on the cluster: they build and start together. Nothing was called at Substrate | Pin Substrate 1.0.1. The newest version needs other Kubernetes modules, and the build fails |
 | [The identity broker's](IDENTITY-BROKER.md#test-first) proof, streams and load | Passed, with a test broker | The design stays |
 
 #### Still open
 
 | Question | If not |
 |---|---|
-| Does controller-runtime 0.25.3 build with Substrate's Go package? Substrate itself uses 0.24.1 | Use 0.24.1, or generate a client from the `.proto` |
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
 | Can the gateway report a hash in a header, and how long is a deploy? | Another way to know what's live. Without one, `Published` can't be true |
 | What else does Casdoor allow a client with that credential? | Limit it there. Only the broker has that credential, so this is a second line of defence |

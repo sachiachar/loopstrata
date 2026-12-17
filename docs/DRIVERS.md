@@ -64,7 +64,7 @@ framework which of those it reads.
 The checks here can't read Secrets, so they ask only that a credential is named. The controller checks its
 keys, and reports a missing one by name in the Platform's `ConfigValid`.
 
-**A driver sends a credential only to the hosts that [its Secret names](CONTROLLER.md#where-a-secret-may-be-sent),** or to an address that's fixed in its code. It follows no redirect with one.
+**A driver sends a credential only to the hosts that [its Secret names](CONTROLLER.md#where-a-secret-may-be-sent).** This holds for an address that's fixed in its code too. It follows no redirect with a credential.
 
 ## Features
 
@@ -211,7 +211,8 @@ Both are [proposals](CONTROLLER.md#proposals-to-settle).
    and `src/schema/generate.py` adds it to the catalogue. With it goes a skill, `.claude/skills/driver-<name>/SKILL.md`: what goes wrong with the product, and what isn't checked.
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
-2. **Write it,** once there's a controller: a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. The controller is
+2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity` and `sandboxes` have
+   [an interface](../src/controller/drivers/drivers.go), and no driver is written. The controller is
    built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
    its description.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a
