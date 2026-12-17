@@ -133,7 +133,7 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `!(self.metadata.name in ['default', 'loopstrata-system']) && !self.metadata.name.startsWith('kube-')` | an Org's name becomes a namespace: not a reserved one |
+| metadata | `self.metadata.name != 'default' && !self.metadata.name.startsWith('kube-') && !self.metadata.name.startsWith('loopstrata-')` | an Org's name becomes a namespace: not a reserved one |
 | metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 && !self.metadata.name.contains('--')` | an Org's name is a DNS label of at most 25 characters, without '--' |
 | spec | `!has(self.audit) \|\| self.audit.readers.all(r, r in self.roles)` | the audit's readers are roles of this Org |
 
@@ -178,7 +178,7 @@ Checked by the API server when the resource is applied (CEL).
 | On | Rule | Message |
 |---|---|---|
 | spec | `self.internal \|\| self.rules.all(r, has(r.https))` | plain http only in a profile marked internal |
-| spec | `self.internal \|\| self.rules.all(r, (has(r.https) ? r.https.hosts : r.http.hosts).all(h, !h.endsWith('.svc') && !h.endsWith('.cluster.local') && h != 'localhost'))` | hosts inside the cluster only in a profile marked internal |
+| spec | `self.internal \|\| self.rules.all(r, (has(r.https) ? r.https.hosts : r.http.hosts).all(h, !h.matches('[.](svc\|local\|localhost\|internal)$')))` | hosts inside the cluster only in a profile marked internal |
 | spec.rules[] | `has(self.https) != has(self.http)` | a rule sets exactly one of https and http |
 | spec.rules[] | `!has(self.credential) \|\| !(has(self.https) ? self.https.hosts : self.http.hosts).exists(h, h.startsWith('*'))` | no wildcard host on a rule that adds a credential: every matching host would receive it |
 

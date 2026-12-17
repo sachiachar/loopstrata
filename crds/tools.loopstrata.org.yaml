@@ -146,7 +146,7 @@ spec:
                         items:
                           type: string
                           description: A hostname.
-                          pattern: ^(\*\.)?[a-z0-9.-]+$
+                          pattern: ^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z][a-z0-9-]*$
                         maxItems: 256
                         x-kubernetes-list-type: set
                       keep:
