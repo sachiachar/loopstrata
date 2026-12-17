@@ -33,7 +33,7 @@ def test_this_repository_passes():
     ".gemini/settings.json", ".cursor/rules/setup.mdc", ".cursorrules", ".windsurfrules", ".aider.conf.yml", ".mcp.json",
     ".vscode/tasks.json", ".idea/workspace.xml", ".devcontainer/devcontainer.json", ".envrc", ".husky/pre-commit",
     ".github/setup.js", ".github/copilot-instructions.md", ".github/workflows/deploy.yaml", ".github/actions/a/action.yml",
-    ".github/ISSUE_TEMPLATE/other.md", ".github/ISSUE_TEMPLATE/decision.md/x", ".github/ISSUE_TEMPLATE/config.yaml",
+    ".github/CODEOWNERS/x", ".github/ISSUE_TEMPLATE/other.md", ".github/ISSUE_TEMPLATE/decision.md/x", ".github/ISSUE_TEMPLATE/config.yaml",
     "examples/.claude/settings.json", "src/console/.vscode/tasks.json", "opencode.json", "docs/opencode.jsonc",
     ".gitignore/x", 'a"b', "docs/a\tb",
 ])
@@ -50,7 +50,7 @@ def test_links_and_submodules_are_refused(tmp_path, mode):
 @pytest.mark.parametrize("path", [
     "README.md", "src/schema/model.py", "docs/a..b.md", "docs/résumé.md", ".gitignore",
     ".claude/skills/driver-new/SKILL.md", ".github/workflows/checks.yaml",
-    ".github/ISSUE_TEMPLATE/config.yml", ".github/ISSUE_TEMPLATE/decision.md", ".github/ISSUE_TEMPLATE/problem.md",
+    ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/config.yml", ".github/ISSUE_TEMPLATE/decision.md", ".github/ISSUE_TEMPLATE/problem.md",
 ])
 def test_allowed(tmp_path, path):
     result = check(tmp_path, path)

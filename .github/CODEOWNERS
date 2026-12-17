@@ -1,0 +1,3 @@
+# Who must approve a change to these files: a maintainer. Keep it in step with MAINTAINERS.md.
+/docs/decisions/       @sachiachar
+/.github/CODEOWNERS    @sachiachar

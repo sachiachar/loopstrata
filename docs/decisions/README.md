@@ -42,6 +42,12 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | The Evals that block must pass before a new revision serves | [Releasing](../CONTROLLER.md#releasing) |
 | Only Argo CD changes our kinds, apart from Holds | [git.yaml](../../policies/git.yaml) |
 
+## Who may change these files
+
+**Only a [maintainer](../../MAINTAINERS.md) adds or changes a file here.** That holds for the template and this page too. [CODEOWNERS](../../.github/CODEOWNERS) names them, so GitHub asks one of them to review each such change.
+
+**Everyone can propose a decision, or object to one.** Open [an issue](../../CONTRIBUTING.md#titles-and-labels), and leave this folder out of your pull request. If the decision is taken, a maintainer writes the file, with a link to your issue. The same holds for a mistake that you find here.
+
 ## When a change needs a file
 
 | Needs one | Needs none |
@@ -50,13 +56,13 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | A security rule that other parts rely on | A clearer text, a test or a new version of a library |
 | The choice of a product or a language | A choice that's easy to change later |
 
-## How to add one
+## How a maintainer adds one
 
 1. Copy [template.md](template.md) to `NNNN-short-name.md`, with the next free number.
 2. Fill in every heading, on about one page. Link to the details.
 3. Write the bad sides too. Never invent a reason.
 4. Add a line to the table in [All decisions](#all-decisions).
-5. Send it in the pull request that changes the design's documents.
+5. Send it in the pull request that changes the design's documents. If somebody else wrote that one, send the file in a pull request of your own.
 
 A change to the API or the driver contract [starts as an issue](../../GOVERNANCE.md#decisions). If it needs a file, the file comes when the issue closes. Four of the open issues [#32](https://github.com/sachiachar/loopstrata/issues/32) to [#43](https://github.com/sachiachar/loopstrata/issues/43) are about something that was merged before: [#32](https://github.com/sachiachar/loopstrata/issues/32), [#36](https://github.com/sachiachar/loopstrata/issues/36), [#38](https://github.com/sachiachar/loopstrata/issues/38) and [#43](https://github.com/sachiachar/loopstrata/issues/43). Of that, 0008, 0009, 0010 and 0012 have a file already.
 
