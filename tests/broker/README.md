@@ -21,11 +21,11 @@ go test ./...
 ulimit -n 60000; LOAD=2000 go test -count=1 -run OneOfTwo -v .
 ```
 
-These tests play Substrate's part, as its docs describe it. **So they show that the program works, and not that the design does.**
+These tests play Substrate's part, as its docs describe it. **So they show that the program works, and not that the design does.** [A cluster](#results) shows that.
 
 ## On a cluster
 
-You need:
+[tests/cluster](../cluster/README.md) makes a throwaway cluster on Akamai Cloud and does all of this with scripts. To do it by hand, you need:
 - Kubernetes 1.37 or newer, with Substrate 1.0.1 and its `kubectl-ate`. [Its quickstart](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/get-started/quickstart.md) makes one on your computer with Docker. Install it with
   `--ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client`, as it says there, so that you can reach the sandboxes.
 - A registry that the cluster can read. A cluster that applies network policies, if you want to test that part too.
@@ -37,6 +37,8 @@ docker buildx build --platform linux/amd64,linux/arm64 --push -t registry.exampl
 IMAGE=registry.example.net/broker-test@sha256:...          # what the push printed
 WORKER_IMAGE=$(kubectl get workerpools -A -o jsonpath='{.items[0].spec.workerImage}')
 ```
+
+A cluster without a WorkerPool gives no `WORKER_IMAGE`: the installer makes one only for Substrate's demos. Then use `ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.1`, with its digest.
 
 **2. Start the broker, the upstream and the workers.**
 
@@ -74,7 +76,7 @@ curl -N "localhost:8002/proof?me=broker-test/two&other=broker-test/one&id=$TWO&o
 # The streams, with 4 minutes of silence.
 curl -N "localhost:8001/streams?id=$ONE&silence=4m"
 
-# The load: 1,000 streams from each sandbox. When it says so, stop a replica in a third window:
+# The load: 1,000 streams from each sandbox. When it says so, stop a replica in a third window. Without --force it ends in order:
 #   kubectl -n broker-test delete pod --force $(kubectl -n broker-test get pod -l app=broker -o name | head -1 | cut -d/ -f2)
 curl -N "localhost:8001/load?id=$ONE&streams=1000" & curl -N "localhost:8002/load?id=$TWO&streams=1000"; wait
 ```
@@ -96,13 +98,17 @@ named with `-gateway-token-file`. Use a token for a test user, and take it from 
 
 1. Choose a name in a domain of yours, such as `broker.example.net`. Get a public certificate for it, and let the name lead to the broker's Service inside the cluster.
 2. Give the broker `-tls-cert` and `-tls-key`, and the Service the port 443.
-3. In `deploy/egress.yaml`, change the first rule from `http` to `https`, with that name. In `deploy/template.yaml`, change `BROKER_URL`. Make the sandboxes again.
+3. In `deploy/egress.yaml`, change the first rule from `http` to `https`, with that name only. In `deploy/template.yaml`, change `BROKER_URL`. Make the sandboxes again.
 4. Run `/proof` and `/streams` again.
 
 ## Results
 
-Nothing has been run on a cluster yet. Write down each run here: the date, the versions, what passed, and the report of what didn't.
+Write down each run here: the date, the versions, what passed, and the report of what didn't.
 
 | Date | Kubernetes, Substrate, dataplane | Proof | Streams | Load | Encryption |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| 17 Dec 2026 | 1.37.4 (LKE), 1.0.1, Envoy | Passed, 19 checks from two sandboxes | Passed, with 4 minutes of silence | Passed, twice. Half of the calls gain 0.6 to 0.8 ms | Not run |
+
+- [The numbers](../cluster/README.md#results) are with the scripts that made this run.
+- **A replica that died suddenly left its streams hanging,** without an end or an error. [What follows from that](../../docs/IDENTITY-BROKER.md#when-a-replica-ends).
+- Behind the broker was this program's own `upstream`. [The real gateways](#through-the-real-gateways) weren't tried.

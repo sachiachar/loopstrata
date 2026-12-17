@@ -1,12 +1,13 @@
 # What each sandbox may reach, for `kubectl ate create egress-policy`: the broker, with proof of the sandbox added, and the upstream to
 # compare with. A real agent would reach no gateway directly.
+# Each has its long name too, in the same rule: in a sandbox, only names in the policy can be looked up, and the cluster's DNS has no other.
 rules:
   - http:
-      hostnames: ["broker.broker-test.svc"]
+      hostnames: ["broker.broker-test.svc", "broker.broker-test.svc.cluster.local"]
       effects:
         replaceHeaders:
           - header: Authorization
             prefix: "Bearer "
             actorJwt: { audiences: ["loopstrata-broker"], expirationSeconds: 900 }
   - http:
-      hostnames: ["upstream.broker-test.svc"]
+      hostnames: ["upstream.broker-test.svc", "upstream.broker-test.svc.cluster.local"]

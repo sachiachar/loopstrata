@@ -331,7 +331,7 @@ Most agents need no profile. Every sandbox can reach the platform's own addresse
 the identity provider, the traces' provider and `agent-proxy`), and nothing else. A profile adds hosts.
 How it becomes a sandbox's egress policy, and the checks on it, is in
 [ARCHITECTURE.md](ARCHITECTURE.md#from-egress-profile-to-egress-policy). Editing a profile updates
-the policy of every running sandbox that uses it.
+the policy of every running sandbox that uses it. If it takes something away, the controller also [replaces those sandboxes](CONTROLLER.md#connections-that-stay-open).
 
 **A profile with `internal: true`** can name a Service in the cluster, and use plain `http` to it. It must be a Service of the Org whose agent uses the profile.
 Otherwise that agent isn't `Granted`, so no profile opens another Org's Services or the platform's own.
@@ -788,7 +788,7 @@ The **runtime images** meet it for the common frameworks, so an agent built on o
 4. **Gateways:** the Org's gateways, and a code sandbox it reaches directly, report that the configuration including this Agent's grants is live. → `GatewaysReady`
 5. **Revision:** a change to `image`, `settings` or `resources` makes a new revision: a
    Substrate template, and for `session` and `task` a warm snapshot. A change to `egress` or `needs` only updates running
-   sandboxes in place. → `RevisionReady`
+   sandboxes in place, or [replaces them](CONTROLLER.md#connections-that-stay-open) if it takes a host or a credential away. → `RevisionReady`
 6. **Release** (`service`): a candidate sandbox of the new revision; the Evals that block run against
    it. If all pass, it takes the traffic. The previous one's sandboxes are then deleted, and its template
    kept. If one fails or can't
@@ -809,7 +809,7 @@ among the ten in `status.revisions.history`, it returns:
 - **Without its Evals.** They passed once, and when a model changes under an agent, the good old revision might
   fail them too, just when it's needed. They still run once it serves, and only report. An Eval whose cases changed since then is skipped in the same way.
 - **Under its old number,** marked `returned: true`.
-- **After one cold start,** since a `service` keeps no warm snapshot ([why](CONTROLLER.md#sandboxes-of-a-service)). How long that takes isn't measured. The last one that served
+- **After one cold start,** since a `service` keeps no warm snapshot ([why](CONTROLLER.md#sandboxes-of-a-service)). [With a small test image](CONTROLLER.md#answered) that the node had already, it took about half a second. Fetching the image and your agent's own start come on top. The last one that served
   still has its template; an older one's is made again first.
 
 Everything else is still checked: its rights, the gateways and that it starts. A revision that failed its

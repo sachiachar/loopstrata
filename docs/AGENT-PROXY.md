@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design.** Nothing is built. Only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. Numbers marked **(guess)** aren't measured.
+**Status: design.** Nothing is built. Only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -207,7 +207,7 @@ It asks `/healthz` of each sandbox in its list every 15 seconds, with 5 seconds 
 
 - **After three failures, a sandbox gets no message.** One good answer brings it back. When its name leaves the list, its failures are forgotten: the next sandbox with that name is another one.
 - **If one replica of the proxy can't reach a sandbox, the fault can be the replica's.** So the controller replaces a sandbox only when every fresh replica says that it doesn't answer.
-- **The router wakes a suspended sandbox for any request, `/healthz` too.** So these checks go only to sandboxes in `current.sandboxes`. They stop while the agent is held or the view is old. The check [just before a message](#choosing-a-sandbox) goes where the message goes: for an Eval also to the candidate, and through a Hold on the Agent.
+- **The router wakes a suspended sandbox for any request, `/healthz` too.** We [saw it on a cluster](../tests/cluster/README.md#results). So these checks go only to sandboxes in `current.sandboxes`. They stop while the agent is held or the view is old. The check [just before a message](#choosing-a-sandbox) goes where the message goes: for an Eval also to the candidate, and through a Hold on the Agent.
 - **The controller takes a name off that list before it suspends, deletes or makes the sandbox again.** So after a Hold too, only the controller starts it.
 - **A replica can see that change late,** usually by less than a second. Its check can then start a sandbox out of turn. That sandbox reaches nothing until it has its egress policy, so this costs a place and gives no right.
 
@@ -334,11 +334,11 @@ Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-erro
 | To receive the headers, and then the whole message | 10 s, 30 s **(guess)** |
 | The audit service's answer, for each record | 5 s **(guess)**. After that it counts as not taken |
 | The whole request, from its headers to its last byte | [The longest request](CONTROLLER.md#settings): 5 min, which is also the most |
-| Substrate's `--route-timeout` | Must be longer. It's 5 min too unless set, so set it to the longest request and 30 s |
+| Substrate's `--route-timeout` | Must be longer. It's 5 min too unless set, and [on a cluster](../tests/cluster/README.md#results) the router cut a request at 300 s. So set it to the longest request and 30 s |
 | Silence that the edge and load balancers must allow | The longest request. A reply can come after minutes without a byte |
 
 **With Substrate 1.0.1, the longest request can't be more than 5 minutes.** The router also ends a `CONNECT` tunnel after 5 minutes without a byte. That's Envoy's default, no flag of the router changes it, and `--route-timeout` is only for what's inside the tunnel. Without streaming, silence is normal.
-The agent would have acted, and the user would get `Interrupted`. So the proxy doesn't start with a longer setting. 1.1.0 has the same limit. This was read in the code, and [not run](#to-try-first).
+The agent would have acted, and the user would get `Interrupted`. So the proxy doesn't start with a longer setting. 1.1.0 has the same limit. The limit of the tunnel was read in the code, and [not run](#to-try-first).
 
 When the time is over, or the client goes away, it closes the request to the sandbox. The agent may still finish its work. The audit record gets [the result](#the-audit-record) all the same.
 
@@ -592,7 +592,7 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 | **The id** | Opened with another key, for another sandbox, too late, changed, or signed by another or a removed key: refused. The largest token fits |
 | **Headers** | A list of made-up headers, in both directions: none passes. The user's token is in no request to the sandbox. `traceparent` ends with `01` |
 | **Addresses** | `..`, encoded slashes, double slashes, upper case and a query never reach another agent or address |
-| **A release** | One replica sees the switch late. Under load, no request fails. The same for fewer `replicas` |
+| **A release** | One replica sees the switch late. Under load, no request fails. The same for fewer `replicas`, and for sandboxes that are [replaced under the same template](CONTROLLER.md#connections-that-stay-open) |
 | **Replaced** | Replicas are replaced one by one under load. No request fails |
 | **The controller's address** | Without a token, with another service account's, and from another pod: refused |
 | **Certificates** | Each is replaced before it ends, and no request fails. A router with another name or signer gets nothing |
@@ -604,9 +604,14 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 
 Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](../tests/broker/README.md) can play the agent.
 
+**Tried on 17 Dec 2026,** with Substrate's own client, `atenet-client`. [The results](../tests/cluster/README.md#results) have more:
+- `CONNECT` through the router reaches an agent that listens on port 8080 only. Port 80 of the same sandbox gives 503.
+- A request to port 8080 wakes the sandbox when it's suspended.
+- With the default `--route-timeout`, the router ends a request after 300 seconds.
+
 | Question | If not |
 |---|---|
-| Does `CONNECT` through the router work with a pod certificate of another namespace, for a port that isn't 80? | Every agent listens on port 80. That changes the API and the contract |
+| Does `CONNECT` through the router work with a pod certificate of another namespace? | `agent-proxy` needs another way to prove who it is |
 | Is a message delivered once at most when its worker dies in the middle? | Find which part repeats it |
 | Does a reply arrive after 4 minutes and 50 seconds of silence? What comes after 6 minutes, with `--route-timeout` at 10? We expect a cut at 5 | If the first fails, a shorter longest request, or something that keeps it open. If the second arrives, longer requests are possible |
 | Can the router wake a sandbox that was just suspended? Close a `/healthz` while `ateapi` doesn't answer, then suspend | If not, one look would do. If it's later than 15 seconds, the controller must wait longer |

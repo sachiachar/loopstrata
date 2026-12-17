@@ -3,8 +3,8 @@
 # Compatibility and dependencies
 
 What Loopstrata needs, and which versions it's designed against. Versions were checked live on
-11 Dec 2026. Nothing below has run together on a cluster yet: "checked" means read in the
-project's docs or code, "tested" means run.
+11 Dec 2026. "Checked" means read in the project's docs or code, "tested" means run. On 17 Dec 2026, Substrate and [our test broker](../tests/broker/README.md) ran together
+[on LKE](../tests/cluster/README.md#results). Nothing else below has run together on a cluster yet.
 
 The products here are the ones the design is written against. Another can replace any provider with its own
 driver, if it can do what [DRIVERS.md](DRIVERS.md) asks of one.
@@ -15,12 +15,12 @@ The layer doesn't work without these.
 
 | Dependency | Version | Why | Status |
 |---|---|---|---|
-| [Agent Substrate](https://github.com/agent-substrate/substrate) | **1.0.1** exactly | Runs every sandbox; the layer calls its API (`ateapi`) | Checked (docs and code) |
-| Kubernetes | **1.37 or newer** | Substrate's workload identities need `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest`, on by default from 1.37 | Checked |
-| Worker kernel | **Linux 6.8 or newer**, or a backport of OverlayFS `lowerdir+` | Substrate's image cache mounts with `lowerdir+` through `fsconfig` | Checked in Substrate's code; LKE's kernel not yet |
-| Sandbox | **gVisor** | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | Checked |
-| CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Checked; standard LKE has Calico |
-| Snapshot storage | S3-compatible (Akamai Object Storage) | Suspend, resume and warm snapshots | Checked in docs; large multipart copies not tested |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) | **1.0.1** exactly | Runs every sandbox; the layer calls its API (`ateapi`) | Checked (docs and code). Tested on LKE: sandboxes, egress policies, proof of the sandbox, the router. The layer's own calls aren't built |
+| Kubernetes | **1.37 or newer** | Substrate's workload identities need `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest`, on by default from 1.37 | Tested: 1.37.4 on LKE |
+| Worker kernel | **Linux 6.7 or newer**, or 6.6.23 and later | Substrate's image cache mounts with `lowerdir+` through `fsconfig` | Tested: LKE 1.37.4 had 6.12.118 on 17 Dec 2026, with containerd 2.4.2 |
+| Sandbox | **gVisor** | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | gVisor tested on LKE. MicroVMs: checked |
+| CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Tested: standard LKE has Calico, and it stops a call |
+| Snapshot storage | S3-compatible (Akamai Object Storage) | Suspend, resume and warm snapshots | Checked in docs. Suspend, resume and warm snapshots tested with storage inside the cluster, and not with Akamai's. Large multipart copies not tested |
 | Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Casdoor **4.34.0** | Users' tokens, and the [identity broker's](IDENTITY-BROKER.md) exchanges | Exchange tested in the demo |
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
@@ -125,7 +125,7 @@ What the `akamai-ai-api-manager` driver needs to render and deploy a model or to
 | A Tool's `codeSandbox` settings | New | The generated code's own host allow-list, how long its data is kept, its time limit | Not built: the code tool reads one allow-list from its configuration today |
 | Code sandbox on Akamai Functions | [`spinframework/spin-code-sandbox`](https://github.com/spinframework/spin-code-sandbox) 0.1.0, Spin 4.0.2, a Rust front component | `code.run`: 30 s a run, under 96 MB. It's the open-source sandbox of [Akamai Agent Sandbox](https://www.akamai.com/products/akamai-agent-sandbox), a tech preview | Tested (spike 8 in the demo). What the product adds to it isn't checked |
 | Code sandbox reached without the gateway (`route: direct`) | — | Saves a hop | Not built: its front component must check the token, the role and the grant first. What it saves isn't measured |
-| Code sandbox on Substrate | 1.0.1, as for agents | `code.run`: 15 minutes a run, files across turns | Not built: the code service and the code image. How fast a sandbox starts from its snapshot isn't measured |
+| Code sandbox on Substrate | 1.0.1, as for agents | `code.run`: 15 minutes a run, files across turns | Not built: the code service and the code image. A small test image started from a warm snapshot in [about 0.6 s](../tests/cluster/README.md#results) |
 
 ## Archetypes and runtime images
 
@@ -158,7 +158,7 @@ If a Substrate release changes one of these, the layer has to change too.
 
 ### What 1.0.1 does that the design works around
 
-Read in its docs and code on 14 Dec 2026, not run:
+Read in its docs and code on 14 Dec 2026, and not run unless it says so:
 
 | It | So |
 |---|---|
@@ -167,6 +167,9 @@ Read in its docs and code on 14 Dec 2026, not run:
 | Says never to use an atespace's name twice | The name has part of the Org's uid |
 | Allows egress, and adds credentials, for a whole host and not a path | [The agent's client must have no other right](CONTROLLER.md#security) at the identity provider |
 | Has no watch on actors | The controller lists them every 15 seconds |
+| Leaves open connections as they are when an egress policy takes their host away. **Run** on 17 Dec 2026 | [The controller replaces the sandboxes](CONTROLLER.md#connections-that-stay-open) |
+| Keeps an egress policy at the gateway for 10 seconds, under the sandbox's name. A fetch can add 4 seconds | [The controller waits 15 seconds](CONTROLLER.md#the-old-policy-lasts-a-little-longer) before it starts a sandbox again |
+| Ends a request through the router after 5 minutes, unless `--route-timeout` is longer. **Run** on 17 Dec 2026 | [The longest request](CONTROLLER.md#settings) is 5 minutes, and the flag is set longer |
 
 ## Substrate 1.1
 
@@ -192,7 +195,7 @@ The layer moves to 1.1 after its final release, once the checks below pass on it
 
 1. `kubectl api-resources --api-group=certificates.k8s.io` lists `podcertificaterequests` and
    `clustertrustbundles`.
-2. `uname -r` on a worker node is 6.8 or newer.
+2. `uname -r` on a worker node is 6.7 or newer, or 6.6.23 and later.
 3. A `service` agent answers through `agent-proxy` on its own port.
 4. A suspended `session` actor wakes on a request and the agent starts.
 5. The egress gateway injects the Casdoor credential and the agent gets a token.

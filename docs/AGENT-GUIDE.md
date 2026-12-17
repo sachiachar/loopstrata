@@ -41,6 +41,7 @@ flowchart LR
 This is a whole `service` agent. [A test](../tests/schema/test_agent_guide.py) runs it against a model that isn't real.
 
 ```python
+import asyncio
 import json
 import logging
 import os
@@ -66,7 +67,9 @@ async def send(request: Request):
     message = (await request.json())["message"]
     question = " ".join(part["text"] for part in message["parts"] if "text" in part)
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
+        # 4 minutes for everything, 5 s to connect: a call can hang without an error.
+        # It asks for no stream, so it hears nothing until the whole answer is ready: the silence may last as long.
+        async with asyncio.timeout(240), httpx.AsyncClient(timeout=httpx.Timeout(240, connect=5)) as client:
             answer = await client.post(
                 os.environ["MODEL_URL"] + "/chat/completions",
                 headers={"Loopstrata-Request": request.headers["Loopstrata-Request"], "Authorization": "Bearer none"},
@@ -76,7 +79,8 @@ async def send(request: Request):
             text = answer.json()["choices"][0]["message"]["content"]
     except Exception as problem:
         log.error("model call failed: %s", type(problem).__name__)  # the kind of error, never its text
-        return JSONResponse({"error": "ModelFailed"}, status_code=502)
+        slow = isinstance(problem, (TimeoutError, httpx.TimeoutException))
+        return JSONResponse({"error": "ModelTooSlow" if slow else "ModelFailed"}, status_code=504 if slow else 502)
     return {"message": {"messageId": str(uuid.uuid4()), "role": "ROLE_AGENT", "parts": [{"text": text}]}}
 ```
 
@@ -106,7 +110,36 @@ The resource that runs it is in [API.md](API.md#agent). Its `needs` must name ea
 | The header `traceparent` **(new)** | The trace that your traces for this request belong to. OpenTelemetry's libraries for web servers continue it by themselves. It comes from the platform, never from the user |
 | The header `Authorization: Bearer none` **(new)** | Send it with each of these calls, exactly so. The platform replaces it with proof of which sandbox calls. If your library wants an API key, give it the key `none`, and check that it sends this header |
 | A refusal, such as 403 or 429 | Tell the user that you can't do it. Don't try again at once, and don't look for another way |
+| A call that gives no answer | End it yourself: [set time limits](#time-limits) |
 | `SIGTERM` | `service`: finish the requests that you have, then exit. Others: don't exit, since a process that has can't be suspended |
+
+### Time limits
+
+**A call can hang for ever, without an error.** On a test cluster the identity broker died suddenly, and [982 open calls just stayed silent](IDENTITY-BROKER.md#when-a-replica-ends). So set limits of your own on each call to a model, a tool or another host. Many HTTP libraries have none unless you set them.
+
+| Limit | Set it to |
+|---|---|
+| To connect | 5 seconds |
+| Silence: the time without a byte | 60 seconds for a model that streams. Without a stream, nothing comes until the whole answer is ready, so allow as long as that takes. For a slow tool, the longest time that its work takes |
+| The whole request, with all its calls | 4 minutes. The platform ends it after 5 minutes, or sooner if it's set so. Stay a minute below that: you need time to answer. For a `task`, stay below `task.timeout` |
+
+These numbers are proposals, and not measurements. Set all three. A limit on silence alone doesn't end a call that sends a byte now and then.
+
+When a limit is reached:
+
+| The call | Do |
+|---|---|
+| Only reads, or asks a model | Try once more at most, if there's time. The new call can reach another replica. A model call costs money again |
+| Changes something, or you aren't sure | **Don't repeat it.** It may have worked. If a tool can show the present state, look there first |
+
+**Tell the user what you know.** If a read or the model took too long, say so, and that they can ask again. If a change got no answer, say that you don't know if it was made, and where they can check. Don't say that it failed.
+
+How you say it depends on the case, since the platform [passes on only one word](AGENT-PROXY.md#what-it-offers-to-clients) of an error:
+
+| What happened | Answer with |
+|---|---|
+| Nothing was changed, and the user can ask again | An error with one word, such as `ModelTooSlow` in the example. The front end says what it means. [An Eval](API.md#eval) then tries again, and doesn't count it as a bad answer |
+| A change got no answer, or you want to explain | A normal reply, with status 200 and a `message`. The text of an error never reaches the user |
 
 ### `service` and `session`: answering messages
 
@@ -180,6 +213,7 @@ Do this instead: pass on `Loopstrata-Request` with every call. It links the call
 - [ ] I did the same in its traces.
 - [ ] Two test users asked at the same time, and neither saw the other's data.
 - [ ] A refused call gives the user a clear answer.
+- [ ] If a model or a tool never answers, the request ends within 4 minutes, with [a word or a message](#time-limits). A change isn't made twice.
 - [ ] `needs` names only the models and tools that the agent uses.
 - [ ] A blocking Eval covers what the agent must do, and what it must refuse.
 
