@@ -1,14 +1,14 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. **Of the drivers, only Substrate's is begun:** it does [what an Org needs](../../docs/CONTROLLER.md#org). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have.
+the loops for Platform, Org, Model and EgressProfile. **Of the drivers, only Keycloak's and Substrate's are begun:** they do [what an Org needs](../../docs/CONTROLLER.md#org). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
 
 So in a cluster, the program would do only this today:
 
 | Kind | It |
 |---|---|
-| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the drivers for sign-in and the gateways are missing |
-| Org | Makes the Org's namespace and a RoleBinding in it. Then `IdentityReady` is `False`, with the same reason. So it doesn't come to the sandboxes yet |
+| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the drivers for the gateways are missing |
+| Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Casdoor, `IdentityReady` is `False`, with the same reason |
 | Model | Says `Available` is `False`, with the same reason |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | The other eight | Reads them, and writes nothing |
@@ -22,6 +22,7 @@ So in a cluster, the program would do only this today:
 | [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, and writing a status |
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
+| [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, and a test that [tries it with a real one](../../tests/keycloak/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [cmd/controller/](cmd/controller/) | The program |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |

@@ -174,6 +174,19 @@ class Given:
         found = [self.driver_for(part.strip(), ns) for part in drivers.FEATURES[feature][0].split(",")]
         return any(d and feature not in d["features"] for d in found)
 
+    def issuer(self, ns):
+        """Who issues the tokens of an Org's users and agents: a provider, for all that use it or for this Org alone."""
+        return self.provider_for("identity", ns), ns if (self.driver_for("identity", ns) or {}).get("issuer_per_org") else None
+
+    def one_issuer_only(self, part, ns):
+        """Whether an Org shares a gateway or a code sandbox that accepts only one issuer, and not its own. The Platform's accepts the Platform's, whoever else names it."""
+        d, name = self.driver_for(part, ns), self.provider_for(part, ns)
+        if not d or "org-issuers" in d["features"]:
+            return False
+        if name == self.platform["use"].get(part):
+            return self.issuer(ns) != (self.platform["use"]["identity"], None)
+        return any(self.provider_for(part, x) == name and self.issuer(x) != self.issuer(ns) for x in self.orgs)
+
     def unattended(self, say, ns, needed, who=""):
         """What a run nobody asked for can't do: act as a user, or do the irreversible without an approver."""
         errors, approvals = [], self.policies.get(ns, {}).get("spec", {}).get("approvals", {})
@@ -204,12 +217,9 @@ def check_orgs(given):
                 errors.append(say("AuditReady", "NoProvider", "the Platform uses no provider for audit, to keep its record in"))
             elif given.provider_for("audit", n) == given.provider_for("history", n):
                 errors.append(say("AuditReady", "SharedProvider", f"{given.provider_for('audit', n)} keeps the history too, and whoever reads that could read the audit record"))
-        own = o["spec"].get("use", {})
-        if own.get("identity", given.platform["use"]["identity"]) != given.platform["use"]["identity"]:
-            for part in ("models", "tools"):
-                d = given.driver_for(part, n)
-                if d and part not in own and "org-issuers" not in d["features"]:
-                    errors.append(say("IdentityReady", "TokensNotAccepted", f"has its own identity provider, but the shared {part} gateway accepts only the Platform's tokens"))
+        for part in ("models", "tools"):
+            if given.one_issuer_only(part, n):
+                errors.append(say("IdentityReady", "TokensNotAccepted", f"its tokens have an issuer of their own, and the shared {part} gateway accepts only one: give the Org its own in use.{part}"))
     return errors
 
 
@@ -285,8 +295,8 @@ def check_tools(given):
                     errors.append(say("Published", "NotSupported", "the code driver can't keep data for a session"))
                 if direct and given.lacks("direct", ns):
                     errors.append(say("Published", "NotSupported", "the code driver can't check who may use it, so it can't be reached directly: route must be gateway"))
-                elif direct and given.provider_for("identity", ns) != given.platform["use"]["identity"] and "code" not in given.orgs[ns]["spec"].get("use", {}) and "org-issuers" not in d["features"]:
-                    errors.append(say("Published", "TokensNotAccepted", f"Org {ns} has its own identity provider, but the shared code sandbox accepts only the Platform's tokens"))
+                elif direct and given.one_issuer_only("code", ns):
+                    errors.append(say("Published", "TokensNotAccepted", f"the tokens of Org {ns} have an issuer of their own, and the shared code sandbox accepts only one: give the Org its own in use.code"))
     return errors
 
 

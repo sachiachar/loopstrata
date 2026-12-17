@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist, in Go: Platform, Org, Model and EgressProfile, tested with stand-ins for the products. One driver is begun, Substrate's, for what an Org needs. No agent runs. Never write as if one did.
+exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist, in Go: Platform, Org, Model and EgressProfile, tested with stand-ins for the products. Two drivers are begun, Keycloak's and Substrate's, for what an Org needs. No agent runs. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -28,7 +28,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller and of a Platform admin. Tested on a real API server only | Yes |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
-| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster | Yes |
+| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller with a real Keycloak | Yes |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
 
 ## Skills

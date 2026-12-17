@@ -112,7 +112,7 @@ func said(t *testing.T, o v1alpha1.Object) string {
 }
 
 // Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver
-// for sign-in, and says so.
+// for Casdoor, and says so.
 func TestTheSecondReplicaTakesOver(t *testing.T) {
 	dir := t.TempDir()
 	program, kubeconfig := filepath.Join(dir, "controller"), filepath.Join(dir, "kubeconfig")

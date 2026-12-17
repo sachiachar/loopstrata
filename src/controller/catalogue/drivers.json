@@ -188,6 +188,24 @@
       ],
       "url": true
     },
+    "keycloak": {
+      "config": {
+        "properties": {},
+        "type": "object"
+      },
+      "features": [],
+      "issuer_per_org": true,
+      "keys": [
+        [
+          "client-id",
+          "client-secret"
+        ]
+      ],
+      "parts": [
+        "identity"
+      ],
+      "url": true
+    },
     "langfuse": {
       "config": {
         "properties": {},
@@ -534,7 +552,7 @@
       ]
     },
     "org-issuers": {
-      "asks": "an Org with its own identity provider behind a shared gateway, or a shared code sandbox reached directly",
+      "asks": "an Org with its own identity provider, or an issuer of its own, behind a shared gateway or a shared code sandbox reached directly",
       "parts": [
         "models",
         "tools",

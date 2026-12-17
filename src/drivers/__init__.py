@@ -3,7 +3,7 @@
     drivers/<module>/<provider>.py        its DRIVER is that provider's description, for that module
 
 They describe the drivers the design is written against, so that `references.py` can check a Platform the way the controller
-will. None is built yet. DRIVERS.md has the contract; a driver made elsewhere ships the same description in its own package.
+will. Only parts of `keycloak` and `substrate` are built. DRIVERS.md has the contract; a driver made elsewhere ships the same description in its own package.
 
 A file put in its module's folder is found by itself, and is named after the driver, with _ for -. A provider that serves
 two modules has a file in each, and is one driver: its descriptions are joined.

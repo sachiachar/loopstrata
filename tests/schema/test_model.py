@@ -270,6 +270,16 @@ def own_identity(docs):
     spec(docs, "Org", "acme")["use"] = {"identity": "acme-login"}
 
 
+def issuer_per_org(docs, *own):
+    """A Platform whose identity provider gives each Org an issuer, and a Tool that reaches a code sandbox directly. For each part in `own`, acme has a provider to itself."""
+    platform = spec(docs, "Platform", "default")
+    platform["providers"]["login"]["driver"] = "keycloak"
+    for part in own:
+        platform["providers"][f"acme-{part}"] = copy.deepcopy(platform["providers"][platform["use"][part]])
+        spec(docs, "Org", "acme").setdefault("use", {})[part] = f"acme-{part}"
+    direct(spec(docs, "Tool", "code"))
+
+
 def irreversible_set(docs):
     policy = spec(docs, "AccessPolicy", "default")
     policy["sets"]["refund-reading"]["tools"].append("refunds.reverse_refund")
@@ -301,8 +311,8 @@ def otlp(docs):
     provider(docs, "tracing")["driver"] = "otlp"
 
 
-def second_org(docs):
-    docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
+def second_org(docs, **use):
+    docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], **({"use": use} if use else {})}})
 
 
 def internal_egress(docs, host, scheme="http"):
@@ -458,7 +468,11 @@ REFERENCES = [
     ("a way to sign in is a text", lambda ds: provider(ds, "in-house")["config"].update(auth=5), "config: auth: needs one of"),
     ("a provider fits its use", lambda ds: spec(ds, "Platform", "default")["use"].update(traces="knowledge-base"), "can't be used for traces"),
     ("an Org uses the Platform's providers", lambda ds: spec(ds, "Org", "acme").update(use={"tools": "own"}), "Org/acme: use.tools: own is not one"),
-    ("a shared gateway and an Org's own identity provider", own_identity, "accepts only the Platform's tokens"),
+    ("a shared gateway and an Org's own identity provider", own_identity, "the shared models gateway accepts only one"),
+    ("a shared gateway that the Org names itself", lambda ds: (own_identity(ds), spec(ds, "Org", "acme")["use"].update(tools="mcp-gateway")), "the shared tools gateway accepts only one"),
+    ("a shared gateway, and an issuer for each Org", lambda ds: issuer_per_org(ds, "tools", "code"), "Org/acme: its tokens have an issuer of their own, and the shared models gateway"),
+    ("a gateway that only two Orgs share, and an issuer for each", lambda ds: (issuer_per_org(ds, "models", "tools", "code"), second_org(ds, models="acme-models", tools="acme-tools")),
+     "Org/acme: its tokens have an issuer of their own, and the shared tools gateway"),
     ("a fallback is called in the same format", lambda ds: spec(ds, "Model", "qwen3-14b-awq").update(api="anthropic-messages"), "different formats"),
     ("an embedding model has no fallback", embeddings, "vectors can't be compared"),
     ("a fallback needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["agents"]["session-agent"].update(models=["claude-sonnet-5-5"]),
@@ -470,7 +484,9 @@ REFERENCES = [
     ("code reached directly needs a provider too", lambda ds: (direct(spec(ds, "Tool", "code")), spec(ds, "Platform", "default")["use"].pop("code")),
      "Tool/code: the Platform uses no provider for code"),
     ("code reached directly, and an Org's own identity provider", lambda ds: (direct(spec(ds, "Tool", "code")), own_identity(ds)),
-     "Tool/code: Org acme has its own identity provider, but the shared code sandbox"),
+     "Tool/code: the tokens of Org acme have an issuer of their own, and the shared code sandbox"),
+    ("code reached directly, and an issuer for each Org", lambda ds: issuer_per_org(ds, "models", "tools"),
+     "Tool/code: the tokens of Org acme have an issuer of their own, and the shared code sandbox"),
     ("code reached directly needs a grant", lambda ds: (direct(spec(ds, "Tool", "code")), spec(ds, "AccessPolicy", "default")["agents"]["session-agent"]["tools"].remove("code.run")),
      "Agent/session-agent: not Granted: code.run"),
     ("METIS reads only some trace stores", otlp, "Eval/metis-eval: its driver, metis, can't read traces from tracing"),

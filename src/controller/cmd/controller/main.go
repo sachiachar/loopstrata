@@ -1,4 +1,4 @@
-// The controller. It elects a leader among its replicas, and watches our kinds. It has four loops, and the driver for Substrate only.
+// The controller. It elects a leader among its replicas, and watches our kinds. It has four loops, and the drivers for Keycloak and Substrate only.
 package main
 
 import (
@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/drivers/identity/keycloak"
 	"loopstrata.org/controller/drivers/sandboxes/substrate"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
@@ -19,7 +20,7 @@ import (
 
 // compiledIn is the drivers that this program has. A stand-in for a product never gets in here: without its driver, a provider isn't DriversFound.
 func compiledIn(kube client.Client) drivers.Set {
-	return drivers.Set{"substrate": substrate.New(kube)}
+	return drivers.Set{"keycloak": keycloak.New(), "substrate": substrate.New(kube)}
 }
 
 func main() {

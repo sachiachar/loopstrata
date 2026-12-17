@@ -3,7 +3,7 @@
 # Contributing
 
 Loopstrata is at the design stage: the schema, its checks and a [console](src/console/README.md) over a simulated platform
-exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist. It has a part of its first driver, Substrate's. No agent runs. So comments on the design help as much as code does.
+exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist. It has parts of its first two drivers, Keycloak's and Substrate's. No agent runs. So comments on the design help as much as code does.
 
 ## Where help counts most
 

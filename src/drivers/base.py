@@ -27,7 +27,7 @@ FEATURES = {
     "fallback": ("models", "an Agent's `fallback`"),
     "openapi": ("tools", "Tools with an `openapi` backend"),
     "approvals": ("tools", "AccessPolicy `approvals`"),
-    "org-issuers": ("models, tools, code", "an Org with its own identity provider behind a shared gateway, or a shared code sandbox reached directly"),
+    "org-issuers": ("models, tools, code", "an Org with its own identity provider, or an issuer of its own, behind a shared gateway or a shared code sandbox reached directly"),
     "org-projects": ("traces", "several Orgs sharing one trace store"),
     "suspend": ("sandboxes", "`session` agents"),
     "code-sessions": ("code", "a `codeSandbox` with `keep: session`"),

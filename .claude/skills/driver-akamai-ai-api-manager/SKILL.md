@@ -19,7 +19,7 @@ Module **gateways**, for both `models` and `tools`: [akamai_ai_api_manager.py](.
 ## Watch out for
 
 - The compatibility date must be **2026-11-06 or later**, for stateless MCP: two requests for each tool call instead of five.
-- It doesn't have `org-issuers`: an Org with its own identity provider needs a gateway of its own.
+- It doesn't have `org-issuers`: an Org with its own identity provider, or [an issuer of its own](../../../docs/DRIVERS.md#an-issuer-for-each-org), needs a gateway of its own.
 - Firewall for AI is this product's, so its settings are here and not in the API. A code sandbox reached directly skips it.
 
 - **Masking** is two policies of the product underneath, Zuplo. At the model gateway: `ai-gateway-dlp-inbound`, whose `inbound` is our `prompt` and `outbound` our `answer`; it masks streamed answers,

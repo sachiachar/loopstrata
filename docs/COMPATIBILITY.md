@@ -22,6 +22,7 @@ The layer doesn't work without these.
 | CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Tested: standard LKE has Calico, and it stops a call |
 | Snapshot storage | S3-compatible (Akamai Object Storage) | Suspend, resume and warm snapshots | Checked in docs. Suspend, resume and warm snapshots tested with storage inside the cluster, and not with Akamai's. Large multipart copies not tested |
 | Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Casdoor **4.34.0** | Users' tokens, and the [identity broker's](IDENTITY-BROKER.md) exchanges | Exchange tested in the demo |
+| or Keycloak | **26.8.3** | The same. Each Org gets a realm | [Tested](../tests/keycloak/README.md#results) for what an Org needs: its realm and roles. An exchange was tested by hand, and not built |
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
 | Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
