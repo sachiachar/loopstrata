@@ -66,6 +66,17 @@ The tests against a real Kubernetes API server are skipped unless you give them 
 - **Keep it vendor-neutral.** What only one product needs belongs in its driver's settings, not in the API.
 - **Keep it simple.** A new field needs a use that the existing ones can't cover.
 
+## The changelog
+
+**Every pull request adds an entry to [CHANGELOG.md](CHANGELOG.md),** under *Unreleased*. This includes changes to documents, tests and the website.
+
+- Write one line that says what is different for the reader, not which files changed.
+- Put it under *Added*, *Changed*, *Fixed*, *Removed* or *Security*. Add the heading if it isn't there.
+- Start it with **Breaking:** if somebody must change their files or commands, and say what to do.
+- If a later change makes an entry under *Unreleased* wrong, correct that entry.
+
+For a release, a maintainer renames *Unreleased* to the version and its date, and starts a new *Unreleased*. The same text becomes the notes on GitHub's [Releases page](https://github.com/sachiachar/loopstrata/releases).
+
 ## Pull requests
 
 1. Fork the repository and branch from `main`.

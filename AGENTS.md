@@ -70,6 +70,7 @@ refuses schemas that the local checks accept.
 5. **A new kind, field or driver, or a change to the driver contract, starts as an issue.** If the user asks for one directly, do it, and remind them of this.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
 7. **Change the docs with the code,** in the same change.
+8. **Add an entry to [CHANGELOG.md](CHANGELOG.md) with every change,** under *Unreleased* ([how](CONTRIBUTING.md#the-changelog)).
 
 These hold in every design. A change that breaks one is wrong, however convenient:
 - an agent acts only as the signed-in user, or as itself when nobody asked;
@@ -115,6 +116,6 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 
 1. `generate.py` ran, and `--check` passes.
 2. The schema's, the console's and the controller's tests pass.
-3. The docs, the examples and any driver's skill match the change.
+3. The docs, the examples and any driver's skill match the change, and [CHANGELOG.md](CHANGELOG.md) has its entry.
 4. `git diff --check` is clean, and the diff has only what you meant to change.
 5. You've told the user what you didn't check.

@@ -4,11 +4,19 @@
 
 What changed in each release, for people who use or follow Loopstrata. The newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.1.0 (not released yet)
+## Unreleased
+
+What is in `main`, and not in a release yet. Each pull request adds its entry here ([how](CONTRIBUTING.md#the-changelog)).
+
+### Added
+
+- A rule that every pull request adds an entry to this changelog.
+
+## 0.1.0 (17 December 2026)
 
 The first release. It has the API, its checks, a console over a simulated platform, and the first part of the controller.
 
-**No agent runs on it yet, because no driver can use a product.** Don't use it in production. Version 1 of the [roadmap](ROADMAP.md) will be the first that runs agents.
+**No agent runs on it yet.** Only one driver is begun, and it does a small part of its work. Don't use it in production. Version 1 of the [roadmap](ROADMAP.md) will be the first that runs agents.
 
 ### Added
 
@@ -19,9 +27,10 @@ The first release. It has the API, its checks, a console over a simulated platfo
 - Budgets in tokens or in money, with prices, a currency and a warning.
 - Two sets of examples: [acme](examples/acme/), with only what version 1 of the roadmap accepts, and [demo](examples/demo/), with what comes later.
 
-**Drivers: descriptions only**
+**Drivers: descriptions, and a part of the first one**
 - [The driver contract](docs/DRIVERS.md), so that another vendor's product can plug in.
-- Descriptions and settings for these products. The code that would use them isn't built.
+- A part of the driver for Agent Substrate. It gives each Org its space in Substrate, and lets that space read the Org's own labelled Secrets. It was [tried on a cluster](tests/cluster/README.md#the-driver), with Substrate 1.0.1.
+- Descriptions and settings for the products below. Apart from that part for Agent Substrate, the code that would use them isn't built.
 
 | For | Products |
 |---|---|
@@ -37,13 +46,13 @@ The first release. It has the API, its checks, a console over a simulated platfo
 | State | PostgreSQL |
 | History and the audit record | S3-compatible storage |
 
-**The controller: steps 1 and 2a of [ten](docs/CONTROLLER.md#the-order-to-build-it-in)**
+**The controller: step 1 and a part of step 2, of [ten](docs/CONTROLLER.md#the-order-to-build-it-in)**
 - [The program](src/controller/README.md), in Go, with loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
 - The same checks as in Python. Both languages share their test cases.
-- A Deployment with two replicas. No image is published, and nobody has run it in a cluster.
+- A Deployment with two replicas. It needs Agent Substrate in the cluster. No image is published. It ran in a cluster once, on 17 December 2026.
 
 **Security**
-- [Admission policies](policies/) that limit who may write status, Secrets, Holds and Loopstrata's kinds.
+- [Admission policies](policies/) that limit who may write status, Secrets, Holds and Loopstrata's kinds. One also limits what the controller may change in Agent Substrate.
 - The rights of the controller and of a Platform admin, kept as small as possible.
 
 **The console**
@@ -59,6 +68,7 @@ The first release. It has the API, its checks, a console over a simulated platfo
 
 ### Known limits
 
+- No Org gets ready, because the drivers for sign-in and the gateways are missing.
 - The API is `v1alpha1`, so it can still change in ways that break your files. Some [decisions](https://github.com/sachiachar/loopstrata/issues?q=is%3Aissue+label%3Adecision) are open for comments.
 - The controller reads the other eight kinds, and does nothing with them.
 - The controller deletes nothing yet. [What happens until then](docs/CONTROLLER.md#deleting-and-cleaning-up).
