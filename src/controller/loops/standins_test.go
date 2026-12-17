@@ -1,0 +1,299 @@
+package loops_test
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"k8s.io/apimachinery/pkg/types"
+
+	"loopstrata.org/controller/drivers"
+)
+
+// The stand-ins for an identity provider and for what runs sandboxes. They're in test files only, so no program can have them.
+//
+// Each has a product, which keeps what was written, and a driver, which keeps nothing: a new controller gets a new driver for the same product.
+// The drivers do what docs/CONTROLLER.md asks of the real ones, one write at a time.
+
+// fuse stops a controller after some writes, as if it was killed: what it wrote is there, it gets no answer, and it can do nothing more.
+// It counts what goes to the API server (crash_test.go) and to the products.
+type fuse struct {
+	mu    sync.Mutex
+	left  int // writes until it burns
+	burnt chan struct{}
+}
+
+func newFuse(writes int) *fuse { return &fuse{left: writes, burnt: make(chan struct{})} }
+
+func (f *fuse) isBurnt() bool {
+	if f == nil {
+		return false
+	}
+	select {
+	case <-f.burnt:
+		return true
+	default:
+		return false
+	}
+}
+
+// write does one, unless the controller is dead. It says whether the controller still lives to see the answer.
+func (f *fuse) write(do func()) bool {
+	if f == nil {
+		do()
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.isBurnt() {
+		return false
+	}
+	do()
+	if f.left--; f.left == 0 {
+		close(f.burnt)
+		return false
+	}
+	return true
+}
+
+// product is what both products have.
+type product struct {
+	mu      sync.Mutex
+	down    bool
+	hangs   bool
+	crashes bool
+	writes  int
+	// failAt makes the product go down at that write, before it's done. 0 for never.
+	failAt int
+}
+
+func (p *product) set(change func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change()
+}
+
+func (p *product) written() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.writes
+}
+
+// ask is what each call begins with. It's called with the lock.
+func (p *product) ask(ctx context.Context, f *fuse) error {
+	if p.crashes {
+		panic("at the password " + password)
+	}
+	if p.hangs {
+		p.mu.Unlock()
+		<-ctx.Done()
+		p.mu.Lock()
+	}
+	if p.down || f.isBurnt() || ctx.Err() != nil {
+		return drivers.TryAgain("the stand-in doesn't answer")
+	}
+	return nil
+}
+
+func (p *product) write(ctx context.Context, f *fuse, do func()) error {
+	if p.failAt > 0 && p.writes+1 == p.failAt {
+		p.down, p.failAt = true, 0
+	}
+	if err := p.ask(ctx, f); err != nil {
+		return err
+	}
+	if !f.write(func() { do(); p.writes++ }) {
+		return drivers.TryAgain("the answer was lost")
+	}
+	return nil
+}
+
+// --- identity ---
+
+type login struct {
+	product
+	places map[string]place
+}
+
+type place struct {
+	mark  types.UID
+	roles []string
+}
+
+func (l *login) get(name string) place {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.places[name]
+	p.roles = slices.Sorted(slices.Values(p.roles))
+	return p
+}
+
+func (l *login) put(name string, p place) { l.set(func() { l.places[name] = p }) }
+
+type loginDriver struct {
+	*login
+	fuse *fuse
+}
+
+func (loginDriver) Hosts(drivers.Provider) []string { return nil }
+
+func (d loginDriver) Check(ctx context.Context, _ drivers.Provider) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ask(ctx, d.fuse)
+}
+
+func (d loginDriver) KeepOrg(ctx context.Context, _ drivers.Provider, o drivers.Org, roles []string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return "", err
+	}
+	there, ok := d.places[o.Name]
+	if !ok {
+		// The mark is in the same write. With one of its own, a controller that's killed between the two leaves a place that's nobody's.
+		there = place{mark: o.UID}
+		if err := d.write(ctx, d.fuse, func() { d.places[o.Name] = there }); err != nil {
+			return "", err
+		}
+	}
+	if there.mark != o.UID {
+		return "", drivers.NotOurs("organization "+o.Name, o.UID)
+	}
+	for _, r := range roles {
+		if !slices.Contains(there.roles, r) {
+			there.roles = append(slices.Clone(there.roles), r)
+			if err := d.write(ctx, d.fuse, func() { d.places[o.Name] = there }); err != nil {
+				return "", err
+			}
+		}
+	}
+	for _, r := range there.roles {
+		if !slices.Contains(roles, r) {
+			there.roles = slices.DeleteFunc(slices.Clone(there.roles), func(x string) bool { return x == r })
+			if err := d.write(ctx, d.fuse, func() { d.places[o.Name] = there }); err != nil {
+				return "", err
+			}
+		}
+	}
+	return "org/" + o.Name, nil // its own name for it, so that nobody can work it out
+}
+
+// --- sandboxes ---
+
+// ate keeps the spaces, and the list of which space may read which namespace. The part that uses the list reads it only when it starts.
+type ate struct {
+	product
+	spaces   map[string]bool
+	readers  map[reader]bool
+	changed  time.Time       // the first change of the list since the start
+	inForce  map[reader]bool // the list as it was read at the start
+	restarts int
+	share    time.Duration // how long a change of the list waits for others. It's a minute in docs/CONTROLLER.md#org
+}
+
+type reader struct{ space, namespace string }
+
+// readersOf is the spaces that can read a namespace now.
+func (a *ate) readersOf(namespace string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []string
+	for r := range a.inForce {
+		if r.namespace == namespace {
+			out = append(out, r.space)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (a *ate) restartsNow() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.restarts
+}
+
+func (a *ate) has(space string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.spaces[space]
+}
+
+type ateDriver struct {
+	*ate
+	fuse *fuse
+}
+
+func (ateDriver) Hosts(drivers.Provider) []string { return nil }
+
+func (d ateDriver) Check(ctx context.Context, _ drivers.Provider) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ask(ctx, d.fuse)
+}
+
+func (d ateDriver) KeepSpace(ctx context.Context, _ drivers.Provider, o drivers.Org) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return "", err
+	}
+	if !d.spaces[o.Marked()] {
+		if err := d.write(ctx, d.fuse, func() { d.spaces[o.Marked()] = true }); err != nil {
+			return "", err
+		}
+	}
+	return o.Marked(), nil
+}
+
+// LetRead is done once the list is in force. It never waits: until then the answer is "try again", and a later call restarts what reads the
+// list. When that's due is in the product, so a new controller doesn't forget it.
+func (d ateDriver) LetRead(ctx context.Context, _ drivers.Provider, space, namespace string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return err
+	}
+	want := reader{space, namespace}
+	for r := range d.readers {
+		// Such as the space of an earlier Org of this name, whose sandboxes could read the new one's Secrets.
+		if r.namespace == namespace && r.space != space {
+			return &drivers.Error{Reason: "NotOurs", Message: "another space may read the Secrets in " + namespace + ". It was left as it is. Take it off the list"}
+		}
+	}
+	if d.inForce[want] {
+		return nil // no restart without a change: each one holds up the agents of every Org
+	}
+	if !d.readers[want] {
+		if err := d.write(ctx, d.fuse, func() {
+			d.readers[want] = true
+			if d.changed.IsZero() {
+				d.changed = time.Now()
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	if time.Since(d.changed) < d.share {
+		return drivers.TryAgain("the credential provider restarts soon, to read the list")
+	}
+	return d.write(ctx, d.fuse, func() { d.inForce, d.changed, d.restarts = maps.Clone(d.readers), time.Time{}, d.restarts+1 })
+}
+
+// products is one of each. They outlive a controller.
+type products struct {
+	login *login
+	ate   *ate
+}
+
+func newProducts() products {
+	return products{&login{places: map[string]place{}}, &ate{spaces: map[string]bool{}, readers: map[reader]bool{}, inForce: map[reader]bool{}, share: 1500 * time.Millisecond}}
+}
+
+// drivers is what one controller gets. Its fuse is nil if nothing stops it.
+func (p products) drivers(f *fuse) drivers.Set {
+	return drivers.Set{"casdoor": loginDriver{p.login, f}, "substrate": ateDriver{p.ate, f}}
+}

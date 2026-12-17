@@ -16,10 +16,13 @@ import (
 	"time"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/testcluster"
 )
@@ -95,7 +98,21 @@ func leader(t *testing.T) string {
 	return *l.Spec.HolderIdentity
 }
 
-// Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped.
+// said is a resource's conditions, as far as they go.
+func said(t *testing.T, o v1alpha1.Object) string {
+	t.Helper()
+	if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(o), o); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, c := range o.Head().Conditions {
+		out = append(out, c.Type+" "+c.Status+" "+c.Reason)
+	}
+	return strings.Join(out, ", ")
+}
+
+// Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver,
+// and says so.
 func TestTheSecondReplicaTakesOver(t *testing.T) {
 	dir := t.TempDir()
 	program, kubeconfig := filepath.Join(dir, "controller"), filepath.Join(dir, "kubeconfig")
@@ -130,6 +147,31 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 		t.Fatal("the second took the Lease from the first")
 	}
 
+	platform := &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
+		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gateway"},
+		Providers: map[string]v1alpha1.Provider{
+			"login":   {Driver: "casdoor", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
+			"gateway": {Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gateway"}, Config: map[string]any{"project": "p"}},
+		}}}
+	before := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "before"}, Spec: v1alpha1.OrgSpec{Roles: []string{"customer"}}}
+	after := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "after"}, Spec: before.Spec}
+	says := func(o v1alpha1.Object, want string) {
+		t.Helper()
+		testcluster.Eventually(t, func() error {
+			if now := said(t, o); !strings.HasPrefix(now, want) {
+				return fmt.Errorf("%s says %q, and not %q", o.GetName(), now, want)
+			}
+			return nil
+		})
+	}
+	for _, o := range []client.Object{platform, before} {
+		if err := cluster.Git.Create(t.Context(), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says(platform, "DriversFound False DriverNotFound, ConfigValid Unknown Waiting")
+	says(before, "NamespaceReady True NamespaceReady, IdentityReady False DriverNotFound")
+
 	stopped := time.Now()
 	if err := one.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -154,6 +196,10 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 	} else {
 		t.Logf("the second took over after %s", took)
 	}
+	if err := cluster.Git.Create(t.Context(), after); err != nil {
+		t.Fatal(err)
+	}
+	says(after, "NamespaceReady True NamespaceReady, IdentityReady False DriverNotFound")
 	if err := two.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
