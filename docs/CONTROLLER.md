@@ -2,7 +2,8 @@
 
 # The controller, version 1
 
-**Status: design. None of this is built.** What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+**Status: design. No controller runs.** Only [step 1](#the-order-to-build-it-in) is built, in [src/controller/](../src/controller/README.md): [the checks it shares with CI](#one-set-of-rules-in-two-languages), in Go, and how conditions are summed up.
+Nothing there watches a cluster or changes one. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. Only [the admission policies](#what-the-admission-policies-refuse) have been run, on an API server without a controller.
 
 | To learn | Read |
@@ -216,11 +217,11 @@ The first two rows decided it. That Substrate is written in Go helps, but its AP
 ## Where the code goes
 
 ```
-src/controller/            a Go module
+src/controller/            a Go module             (only catalogue/, checks/ and status/ exist)
   cmd/controller/          starts it: settings, leader election, the loops
   cmd/reader/              reads documents and repositories, without rights
   api/v1alpha1/            the kinds as Go types        (generated)
-  catalogue/drivers.json   the drivers' descriptions    (generated)
+  catalogue/               the drivers' descriptions, and parts of the model    (generated)
   checks/                  references, rights, a driver's settings, the revision's hash
   status/                  conditions, in their order
   loops/                   one file for each kind
@@ -232,7 +233,7 @@ src/broker/                the identity broker: a program of its own, with nothi
 src/audit/                 the audit service: another
 ```
 
-- **`src/schema/model.py` stays the only source.** `generate.py` also writes the Go types and the catalogue, and `--check` fails if they're out of date.
+- **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue, and `--check` fails if it's out of date. The Go types will come the same way. They aren't built.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
   The audit service has `s3`, which the controller doesn't use itself. A driver that's described but in neither list isn't `DriversFound`.
 - **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
@@ -244,25 +245,116 @@ CI and the console check resources in Python. The controller must reach the same
 | In Python | In the controller |
 |---|---|
 | Schemas and CEL rules of the kinds | Not ported: the API server applies them |
-| `references.py`: references, rights, operations | Ported |
+| `references.py`: references, rights, operations | Ported, function by function: [references.go](../src/controller/checks/references.go) |
 | `check_config` in `checks.py`: a driver's settings | Ported, over the catalogue. Rules run in cel-go |
 | `revision_hash` | Ported, over [a fixed form](#the-revisions-hash) of the JSON |
 | The order of conditions (`CONDITIONS`), and how `Ready` sums them up | Ported |
 
-**Shared cases keep them in step.** Each is a JSON file in `tests/fixtures/cases/`: some resources, and the findings they must give. Both languages' tests run every one. A new
-rule needs a case for what it refuses, or it isn't tested in both.
+**A check returns findings.** In Python they are the type `Finding` in [findings.py](../src/schema/findings.py):
 
-So the checks must first return **findings**, not only sentences: kind, Org, name, condition, reason, message. Today the simulator looks for `not Granted` in a text, and
-the text doesn't say which Org it's about.
+| Part | Is |
+|---|---|
+| `kind`, `org`, `name` | The resource. `org` is `null` for a cluster-wide kind, so also for an Org |
+| `condition` | The condition that the finding makes `False`. `null` if it makes none `False`, such as a name in `status.unknown` |
+| `reason` | The cause, for programs. [The reasons](#the-reasons) has them all |
+| `message` | The cause, for people. It never repeats a value from a `config`. It shows only the scheme, host and port of an address, since the rest can hold a secret. It doesn't name another Org |
 
-These checks came last, or aren't there yet:
+CI and the console show a finding as a sentence. The sentence does not name the Org, so a program uses the parts.
 
-| Check | Refused with the reason | In Python |
+**Shared cases keep the two languages in step.** They are in [tests/fixtures/cases/](../tests/fixtures/cases/):
+
+| File | Holds |
+|---|---|
+| `base.json` | Complete resources, with their defaults |
+| `hashes.json` | Agents' specs, and [the hash](#the-revisions-hash) of each |
+| Each other file | One case: what it adds, replaces (`put`) and removes in `base.json`, and the findings. Some take a feature from a driver (`withoutFeature`) |
+
+- **Nobody writes these files by hand.** [cases.py](../tests/schema/cases.py) makes them from the cases in [test_model.py](../tests/schema/test_model.py). A test fails if they are out of date.
+- **Both languages must run every case.** The findings must be the same, in any order. Only the words of a `ConfigInvalid` can differ.
+- **Random changes look for what the cases miss.** [A test](../src/controller/checks/cases_test.go) changes `base.json` and the cases at random, and compares what the two languages find.
+- **Go refuses a little more.** [The README](../src/controller/README.md#where-it-differs-from-python) has the few inputs where it does.
+- **The order of the resources doesn't matter.** A cache has no fixed order. Both languages' tests run each case in two orders.
+- **The message of a `ConfigInvalid` names the field, and never its value.** A person could have put a secret there by mistake.
+- **A new rule needs a case for what it refuses.** A test fails without one.
+
+These checks came last, or are in one language only:
+
+| Check | Refused with the reason | In Python and in Go |
 |---|---|---|
 | A `service` or `session` agent that's granted an operation which acts as the agent, and which no role may use ([why](#agent)) | `NoRole` | Yes |
 | An `internal` EgressProfile's host that isn't a Service in the agent's own Org ([why](#egressprofile)) | `HostNotAllowed` | Yes |
-| An Org's `limits.agents`: the newest Agents over the limit | `OverLimit` | Not yet |
+| An Org's `limits.agents`: the newest Agents over the limit ([how](#the-limit-of-agents)) | `OverLimit` | Yes |
 | A grant for an Agent or Tool with another uid than the accepted policy recorded ([why](#accesspolicy)) | `NewOwner` | Never: files in git have no uid, so only the controller can check it |
+
+#### The limit of Agents
+
+An Agent over `limits.agents` is not `Granted`. Those over it are the newest, by `metadata.creationTimestamp`. Two with the same time are in the order of their names.
+
+**Files in git have no such time.** The order of the files or commits says nothing certain about it. So the check says only what is true:
+
+| The resources come from | Finding |
+|---|---|
+| An API server: each Agent of the Org has its time | One for each Agent over the limit, which makes `Granted` `False` |
+| Git: one Agent or more has no time | One for the Org, with the number of its Agents and the limit. It names no Agent, and has no condition. CI fails |
+
+An Agent that is being deleted counts until it's gone, since its sandboxes can still run.
+
+### The reasons
+
+Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know. [status/](../src/controller/status/status.go) can write `Held`, `NotChecked` and `Waiting`. Nothing gives the others yet.
+
+| Reason | Means | Given by |
+|---|---|---|
+| `CannotSignIn` | The model gateway of an Org has no way to sign in to the Model's provider | Both |
+| `ConfigInvalid` | A `config` doesn't pass its driver's schema | Both |
+| `CredentialMissing` | A provider names no Secret, and its driver needs one | Both |
+| `DriverNotFound` | No driver has that name | Both |
+| `HostNotAllowed` | An address that the platform doesn't open ([a Tool's or a source's](#reading-what-an-org-points-to), [an `internal` profile's](#egressprofile)). In the controller, also a host that [a Secret doesn't name](#where-a-secret-may-be-sent) | Both |
+| `InputMissing` | A Loop doesn't give a stage's Agent an input that it takes | Both |
+| `NameTaken` | A Tool that somebody wrote has the name of the Tool that a Knowledge or a Memory publishes | Both |
+| `NeedsUser` | A run that nobody asks for needs an operation that acts as the user | Both |
+| `NoApprover` | A run that nobody asks for needs an `irreversible` operation, and `approvals` don't say who approves it | Both |
+| `NoPlatform` | There is no Platform named `default`. Nothing else is checked | Both |
+| `NoPrice` | A budget or a limit is in money, and a Model has no `price` | Both |
+| `NoProvider` | Neither the Platform nor the Org uses a provider for a part that this needs | Both |
+| `NoRole` | The agent is granted an operation that acts as the agent, and [no role may use it](#agent) | Both |
+| `NoStarter` | People start a Loop, and the AccessPolicy's `loops` don't say who may | Both |
+| `NotAnOrg` | The namespace isn't an Org's. Nothing is made for the resource, so its first condition is `False` | Both |
+| `NotFound` | It names something that isn't there, such as a provider, an EgressProfile, a Model or a role | Both |
+| `NotGranted` | The AccessPolicy doesn't grant an agent or a service what it needs | Both |
+| `NotRepeatable` | `attempts` is more than 1, and a second run could repeat a change | Both |
+| `NotSupported` | The driver can't do what's asked | Both |
+| `OverLimit` | The Org has more Agents than [its limit](#the-limit-of-agents) | Both |
+| `SameModel` | An Eval is judged by a Model that the agent uses itself | Both |
+| `SharedProvider` | Two things that must be apart share a provider: Orgs' traces, or the audit record and the history | Both |
+| `TokensNotAccepted` | The Org has its own identity provider, and a shared gateway or sandbox takes only the Platform's tokens | Both |
+| `UrlMissing` | A provider has no `url`, and its driver needs one | Both |
+| `UserNotAllowed` | The role of an Eval's user may not use the agent | Both |
+| `Withheld` | A set names an `irreversible` operation, and a set never grants those. It's in `status.withheld` | Both |
+| `WrongAgent` | A Loop's stage isn't a `task` Agent of the Org without a `schedule` | Both |
+| `WrongModel` | The Model is of another kind or format than this needs | Both |
+| `WrongOperation` | A Loop's target isn't a `read` operation that acts as the agent | Both |
+| `WrongPart` | The provider's driver can't be used for that part | Both |
+| `Crashing` | The revision's sandbox [crashed three times](#when-the-platforms-part-changes) in 10 minutes | Controller |
+| `DeletionBlocked` | A provider is down, so [the deletion](#deleting-and-cleaning-up) waits | Controller |
+| `DeployFailed` | This change alone makes [a gateway's deploy](#gateways) fail | Controller |
+| `EgressNotApplied` | A running sandbox has an [older egress policy](#when-a-right-is-taken-away) | Controller |
+| `GateFailed` | A blocking Eval failed on the revision that serves, after [a new right](#agent) | Controller |
+| `Held` | [A Hold](#hold) stops it. Only `Ready` has this reason | Controller |
+| `NamespaceInUse` | The Org is being deleted, and [its namespace](#deleting-and-cleaning-up) has a customer's own objects | Controller |
+| `NewOwner` | The grant was for [an earlier Agent or Tool](#accesspolicy) of that name | Controller |
+| `NoSearch` | The [search service](#knowledge) isn't there | Controller |
+| `NotApproved` | The security owner hasn't approved [the Tool's host or uid](#tool) | Controller |
+| `NotATestUser` | An Eval's user doesn't have [the mark of a test user](#eval) | Controller |
+| `NotInThisVersion` | [Version 1](#what-version-1-covers) doesn't have it | Controller |
+| `NotOurs` | The object has [another owner mark, or none](#the-owner-mark) | Controller |
+| `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
+| `StartFailed` | The candidate's sandbox [doesn't start](#sandboxes-of-a-service) | Controller |
+| `TooLarge` | The AccessPolicy is [more than 400 KiB](#what-it-stores) | Controller |
+| `NotChecked` | No loop has judged this condition yet, so it's `Unknown` | Controller |
+| `Waiting` | A condition before this one isn't `True` ([Status](#status)) | Controller |
+
+`NotInThisVersion` is not in the shared checks. [examples/demo/](../examples/demo/) and the console have the parts that come after version 1, and the checks in Python accept those.
 
 ### The revision's hash
 
@@ -271,14 +363,16 @@ The hash says whether a revision is new. If the same Agent gave another hash aft
 Form 1 is the first 16 characters of the SHA-256 of this JSON:
 - `image`, `settings`, `resources` and `port`, with their defaults;
 - keys in order, no spaces, and text as it is. Go changes `<`, `>` and `&` unless told not to;
-- a whole number without a fraction: `1.0` is `1`.
+- a whole number without a fraction: `1.0` is `1`;
+- an integer of more than 64 bits as the nearest double, which is how the API server keeps it.
 
 | When | Then |
 |---|---|
 | The form must change | The new form gets the number 2. The controller compares a revision in the form that its stored hash has, and uses form 2 for new ones |
 | A default of one of the four fields must change | Not in the same version of the API. It would change each Agent that uses the default |
 
-[A test](../tests/schema/test_model.py) has a fixed Agent and its hash, and fails if the hash changes. The shared cases have the same for Go.
+[A test](../tests/schema/test_model.py) has a fixed Agent and its hash, and fails if the hash changes. `hashes.json` in [the shared cases](#one-set-of-rules-in-two-languages) has more, for both languages.
+A test also sends each to a real API server, and gets the same hash for what comes back.
 
 ## What it stores
 
@@ -314,7 +408,8 @@ They hold no secret. Whoever can write in the controller's namespace can change 
 
 - **The order is `CONDITIONS` in [model.py](../src/schema/model.py).** The first that isn't `True` stops the rest, which are `Unknown` with the reason `Waiting`.
 - **`False`** means someone must act, or something is down. **`Unknown`** means it's under way.
-- **`message`** is for people: what's missing, and whose turn it is. It never holds a secret or a provider's raw error.
+- **`message`** is for people: what's missing, and whose turn it is. It never holds a secret or a provider's raw error. It's cut at 32,768 bytes, so that the status always fits.
+- **What nobody judged isn't `True`.** It's `Unknown` with the reason `NotChecked`. That holds for `Ready` too, since some findings are about `Ready` only.
 - **An Agent that isn't `Ready` may well be serving.** A new revision that fails leaves the old one answering. `status.revisions.current` says what serves.
 - **`lastTransitionTime`** changes only when a condition's `status` does.
 - **An unchanged status isn't written.** Otherwise each write would wake the loops again.
@@ -852,7 +947,8 @@ flowchart LR
 ```
 
 1. **The controller checks the name.** The same check runs in CI: [`address_error`](../src/schema/references.py). It accepts a Service in the Org's own namespace, or a public name over `https`. It refuses an IP
-   address, a short name and all other names in the cluster.
+   address, a name of one label, and the names in the cluster that end in `svc`, `local`, `localhost` or `internal`. **Not refused yet:** a name of two labels over `https`, such as `orders.birch`.
+   A pod's DNS search list can complete it to another Org's Service.
 2. **The reader finds the IP address once, and connects to that one.** It looks up the full name only, without the cluster's search list. For a public name, it refuses a private, loopback or link-local address,
    and each address of the cluster. For a Service, it refuses an alias (`ExternalName`).
 3. **The reader follows no redirect,** runs no git hook, and reads no submodule and no symbolic link. It sends a credential only to the host in the address. It stops at 10 seconds and 5 MiB for a document, and at
@@ -1019,7 +1115,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **The controller isn't built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **No controller runs, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1062,7 +1158,7 @@ The defaults are guesses until they're measured.
 
 | Level | What |
 |---|---|
-| **Shared cases** | The Go checks give the same findings as the Python ones |
+| **Shared cases** | The Go checks give the same findings as the Python ones. **Built,** with random changes too |
 | **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer |
 | **Crashes** | The controller is stopped after every step of the release table, of a roll, of a deploy and of a deletion. The end must be the same |
 | **Switches** | One replica of the proxy sees a switch late. No request is cut off, for a release and for a roll of an agent with one replica |
@@ -1092,7 +1188,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 
 | Step | Build | Settle first |
 |---|---|---|
-| 1 | Findings and shared cases, in Python. Then the Go checks and the revision's hash | Nothing |
+| 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate | Questions: Substrate's Go package, what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: the cold start, open connections, [the broker's four tests](IDENTITY-BROKER.md#test-first). Proposal: the new names in the contract. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |

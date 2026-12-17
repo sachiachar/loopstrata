@@ -7,7 +7,7 @@ description: How to add a driver to this repository, or a module or optional fea
 
 A driver connects one product to one or more modules of the platform. Adding one changes **no kind and no field**: if it seems to need that, stop at step 2.
 
-No controller exists yet, so today a driver is its **description**: what the checks, the catalogue and the console need to know about it. Never write that it works.
+No controller runs yet, so today a driver is its **description**: what the checks, the catalogue and the console need to know about it. Never write that it works.
 Its operations come later, in Go ([CONTROLLER.md](../../../docs/CONTROLLER.md#where-the-code-goes)).
 
 ## 1. Is a new driver needed?
@@ -87,7 +87,7 @@ is checked, what isn't, and what must be tried on the real product before the dr
 
 Rare, and both change the contract, so they need an issue that stays open for a week ([GOVERNANCE.md](../../../GOVERNANCE.md)).
 
-**Feature:** add it to `FEATURES` in `base.py`, refuse what needs it in the check of its kind in [references.py](../../../src/schema/references.py), add a row to the table in DRIVERS.md, and test the refusal.
+**Feature:** add it to `FEATURES` in `base.py`, refuse what needs it in the check of its kind in [references.py](../../../src/schema/references.py) and [references.go](../../../src/controller/checks/references.go), add a row to the table in DRIVERS.md, and test the refusal.
 
 **Module:** add it to `MODULES` in `base.py`, and its part to `PARTS` in [model.py](../../../src/schema/model.py) (and to `ORG_PARTS` if an Org may have its own). Give it a folder with its first driver, a
 row in "What a driver must do", and the references it needs checked. Compare it with a second product before you settle it.

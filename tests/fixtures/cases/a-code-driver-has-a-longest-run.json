@@ -1,0 +1,42 @@
+{
+ "name": "a code driver has a longest run",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "code",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Runs Python over data you pass in.",
+    "backend": {
+     "codeSandbox": {
+      "language": "python",
+      "hosts": [],
+      "keep": "session",
+      "timeout": "60s",
+      "route": "gateway"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "run": {
+      "effect": "read"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "code",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the code driver stops a run at 30s"
+  }
+ ]
+}

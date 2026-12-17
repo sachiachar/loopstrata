@@ -1,0 +1,29 @@
+{
+ "name": "a Memory's driver has a most",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Memory",
+   "metadata": {
+    "name": "preferences",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "How the user likes to be helped: language, contact, sizes, standing wishes. Never payment details, passwords, health, or anything about someone else.",
+    "retain": "2160h",
+    "entries": 1001
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Memory",
+   "org": "acme",
+   "name": "preferences",
+   "condition": "StoreReady",
+   "reason": "NotSupported",
+   "message": "the memory driver keeps at most 1000 entries for a user"
+  }
+ ]
+}

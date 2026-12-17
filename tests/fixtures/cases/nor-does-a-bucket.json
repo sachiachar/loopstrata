@@ -1,0 +1,41 @@
+{
+ "name": "nor does a bucket",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Knowledge",
+   "metadata": {
+    "name": "policies",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's return, refund and shipping policies.",
+    "sources": [
+     {
+      "bucket": {
+       "url": "https://store.birch.svc/x",
+       "prefix": ""
+      }
+     }
+    ],
+    "embeddingModel": "qwen3-embedding-0-6b",
+    "config": {
+     "method": "general",
+     "tokens": 512
+    },
+    "refresh": "1h"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Knowledge",
+   "org": "acme",
+   "name": "policies",
+   "condition": "Ingested",
+   "reason": "HostNotAllowed",
+   "message": "bucket https://store.birch.svc is a Service outside the Org's namespace, acme"
+  }
+ ]
+}

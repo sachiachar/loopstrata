@@ -1,0 +1,65 @@
+{
+ "name": "a Memory is a user's, so a scheduled run has none",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "scheduled-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "settings": {
+     "model": "claude-haiku-4-5",
+     "instructions": "audit.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "knowledge-policies.search",
+      "memory-preferences.recall"
+     ],
+     "models": [
+      "claude-haiku-4-5"
+     ]
+    },
+    "schedule": {
+     "cron": "0 2 * * *",
+     "goal": "Check yesterday's refunds against the refund policy; report exceptions."
+    },
+    "task": {
+     "result": "/workspace/out",
+     "retain": "168h",
+     "timeout": "30m",
+     "attempts": 3
+    },
+    "port": 8080
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Granted",
+   "reason": "NotGranted",
+   "message": "memory-preferences.recall"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Granted",
+   "reason": "NeedsUser",
+   "message": "nobody asks in its runs, so it can't use memory-preferences.recall, which acts as the user"
+  }
+ ]
+}

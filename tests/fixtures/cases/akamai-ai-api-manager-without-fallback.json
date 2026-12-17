@@ -1,0 +1,19 @@
+{
+ "name": "akamai-ai-api-manager without fallback",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-ai-api-manager",
+  "feature": "fallback"
+ },
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "GatewaysReady",
+   "reason": "NotSupported",
+   "message": "the model gateway's driver can't fall back to another Model"
+  }
+ ]
+}

@@ -1,0 +1,56 @@
+{
+ "name": "a stage can't act as a user",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "first-stage",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "review.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "refunds.flag_refund",
+      "knowledge-policies.search",
+      "orders.get_order_status"
+     ],
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "first-stage",
+   "condition": "Granted",
+   "reason": "NotGranted",
+   "message": "orders.get_order_status"
+  },
+  {
+   "kind": "Loop",
+   "org": "acme",
+   "name": "example-loop",
+   "condition": "Granted",
+   "reason": "NeedsUser",
+   "message": "stage review: nobody asks in its runs, so it can't use orders.get_order_status, which acts as the user"
+  }
+ ]
+}

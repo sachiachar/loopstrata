@@ -12,10 +12,14 @@ import yaml
 import drivers
 import model
 import references
-from checks import KINDS, check_resource, revision_hash
+from checks import KINDS, check_config, check_resource, revision_hash
 from generate import ROOT, resources_in_docs, rules_of
-from references import address_error, check_references
+from references import address_error
 
+
+def check_references(docs):
+    """The findings as sentences, which is how CI and the console show them."""
+    return [str(f) for f in references.check_references(docs)]
 
 
 def load(*folder):
@@ -310,8 +314,48 @@ def internal_default(docs):
     spec(docs, "Org", "acme")["defaultEgress"] = ["inside"]
 
 
+def agents_made(docs, *names, at="2026-01-02T03:04:05Z"):
+    """As the API server gives them: these Agents were made at that time, and the others before."""
+    for d in docs:
+        if d["kind"] == "Agent":
+            d["metadata"]["creationTimestamp"] = at if d["metadata"]["name"] in names else "2026-01-01T00:00:00Z"
+
+
+def limit(docs, agents):
+    spec(docs, "Org", "acme")["limits"]["agents"] = agents
+
+
+def namesake(docs):
+    """A second Org, whose Agent has the name of one of the first, and other mistakes."""
+    second_org(docs)
+    docs.append({**example("Agent", "service-agent"), "metadata": {"name": "service-agent", "namespace": "globex"}})
+
+
 def grant_tool(docs, agent, op):
     policy(docs)["agents"][agent]["tools"].append(op)
+
+
+def namesake_tool(docs, *order):
+    """A Memory, and a Tool with the name of the Memory's own, whose operations are said to be harmless. In this order."""
+    both = {"Memory": {**example("Memory", "preferences"), "metadata": {"name": "notes", "namespace": "acme"}},
+            "Tool": {**example("Tool", "orders"), "metadata": {"name": "memory-notes", "namespace": "acme"}}}
+    both["Tool"]["spec"].update(actsAs="agent", operations={op: {"effect": "read"} for op in model.MEMORY_OPERATIONS})
+    docs += [both[kind] for kind in order]
+    policy(docs)["agents"]["scheduled-agent"].setdefault("tools", []).append("memory-notes.forget")
+    spec(docs, "Agent", "scheduled-agent")["needs"]["tools"].append("memory-notes.forget")
+
+
+def tool_named(name, backend=None):
+    """Adds a Tool of that name: a copy of orders, or one with another backend."""
+    def change(docs):
+        docs.append({**example("Tool", "orders"), "metadata": {"name": name, "namespace": "acme"}})
+        if backend:
+            docs[-1]["spec"]["backend"] = backend
+    return change
+
+
+def orders_at(url):
+    return lambda docs: spec(docs, "Tool", "orders")["backend"]["openapi"].update(url=url)
 
 
 REFERENCES = [
@@ -394,10 +438,10 @@ REFERENCES = [
     ("a driver is installed", lambda ds: provider(ds, "tracing").update(driver="nothing"), "no driver named nothing"),
     ("a driver checks its settings", lambda ds: provider(ds, "ai-gateway")["config"].update(projet="x"), "projet: unknown field"),
     ("masking says what to look for", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask"}), "'types' is a required property"),
-    ("masking looks for something", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask", "types": []}), "should be non-empty"),
+    ("masking looks for something", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask", "types": []}), "needs at least 1 items"),
     ("masking that does nothing is refused", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"types": ["pii"]}), "with all of them off, it does nothing"),
-    ("masking only does what it can", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"answer": "encrypt", "types": ["pii"]}), "is not one of"),
-    ("a type of data is a name", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"answer": "mask", "types": ["PII data"]}), "does not match"),
+    ("masking only does what it can", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"answer": "encrypt", "types": ["pii"]}), "needs one of"),
+    ("a type of data is a name", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"answer": "mask", "types": ["PII data"]}), "doesn't match"),
     ("a driver needs its settings", lambda ds: provider(ds, "ai-gateway")["config"].pop("project"), "'project' is a required property"),
     ("a driver needs its url", lambda ds: provider(ds, "knowledge-base").pop("url"), "driver ragflow needs a url"),
     ("oauth needs a credential", lambda ds: provider(ds, "in-house").pop("credential"),
@@ -405,7 +449,8 @@ REFERENCES = [
     ("a fixed key needs a credential", lambda ds: provider(ds, "anthropic").pop("credential"), "needs a credential, a Secret with api-key"),
     ("oauth needs a tokenUrl", lambda ds: provider(ds, "in-house")["config"].pop("tokenUrl"), "auth: oauth needs a tokenUrl"),
     ("a tokenUrl is https", lambda ds: provider(ds, "in-house")["config"].update(tokenUrl="http://login.example.com/token"), "tokenUrl is https"),
-    ("a way to sign in is known", lambda ds: provider(ds, "in-house")["config"].update(auth="magic"), "is not one of"),
+    ("a way to sign in is known", lambda ds: provider(ds, "in-house")["config"].update(auth="magic"), "config: auth: needs one of api-key, oauth, none"),
+    ("a way to sign in is a text", lambda ds: provider(ds, "in-house")["config"].update(auth=5), "config: auth: needs one of"),
     ("a provider fits its use", lambda ds: spec(ds, "Platform", "default")["use"].update(traces="knowledge-base"), "can't be used for traces"),
     ("an Org uses the Platform's providers", lambda ds: spec(ds, "Org", "acme").update(use={"tools": "own"}), "Org/acme: use.tools: own is not one"),
     ("a shared gateway and an Org's own identity provider", own_identity, "accepts only the Platform's tokens"),
@@ -424,19 +469,19 @@ REFERENCES = [
     ("code reached directly needs a grant", lambda ds: (direct(spec(ds, "Tool", "code")), spec(ds, "AccessPolicy", "default")["agents"]["session-agent"]["tools"].remove("code.run")),
      "Agent/session-agent: not Granted: code.run"),
     ("METIS reads only some trace stores", otlp, "Eval/metis-eval: its driver, metis, can't read traces from tracing"),
-    ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds)), "Org/globex: shares tracing"),
+    ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds)), "Org/globex: shares tracing with another Org"),
     ("conversations need traces", lambda ds: spec(ds, "Platform", "default")["use"].pop("traces"), "no provider for traces"),
     ("a code driver has a longest run", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="60s"), "stops a run at 30s"),
-    ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "is not one of"),
-    ("RAGFlow's name for a method, not the one from before 1.0", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="naive"), "is not one of"),
+    ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "needs one of"),
+    ("RAGFlow's name for a method, not the one from before 1.0", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="naive"), "needs one of"),
     ("a size in tokens needs a method that takes one", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="qa"), "tokens is only for the method general"),
     ("a Tool reaches no other Org's Service", lambda ds: spec(ds, "Tool", "orders")["backend"]["openapi"].update(url="http://orders.birch.svc:8080/openapi.json"),
-     "Tool/orders: openapi http://orders.birch.svc:8080/openapi.json is a Service outside the Org's namespace, acme"),
-    ("nor does an MCP server", lambda ds: spec(ds, "Tool", "orders").update(backend={"mcp": {"url": "http://tools.birch.svc/mcp"}}), "Tool/orders: mcp http://tools.birch.svc/mcp is a Service outside"),
-    ("nor does a repository", lambda ds: spec(ds, "Knowledge", "policies").update(sources=[{"git": {"repo": "https://git.birch.svc/x"}}]), "Knowledge/policies: git https://git.birch.svc/x is a Service outside"),
-    ("nor does a bucket", lambda ds: spec(ds, "Knowledge", "policies").update(sources=[{"bucket": {"url": "https://store.birch.svc/x"}}]), "Knowledge/policies: bucket https://store.birch.svc/x is a Service outside"),
+     "Tool/orders: openapi http://orders.birch.svc:8080 is a Service outside the Org's namespace, acme"),
+    ("nor does an MCP server", lambda ds: spec(ds, "Tool", "orders").update(backend={"mcp": {"url": "http://tools.birch.svc/mcp"}}), "Tool/orders: mcp http://tools.birch.svc is a Service outside"),
+    ("nor does a repository", lambda ds: spec(ds, "Knowledge", "policies").update(sources=[{"git": {"repo": "https://git.birch.svc/x"}}]), "Knowledge/policies: git https://git.birch.svc is a Service outside"),
+    ("nor does a bucket", lambda ds: spec(ds, "Knowledge", "policies").update(sources=[{"bucket": {"url": "https://store.birch.svc/x"}}]), "Knowledge/policies: bucket https://store.birch.svc is a Service outside"),
     ("nor does an Eval's specification", lambda ds: next(d for d in ds if d["kind"] == "Eval" and "conversations" in d["spec"])["spec"]["conversations"]["specification"]["git"].update(
-        repo="https://git.birch.svc/x"), "git https://git.birch.svc/x is a Service outside"),
+        repo="https://git.birch.svc/x"), "git https://git.birch.svc is a Service outside"),
     ("an embedding model embeds", lambda ds: spec(ds, "Knowledge", "policies").update(embeddingModel="qwen3-14b-awq"), "is not an embedding Model"),
     *((f"a {kind} is in an Org", move(kind, n), f"{kind}/{n}: namespace nowhere is not an Org")
       for kind, n in (("Tool", "orders"), ("Knowledge", "policies"), ("Memory", "preferences"), ("Agent", "service-agent"), ("Eval", "cases-eval"), ("Loop", "example-loop"))),
@@ -454,6 +499,8 @@ REFERENCES = [
     ("a policy's Loops exist", lambda ds: policy(ds).update(loops={"nothing": {"startedBy": ["support_staff"]}}), "loops.nothing is not a Loop"),
     ("who starts a Loop has a real role", lambda ds: policy(ds).update(loops={"example-loop": {"startedBy": ["manager"]}}), "loops.example-loop names role manager"),
     ("an Eval's driver exists", lambda ds: spec(ds, "Eval", "metis-eval")["conversations"].update(driver="nothing"), "Eval/metis-eval: no eval driver named nothing"),
+    ("an Eval without its driver, and a Model of another format", lambda ds: spec(ds, "Eval", "metis-eval")["conversations"].update(driver="nothing", models={"persona": "claude-haiku-4-5", "judge": "qwen3-embedding-0-6b"}),
+     "Eval/metis-eval: no eval driver named nothing"),
     ("an Eval's Models exist", lambda ds: spec(ds, "Eval", "metis-eval")["conversations"]["models"].update(persona="nothing"), "Eval/metis-eval: persona model nothing isn't a Model"),
     ("only oauth has a token address", lambda ds: provider(ds, "in-house")["config"].pop("auth"), "auth: oauth needs a tokenUrl, and only it has one"),
     ("only oauth has a scope", lambda ds: provider(ds, "in-house").update(config={"auth": "api-key", "scope": "x"}), "scope and audience are for auth: oauth"),
@@ -463,17 +510,48 @@ REFERENCES = [
     ("a set's Models need a price too", lambda ds: policy(ds)["agents"]["first-stage"].update(budget={"costPerMonth": 5}), "agents.first-stage has a budget in money, and there's no price for claude-sonnet-5-5"),
     ("a service's Models need a price", lambda ds: policy(ds)["services"]["knowledge-base"].update(budget={"costPerMonth": 5}), "services.knowledge-base has a budget in money, and there's no price for qwen3-embedding-0-6b"),
     ("an Org's limit in money needs every price", lambda ds: (in_money(ds), spec(ds, "Org", "acme")["limits"].update(costPerMonth=900)), "the Org has a budget in money, and there's no price for claude-sonnet-5-5, qwen3-embedding-0-6b"),
+    ("an Org may have so many Agents", lambda ds: limit(ds, 4), "Org/acme: has 6 Agents, and its limits.agents is 4: the newest won't be Granted"),
+    ("the newest Agents are the ones over the limit", lambda ds: (limit(ds, 5), agents_made(ds, "session-agent")),
+     "Agent/session-agent: not Granted: Org acme has more Agents than its limits.agents, 5, and this is one of the newest"),
+    ("of those made together, the last by name", lambda ds: (limit(ds, 5), agents_made(ds, "session-agent", "second-stage")), "Agent/session-agent: not Granted: Org acme has more Agents"),
+    ("a limit of none", lambda ds: (limit(ds, 0), agents_made(ds)), "Agent/first-stage: not Granted: Org acme has more Agents than its limits.agents, 0"),
+    ("a limit with a fraction of nothing", lambda ds: (limit(ds, 5.0), agents_made(ds)), "Agent/task-agent: not Granted: Org acme has more Agents than its limits.agents, 5, and"),
+    ("a namesake in another Org", namesake, "Agent/service-agent: not Granted: orders.get_order_status"),
+    ("there is a Platform", lambda ds: ds.remove(next(d for d in ds if d["kind"] == "Platform")), "no Platform named default"),
+    ("a gate needs its Eval", lambda ds: spec(ds, "Agent", "service-agent").update(evals=[{"name": "nothing", "blocks": True}]), "eval nothing is not an Eval of Org acme"),
+    ("a password in an address isn't repeated", lambda ds: spec(ds, "Tool", "orders")["backend"]["openapi"].update(url="https://user:made-up@api.example.com/openapi.json"),
+     "Tool/orders: openapi url has a user name"),
+    ("nor a token in its path or query", orders_at("https://orders.birch.svc:8443/hook/made-up?token=made-up#made-up"),
+     "Tool/orders: openapi https://orders.birch.svc:8443 is a Service outside the Org's namespace, acme"),
+    ("nor one where the port is", orders_at("https://api.example.com:made-up/"), "Tool/orders: openapi url isn't an address"),
+    ("nor a password with a slash in it", orders_at("https://made:12345/up@api.example.com/x"), "Tool/orders: openapi url needs a full host name"),
+    ("a Tool with the name of a Memory's counts for nothing", lambda ds: namesake_tool(ds, "Memory", "Tool"),
+     "Agent/scheduled-agent: nobody asks in its runs, so it can't use memory-notes.forget, which acts as the user"),
+    ("in either order", lambda ds: namesake_tool(ds, "Tool", "Memory"),
+     "Agent/scheduled-agent: nobody asks in its runs, so it can't use memory-notes.forget, which acts as the user"),
+    ("a Tool can't have the name of a Memory's", tool_named("memory-preferences"),
+     "Tool/memory-preferences: has the name of the Tool that Memory preferences publishes: use another name"),
+    ("nor of a Knowledge's", tool_named("knowledge-policies"),
+     "Tool/knowledge-policies: has the name of the Tool that Knowledge policies publishes: use another name"),
+    ("nor with the backend of another Memory", tool_named("memory-preferences", {"memory": {"name": "notes"}}),
+     "Tool/memory-preferences: has the name of the Tool that Memory preferences publishes: use another name"),
+    ("a run of more digits than Python reads", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="1" * 5000 + "s"), "stops a run at 30s"),
+    ("a Model says how many Orgs can't use it, and not which", lambda ds: (second_org(ds), provider(ds, "in-house")["config"].update(auth="magic")),
+     "the model gateway's driver of 2 Orgs can't sign in to in-house (an unknown way)"),
     ("an embedding model needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["services"].pop("knowledge-base"), "knowledge-base isn't granted"),
 ]
 
 
-@pytest.mark.parametrize("url", ["http://orders.acme.svc:8080/openapi.json", "http://orders.acme.svc.cluster.local/x", "https://orders.acme.svc./x", "http://one.orders.acme.svc/x",
-                                 "https://api.example.com/openapi.json", "https://API.example.com", "https://svc.example.com"])
+MAY_READ = ["http://orders.acme.svc:8080/openapi.json", "http://orders.acme.svc.cluster.local/x", "https://orders.acme.svc./x", "http://one.orders.acme.svc/x",
+            "https://api.example.com/openapi.json", "https://API.example.com", "https://svc.example.com"]
+
+
+@pytest.mark.parametrize("url", MAY_READ)
 def test_an_org_may_point_to(url):
     assert address_error(url, "acme") is None
 
 
-@pytest.mark.parametrize("url,expected", [
+MAY_NOT_READ = [
     ("http://orders.birch.svc/x", "outside the Org's namespace"),
     ("http://ORDERS.Birch.SVC.cluster.local./x", "outside the Org's namespace"),
     ("http://acme.birch.svc/x", "outside the Org's namespace"),
@@ -494,9 +572,13 @@ def test_an_org_may_point_to(url):
     ("https://2130706433/x", "full host name"),
     ("https://orders.acme.svc@birch.example.com/x", "user name"),
     ("https://api.example.com\\@orders.birch.svc/x", "user name or a backslash"),
+    ("https://user:made-up@orders.birch.svc/x", "user name"),
     ("https://orders.birch%2esvc/x", "full host name"),
     ("https://api.example.com:port/x", "isn't an address"),
-])
+]
+
+
+@pytest.mark.parametrize("url,expected", MAY_NOT_READ)
 def test_an_org_may_not_point_to(url, expected):
     assert expected in (address_error(url, "acme") or "accepted")
 
@@ -676,6 +758,13 @@ def test_code_may_run_longer_on_substrate():
 ])
 def test_substrates_settings_for_code_are_checked(config, expected):
     assert any(expected in e for e in check_references(code_on_substrate(**config)))
+
+
+@pytest.mark.parametrize("schema", [{"type": "integer"}, {"enum": ["a"]}, {"pattern": "^x$"}, {"minLength": 99}, {"maxLength": 1}, {"type": "array"}, {"format": "made-up", "const": 1}])
+def test_a_wrong_setting_is_not_repeated(schema):
+    """Somebody could have put a credential there by mistake, and the message goes into logs and a status."""
+    (wrong,) = check_config({"type": "object", "properties": {"x": schema}}, {"x": "made-up-secret"}, "config")
+    assert wrong.startswith("config: x: ") and "secret" not in wrong
 
 
 def test_code_goes_through_the_gateway_unless_asked():

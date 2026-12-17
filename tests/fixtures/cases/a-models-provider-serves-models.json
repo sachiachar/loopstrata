@@ -1,0 +1,27 @@
+{
+ "name": "a Model's provider serves models",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "qwen3-14b-awq"
+   },
+   "spec": {
+    "provider": "tracing",
+    "api": "openai-chat"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Model",
+   "org": null,
+   "name": "qwen3-14b-awq",
+   "condition": "Available",
+   "reason": "WrongPart",
+   "message": "provider tracing doesn't serve models"
+  }
+ ]
+}

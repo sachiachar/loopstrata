@@ -1,0 +1,151 @@
+{
+ "name": "masking only does what it can",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Platform",
+   "metadata": {
+    "name": "default"
+   },
+   "spec": {
+    "providers": {
+     "login": {
+      "driver": "casdoor",
+      "url": "https://auth.example.net",
+      "credential": {
+       "name": "login"
+      }
+     },
+     "ai-gateway": {
+      "driver": "akamai-ai-api-manager",
+      "url": "https://ai-gateway.example.net",
+      "credential": {
+       "name": "ai-gateway"
+      },
+      "config": {
+       "project": "demoagent-ai-gateway",
+       "firewall": {
+        "prompt": "block",
+        "answer": "block"
+       },
+       "masking": {
+        "answer": "encrypt",
+        "types": [
+         "pii"
+        ]
+       }
+      }
+     },
+     "mcp-gateway": {
+      "driver": "akamai-ai-api-manager",
+      "url": "https://mcp-gateway.example.net",
+      "credential": {
+       "name": "mcp-gateway"
+      },
+      "config": {
+       "project": "demoagent-mcp-gateway"
+      }
+     },
+     "anthropic": {
+      "driver": "anthropic",
+      "credential": {
+       "name": "anthropic"
+      }
+     },
+     "in-house": {
+      "driver": "openai-compatible",
+      "url": "https://models.internal.example.net/v1",
+      "credential": {
+       "name": "in-house"
+      },
+      "config": {
+       "auth": "oauth",
+       "tokenUrl": "https://login.internal.example.net/oauth/token"
+      }
+     },
+     "knowledge-base": {
+      "driver": "ragflow",
+      "url": "https://ragflow.example.net",
+      "credential": {
+       "name": "knowledge-base"
+      }
+     },
+     "tracing": {
+      "driver": "langfuse",
+      "url": "https://langfuse.example.net",
+      "credential": {
+       "name": "tracing"
+      }
+     },
+     "audit-records": {
+      "driver": "s3",
+      "url": "https://storage.example.net/demoagent-audit",
+      "credential": {
+       "name": "audit-records"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "code-runner": {
+      "driver": "akamai-functions",
+      "url": "https://code.example.net",
+      "credential": {
+       "name": "code-runner"
+      }
+     },
+     "conversations": {
+      "driver": "s3",
+      "url": "https://storage.example.net/demoagent-conversations",
+      "credential": {
+       "name": "conversations"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "memories": {
+      "driver": "okf",
+      "url": "https://storage.example.net/demoagent-memories",
+      "credential": {
+       "name": "memories"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "database": {
+      "driver": "postgresql",
+      "credential": {
+       "name": "database"
+      }
+     }
+    },
+    "use": {
+     "identity": "login",
+     "models": "ai-gateway",
+     "tools": "mcp-gateway",
+     "knowledge": "knowledge-base",
+     "traces": "tracing",
+     "audit": "audit-records",
+     "code": "code-runner",
+     "history": "conversations",
+     "memory": "memories",
+     "state": "database"
+    },
+    "currency": "USD"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Platform",
+   "org": null,
+   "name": "default",
+   "condition": "ConfigValid",
+   "reason": "ConfigInvalid",
+   "message": "provider ai-gateway: config: masking.answer: needs one of off, monitor, mask, block"
+  }
+ ]
+}

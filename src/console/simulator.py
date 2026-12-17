@@ -39,7 +39,7 @@ class Simulator:
         self.offset = 0
         self.objects = {}              # ident: {"doc", "generation", "status"}
         self.agents, self.live, self.deploys = {}, {}, {}
-        self.errors = {}               # Org: what check_references finds in it
+        self.findings = []             # what check_references finds in all of them
         self.down, self.failing = set(), set()   # providers not answering; agents whose next gate fails
         self.traces, self.watched = Traces(self), False      # agents get requests once someone may watch, not while time is wound on
 
@@ -59,7 +59,7 @@ class Simulator:
                 seen.add(k)
                 o = self.objects.get(k)
                 if not o:
-                    self.objects[k] = {"doc": d, "generation": 1, "status": {}}
+                    self.objects[k] = {"doc": d, "generation": 1, "status": {}, "created": iso(self.now())}
                 elif o["doc"]["spec"] != d["spec"]:
                     o["doc"], o["generation"] = d, o["generation"] + 1
             for k in [k for k in self.objects if k not in seen and k[0] != "Hold"]:
@@ -69,9 +69,8 @@ class Simulator:
             self.reconcile()
 
     def check(self):
-        docs = self.docs()
-        orgs = [n for (kind, _, n) in self.objects if kind == "Org"]
-        self.errors = {o: references.check_references([d for d in docs if d["metadata"].get("namespace") in (None, o)]) for o in orgs}
+        """What the controller would find. It gets its resources from an API server, which says when each was made."""
+        self.findings = references.check_references([{**o["doc"], "metadata": {**o["doc"]["metadata"], "creationTimestamp": o["created"]}} for k, o in self.objects.items() if k[0] != "Hold"])
 
     def docs(self):
         return [o["doc"] for k, o in self.objects.items() if k[0] != "Hold"]
@@ -112,22 +111,32 @@ class Simulator:
         return [(k, o) for k, o in self.objects.items() if k[0] == kind]
 
     def found(self, ns, kind, name):
-        prefix = f"{kind}/{name}: "
-        return [e[len(prefix):] for e in self.errors.get(ns, []) if e.startswith(prefix)]
+        """What's wrong with one resource; `ns` is None for a cluster-wide kind."""
+        return [f for f in self.findings if (f.kind, f.org, f.name) == (kind, ns, name)]
 
-    def write(self, o, conditions, **fields):
-        """The conditions in their order, up to the first that's false; `Ready` sums them up."""
+    @staticmethod
+    def refused(findings):
+        """The conditions that findings make false. Each has the reason of its first, and what all of them say."""
+        by = {}
+        for f in findings:
+            if f.condition:
+                by.setdefault(f.condition, []).append(f)
+        return {t: (False, fs[0].reason, "; ".join(f"Not granted: {f.message}." if f.kind == "Agent" and f.reason == "NotGranted" else f.message for f in fs)) for t, fs in by.items()}
+
+    def write(self, o, conditions, findings=(), **fields):
+        """The conditions in their order, up to the first that isn't true; `Ready` sums them up. What a finding says counts before what's in `conditions`."""
+        conditions = {**conditions, **self.refused(findings)}
         old = {c["type"]: c for c in o["status"].get("conditions", [])}
         out, stopped = [], False
         for t in model.CONDITIONS[o["doc"]["kind"]][:-1]:
             ok, reason, message = conditions.get(t, (True, "Done", ""))
-            if stopped and ok is not False:
+            if stopped:
                 ok, reason, message = None, "Waiting", "Waits for the step before it."
             stopped = stopped or ok is not True
             out.append((t, ok, reason, message))
         bad = next((c for c in out if c[1] is not True), None)
         held = fields.get("heldBy")
-        ready = (False, "Held", f"Stopped by {', '.join(held)}.") if held else (False, bad[2], bad[3]) if bad else (True, "Ready", "")
+        ready = (False, "Held", f"Stopped by {', '.join(held)}.") if held else bad[1:] if bad else conditions.get("Ready", (True, "Ready", ""))
         out.append(("Ready", *ready))
         conds = []
         for t, ok, reason, message in out:
@@ -153,39 +162,39 @@ class Simulator:
             ps[n] = {"ready": n not in self.down, "features": sorted(d["features"]) if d else []}
             if n in self.down:
                 ps[n]["message"] = "Not answering."
-        wrong = references.check_platform(o["doc"]) if o["status"].get("observedGeneration") != o.get("generation") else o.get("wrong", [])
-        o["wrong"] = wrong
         down = sorted(self.down & set(ps))
-        self.write(o, {"ConfigValid": (not wrong, "Invalid" if wrong else "Valid", "; ".join(wrong)),
-                       "Reachable": (not down, "NotAnswering" if down else "Answering", f"{', '.join(down)} not answering." if down else "")}, providers=ps)
+        self.write(o, {"Reachable": (not down, "NotAnswering" if down else "Answering", f"{', '.join(down)} not answering." if down else "")}, self.found(None, "Platform", "default"), providers=ps)
 
     def _org(self):
         for (_, _, n), o in self.of("Org"):
-            login, wrong = self.provider(n, "identity"), self.found(n, "Org", n)
+            login = self.provider(n, "identity")
             up = login not in self.down
-            self.write(o, {"IdentityReady": (up and not wrong, "Done" if up and not wrong else "Failed", "; ".join(wrong) if wrong else "" if up else f"{login} not answering.")},
+            self.write(o, {"IdentityReady": (up, "Done" if up else "Failed", "" if up else f"{login} not answering.")}, self.found(None, "Org", n),
                        namespace=n, scopes={"identity": n, "sandboxes": n, "traces": n})
 
     def _model(self):
         for (_, _, n), o in self.of("Model"):
             p = o["doc"]["spec"]["provider"]
-            wrong = next((self.found(org, "Model", n) for org in self.errors if self.found(org, "Model", n)), [])
-            up = p not in self.down and not wrong
-            self.write(o, {"Available": (up, "Available" if up else "ProviderDown", "; ".join(wrong) if wrong else "" if up else f"{p} not answering.")})
+            up = p not in self.down
+            self.write(o, {"Available": (up, "Available" if up else "ProviderDown", "" if up else f"{p} not answering.")}, self.found(None, "Model", n))
 
     def rights(self, ns, agent, spec=None):
         if spec is None:
             spec = self.objects.get(("AccessPolicy", ns, "default"), {"doc": {"spec": {}}})["doc"]["spec"]
+        return references.rights_of(spec, agent, self.effect_in(ns))
+
+    def effect_in(self, ns):
+        """What an Org's operations do: the function that the checks take."""
         about = references.operations([o["doc"] for k, o in self.objects.items() if k[1] == ns])
-        return references.rights_of(spec, agent, lambda op: about.get((ns, op), ("", ""))[1])
+        return lambda op: about.get((ns, op), ("", ""))[1]
 
     def _policy(self):
         for (_, ns, _), o in self.of("AccessPolicy"):
             spec, h = o["doc"]["spec"], digest(o["doc"]["spec"])
-            mine = self.found(ns, "AccessPolicy", ns)
-            cannot = [e.removeprefix("not Enforceable: ") for e in mine if e.startswith("not Enforceable")]
-            withheld = [f"{e.split()[0].removeprefix('sets.')}: {e.split()[2].rstrip(':')}" for e in mine if " withholds " in e]
-            unknown = [e for e in mine if " withholds " not in e and not e.startswith("not Enforceable")]
+            mine = self.found(ns, "AccessPolicy", "default")
+            cannot = [f.message for f in mine if f.condition == "Enforceable"]
+            unknown = [f.message for f in mine if f.condition is None and f.reason != "Withheld"]
+            withheld = [f"{name}: {op}" for name, op in references.withheld(spec, self.effect_in(ns))]
             if not cannot and self.live.get(ns, {}).get("hash") != h:
                 if self.deploys.get(ns, {}).get("hash") != h:
                     self.deploys[ns] = {"hash": h, "at": self.now()}
@@ -193,8 +202,7 @@ class Simulator:
                 if self.now() >= self.deploys[ns]["at"] + DEPLOY and not gateways & self.down:
                     self.live[ns] = {"hash": h, "spec": copy.deepcopy(spec)}
             deployed = self.live.get(ns, {}).get("hash") == h
-            self.write(o, {"Enforceable": (not cannot, "Unenforceable" if cannot else "Enforceable", "; ".join(cannot)),
-                           "Published": (True if deployed else None, "Deployed" if deployed else "Deploying", "" if deployed else "The gateways are being deployed.")},
+            self.write(o, {"Published": (True if deployed else None, "Deployed" if deployed else "Deploying", "" if deployed else "The gateways are being deployed.")}, mine,
                        hash=self.live.get(ns, {}).get("hash"), withheld=withheld, unknown=unknown, unenforceable=cannot,
                        agents={a: {k: self.rights(ns, a)[k] for k in ("tools", "models", "egress")} for a in spec.get("agents", {})})
 
@@ -226,19 +234,17 @@ class Simulator:
         login = self.provider(ns, "identity")
         identity = now >= rt["born"] + IDENTITY and (login not in self.down or bool(cur))
         default = self.objects.get(("Org", None, ns), {"doc": {"spec": {}}})["doc"]["spec"].get("defaultEgress", [])
-        missing = self.missing(spec, self.rights(ns, n), default)
-        broken = [e for e in self.found(ns, "Agent", n) if not e.startswith("not Granted")]
+        missing, wrong = self.missing(spec, self.rights(ns, n), default), self.found(ns, "Agent", n)
+        stops = {f.condition for f in wrong} - {None}
         live = self.live.get(ns)
         deployed = bool(live) and not self.missing(spec, self.rights(ns, n, live["spec"]), default)
         conds = {
             "IdentityReady": (True, "Done", "") if identity else (None, "Creating", f"Waiting for {login}."),
-            "Granted": (not missing and not broken, "Granted" if not missing and not broken else "Missing" if missing else "Invalid",
-                        "; ".join(([f"Not granted: {', '.join(missing)}."] if missing else []) + broken)),
             "GatewaysReady": (True, "Deployed", "") if deployed else (None, "Deploying", "The gateways are being deployed with its rights."),
         }
         if cand:
-            if identity and not missing and not broken and deployed:
-                self._release(ns, n, spec, rt, cand, conds)
+            if identity and deployed and stops <= {"GatePassed"}:
+                self._release(ns, n, spec, rt, cand, conds, "GatePassed" in stops)
             else:
                 cand.pop("_at", None)
             cand = rt["candidate"]
@@ -247,7 +253,7 @@ class Simulator:
         def public(r):
             return r and {k: v for k, v in r.items() if not k.startswith("_")}
         revisions = {"current": public(rt["current"]), "candidate": public(cand), "history": [public(r) for r in rt["history"]]}
-        self.write(o, conds, missingGrants=missing, heldBy=self.holds(ns, "agent", n),
+        self.write(o, conds, wrong, missingGrants=missing, heldBy=self.holds(ns, "agent", n),
                    endpoint=f"https://agents.example.net/{ns}/{n}" if identity else None,
                    identityClient=f"agent-{ns}--{n}" if identity else None, audience=f"agent-{ns}--{n}" if identity else None,
                    revisions={k: v for k, v in revisions.items() if v}, evals=list(rt["evals"].values()),
@@ -259,13 +265,15 @@ class Simulator:
         return [x for x in needs.get("tools", []) if x not in rights["tools"]] + [x for x in needs.get("models", []) if x not in rights["models"]] \
             + [f"egress {e}" for e in spec.get("egress", []) if e not in rights["egress"] + default_egress]
 
-    def _release(self, ns, n, spec, rt, cand, conds):
+    def _release(self, ns, n, spec, rt, cand, conds, no_gate):
         now = self.now()
         cand.setdefault("_at", now)
         took = RETURN if cand["_proven"] and cand["_kept"] else SNAPSHOT
         if now < cand["_at"] + took:
             conds["RevisionReady"] = (None, "Creating", f"Making v{cand['number']}'s template and snapshot.")
             return
+        if no_gate:
+            return          # its Evals can't run
         blocking = [e for e in spec.get("evals", []) if e["blocks"]]
         if blocking and not cand["_proven"]:
             cand.setdefault("_gate", now)
@@ -314,27 +322,25 @@ class Simulator:
     def _others(self):
         agents = [o["doc"]["spec"] for _, o in self.of("Agent")]
         for (_, ns, n), o in self.of("Tool"):
-            wrong = self.found(ns, "Tool", n)
-            self.write(o, {"Published": (not wrong, "Invalid" if wrong else "Published", "; ".join(wrong))}, found=sorted(o["doc"]["spec"]["operations"]))
+            self.write(o, {}, self.found(ns, "Tool", n), found=sorted(o["doc"]["spec"]["operations"]))
         for (_, ns, n), o in self.of("Knowledge"):
-            kb, wrong = self.provider(ns, "knowledge"), self.found(ns, "Knowledge", n)
-            up = kb not in self.down and not wrong
-            self.write(o, {"DatasetReady": (up, "Done" if up else "Failed", "; ".join(wrong) if wrong else "" if up else f"{kb} not answering.")},
+            kb = self.provider(ns, "knowledge")
+            up = kb not in self.down
+            self.write(o, {"DatasetReady": (up, "Done" if up else "Failed", "" if up else f"{kb} not answering.")}, self.found(ns, "Knowledge", n),
                        tool=f"knowledge-{n}", documents=12, sourceRevisions=["4be1c09"], dataset=digest([ns, n]))
         for (_, ns, n), o in self.of("Memory"):
-            store, wrong = self.provider(ns, "memory"), self.found(ns, "Memory", n)
-            up = store not in self.down and not wrong
-            self.write(o, {"StoreReady": (up, "Done" if up else "Failed", "; ".join(wrong) if wrong else "" if up else f"{store} not answering.")},
+            store = self.provider(ns, "memory")
+            up = store not in self.down
+            self.write(o, {"StoreReady": (up, "Done" if up else "Failed", "" if up else f"{store} not answering.")}, self.found(ns, "Memory", n),
                        tool=f"memory-{n}", users=3, entries=14)
         for (_, _, n), o in self.of("EgressProfile"):
             self.write(o, {}, usedBy=sum(n in a.get("egress", []) for a in agents))
         for (_, ns, n), o in self.of("Eval"):
-            wrong = self.found(ns, "Eval", n)
-            self.write(o, {"Granted": (not wrong, "Invalid" if wrong else "Granted", "; ".join(wrong))}, source="0c1d2e3f",
+            self.write(o, {}, self.found(ns, "Eval", n), source="0c1d2e3f",
                        usedBy=sum(n == e["name"] for k, a in self.of("Agent") if k[1] == ns for e in a["doc"]["spec"].get("evals", [])))
         for (_, ns, n), o in self.of("Loop"):
             wrong = self.found(ns, "Loop", n)
             stages = [h for s in o["doc"]["spec"]["stages"] for h in self.holds(ns, "agent", s["agent"])]
-            self.write(o, {"Granted": (not wrong, "Invalid" if wrong else "Granted", "; ".join(wrong))}, missing=wrong, heldBy=sorted(set(self.holds(ns, "loop", n) + stages)))
+            self.write(o, {}, wrong, missing=[f.message for f in wrong], heldBy=sorted(set(self.holds(ns, "loop", n) + stages)))
         for _, o in self.of("Hold"):
             o["status"] or self.write(o, {}, since=iso(self.now()), sandboxes=1)

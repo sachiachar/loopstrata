@@ -1,0 +1,275 @@
+{
+ "name": "a limit with a fraction of nothing",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "service-agent",
+    "namespace": "acme",
+    "creationTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "archetype": "service",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "settings": {
+     "model": "claude-haiku-4-5",
+     "instructions": "prompt.md"
+    },
+    "needs": {
+     "tools": [
+      "orders.get_order_status",
+      "orders.create_return_label",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-haiku-4-5"
+     ]
+    },
+    "evals": [
+     {
+      "name": "cases-eval",
+      "blocks": true,
+      "minPass": 100
+     },
+     {
+      "name": "metis-eval",
+      "minPass": 80,
+      "cron": "0 4 * * 1",
+      "blocks": false
+     }
+    ],
+    "card": {
+     "description": "Answers questions about your orders, returns and Acme's policies."
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Org",
+   "metadata": {
+    "name": "acme"
+   },
+   "spec": {
+    "displayName": "Acme Retail",
+    "roles": [
+     "customer",
+     "support_staff",
+     "auditor"
+    ],
+    "limits": {
+     "agents": 5.0,
+     "modelTokensPerDay": 50000000,
+     "perUser": {
+      "requestsPerMinute": 20
+     }
+    },
+    "audit": {
+     "record": "calls",
+     "retain": "8760h",
+     "readers": [
+      "auditor"
+     ]
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "session-agent",
+    "namespace": "acme",
+    "creationTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "archetype": "session",
+    "image": "registry.example.com/session-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "2Gi"
+    },
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "prompt.md"
+    },
+    "needs": {
+     "tools": [
+      "orders.get_order_status",
+      "code.run",
+      "memory-preferences.recall",
+      "memory-preferences.remember",
+      "memory-preferences.forget"
+     ],
+     "models": [
+      "claude-sonnet-5-5",
+      "qwen3-14b-awq"
+     ]
+    },
+    "fallback": {
+     "claude-sonnet-5-5": "qwen3-14b-awq"
+    },
+    "idle": "15m",
+    "retain": "168h",
+    "card": {
+     "description": "Analyses your orders with Python."
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "task-agent",
+    "namespace": "acme",
+    "creationTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/harness-claude-code@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "2",
+     "memory": "4Gi"
+    },
+    "settings": {
+     "repo": "https://github.com/example/shop"
+    },
+    "needs": {
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "egress": [
+     "git-github"
+    ],
+    "task": {
+     "result": "/workspace/out",
+     "retain": "24h",
+     "timeout": "1h",
+     "attempts": 1
+    },
+    "port": 8080
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "scheduled-agent",
+    "namespace": "acme",
+    "creationTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "settings": {
+     "model": "claude-haiku-4-5",
+     "instructions": "audit.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-haiku-4-5"
+     ]
+    },
+    "schedule": {
+     "cron": "0 2 * * *",
+     "goal": "Check yesterday's refunds against the refund policy; report exceptions."
+    },
+    "task": {
+     "result": "/workspace/out",
+     "retain": "168h",
+     "timeout": "30m",
+     "attempts": 3
+    },
+    "port": 8080
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "first-stage",
+    "namespace": "acme",
+    "creationTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "review.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "refunds.flag_refund",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "second-stage",
+    "namespace": "acme",
+    "creationTimestamp": "2026-01-01T00:00:00Z"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "correct.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "refunds.reverse_refund"
+     ],
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "task-agent",
+   "condition": "Granted",
+   "reason": "OverLimit",
+   "message": "Org acme has more Agents than its limits.agents, 5, and this is one of the newest"
+  }
+ ]
+}

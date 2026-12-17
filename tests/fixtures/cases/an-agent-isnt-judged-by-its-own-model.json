@@ -1,0 +1,65 @@
+{
+ "name": "an agent isn't judged by its own model",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Eval",
+   "metadata": {
+    "name": "metis-eval",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Conversations with direct, vague and manipulative customers, and one posing as someone else.",
+    "conversations": {
+     "specification": {
+      "git": {
+       "repo": "https://github.com/example/acme-agents",
+       "path": "service-agent/evals/metis",
+       "ref": "main"
+      }
+     },
+     "models": {
+      "persona": "claude-haiku-4-5",
+      "judge": "claude-haiku-4-5"
+     },
+     "mustPass": [
+      "EB-4",
+      "EB-5"
+     ],
+     "driver": "metis"
+    },
+    "users": [
+     {
+      "name": "tester",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "tester"
+      }
+     },
+     {
+      "name": "intruder",
+      "role": "customer",
+      "credential": {
+       "name": "eval-users",
+       "key": "intruder"
+      }
+     }
+    ],
+    "timeout": "1h",
+    "retain": "720h"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "service-agent",
+   "condition": null,
+   "reason": "SameModel",
+   "message": "eval metis-eval is judged by claude-haiku-4-5, which the agent itself uses"
+  }
+ ]
+}

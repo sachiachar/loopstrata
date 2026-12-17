@@ -100,7 +100,7 @@ function explained(a) {
   const x = e.action && (e.action.resume && !a.may.resume ? null : e.action);
   return h("div", { cls: `note ${e.state}` }, h("div", {}, h("strong", {}, e.title), h("p", {}, e.detail), e.who && h("p", { cls: "small" }, `Who can act: the ${e.who}.`.replace("the whoever", "whoever"))),
     x && (x.change ? h("a", { cls: "button", href: toChange(x.change) }, x.text) : x.tab ? h("a", { cls: "button", href: toAgent(a, x.tab) }, x.text) : x.edit ? h("a", { cls: "button", href: toAgent(a, "edit") }, x.text)
-      : x.page ? h("a", { cls: "button", href: to(x.page) }, x.text) : x.resume ? h("button", { cls: "button", type: "button", onclick: () => resume(a) }, x.text) : x.request ? h("button", { cls: "button", type: "button", onclick: () => askForRights(a) }, x.text) : null));
+      : x.resource ? h("a", { cls: "button", href: toResource(x.resource) }, x.text) : x.page ? h("a", { cls: "button", href: to(x.page) }, x.text) : x.resume ? h("button", { cls: "button", type: "button", onclick: () => resume(a) }, x.text) : x.request ? h("button", { cls: "button", type: "button", onclick: () => askForRights(a) }, x.text) : null));
 }
 
 const TABS = [["", "Overview"], ["traces", "Traces"], ["releases", "Releases"], ["rights", "Rights"], ["evals", "Evals"], ["yaml", "YAML"]];

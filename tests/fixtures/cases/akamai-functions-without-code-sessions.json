@@ -1,0 +1,19 @@
+{
+ "name": "akamai-functions without code-sessions",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-functions",
+  "feature": "code-sessions"
+ },
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "code",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the code driver can't keep data for a session"
+  }
+ ]
+}

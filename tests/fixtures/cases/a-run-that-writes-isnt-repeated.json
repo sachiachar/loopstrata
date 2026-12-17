@@ -1,0 +1,53 @@
+{
+ "name": "a run that writes isn't repeated",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "first-stage",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "settings": {
+     "model": "claude-sonnet-5-5",
+     "instructions": "review.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "refunds.flag_refund",
+      "knowledge-policies.search"
+     ],
+     "models": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    "port": 8080,
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "task": {
+     "attempts": 2,
+     "result": "/workspace/out",
+     "retain": "24h",
+     "timeout": "1h"
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "first-stage",
+   "condition": "Recoverable",
+   "reason": "NotRepeatable",
+   "message": "attempts could repeat refunds.flag_refund, which only a read operation allows"
+  }
+ ]
+}

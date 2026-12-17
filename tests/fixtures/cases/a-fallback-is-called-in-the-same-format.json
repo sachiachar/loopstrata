@@ -1,0 +1,35 @@
+{
+ "name": "a fallback is called in the same format",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Model",
+   "metadata": {
+    "name": "qwen3-14b-awq"
+   },
+   "spec": {
+    "provider": "in-house",
+    "api": "anthropic-messages"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "GatewaysReady",
+   "reason": "WrongModel",
+   "message": "claude-sonnet-5-5 can't fall back to qwen3-14b-awq: they're called in different formats, openai-chat and anthropic-messages"
+  },
+  {
+   "kind": "Eval",
+   "org": "acme",
+   "name": "metis-eval",
+   "condition": "Granted",
+   "reason": "WrongModel",
+   "message": "judge model qwen3-14b-awq isn't called as openai-chat, the only format its driver speaks"
+  }
+ ]
+}

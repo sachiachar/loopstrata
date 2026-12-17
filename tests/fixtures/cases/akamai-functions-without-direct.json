@@ -1,0 +1,46 @@
+{
+ "name": "akamai-functions without direct",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "code",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Runs Python over data you pass in.",
+    "backend": {
+     "codeSandbox": {
+      "language": "python",
+      "hosts": [],
+      "keep": "session",
+      "timeout": "30s",
+      "route": "direct"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "run": {
+      "effect": "read"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-functions",
+  "feature": "direct"
+ },
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "code",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the code driver can't check who may use it, so it can't be reached directly: route must be gateway"
+  }
+ ]
+}

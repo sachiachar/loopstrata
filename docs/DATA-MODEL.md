@@ -269,6 +269,10 @@ The name limits come from these: an Org's name is at most 25 characters and an A
 with a single hyphen, agent `a-b` of Org `c` and agent `a` of Org `b-c` would. A Knowledge's name is at most 46 and a Memory's 47, so
 `knowledge-<name>__search` and `memory-<name>__remember` stay within the 64 characters model APIs take.
 
+A Tool that somebody writes can have the name of a Knowledge's or a Memory's Tool. The checks then ignore its operations: only those of the Knowledge or the Memory count.
+They also report the Tool: it isn't `Published`, with the reason `NameTaken`. It needs another name.
+The controller's own Tool isn't reported, because its `backend` names that Knowledge or Memory. The checks read only the `backend`, and not who wrote the Tool.
+
 ## How references are checked
 
 Three layers, each catching what the one before can't:
@@ -289,13 +293,14 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.providers.*.config` | Platform | The driver's schema | Platform not `ConfigValid` |
 | `spec.use` | Platform, Org | A provider whose driver serves that part | Platform refused by a rule, or not `DriversFound`; Org not `Ready` |
 | What a resource needs of a driver | AccessPolicy, Tool, Agent, Model | The driver's [features](DRIVERS.md#features) | AccessPolicy not `Enforceable`; Tool not `Published`; Agent not `RevisionReady`; Model not `Available` |
-| `spec.defaultEgress[]`, `spec.egress[]` | Org, Agent | EgressProfile | Agent not `RevisionReady` |
+| `spec.defaultEgress[]`, `spec.egress[]` | Org, Agent | EgressProfile | Org not `Ready`; Agent not `RevisionReady` |
 | `spec.backend.openapi.url`, `.mcp.url` | Tool | A Service in the Org's own namespace, or a public name over `https` | Tool not `OperationsFound` |
 | `git.repo`, `bucket.url` | Knowledge, Eval | The same | Knowledge not `Ingested`; Eval not `SourceReady` |
 | `spec.provider` | Model | A provider that serves models | Model not `Available` |
 | `spec.embeddingModel` | Knowledge | An embedding Model, granted to the service `knowledge-base` | Knowledge not `DatasetReady` |
 | A Memory | Memory | The `use.memory` and `use.tools` of the Org or the Platform | Memory not `StoreReady`, or not `ToolPublished` |
 | `spec.entries` | Memory | At most what the driver keeps for a user | Memory not `StoreReady` |
+| `metadata.name` | Tool | Not the name of a Tool that a Knowledge or a Memory of the Org publishes | Tool not `Published` |
 | `spec.backend.codeSandbox.route: direct` | Tool | A code driver with the feature `direct`, that takes the Org's tokens | Tool not `Published` |
 | `spec.fallback` | Agent | Models in its `needs`, both called in the same format | Agent refused by a rule, or not `GatewaysReady` |
 | `spec.roles` keys, grants' `tools[]` | AccessPolicy | Operations of the Org's Tools, Knowledge and Memories | Listed in `status.unknown`; the rest is published |
@@ -303,6 +308,9 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.agents[].sets[]` | AccessPolicy | The same policy's `sets` | Refused by a rule |
 | `spec.sets[].tools[]` | AccessPolicy | Operations that aren't `irreversible` | Not granted by the set; listed in `status.withheld` |
 | `spec.agents` keys | AccessPolicy | The Org's Agents | Listed in `status.unknown` |
+| A budget's `then` | AccessPolicy | A Model that the agent or the service is granted, also by a set | Refused by a rule; listed in `status.unknown` for an agent with `sets` |
+| An Org's `limits.agents` | Org | At most so many Agents | The newest Agents not `Granted` ([how](CONTROLLER.md#the-limit-of-agents)) |
+| `metadata.namespace` | Tool, Knowledge, Memory, Agent, Eval, Loop | An Org | The first condition of the resource is `False`, and nothing is made for it |
 | A budget's or a limit's `costPerMonth` | AccessPolicy, Org | A `price` in each Model granted | AccessPolicy not `Enforceable` |
 | `spec.approvals`, `spec.loops` | AccessPolicy | Operations, Loops and the Org's `roles` | Listed in `status.unknown` |
 | `spec.needs.tools[]`, `.models[]` | Agent | The AccessPolicy's grant for it | Agent not `Granted`; `status.missingGrants` |
@@ -315,10 +323,12 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.stages[].agent` | Loop | A `task` Agent without a `schedule`, that declares no input the Loop lacks | Loop not `AgentsReady`; `status.missing` |
 | `spec.targets[].operation` | Loop | A `read` operation with `actsAs: agent`, granted to the service `loop-runner` | Loop not `Granted`; `status.missing` |
 | `spec.escalate.to[]` | Loop | The Org's `roles` | Loop not `Granted`; `status.missing` |
+| `spec.trigger.person` | Loop | An entry for the Loop in the AccessPolicy's `loops` | Loop not `Granted`; `status.missing` |
 | A Loop | Loop | The Platform's `use.state` | Loop not `StateReady` |
 | `spec.evals[].name` | Agent | Eval, whose judge the Agent doesn't need and whose users' roles may use it | Agent not `GatePassed` if it blocks; otherwise its result is `Errored` |
 | `spec.cases.configMap`, `spec.conversations.specification` | Eval | A ConfigMap in the Org's namespace; a folder in git | Eval not `SourceReady` |
 | `spec.conversations.models` | Eval | Models in a format the framework speaks, granted to the service `eval-runner` | Eval not `Granted` |
+| `spec.conversations.driver` | Eval | An installed eval driver, that can read the `use.traces` of the Org or the Platform | Eval not `Ready` |
 | `spec.users[].role` | Eval | The Org's `roles` | Eval not `Granted` |
 | `spec.agent`, `spec.loop` | Hold | An Agent or Loop of the Org | Nothing to stop yet: Hold not `Stopped`. It applies as soon as there is one |
 | `spec.backend.knowledge.name`, `spec.backend.memory.name` | Tool | Knowledge, Memory | Set by the controller only |
@@ -327,7 +337,7 @@ Two more checks apply to an Agent with a `schedule` (not `Granted` if they fail)
 Loop isn't `Granted`): every tool needed has `actsAs: agent`, and every `irreversible` one has an
 entry in `approvals`.
 
-`src/schema/references.py` has the reference checks. The controller will have the same in Go, [kept in step by shared cases](CONTROLLER.md#one-set-of-rules-in-two-languages). `generate.py` runs them over the examples, so they're
+`src/schema/references.py` has the reference checks. The same checks in Go are ready for the controller, [kept in step by shared cases](CONTROLLER.md#one-set-of-rules-in-two-languages). `generate.py` runs them over the examples, so they're
 consistent too; the tests run them over the agents, Evals and Loop in `tests/fixtures/`.
 It also refuses fields the schema doesn't have, which the API server would drop or refuse, depending on
 how they're applied.

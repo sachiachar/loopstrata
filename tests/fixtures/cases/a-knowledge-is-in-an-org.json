@@ -1,0 +1,72 @@
+{
+ "name": "a Knowledge is in an Org",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Knowledge",
+   "metadata": {
+    "name": "policies",
+    "namespace": "nowhere"
+   },
+   "spec": {
+    "description": "Acme's return, refund and shipping policies.",
+    "sources": [
+     {
+      "git": {
+       "repo": "https://github.com/example/acme-knowledge",
+       "path": "policies",
+       "ref": "main"
+      }
+     }
+    ],
+    "embeddingModel": "qwen3-embedding-0-6b",
+    "config": {
+     "method": "general",
+     "tokens": 512
+    },
+    "refresh": "1h"
+   }
+  }
+ ],
+ "remove": [
+  {
+   "kind": "Knowledge",
+   "namespace": "acme",
+   "name": "policies"
+  }
+ ],
+ "findings": [
+  {
+   "kind": "Knowledge",
+   "org": "nowhere",
+   "name": "policies",
+   "condition": "DatasetReady",
+   "reason": "NotAnOrg",
+   "message": "namespace nowhere is not an Org"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.service-agent is granted knowledge-policies.search, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names knowledge-policies.search, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "sets.refund-reading is granted knowledge-policies.search, which nothing publishes"
+  }
+ ]
+}

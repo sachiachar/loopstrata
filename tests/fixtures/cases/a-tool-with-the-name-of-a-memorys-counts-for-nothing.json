@@ -1,0 +1,285 @@
+{
+ "name": "a Tool with the name of a Memory's counts for nothing",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "AccessPolicy",
+   "metadata": {
+    "name": "default",
+    "namespace": "acme"
+   },
+   "spec": {
+    "roles": {
+     "orders.get_order_status": [
+      "customer",
+      "support_staff"
+     ],
+     "orders.create_return_label": [
+      "customer",
+      "support_staff"
+     ],
+     "orders.issue_refund": [
+      "support_staff"
+     ],
+     "knowledge-policies.search": [
+      "customer",
+      "support_staff"
+     ],
+     "code.run": [
+      "support_staff"
+     ],
+     "memory-preferences.recall": [
+      "customer",
+      "support_staff"
+     ],
+     "memory-preferences.remember": [
+      "customer",
+      "support_staff"
+     ],
+     "memory-preferences.forget": [
+      "customer",
+      "support_staff"
+     ]
+    },
+    "sets": {
+     "refund-reading": {
+      "tools": [
+       "refunds.list_refunds",
+       "knowledge-policies.search"
+      ]
+     },
+     "sonnet": {
+      "models": [
+       "claude-sonnet-5-5"
+      ]
+     }
+    },
+    "agents": {
+     "service-agent": {
+      "tools": [
+       "orders.get_order_status",
+       "orders.create_return_label",
+       "knowledge-policies.search"
+      ],
+      "models": [
+       "claude-haiku-4-5",
+       "qwen3-14b-awq"
+      ],
+      "perUser": {
+       "requestsPerMinute": 20,
+       "modelTokensPerDay": 1000000
+      },
+      "budget": {
+       "modelTokensPerDay": 10000000,
+       "then": "qwen3-14b-awq"
+      }
+     },
+     "session-agent": {
+      "roles": [
+       "support_staff"
+      ],
+      "tools": [
+       "orders.get_order_status",
+       "code.run",
+       "memory-preferences.recall",
+       "memory-preferences.remember",
+       "memory-preferences.forget"
+      ],
+      "models": [
+       "claude-sonnet-5-5",
+       "qwen3-14b-awq"
+      ],
+      "perUser": {
+       "requestsPerMinute": 10,
+       "modelTokensPerDay": 2000000
+      }
+     },
+     "task-agent": {
+      "roles": [
+       "support_staff"
+      ],
+      "models": [
+       "claude-sonnet-5-5"
+      ],
+      "egress": [
+       "git-github"
+      ]
+     },
+     "scheduled-agent": {
+      "sets": [
+       "refund-reading"
+      ],
+      "models": [
+       "claude-haiku-4-5"
+      ],
+      "tools": [
+       "memory-notes.forget"
+      ]
+     },
+     "first-stage": {
+      "roles": [
+       "support_staff"
+      ],
+      "sets": [
+       "refund-reading",
+       "sonnet"
+      ],
+      "tools": [
+       "refunds.flag_refund"
+      ]
+     },
+     "second-stage": {
+      "roles": [
+       "support_staff"
+      ],
+      "tools": [
+       "refunds.list_refunds",
+       "refunds.reverse_refund"
+      ],
+      "models": [
+       "claude-sonnet-5-5"
+      ]
+     }
+    },
+    "services": {
+     "eval-runner": {
+      "models": [
+       "claude-haiku-4-5",
+       "qwen3-14b-awq"
+      ]
+     },
+     "knowledge-base": {
+      "models": [
+       "qwen3-embedding-0-6b"
+      ],
+      "rate": {
+       "requestsPerMinute": 120
+      }
+     },
+     "loop-runner": {
+      "tools": [
+       "refunds.count_exceptions"
+      ]
+     }
+    },
+    "approvals": {
+     "refunds.reverse_refund": {
+      "by": [
+       "support_staff"
+      ],
+      "within": "72h"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Agent",
+   "metadata": {
+    "name": "scheduled-agent",
+    "namespace": "acme"
+   },
+   "spec": {
+    "archetype": "task",
+    "image": "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "resources": {
+     "cpu": "1",
+     "memory": "1Gi"
+    },
+    "settings": {
+     "model": "claude-haiku-4-5",
+     "instructions": "audit.md"
+    },
+    "needs": {
+     "tools": [
+      "refunds.list_refunds",
+      "knowledge-policies.search",
+      "memory-notes.forget"
+     ],
+     "models": [
+      "claude-haiku-4-5"
+     ]
+    },
+    "schedule": {
+     "cron": "0 2 * * *",
+     "goal": "Check yesterday's refunds against the refund policy; report exceptions."
+    },
+    "task": {
+     "result": "/workspace/out",
+     "retain": "168h",
+     "timeout": "30m",
+     "attempts": 3
+    },
+    "port": 8080
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Memory",
+   "metadata": {
+    "name": "notes",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "How the user likes to be helped: language, contact, sizes, standing wishes. Never payment details, passwords, health, or anything about someone else.",
+    "retain": "2160h",
+    "entries": 200
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "memory-notes",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's orders, returns and refunds.",
+    "backend": {
+     "openapi": {
+      "url": "http://orders.acme.svc:8080/openapi.json"
+     }
+    },
+    "actsAs": "agent",
+    "operations": {
+     "recall": {
+      "effect": "read"
+     },
+     "remember": {
+      "effect": "read"
+     },
+     "forget": {
+      "effect": "read"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Granted",
+   "reason": "NeedsUser",
+   "message": "nobody asks in its runs, so it can't use memory-notes.forget, which acts as the user"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "memory-notes",
+   "condition": "Published",
+   "reason": "NameTaken",
+   "message": "has the name of the Tool that Memory notes publishes: use another name"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Recoverable",
+   "reason": "NotRepeatable",
+   "message": "attempts could repeat memory-notes.forget, which only a read operation allows"
+  }
+ ]
+}

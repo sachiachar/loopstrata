@@ -1,0 +1,63 @@
+{
+ "name": "the Tools that the controller makes",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "memory-preferences",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's orders, returns and refunds.",
+    "backend": {
+     "memory": {
+      "name": "preferences"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "get_order_status": {
+      "effect": "read"
+     },
+     "create_return_label": {
+      "effect": "reversible"
+     },
+     "issue_refund": {
+      "effect": "irreversible"
+     }
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "knowledge-policies",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's orders, returns and refunds.",
+    "backend": {
+     "knowledge": {
+      "name": "policies"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "get_order_status": {
+      "effect": "read"
+     },
+     "create_return_label": {
+      "effect": "reversible"
+     },
+     "issue_refund": {
+      "effect": "irreversible"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [],
+ "findings": []
+}

@@ -1,0 +1,19 @@
+{
+ "name": "akamai-ai-api-manager without rate-limits",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-ai-api-manager",
+  "feature": "rate-limits"
+ },
+ "findings": [
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "`perUser` and `rate` limits, which the gateway's driver can't enforce"
+  }
+ ]
+}

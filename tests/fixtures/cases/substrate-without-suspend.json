@@ -1,0 +1,19 @@
+{
+ "name": "substrate without suspend",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "substrate",
+  "feature": "suspend"
+ },
+ "findings": [
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "RevisionReady",
+   "reason": "NotSupported",
+   "message": "the sandboxes' driver can't suspend, which session agents need"
+  }
+ ]
+}

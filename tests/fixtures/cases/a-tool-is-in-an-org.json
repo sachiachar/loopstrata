@@ -1,0 +1,98 @@
+{
+ "name": "a Tool is in an Org",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Tool",
+   "metadata": {
+    "name": "orders",
+    "namespace": "nowhere"
+   },
+   "spec": {
+    "description": "Acme's orders, returns and refunds.",
+    "backend": {
+     "openapi": {
+      "url": "http://orders.acme.svc:8080/openapi.json"
+     }
+    },
+    "actsAs": "user",
+    "operations": {
+     "get_order_status": {
+      "effect": "read"
+     },
+     "create_return_label": {
+      "effect": "reversible"
+     },
+     "issue_refund": {
+      "effect": "irreversible"
+     }
+    }
+   }
+  }
+ ],
+ "remove": [
+  {
+   "kind": "Tool",
+   "namespace": "acme",
+   "name": "orders"
+  }
+ ],
+ "findings": [
+  {
+   "kind": "Tool",
+   "org": "nowhere",
+   "name": "orders",
+   "condition": "OperationsFound",
+   "reason": "NotAnOrg",
+   "message": "namespace nowhere is not an Org"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.service-agent is granted orders.create_return_label, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.service-agent is granted orders.get_order_status, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted orders.get_order_status, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names orders.create_return_label, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names orders.get_order_status, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names orders.issue_refund, which no Tool, Knowledge or Memory publishes"
+  }
+ ]
+}

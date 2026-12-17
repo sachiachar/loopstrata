@@ -1,5 +1,5 @@
 """Do resources fit together? What the controller reports in conditions such as `Granted`: every name refers to something,
-each agent has the rights it needs, and the drivers can do what's asked of them.
+each agent has the rights it needs, and the drivers can do what's asked of them. Each thing wrong is a Finding.
 
 Whether one resource is valid by itself is for checks.py: check that first, since these rely on it.
 """
@@ -9,57 +9,64 @@ from urllib.parse import urlsplit
 import drivers
 import model
 from checks import check_config
+from findings import Finding, about
 
 
 def check_platform(platform):
     """The Platform's `DriversFound` and `ConfigValid`."""
-    errors, ps = [], platform["spec"]
+    errors, ps, say = [], platform["spec"], about(platform)
     for n, p in ps["providers"].items():
         d = drivers.DRIVERS.get(p["driver"])
         if not d:
-            errors.append(f"Platform: provider {n}: no driver named {p['driver']}")
+            errors.append(say("DriversFound", "DriverNotFound", f"provider {n}: no driver named {p['driver']}"))
             continue
         if d["url"] and "url" not in p:
-            errors.append(f"Platform: provider {n}: driver {p['driver']} needs a url")
-        wrong = check_config(d["config"], p.get("config", {}), f"Platform: provider {n}: config")
-        errors += wrong
+            errors.append(say("ConfigValid", "UrlMissing", f"provider {n}: driver {p['driver']} needs a url"))
+        wrong = check_config(d["config"], p.get("config", {}), f"provider {n}: config")
+        errors += [say("ConfigValid", "ConfigInvalid", w) for w in wrong]
         if not wrong and "credential" not in p and drivers.keys_of(p):
             sets = " or ".join(" + ".join(s) for s in drivers.keys_of(p))
-            errors.append(f"Platform: provider {n}: needs a credential, a Secret with {sets}")
-    return errors + check_use("Platform", ps["use"], ps["providers"])
+            errors.append(say("ConfigValid", "CredentialMissing", f"provider {n}: needs a credential, a Secret with {sets}"))
+    return errors + check_use(say, "DriversFound", ps["use"], ps["providers"])
 
 
-def check_use(who, use, providers):
+def check_use(say, condition, use, providers):
     errors = []
     for part, n in use.items():
         d = drivers.DRIVERS.get(providers.get(n, {}).get("driver"))
         if n not in providers:
-            errors.append(f"{who}: use.{part}: {n} is not one of the Platform's providers")
+            errors.append(say(condition, "NotFound", f"use.{part}: {n} is not one of the Platform's providers"))
         elif d and part not in d["parts"]:
-            errors.append(f"{who}: use.{part}: {n}'s driver, {providers[n]['driver']}, can't be used for {part}")
+            errors.append(say(condition, "WrongPart", f"use.{part}: {n}'s driver, {providers[n]['driver']}, can't be used for {part}"))
     return errors
 
 
 def seconds(d):
-    return sum(int(n) * {"s": 1, "m": 60, "h": 3600}[u] for n, u in re.findall(r"([0-9]+)([smh])", d))
+    """One that's absurdly long is infinite: int() refuses more than 4300 digits, and the schema doesn't."""
+    return sum(float(n) * {"s": 1, "m": 60, "h": 3600}[u] for n, u in re.findall(r"([0-9]+)([smh])", d))
 
 
 PUBLISHES = {"Knowledge": "knowledge-", "Memory": "memory-"}     # the kinds whose Tool the controller makes, and what its name starts with
 
 
 def operations(docs):
-    """Every operation, by its Org and name: whose identity it acts as, and its effect. A Knowledge and a Memory publish theirs."""
-    about = {}
+    """Every operation, by its Org and name: whose identity it acts as, and its effect. A Knowledge and a Memory publish theirs.
+
+    A Tool that has the name of theirs counts for nothing, wherever it stands: otherwise it could make `forget` a read, or any other effect.
+    check_tools reports it.
+    """
+    docs, found = list(docs), {}
+    made = {(d["metadata"].get("namespace"), PUBLISHES[d["kind"]] + d["metadata"]["name"]) for d in docs if d["kind"] in PUBLISHES}
     for d in docs:
         ns, n = d["metadata"].get("namespace"), d["metadata"]["name"]
-        if d["kind"] == "Tool":
+        if d["kind"] == "Tool" and (ns, n) not in made:
             for op, o in d["spec"]["operations"].items():
-                about[(ns, f"{n}.{op}")] = (d["spec"].get("actsAs", "user"), o["effect"])
+                found[(ns, f"{n}.{op}")] = (d["spec"].get("actsAs", "user"), o["effect"])
         elif d["kind"] == "Knowledge":
-            about[(ns, f"knowledge-{n}.search")] = ("agent", "read")
+            found[(ns, f"knowledge-{n}.search")] = ("agent", "read")
         elif d["kind"] == "Memory":
-            about.update({(ns, f"memory-{n}.{op}"): ("user", effect) for op, effect in model.MEMORY_OPERATIONS.items()})
-    return about
+            found.update({(ns, f"memory-{n}.{op}"): ("user", effect) for op, effect in model.MEMORY_OPERATIONS.items()})
+    return found
 
 
 def rights_of(policy, agent, effect_of):
@@ -70,6 +77,11 @@ def rights_of(policy, agent, effect_of):
         for k, names in policy.get("sets", {}).get(name, {}).items():
             full[k] += [x for x in names if x not in full[k] and not (k == "tools" and effect_of(x) == "irreversible")]
     return full
+
+
+def withheld(policy, effect_of):
+    """What an AccessPolicy's sets name and don't grant: each set, and the operation that's irreversible."""
+    return [(name, op) for name, held in policy.get("sets", {}).items() for op in held.get("tools", []) if effect_of(op) == "irreversible"]
 
 
 def address_error(url, ns):
@@ -86,7 +98,7 @@ def address_error(url, ns):
     if "@" in u.netloc or "\\" in url:
         return "has a user name or a backslash in it"
     if not re.fullmatch(r"[a-z0-9_-]+([.][a-z0-9_-]+)+", host):
-        return "needs a full host name"                 # no IPv6, no `localhost`, no name that the cluster completes
+        return "needs a full host name"                 # no IPv6, and no name of one label, such as `localhost`
     labels = host.split(".")
     if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[-1]):
         return "is an IP address: use a name"           # 10.0.0.1, and also 127.1 and 0x7f.1
@@ -100,6 +112,12 @@ def address_error(url, ns):
     return None
 
 
+def shown(url):
+    """An address for a message: its scheme, host and port. The rest can hold a token. One that can't be read plainly, or with an @ in it, isn't repeated at all."""
+    plain = "@" not in url and re.match(r"([A-Za-z]+://(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?)(?:[/?#]|\Z)", url)
+    return plain[1] if plain else "url"
+
+
 def outside(profile, ns):
     """The hosts of an `internal` EgressProfile that an Org's agents may not reach, and why: in the cluster, only its own Services."""
     if not profile["spec"].get("internal"):
@@ -109,10 +127,10 @@ def outside(profile, ns):
     return [f"{scheme}://{h} {wrong}" for scheme, h in found if (wrong := address_error(f"{scheme}://{h.replace('*', 'any')}", ns))]
 
 
-def check_sources(who, ns, sources):
+def check_sources(say, condition, ns, sources):
     """The addresses of git repositories and buckets."""
     found = [(k, s[k].get("repo") or s[k].get("url")) for s in sources for k in ("git", "bucket") if k in s]
-    return [f"{who}: {k} {url} {wrong}" for k, url in found if (wrong := address_error(url, ns))]
+    return [say(condition, "HostNotAllowed", f"{k} {shown(url)} {wrong}") for k, url in found if (wrong := address_error(url, ns))]
 
 
 class Given:
@@ -156,15 +174,15 @@ class Given:
         found = [self.driver_for(part.strip(), ns) for part in drivers.FEATURES[feature][0].split(",")]
         return any(d and feature not in d["features"] for d in found)
 
-    def unattended(self, who, ns, needed):
+    def unattended(self, say, ns, needed, who=""):
         """What a run nobody asked for can't do: act as a user, or do the irreversible without an approver."""
         errors, approvals = [], self.policies.get(ns, {}).get("spec", {}).get("approvals", {})
         for op in needed:
             acts_as, effect = self.about.get((ns, op), ("agent", "read"))
             if acts_as == "user":
-                errors.append(f"{who}: nobody asks in its runs, so it can't use {op}, which acts as the user")
+                errors.append(say("Granted", "NeedsUser", f"{who}nobody asks in its runs, so it can't use {op}, which acts as the user"))
             elif effect == "irreversible" and op not in approvals:
-                errors.append(f"{who}: {op} is irreversible, and the AccessPolicy's approvals don't say who approves it")
+                errors.append(say("Granted", "NoApprover", f"{who}{op} is irreversible, and the AccessPolicy's approvals don't say who approves it"))
         return errors
 
 
@@ -172,24 +190,43 @@ def check_orgs(given):
     """What an Org uses, its egress, and what sharing a provider with another needs."""
     errors = []
     for n, o in given.orgs.items():
-        errors += check_use(f"Org/{n}", o["spec"].get("use", {}), given.platform["providers"])
+        say = about(o)
+        errors += check_use(say, "Ready", o["spec"].get("use", {}), given.platform["providers"])
         for e in o["spec"].get("defaultEgress", []):
             if not given.has("EgressProfile", e):
-                errors.append(f"Org/{n}: defaultEgress {e} is not an EgressProfile")
-        others = [x for x in given.orgs if x != n and given.provider_for("traces", x) == given.provider_for("traces", n)]
+                errors.append(say("Ready", "NotFound", f"defaultEgress {e} is not an EgressProfile"))
+        # The others aren't named: who looks after one Org may not know of them.
+        others = any(x != n and given.provider_for("traces", x) == given.provider_for("traces", n) for x in given.orgs)
         if others and given.provider_for("traces", n) and given.lacks("org-projects", n):
-            errors.append(f"Org/{n}: shares {given.provider_for('traces', n)} with {', '.join(others)}, and its driver can't keep their traces apart")
+            errors.append(say("TracesReady", "SharedProvider", f"shares {given.provider_for('traces', n)} with another Org, and its driver can't keep their traces apart"))
         if "audit" in o["spec"]:
             if not given.uses("audit", n):
-                errors.append(f"Org/{n}: not AuditReady: the Platform uses no provider for audit, to keep its record in")
+                errors.append(say("AuditReady", "NoProvider", "the Platform uses no provider for audit, to keep its record in"))
             elif given.provider_for("audit", n) == given.provider_for("history", n):
-                errors.append(f"Org/{n}: not AuditReady: {given.provider_for('audit', n)} keeps the history too, and whoever reads that could read the audit record")
+                errors.append(say("AuditReady", "SharedProvider", f"{given.provider_for('audit', n)} keeps the history too, and whoever reads that could read the audit record"))
         own = o["spec"].get("use", {})
         if own.get("identity", given.platform["use"]["identity"]) != given.platform["use"]["identity"]:
             for part in ("models", "tools"):
                 d = given.driver_for(part, n)
                 if d and part not in own and "org-issuers" not in d["features"]:
-                    errors.append(f"Org/{n}: has its own identity provider, but the shared {part} gateway accepts only the Platform's tokens")
+                    errors.append(say("IdentityReady", "TokensNotAccepted", f"has its own identity provider, but the shared {part} gateway accepts only the Platform's tokens"))
+    return errors
+
+
+def check_limits(given):
+    """The Agents over an Org's `limits.agents`: the newest. Only the API server knows which those are, so files in git give one finding, about the Org."""
+    errors = []
+    for n, o in given.orgs.items():
+        most, agents = o["spec"].get("limits", {}).get("agents"), [a for (ns, _), a in given.by.get("Agent", {}).items() if ns == n]
+        if most is None or len(agents) <= most:
+            continue
+        most = int(most)                                # 3.0 is an integer too, and the API server gives it back as 3
+        if not all(a["metadata"].get("creationTimestamp") for a in agents):
+            errors.append(about(o)(None, "OverLimit", f"has {len(agents)} Agents, and its limits.agents is {most}: the newest won't be Granted"))
+            continue
+        # Those made in the same second are in the order of their names, so that every run refuses the same ones.
+        for a in sorted(agents, key=lambda a: (str(a["metadata"]["creationTimestamp"]), a["metadata"]["name"]))[most:]:
+            errors.append(about(a)("Granted", "OverLimit", f"Org {n} has more Agents than its limits.agents, {most}, and this is one of the newest"))
     return errors
 
 
@@ -197,17 +234,19 @@ def check_models(given):
     """A Model's provider, and whether each Org's gateway can sign in to it."""
     errors = []
     for (_, n), m in given.by.get("Model", {}).items():
-        p = given.platform["providers"].get(m["spec"]["provider"])
+        p, say = given.platform["providers"].get(m["spec"]["provider"]), about(m)
         if not p:
-            errors.append(f"Model/{n}: provider {m['spec']['provider']} is not one of the Platform's providers")
+            errors.append(say("Available", "NotFound", f"provider {m['spec']['provider']} is not one of the Platform's providers"))
         elif "model-api" not in drivers.DRIVERS.get(p["driver"], {"parts": ["model-api"]})["parts"]:
-            errors.append(f"Model/{n}: provider {m['spec']['provider']} doesn't serve models")
+            errors.append(say("Available", "WrongPart", f"provider {m['spec']['provider']} doesn't serve models"))
         else:
-            auth = drivers.auth_of(p)
-            for o in given.orgs:
-                gw = given.driver_for("models", o)
-                if gw and auth and auth != "none" and auth not in gw["signs"]:
-                    errors.append(f"Model/{n}: the model gateway's driver of Org {o} can't sign in to {m['spec']['provider']} ({auth})")
+            auth, d = drivers.auth_of(p), drivers.DRIVERS.get(p["driver"], {})
+            # Only a name that the driver knows is repeated: anything else there could be a secret.
+            way = auth if auth in (d.get("auth"), *d.get("keys_by_auth", ())) else "an unknown way"
+            gateways = [given.driver_for("models", o) for o in given.orgs]
+            cannot = sum(bool(gw) and auth not in gw["signs"] for gw in gateways) if auth and auth != "none" else 0
+            if cannot:                                  # how many, and not which: everyone sees a Model
+                errors.append(say("Available", "CannotSignIn", f"the model gateway's driver of {cannot} Org{'s' if cannot > 1 else ''} can't sign in to {m['spec']['provider']} ({way})"))
     return errors
 
 
@@ -215,33 +254,39 @@ def check_tools(given):
     """A Tool's backend, and what its drivers can do."""
     errors = []
     for (ns, n), t in given.by.get("Tool", {}).items():
+        say = about(t)
         if ns not in given.orgs:
-            errors.append(f"Tool/{n}: namespace {ns} is not an Org")
+            errors.append(say("OperationsFound", "NotAnOrg", f"namespace {ns} is not an Org"))
             continue
         backend = t["spec"]["backend"]
+        for kind, start in PUBLISHES.items():
+            owner = n.removeprefix(start)
+            # The controller's own Tool names its Knowledge or Memory as the backend.
+            if n.startswith(start) and given.has(kind, owner, ns) and backend.get(kind.lower(), {}).get("name") != owner:
+                errors.append(say("Published", "NameTaken", f"has the name of the Tool that {kind} {owner} publishes: use another name"))
         direct = backend.get("codeSandbox", {}).get("route") == "direct"
         if not direct and not given.uses("tools", ns):
-            errors.append(f"Tool/{n}: the Platform uses no provider for tools")
+            errors.append(say("Published", "NoProvider", "the Platform uses no provider for tools"))
         for k in ("openapi", "mcp"):
             if k in backend and (wrong := address_error(backend[k]["url"], ns)):
-                errors.append(f"Tool/{n}: {k} {backend[k]['url']} {wrong}")
+                errors.append(say("OperationsFound", "HostNotAllowed", f"{k} {shown(backend[k]['url'])} {wrong}"))
         if "openapi" in backend and given.lacks("openapi", ns):
-            errors.append(f"Tool/{n}: the tool gateway's driver can't serve an openapi backend")
+            errors.append(say("Published", "NotSupported", "the tool gateway's driver can't serve an openapi backend"))
         if "codeSandbox" in backend:
             c, d = backend["codeSandbox"], given.driver_for("code", ns)
             if not given.uses("code", ns):
-                errors.append(f"Tool/{n}: the Platform uses no provider for code")
+                errors.append(say("Published", "NoProvider", "the Platform uses no provider for code"))
             elif d:
                 if c["language"] not in d["languages"]:
-                    errors.append(f"Tool/{n}: the code driver doesn't run {c['language']}")
+                    errors.append(say("Published", "NotSupported", f"the code driver doesn't run {c['language']}"))
                 if seconds(c["timeout"]) > seconds(d["longest"]):
-                    errors.append(f"Tool/{n}: the code driver stops a run at {d['longest']}")
+                    errors.append(say("Published", "NotSupported", f"the code driver stops a run at {d['longest']}"))
                 if c["keep"] == "session" and given.lacks("code-sessions", ns):
-                    errors.append(f"Tool/{n}: the code driver can't keep data for a session")
+                    errors.append(say("Published", "NotSupported", "the code driver can't keep data for a session"))
                 if direct and given.lacks("direct", ns):
-                    errors.append(f"Tool/{n}: the code driver can't check who may use it, so it can't be reached directly: route must be gateway")
+                    errors.append(say("Published", "NotSupported", "the code driver can't check who may use it, so it can't be reached directly: route must be gateway"))
                 elif direct and given.provider_for("identity", ns) != given.platform["use"]["identity"] and "code" not in given.orgs[ns]["spec"].get("use", {}) and "org-issuers" not in d["features"]:
-                    errors.append(f"Tool/{n}: Org {ns} has its own identity provider, but the shared code sandbox accepts only the Platform's tokens")
+                    errors.append(say("Published", "TokensNotAccepted", f"Org {ns} has its own identity provider, but the shared code sandbox accepts only the Platform's tokens"))
     return errors
 
 
@@ -249,22 +294,23 @@ def check_knowledge(given):
     """A Knowledge's providers, settings and embedding model."""
     errors = []
     for (ns, n), kd in given.by.get("Knowledge", {}).items():
+        say = about(kd)
         if ns not in given.orgs:
-            errors.append(f"Knowledge/{n}: namespace {ns} is not an Org")
+            errors.append(say("DatasetReady", "NotAnOrg", f"namespace {ns} is not an Org"))
             continue
-        for part in ("knowledge", "tools"):
+        for part, condition in (("knowledge", "DatasetReady"), ("tools", "ToolPublished")):
             if not given.uses(part, ns):
-                errors.append(f"Knowledge/{n}: the Platform uses no provider for {part}")
+                errors.append(say(condition, "NoProvider", f"the Platform uses no provider for {part}"))
         d = given.driver_for("knowledge", ns)
         if d:
-            errors += check_config(d["resource_config"], kd["spec"].get("config", {}), f"Knowledge/{n}: config")
-        errors += check_sources(f"Knowledge/{n}", ns, kd["spec"]["sources"])
+            errors += [say("DatasetReady", "ConfigInvalid", w) for w in check_config(d["resource_config"], kd["spec"].get("config", {}), "config")]
+        errors += check_sources(say, "Ingested", ns, kd["spec"]["sources"])
         mo = kd["spec"].get("embeddingModel")
         service = given.by.get("AccessPolicy", {}).get((ns, "default"), {}).get("spec", {}).get("services", {}).get("knowledge-base", {})
         if mo and not (given.has("Model", mo) and given.by["Model"][(None, mo)]["spec"].get("api", "").endswith("-embeddings")):
-            errors.append(f"Knowledge/{n}: embeddingModel {mo} is not an embedding Model")
+            errors.append(say("DatasetReady", "WrongModel", f"embeddingModel {mo} is not an embedding Model"))
         elif mo and mo not in service.get("models", []):
-            errors.append(f"Knowledge/{n}: the service knowledge-base isn't granted model {mo}")
+            errors.append(say("DatasetReady", "NotGranted", f"the service knowledge-base isn't granted model {mo}"))
     return errors
 
 
@@ -272,15 +318,16 @@ def check_memories(given):
     """A Memory's providers, and how much its driver keeps."""
     errors = []
     for (ns, n), m in given.by.get("Memory", {}).items():
+        say = about(m)
         if ns not in given.orgs:
-            errors.append(f"Memory/{n}: namespace {ns} is not an Org")
+            errors.append(say("StoreReady", "NotAnOrg", f"namespace {ns} is not an Org"))
             continue
-        for part in ("memory", "tools"):
+        for part, condition in (("memory", "StoreReady"), ("tools", "ToolPublished")):
             if not given.uses(part, ns):
-                errors.append(f"Memory/{n}: the Platform uses no provider for {part}")
+                errors.append(say(condition, "NoProvider", f"the Platform uses no provider for {part}"))
         d = given.driver_for("memory", ns)
         if d and m["spec"]["entries"] > d["most"]:
-            errors.append(f"Memory/{n}: the memory driver keeps at most {d['most']} entries for a user")
+            errors.append(say("StoreReady", "NotSupported", f"the memory driver keeps at most {d['most']} entries for a user"))
     return errors
 
 
@@ -289,7 +336,7 @@ def check_policies(given):
     errors = []
     for ns, pol in given.policies.items():
         # What the gateways can't enforce is refused, not dropped: `Enforceable`.
-        sp, limits_ = pol["spec"], given.orgs.get(ns, {}).get("spec", {}).get("limits", {})
+        say, sp, limits_ = about(pol), pol["spec"], given.orgs.get(ns, {}).get("spec", {}).get("limits", {})
         grants = list(sp.get("agents", {}).values()) + list(sp.get("services", {}).values())
         needed = {"rate-limits": "perUser" in limits_ or any("perUser" in g or "rate" in g for g in grants),
                   "budgets": "modelTokensPerDay" in limits_ or any("modelTokensPerDay" in g.get("budget", {}) for g in grants),
@@ -298,7 +345,7 @@ def check_policies(given):
                   "approvals": bool(sp.get("approvals"))}
         for feature, wanted in needed.items():
             if wanted and given.lacks(feature, ns):
-                errors.append(f"AccessPolicy/{ns}: not Enforceable: {drivers.FEATURES[feature][1]}, which the gateway's driver can't enforce")
+                errors.append(say("Enforceable", "NotSupported", f"{drivers.FEATURES[feature][1]}, which the gateway's driver can't enforce"))
         # A call to a Model without a price would count as free, and the budget would never be spent.
         effect_of = lambda op: given.about.get((ns, op), ("", ""))[1]      # noqa: E731
         models = {f"agents.{a}": rights_of(sp, a, effect_of)["models"] for a in sp.get("agents", {})}
@@ -309,48 +356,46 @@ def check_policies(given):
         for who, ms in in_money.items():
             free = [m for m in ms if given.has("Model", m) and "price" not in given.by["Model"][(None, m)]["spec"]]
             if free:
-                errors.append(f"AccessPolicy/{ns}: not Enforceable: {who} has a budget in money, and there's no price for {', '.join(free)}")
+                errors.append(say("Enforceable", "NoPrice", f"{who} has a budget in money, and there's no price for {', '.join(free)}"))
         if sp.get("approvals") and not given.uses("state", ns):
-            errors.append(f"AccessPolicy/{ns}: not Enforceable: approvals, with no provider for state to record them")
+            errors.append(say("Enforceable", "NoProvider", "approvals, with no provider for state to record them"))
         roles = set(given.orgs.get(ns, {}).get("spec", {}).get("roles", []))
         for op, rs in pol["spec"].get("roles", {}).items():
             if op not in given.ops.get(ns, set()):
-                errors.append(f"AccessPolicy/{ns}: roles names {op}, which no Tool, Knowledge or Memory publishes")
+                errors.append(say(None, "NotFound", f"roles names {op}, which no Tool, Knowledge or Memory publishes"))
             for r in rs:
                 if r not in roles:
-                    errors.append(f"AccessPolicy/{ns}: {op} names role {r}, which Org {ns} doesn't have")
-        for name, held in sp.get("sets", {}).items():
-            for op in held.get("tools", []):
-                if given.about.get((ns, op), ("", ""))[1] == "irreversible":
-                    errors.append(f"AccessPolicy/{ns}: sets.{name} withholds {op}: it's irreversible, so list it under each agent that needs it")
+                    errors.append(say(None, "NotFound", f"{op} names role {r}, which Org {ns} doesn't have"))
+        for name, op in withheld(sp, effect_of):
+            errors.append(say(None, "Withheld", f"sets.{name} withholds {op}: it's irreversible, so list it under each agent that needs it"))
         for section in ("agents", "services", "sets"):
             for who, g in pol["spec"].get(section, {}).items():
                 if section == "agents" and not given.has("Agent", who, ns):
-                    errors.append(f"AccessPolicy/{ns}: agents.{who} is not an Agent")
+                    errors.append(say(None, "NotFound", f"agents.{who} is not an Agent"))
                 for op in g.get("tools", []):
                     if op not in given.ops.get(ns, set()):
-                        errors.append(f"AccessPolicy/{ns}: {section}.{who} is granted {op}, which nothing publishes")
+                        errors.append(say(None, "NotFound", f"{section}.{who} is granted {op}, which nothing publishes"))
                 for mo in g.get("models", []):
                     if not given.has("Model", mo):
-                        errors.append(f"AccessPolicy/{ns}: {section}.{who} is granted model {mo}, which isn't a Model")
+                        errors.append(say(None, "NotFound", f"{section}.{who} is granted model {mo}, which isn't a Model"))
                 for e in g.get("egress", []):
                     if not given.has("EgressProfile", e):
-                        errors.append(f"AccessPolicy/{ns}: {section}.{who} is granted egress {e}, which isn't an EgressProfile")
+                        errors.append(say(None, "NotFound", f"{section}.{who} is granted egress {e}, which isn't an EgressProfile"))
                 for r in g.get("roles", []):
                     if r not in roles:
-                        errors.append(f"AccessPolicy/{ns}: {section}.{who} names role {r}, which Org {ns} doesn't have")
+                        errors.append(say(None, "NotFound", f"{section}.{who} names role {r}, which Org {ns} doesn't have"))
         for op, a in pol["spec"].get("approvals", {}).items():
             if op not in given.ops.get(ns, set()):
-                errors.append(f"AccessPolicy/{ns}: approvals names {op}, which nothing publishes")
+                errors.append(say(None, "NotFound", f"approvals names {op}, which nothing publishes"))
             for r in a["by"]:
                 if r not in roles:
-                    errors.append(f"AccessPolicy/{ns}: approvals of {op} name role {r}, which Org {ns} doesn't have")
+                    errors.append(say(None, "NotFound", f"approvals of {op} name role {r}, which Org {ns} doesn't have"))
         for lo, a in pol["spec"].get("loops", {}).items():
             if not given.has("Loop", lo, ns):
-                errors.append(f"AccessPolicy/{ns}: loops.{lo} is not a Loop")
+                errors.append(say(None, "NotFound", f"loops.{lo} is not a Loop"))
             for r in a["startedBy"]:
                 if r not in roles:
-                    errors.append(f"AccessPolicy/{ns}: loops.{lo} names role {r}, which Org {ns} doesn't have")
+                    errors.append(say(None, "NotFound", f"loops.{lo} names role {r}, which Org {ns} doesn't have"))
     return errors
 
 
@@ -358,64 +403,65 @@ def check_agents(given):
     """An Agent's rights, fallback, recovery, schedule and Evals."""
     errors = []
     for (ns, n), a in given.by.get("Agent", {}).items():
-        s = a["spec"]
+        s, say = a["spec"], about(a)
         if ns not in given.orgs:
-            errors.append(f"Agent/{n}: namespace {ns} is not an Org")
+            errors.append(say("IdentityReady", "NotAnOrg", f"namespace {ns} is not an Org"))
             continue
         for e in s.get("egress") or given.orgs[ns]["spec"].get("defaultEgress", []):
             if not given.has("EgressProfile", e):
-                errors.append(f"Agent/{n}: egress {e} is not an EgressProfile")
+                errors.append(say("RevisionReady", "NotFound", f"egress {e} is not an EgressProfile"))
         grant = rights_of(given.policies.get(ns, {}).get("spec", {}), n, lambda op: given.about.get((ns, op), ("", ""))[1])
         if "then" in grant.get("budget", {}) and grant["budget"]["then"] not in grant["models"]:
-            errors.append(f"AccessPolicy/{ns}: agents.{n}: its budget's fallback model {grant['budget']['then']} isn't granted")
+            errors.append(about(given.policies[ns])(None, "NotGranted", f"agents.{n}: its budget's fallback model {grant['budget']['then']} isn't granted"))
         missing = [t for t in s.get("needs", {}).get("tools", []) if t not in grant.get("tools", [])]
         missing += [m for m in s.get("needs", {}).get("models", []) if m not in grant.get("models", [])]
         default = given.orgs[ns]["spec"].get("defaultEgress", [])
         missing += [f"egress {e}" for e in s.get("egress", []) if e not in default + grant.get("egress", [])]
         if missing:
-            errors.append(f"Agent/{n}: not Granted: {', '.join(missing)}")
+            errors.append(say("Granted", "NotGranted", ", ".join(missing)))
         for e in s.get("egress") or default:
             for wrong in outside(given.by["EgressProfile"][(None, e)], ns) if given.has("EgressProfile", e) else []:
-                errors.append(f"Agent/{n}: not Granted: egress {e}: {wrong}")
+                errors.append(say("Granted", "HostNotAllowed", f"egress {e}: {wrong}"))
         # With a user, a role must allow the operation. Without one, the agent could call it only with its own token, where no role is checked.
         if s["archetype"] in ("service", "session"):
             allowed = given.policies.get(ns, {}).get("spec", {}).get("roles", {})
             for op in grant.get("tools", []):
                 if given.about.get((ns, op), ("", ""))[0] == "agent" and not allowed.get(op):
-                    errors.append(f"Agent/{n}: not Granted: {op} acts as the agent, and no role may use it, so no user can ask for it")
+                    errors.append(say("Granted", "NoRole", f"{op} acts as the agent, and no role may use it, so no user can ask for it"))
         if s.get("fallback") and given.lacks("fallback", ns):
-            errors.append(f"Agent/{n}: the model gateway's driver can't fall back to another Model")
+            errors.append(say("GatewaysReady", "NotSupported", "the model gateway's driver can't fall back to another Model"))
         for pair in s.get("fallback", {}).items():
             apis = [given.by["Model"][(None, m)]["spec"].get("api", "openai-chat") for m in pair if given.has("Model", m)]
             if len(set(apis)) > 1:
-                errors.append(f"Agent/{n}: {pair[0]} can't fall back to {pair[1]}: they're called in different formats, {' and '.join(apis)}")
+                errors.append(say("GatewaysReady", "WrongModel", f"{pair[0]} can't fall back to {pair[1]}: they're called in different formats, {' and '.join(apis)}"))
             elif any(x.endswith("-embeddings") for x in apis):
-                errors.append(f"Agent/{n}: {pair[0]} is an embedding model, which has no fallback: two models' vectors can't be compared")
+                errors.append(say("GatewaysReady", "WrongModel", f"{pair[0]} is an embedding model, which has no fallback: two models' vectors can't be compared"))
         if s["archetype"] == "session" and given.lacks("suspend", ns):
-            errors.append(f"Agent/{n}: the sandboxes' driver can't suspend, which session agents need")
+            errors.append(say("RevisionReady", "NotSupported", "the sandboxes' driver can't suspend, which session agents need"))
         # `Recoverable`: what a crash would lose is recorded, and nothing is repeated that mustn't be.
         if s["archetype"] != "service" and not given.uses("history", ns):
-            errors.append(f"Agent/{n}: not Recoverable: the Platform uses no provider for history, to record its {s['archetype']}s")
+            errors.append(say("Recoverable", "NoProvider", f"the Platform uses no provider for history, to record its {s['archetype']}s"))
         if s.get("task", {}).get("attempts", 1) > 1:
             writes = [t for t in s.get("needs", {}).get("tools", []) if given.about.get((ns, t), ("", "read"))[1] != "read"]
             reaches = s.get("egress") or default
             if writes:
-                errors.append(f"Agent/{n}: not Recoverable: attempts could repeat {', '.join(writes)}, which only a read operation allows")
+                errors.append(say("Recoverable", "NotRepeatable", f"attempts could repeat {', '.join(writes)}, which only a read operation allows"))
             if reaches:
-                errors.append(f"Agent/{n}: not Recoverable: attempts could repeat what it does through egress {', '.join(reaches)}, which nothing here can see")
+                errors.append(say("Recoverable", "NotRepeatable", f"attempts could repeat what it does through egress {', '.join(reaches)}, which nothing here can see"))
         if "schedule" in s:
-            errors += given.unattended(f"Agent/{n}", ns, s.get("needs", {}).get("tools", []))
+            errors += given.unattended(say, ns, s.get("needs", {}).get("tools", []))
         for ev in s.get("evals", []):
-            e = given.by.get("Eval", {}).get((ns, ev["name"]))
+            # One that only reports holds nothing back: its result is `Errored`.
+            e, gate = given.by.get("Eval", {}).get((ns, ev["name"])), "GatePassed" if ev.get("blocks") else None
             if not e:
-                errors.append(f"Agent/{n}: eval {ev['name']} is not an Eval of Org {ns}")
+                errors.append(say(gate, "NotFound", f"eval {ev['name']} is not an Eval of Org {ns}"))
                 continue
             judge = e["spec"].get("conversations", {}).get("models", {}).get("judge")
             if judge and judge in s.get("needs", {}).get("models", []):
-                errors.append(f"Agent/{n}: eval {ev['name']} is judged by {judge}, which the agent itself uses")
+                errors.append(say(gate, "SameModel", f"eval {ev['name']} is judged by {judge}, which the agent itself uses"))
             for u in e["spec"]["users"]:
                 if "roles" in grant and u["role"] not in grant["roles"]:
-                    errors.append(f"Agent/{n}: eval {ev['name']}: {u['name']}'s role {u['role']} may not use the agent")
+                    errors.append(say(gate, "UserNotAllowed", f"eval {ev['name']}: {u['name']}'s role {u['role']} may not use the agent"))
     return errors
 
 
@@ -423,30 +469,32 @@ def check_evals(given):
     """An Eval's users, framework, traces and models."""
     errors = []
     for (ns, n), e in given.by.get("Eval", {}).items():
+        say = about(e)
         if ns not in given.orgs:
-            errors.append(f"Eval/{n}: namespace {ns} is not an Org")
+            errors.append(say("SourceReady", "NotAnOrg", f"namespace {ns} is not an Org"))
             continue
         for u in e["spec"]["users"]:
             if u["role"] not in given.orgs[ns]["spec"]["roles"]:
-                errors.append(f"Eval/{n}: user {u['name']} has role {u['role']}, which Org {ns} doesn't have")
+                errors.append(say("Granted", "NotFound", f"user {u['name']} has role {u['role']}, which Org {ns} doesn't have"))
         granted = given.policies.get(ns, {}).get("spec", {}).get("services", {}).get("eval-runner", {}).get("models", [])
         talk = e["spec"].get("conversations", {})
-        errors += check_sources(f"Eval/{n}", ns, [talk["specification"]] if talk else [])
+        errors += check_sources(say, "SourceReady", ns, [talk["specification"]] if talk else [])
         framework = drivers.DRIVERS.get(talk.get("driver", "metis"), {"parts": []})
+        speaks = framework.get("model_api")             # None if there's no such driver, which is reported
         if talk and "evals" not in framework["parts"]:
-            errors.append(f"Eval/{n}: no eval driver named {talk['driver']}")
+            errors.append(say("Ready", "DriverNotFound", f"no eval driver named {talk['driver']}"))
         if talk and not given.uses("traces", ns):
-            errors.append(f"Eval/{n}: the Platform uses no provider for traces, which conversations are graded from")
+            errors.append(say("Ready", "NoProvider", "the Platform uses no provider for traces, which conversations are graded from"))
         store = given.driver_for("traces", ns)
         if talk and store and framework.get("reads") and store["read_api"] not in framework["reads"]:
-            errors.append(f"Eval/{n}: its driver, {talk['driver']}, can't read traces from {given.provider_for('traces', ns)}: it reads {', '.join(framework['reads'])}")
+            errors.append(say("Ready", "NotSupported", f"its driver, {talk['driver']}, can't read traces from {given.provider_for('traces', ns)}: it reads {', '.join(framework['reads'])}"))
         for part, mo in talk.get("models", {}).items():
             if not given.has("Model", mo):
-                errors.append(f"Eval/{n}: {part} model {mo} isn't a Model")
-            elif given.by["Model"][(None, mo)]["spec"].get("api", "openai-chat") != framework.get("model_api", "openai-chat"):
-                errors.append(f"Eval/{n}: {part} model {mo} isn't called as {framework['model_api']}, the only format its driver speaks")
+                errors.append(say("Granted", "NotFound", f"{part} model {mo} isn't a Model"))
+            elif speaks and given.by["Model"][(None, mo)]["spec"].get("api", "openai-chat") != speaks:
+                errors.append(say("Granted", "WrongModel", f"{part} model {mo} isn't called as {speaks}, the only format its driver speaks"))
             elif mo not in granted:
-                errors.append(f"Eval/{n}: the service eval-runner isn't granted model {mo}")
+                errors.append(say("Granted", "NotGranted", f"the service eval-runner isn't granted model {mo}"))
     return errors
 
 
@@ -454,43 +502,43 @@ def check_loops(given):
     """A Loop's stages, targets, escalation, and who starts it."""
     errors = []
     for (ns, n), lo in given.by.get("Loop", {}).items():
-        s, who = lo["spec"], f"Loop/{n}"
+        s, say = lo["spec"], about(lo)
         if ns not in given.orgs:
-            errors.append(f"{who}: namespace {ns} is not an Org")
+            errors.append(say("StateReady", "NotAnOrg", f"namespace {ns} is not an Org"))
             continue
         if not given.uses("state", ns):
-            errors.append(f"{who}: the Platform uses no provider for state, to record its runs in")
+            errors.append(say("StateReady", "NoProvider", "the Platform uses no provider for state, to record its runs in"))
         policy = given.policies.get(ns, {}).get("spec", {})
         for st in s["stages"]:
             a = given.by.get("Agent", {}).get((ns, st["agent"]))
             if not a or a["spec"]["archetype"] != "task" or "schedule" in a["spec"]:
-                errors.append(f"{who}: stage {st['name']}: {st['agent']} is not a task Agent of Org {ns} without a schedule")
+                errors.append(say("AgentsReady", "WrongAgent", f"stage {st['name']}: {st['agent']} is not a task Agent of Org {ns} without a schedule"))
                 continue
-            errors += given.unattended(f"{who}: stage {st['name']}", ns, a["spec"].get("needs", {}).get("tools", []))
+            errors += given.unattended(say, ns, a["spec"].get("needs", {}).get("tools", []), f"stage {st['name']}: ")
             for i, d in a["spec"].get("task", {}).get("input", {}).items():
                 if s.get("input", {}).get(i, {}).get("type") != d.get("type"):
-                    errors.append(f"{who}: stage {st['name']}: {st['agent']} takes input {i}, which the Loop doesn't give it")
+                    errors.append(say("AgentsReady", "InputMissing", f"stage {st['name']}: {st['agent']} takes input {i}, which the Loop doesn't give it"))
         runner = policy.get("services", {}).get("loop-runner", {}).get("tools", [])
         for t in s.get("targets", []):
             if given.about.get((ns, t["operation"])) != ("agent", "read"):
-                errors.append(f"{who}: target {t['name']}: {t['operation']} isn't a read operation that acts as the agent")
+                errors.append(say("Granted", "WrongOperation", f"target {t['name']}: {t['operation']} isn't a read operation that acts as the agent"))
             elif t["operation"] not in runner:
-                errors.append(f"{who}: target {t['name']}: the service loop-runner isn't granted {t['operation']}")
+                errors.append(say("Granted", "NotGranted", f"target {t['name']}: the service loop-runner isn't granted {t['operation']}"))
         for r in s["escalate"]["to"]:
             if r not in given.orgs[ns]["spec"]["roles"]:
-                errors.append(f"{who}: escalates to role {r}, which Org {ns} doesn't have")
+                errors.append(say("Granted", "NotFound", f"escalates to role {r}, which Org {ns} doesn't have"))
         if s["trigger"].get("person") and n not in policy.get("loops", {}):
-            errors.append(f"{who}: people start it, and the AccessPolicy's loops don't say who may")
+            errors.append(say("Granted", "NoStarter", "people start it, and the AccessPolicy's loops don't say who may"))
     return errors
 
 
-CHECKS = (check_orgs, check_models, check_tools, check_knowledge, check_memories, check_policies, check_agents, check_evals, check_loops)
+CHECKS = (check_orgs, check_limits, check_models, check_tools, check_knowledge, check_memories, check_policies, check_agents, check_evals, check_loops)
 
 
 def check_references(docs):
-    """Everything wrong between these resources, in words."""
+    """Everything wrong between these resources: a list of Findings."""
     platform = next((d for d in reversed(docs) if d["kind"] == "Platform" and d["metadata"]["name"] == "default" and d["metadata"].get("namespace") is None), None)
     if not platform:
-        return ["no Platform named default"]
+        return [Finding("Platform", None, "default", None, "NoPlatform", "no Platform named default")]
     given = Given(docs, platform)
     return check_platform(platform) + [e for check in CHECKS for e in check(given)]

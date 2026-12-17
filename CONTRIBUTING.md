@@ -3,7 +3,7 @@
 # Contributing
 
 Loopstrata is at the design stage: the schema, its checks and a [console](src/console/README.md) over a simulated platform
-exist, and the controller doesn't yet. So comments on the design help as much as code does.
+exist. Of the controller, only [its checks](src/controller/README.md) exist, and it doesn't run yet. So comments on the design help as much as code does.
 
 ## Where help counts most
 
@@ -18,14 +18,17 @@ Report a vulnerability [privately](SECURITY.md), never in an issue.
 
 ## Setting up
 
-You need git and [uv](https://docs.astral.sh/uv/). There's nothing else to install: `uv run` fetches the rest, in the versions of `uv.lock`.
+You need git and [uv](https://docs.astral.sh/uv/). `uv run` fetches the rest, in the versions of `uv.lock`.
+Only a change to the controller needs more: Go, in the version of [go.mod](src/controller/go.mod) or a newer one.
 
 | To | Run |
 |---|---|
 | Regenerate the CRDs and docs/REFERENCE.md, and check the examples | `uv run python src/schema/generate.py` |
+| Write the cases that Python and Go share, after a change to the checks | `uv run python tests/schema/cases.py` |
 | Run the schema's tests | `uv run pytest tests/schema tests/drivers` |
 | Run the console's tests | `uv run pytest tests/console` |
-| Run all the tests | `uv run pytest` |
+| Run the controller's tests, in `src/controller/` | `go test -count=1 -race ./...` |
+| Run all the tests in Python | `uv run pytest` |
 | Run the console | `uv run src/console/serve.py` |
 | Add a dependency, or update them | `uv add <name>`, or `uv lock --upgrade`. Commit `uv.lock` too |
 

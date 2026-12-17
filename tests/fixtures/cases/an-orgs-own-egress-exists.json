@@ -1,0 +1,96 @@
+{
+ "name": "an Org's own egress exists",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Org",
+   "metadata": {
+    "name": "acme"
+   },
+   "spec": {
+    "displayName": "Acme Retail",
+    "roles": [
+     "customer",
+     "support_staff",
+     "auditor"
+    ],
+    "limits": {
+     "agents": 20,
+     "modelTokensPerDay": 50000000,
+     "perUser": {
+      "requestsPerMinute": 20
+     }
+    },
+    "audit": {
+     "record": "calls",
+     "retain": "8760h",
+     "readers": [
+      "auditor"
+     ]
+    },
+    "defaultEgress": [
+     "nothing"
+    ]
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Org",
+   "org": null,
+   "name": "acme",
+   "condition": "Ready",
+   "reason": "NotFound",
+   "message": "defaultEgress nothing is not an EgressProfile"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "Recoverable",
+   "reason": "NotRepeatable",
+   "message": "attempts could repeat what it does through egress nothing, which nothing here can see"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "first-stage",
+   "condition": "RevisionReady",
+   "reason": "NotFound",
+   "message": "egress nothing is not an EgressProfile"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "scheduled-agent",
+   "condition": "RevisionReady",
+   "reason": "NotFound",
+   "message": "egress nothing is not an EgressProfile"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "second-stage",
+   "condition": "RevisionReady",
+   "reason": "NotFound",
+   "message": "egress nothing is not an EgressProfile"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "service-agent",
+   "condition": "RevisionReady",
+   "reason": "NotFound",
+   "message": "egress nothing is not an EgressProfile"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "RevisionReady",
+   "reason": "NotFound",
+   "message": "egress nothing is not an EgressProfile"
+  }
+ ]
+}

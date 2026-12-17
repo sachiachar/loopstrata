@@ -1,0 +1,42 @@
+{
+ "name": "a size in tokens needs a method that takes one",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Knowledge",
+   "metadata": {
+    "name": "policies",
+    "namespace": "acme"
+   },
+   "spec": {
+    "description": "Acme's return, refund and shipping policies.",
+    "sources": [
+     {
+      "git": {
+       "repo": "https://github.com/example/acme-knowledge",
+       "path": "policies",
+       "ref": "main"
+      }
+     }
+    ],
+    "embeddingModel": "qwen3-embedding-0-6b",
+    "config": {
+     "method": "qa",
+     "tokens": 512
+    },
+    "refresh": "1h"
+   }
+  }
+ ],
+ "remove": [],
+ "findings": [
+  {
+   "kind": "Knowledge",
+   "org": "acme",
+   "name": "policies",
+   "condition": "DatasetReady",
+   "reason": "ConfigInvalid",
+   "message": "config: tokens is only for the method general: RAGFlow's others split by the document's structure"
+  }
+ ]
+}

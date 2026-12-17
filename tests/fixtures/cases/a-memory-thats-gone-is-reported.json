@@ -1,0 +1,61 @@
+{
+ "name": "a Memory that's gone is reported",
+ "put": [],
+ "remove": [
+  {
+   "kind": "Memory",
+   "namespace": "acme",
+   "name": "preferences"
+  }
+ ],
+ "findings": [
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted memory-preferences.forget, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted memory-preferences.recall, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "agents.session-agent is granted memory-preferences.remember, which nothing publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names memory-preferences.forget, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names memory-preferences.recall, which no Tool, Knowledge or Memory publishes"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": null,
+   "reason": "NotFound",
+   "message": "roles names memory-preferences.remember, which no Tool, Knowledge or Memory publishes"
+  }
+ ]
+}
