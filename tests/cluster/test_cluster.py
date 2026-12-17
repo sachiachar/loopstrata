@@ -581,7 +581,7 @@ def test_nothing_else_deletes_at_linode():
     for path in HERE.glob("*.sh"):
         found = [line for line in path.read_text().splitlines() if "request DELETE" in line or "-X DELETE" in line or "--request DELETE" in line]
         assert found == (['    request DELETE "lke/clusters/$1"'] if path.name == "lib.sh" else []), path
-        assert "curl" not in path.read_text() or path.name in ("lib.sh", "image.sh", "install.sh", "up.sh", "broker-tests.sh", "questions.sh"), path
+        assert "curl" not in path.read_text() or path.name in ("lib.sh", "image.sh", "install.sh", "up.sh", "broker-tests.sh", "questions.sh", "driver.sh"), path
 
 
 # Where things go

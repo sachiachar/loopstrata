@@ -6,7 +6,7 @@ Loopstrata reaches every outside product through a **driver**: the identity prov
 knowledge base, the trace store, the sandboxes. To support another vendor, write a driver. The API, the
 CRDs and everyone's resources stay as they are.
 
-**Status: design.** No driver is built yet, so this contract will change. It's fixed only once two
+**Status: design.** One driver is built in part: [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. So this contract will change. It's fixed only once two
 different products work behind each part ([below](#checked-against-a-second-product)).
 
 ## How a driver is named
@@ -212,7 +212,7 @@ Both are [proposals](CONTROLLER.md#proposals-to-settle).
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
 2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity` and `sandboxes` have
-   [an interface](../src/controller/drivers/drivers.go), and no driver is written. The controller is
+   [an interface](../src/controller/drivers/drivers.go), and only [Substrate's driver](../src/controller/drivers/sandboxes/substrate/substrate.go) is begun. The controller is
    built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
    its description.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a

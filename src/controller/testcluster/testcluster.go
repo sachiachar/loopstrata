@@ -108,6 +108,10 @@ func prepare(admin *rest.Config) (*Cluster, error) {
 		return nil, err
 	}
 
+	// Substrate makes its namespace, and controller-substrate.yaml gives rights in it.
+	if err := c.Admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ate-system"}}); err != nil {
+		return nil, err
+	}
 	files, err := filepath.Glob(filepath.Join(Root(), "policies", "*.yaml"))
 	if err != nil || len(files) == 0 {
 		return nil, fmt.Errorf("no policies: %w", err)

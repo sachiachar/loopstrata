@@ -111,8 +111,8 @@ func said(t *testing.T, o v1alpha1.Object) string {
 	return strings.Join(out, ", ")
 }
 
-// Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver,
-// and says so.
+// Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver
+// for sign-in, and says so.
 func TestTheSecondReplicaTakesOver(t *testing.T) {
 	dir := t.TempDir()
 	program, kubeconfig := filepath.Join(dir, "controller"), filepath.Join(dir, "kubeconfig")

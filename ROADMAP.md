@@ -2,7 +2,7 @@
 
 # Roadmap
 
-What exists today is the schema, its checks in Python and [in Go](src/controller/README.md), and a console over a simulated platform. The controller handles its first four kinds, and has no driver yet, so no agent runs. These versions come next, in this
+What exists today is the schema, its checks in Python and [in Go](src/controller/README.md), and a console over a simulated platform. The controller handles its first four kinds, and has a part of its first driver, so no agent runs. These versions come next, in this
 order. There are no dates: each starts when the one before it works.
 
 1. **v1, what the 30-minute demo needs:** Platform with the drivers it uses, Org, EgressProfile,

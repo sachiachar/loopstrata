@@ -17,14 +17,23 @@ sandbox. [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#how-each-archetype-maps
 **Code.** The layer's own **code service** keeps one actor for each Tool, user, agent and conversation, `code--c-<hash>`. It starts from a warm snapshot, and has the
 Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#on-substrate).
 
+**What's built,** in Go: [substrate.go](../../../src/controller/drivers/sandboxes/substrate/substrate.go) keeps an Org's atespace, and [secrets.go](../../../src/controller/drivers/sandboxes/substrate/secrets.go) keeps
+the credential provider's list and restarts the provider. Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
+
 ## Watch out for
+
+- **The provider doesn't say which list it has read.** Its page `/statusz` does, but only on the pod's own loopback. So the driver works it out from marks on the ConfigMap and on the provider's pods. After another's change it trusts none of them, and restarts.
+- **The provider refuses to start with a list that has one bad entry,** such as an unknown field, no `atespace` or a bad label. A new pod doesn't start then. The old one goes on with the old list until it ends, and after that no Org gets a credential. The driver refuses such a list too, and leaves it as it is.
+- **Its ClusterRole reads every Secret in the cluster.** So whoever may change its Deployment or its list has that right in effect. Substrate's own manifest says that production should give it less. We haven't tried that.
+- **`api.ate-system.svc` has no address of its own,** so its name gives every replica. A replica whose node dies closes nothing: the driver drops a connection after one call without an answer.
+- **The controller shows its pod certificate,** and is `spiffe://cluster.local/ns/loopstrata-system/sa/controller` there. Its namespace needs the label `ate.dev/api-access: "true"`, or Substrate's network policy stops its calls.
 
 - **Suspend with `DURABILITY_MODE_SYNCHRONOUS`.** Otherwise a sandbox can be reported as suspended before its snapshot is stored safely.
 - **A `CRASHED` actor won't resume** until it has been reverted to its last snapshot. What came after that is lost: say so, and don't repeat the call.
 - **A template's warm ("golden") snapshot comes from a sandbox with no egress policy** in 1.0.1, unless the preview feature `GoldenEgressPolicy` is on. A `/readyz` that needs
   the gateways never answers there, so a `service` has these snapshots [turned off](../../../docs/CONTROLLER.md#sandboxes-of-a-service).
 - **An atespace's name mustn't be used twice,** so it has part of the Org's uid. Take it from `status.scopes.sandboxes`.
-- **The credential provider reads its namespace policy only when it starts** (1.0.1). Restart it after a change, and expect token requests to fail meanwhile.
+- **The credential provider reads its namespace policy only when it starts** (1.0.1). Restart it after a change, and expect token requests to fail meanwhile. On LKE the new pod was ready after 3 to 6 seconds.
 - **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic.
 - **A new egress policy stops new calls, and leaves open ones.** In the one try on a cluster, the first new call was refused. The result doesn't show which part refused it: the lookup of the name or the gateway. Two open streams went on to their normal end. So [the controller replaces the sandboxes](../../../docs/CONTROLLER.md#connections-that-stay-open).
   A suspend closes a sandbox's connections first (`tunnel.Deactivate`, in the gVisor worker's checkpoint): read in the code of 1.0.1, not run.
@@ -60,7 +69,7 @@ Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#
 
 ## Not built or checked
 
-- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker and not with the layer. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
+- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker, and with the driver's part for an Org. No sandbox has read a Secret through the list that the driver writes. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
 - **Half of the starts there took about 0.5 s cold and 0.6 s warm.** The image was small, and the nodes had it already. The first start on a node also fetches the image and gVisor, which wasn't measured. The network worked after a warm start.
 - **1.1** changes egress and the form of `credentialUri`: [what to check](../../../docs/COMPATIBILITY.md#substrate-11) before moving.
 - The code service and its image aren't built. The 15-minute limit is our choice, not Substrate's, and its own image's time to start isn't measured.

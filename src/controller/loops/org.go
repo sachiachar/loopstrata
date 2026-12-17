@@ -54,6 +54,9 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 	if err != nil {
 		return 0, err
 	}
+	if e, ok := errors.AsType[*drivers.Error](again); ok && e.After > 0 { // it waits, and nothing failed
+		return e.After, k.WriteStatus(ctx, o, after, judged)
+	}
 	return 10 * time.Minute, errors.Join(k.WriteStatus(ctx, o, after, judged), again)
 }
 

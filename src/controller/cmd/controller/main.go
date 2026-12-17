@@ -1,4 +1,4 @@
-// The controller. It elects a leader among its replicas, and watches our kinds. It has four loops and no driver yet.
+// The controller. It elects a leader among its replicas, and watches our kinds. It has four loops, and the driver for Substrate only.
 package main
 
 import (
@@ -9,14 +9,18 @@ import (
 	"github.com/go-logr/logr"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/drivers/sandboxes/substrate"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
 )
 
 // compiledIn is the drivers that this program has. A stand-in for a product never gets in here: without its driver, a provider isn't DriversFound.
-var compiledIn = drivers.Set{}
+func compiledIn(kube client.Client) drivers.Set {
+	return drivers.Set{"substrate": substrate.New(kube)}
+}
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -41,7 +45,11 @@ func run(s engine.Settings) error {
 	if err != nil {
 		return err
 	}
-	mgr, err := engine.New(ctx, to, s, compiledIn, loops.All)
+	kube, err := client.New(to, client.Options{Scheme: engine.Scheme()}) // without a copy in memory
+	if err != nil {
+		return err
+	}
+	mgr, err := engine.New(ctx, to, s, compiledIn(kube), loops.All)
 	if err != nil {
 		return err
 	}
