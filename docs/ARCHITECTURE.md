@@ -311,8 +311,8 @@ The controller builds the policy when it creates an actor, and again when a prof
 2. **Collect** the profiles the agent names. Each must be in the Org's `defaultEgress` or granted to the
    agent in the AccessPolicy.
 3. **Fill in** `{agent}` with the agent's name, and **check**, and refuse to deploy on any failure:
-   - every host is a hostname: no IP addresses, no `localhost`, nothing under `.svc` or
-     `.cluster.local` unless the profile is marked `internal: true` by the security owner;
+   - every host is a full hostname: no IP addresses, no `localhost`, no dot at the end. Nothing that ends in `svc`, `local`,
+     `localhost` or `internal`, unless the profile is marked `internal: true` by the security owner. The schema checks this, so CI does too;
    - with `internal: true`, a host in the cluster is a Service in the agent's own Org, never another Org's or the platform's;
    - no wildcard (`*.example.com`) on a rule that adds a credential, since every matching host
      would receive it;

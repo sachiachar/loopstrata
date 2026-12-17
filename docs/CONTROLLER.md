@@ -473,6 +473,8 @@ The controller reads the mark before it uses, changes or deletes an object:
 - **The security owner approves each change to an Org's `use`, `defaultEgress` and `audit`,** as for the Platform. `use` decides where the Org's data goes.
   `defaultEgress` gives profiles to all its agents without a grant in the AccessPolicy. A new Org needs this approval too.
 - **A namespace that's already there without the label and the Org's mark is refused,** so nobody takes over another's by naming an Org after it.
+- **Names that begin with `loopstrata-` or `kube-` are reserved,** and so is `default`. Otherwise an Org could take one of the platform's own namespaces before it's made.
+- **The Org's `roles` decide which roles the identity provider has.** The controller makes the missing ones. It removes a role that somebody added there by hand: to keep it, add it to the Org, in git.
 - **The atespace is `<org>-<first 8 characters of the Org's uid>`,** and `status.scopes.sandboxes` has it. Substrate warns
   [never to use an atespace's name again](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/authorization.md#known-limitations): a call allowed for the old one
   could reach the new one. An Org that's deleted and made again gets another.

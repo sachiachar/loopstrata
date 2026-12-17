@@ -85,6 +85,8 @@ def free(desc):
 
 # Common types. Names are DNS labels; references are by name, in the same namespace for
 # namespaced kinds; durations are Go durations (CEL compares them with duration()).
+# A full host name, perhaps with a wildcard: at least two labels, and the last begins with a letter. So no IP address in any form, and no dot at the end.
+HOST = r"^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z][a-z0-9-]*$"
 NAME = r"^[a-z]([-a-z0-9]*[a-z0-9])?$"
 # No backslashes in a pattern that a CEL rule uses: inside CEL's quotes they'd need escaping again.
 OPERATION = r"^[A-Za-z][A-Za-z0-9_-]*$"                             # no dots: model APIs refuse them in names
@@ -174,7 +176,6 @@ def status(desc, props):
     return obj(desc, base)
 
 
-RESERVED_NAMESPACES = "['default', 'loopstrata-system']"
 
 # --- the kinds -------------------------------------------------------------------------------
 
@@ -274,14 +275,14 @@ kind("Org", "orgs", "Cluster",
          "scopes": mapping(string("The name or id of what the provider keeps for it."),
                            "By part (`identity`, `sandboxes`, `traces`): its organization, realm or tenant, and the like."),
      }),
-     root_rules=[(f"!(self.metadata.name in {RESERVED_NAMESPACES}) && !self.metadata.name.startsWith('kube-')",
+     root_rules=[("self.metadata.name != 'default' && !self.metadata.name.startsWith('kube-') && !self.metadata.name.startsWith('loopstrata-')",
                   "an Org's name becomes a namespace: not a reserved one"),
                  ("self.metadata.name.matches('" + NAME + "') && size(self.metadata.name) <= 25 && !self.metadata.name.contains('--')",
                   "an Org's name is a DNS label of at most 25 characters, without '--'")],
      columns=[("Display name", ".spec.displayName"), ("Ready", '.status.conditions[?(@.type=="Ready")].status')])
 
 HOSTS = array(string("A hostname, or `*.` and a domain.",
-                     pattern=r"^(\*\.)?[a-z0-9._-]+$", max_length=253), "Hosts.", min_items=1, max_items=32)
+                     pattern=HOST, max_length=253), "Hosts.", min_items=1, max_items=32)
 DESTINATION = obj("Destinations.", {
     "hosts": HOSTS,
     "ports": array(integer("A port.", minimum=1, maximum=65535), "Ports; 443 for https, 80 for http, if none."),
@@ -306,7 +307,7 @@ kind("EgressProfile", "egressprofiles", "Cluster",
          ]), "The rules.", min_items=1, max_items=64),
      }, required=("rules",), rules=[
          ("self.internal || self.rules.all(r, has(r.https))", "plain http only in a profile marked internal"),
-         ("self.internal || self.rules.all(r, (has(r.https) ? r.https.hosts : r.http.hosts).all(h, !h.endsWith('.svc') && !h.endsWith('.cluster.local') && h != 'localhost'))",
+         ("self.internal || self.rules.all(r, (has(r.https) ? r.https.hosts : r.http.hosts).all(h, !h.matches('[.](svc|local|localhost|internal)$')))",
           "hosts inside the cluster only in a profile marked internal"),
      ]),
      status("The profile's state.", {
@@ -359,7 +360,7 @@ kind("Tool", "tools", "Namespaced",
              }, required=("name",)),
              "codeSandbox": obj("Generated code, run by the provider in `use.code`.", {
                  "language": string("The language, one the driver offers.", pattern=NAME, max_length=63, default="python"),
-                 "hosts": array(string("A hostname.", pattern=r"^(\*\.)?[a-z0-9.-]+$"),
+                 "hosts": array(string("A hostname.", pattern=HOST),
                                 "What the generated code may reach; nothing if empty.", unique=True),
                  "keep": string("How long its data is kept: `none`, or for one conversation.",
                                 enum=["none", "session"], default="none"),

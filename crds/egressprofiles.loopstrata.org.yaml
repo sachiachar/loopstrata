@@ -65,7 +65,7 @@ spec:
                           items:
                             type: string
                             description: A hostname, or `*.` and a domain.
-                            pattern: ^(\*\.)?[a-z0-9._-]+$
+                            pattern: ^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z][a-z0-9-]*$
                             maxLength: 253
                           minItems: 1
                           maxItems: 32
@@ -128,8 +128,7 @@ spec:
             x-kubernetes-validations:
             - rule: self.internal || self.rules.all(r, has(r.https))
               message: plain http only in a profile marked internal
-            - rule: 'self.internal || self.rules.all(r, (has(r.https) ? r.https.hosts : r.http.hosts).all(h, !h.endsWith(''.svc'')
-                && !h.endsWith(''.cluster.local'') && h != ''localhost''))'
+            - rule: 'self.internal || self.rules.all(r, (has(r.https) ? r.https.hosts : r.http.hosts).all(h, !h.matches(''[.](svc|local|localhost|internal)$'')))'
               message: hosts inside the cluster only in a profile marked internal
           status:
             type: object
