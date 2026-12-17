@@ -4,6 +4,14 @@
 
 What changed in each release, for people who use or follow Loopstrata. The newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+What is in `main`, and not in a release yet. Each pull request adds its entry here ([how](CONTRIBUTING.md#the-changelog)).
+
+### Added
+
+- A rule that every pull request adds an entry to this changelog.
+
 ## 0.1.0 (17 December 2026)
 
 The first release. It has the API, its checks, a console over a simulated platform, and the first part of the controller.
