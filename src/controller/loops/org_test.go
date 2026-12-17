@@ -1,9 +1,11 @@
 package loops_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -341,6 +343,44 @@ func TestRolesFollowTheOrg(t *testing.T) {
 	}
 }
 
+// waits is a driver that knows when it's done, and says so.
+type waits struct {
+	ateDriver
+	until time.Time
+	mu    *sync.Mutex
+	asked *int
+}
+
+func (w waits) LetRead(ctx context.Context, p drivers.Provider, space, namespace string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if *w.asked++; time.Now().Before(w.until) {
+		return &drivers.Error{Reason: "NoAnswer", Message: "it waits", Again: true, After: time.Until(w.until)}
+	}
+	return nil
+}
+
+// If a driver says when to look again, the loop does it then: not sooner, and not later and later as after a failure.
+func TestADriverSaysWhenToLookAgain(t *testing.T) {
+	orgPlatform(t, nil)
+	p := newProducts()
+	set := p.drivers(nil)
+	w := waits{ateDriver: set["substrate"].(ateDriver), until: time.Now().Add(6 * time.Second), mu: &sync.Mutex{}, asked: new(int)}
+	set["substrate"] = w
+	cluster.Start(t, set, loops.Org)
+	o := newOrg(t, "org-waits", "a")
+	orgIs(t, o, "SandboxesReady", "False", "NoAnswer")
+	orgReady(t, o)
+	if late := time.Since(w.until); late > 3*time.Second {
+		t.Errorf("it looked %s after the time", late)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if *w.asked > 3 {
+		t.Errorf("it asked %d times", *w.asked)
+	}
+}
+
 func TestAProviderGoesDownInTheMiddle(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -502,7 +542,7 @@ func TestWhichProviderAnOrgUses(t *testing.T) {
 	}
 }
 
-// The program has no driver yet. An Org then gets its namespace, and a reason.
+// Without a driver, an Org gets its namespace, and a reason.
 func TestAnOrgWithoutADriver(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, nil, loops.Org)

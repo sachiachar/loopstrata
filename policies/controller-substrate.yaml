@@ -1,0 +1,64 @@
+# What the controller may do in Substrate's namespace: change the list of the credential provider, and restart the provider.
+# Install Substrate first, since it makes the namespace. docs/CONTROLLER.md#security has the reasons.
+# The list is powerful, and nothing here limits what the controller writes in it: an entry lets sandboxes use Secrets of any namespace.
+# Substrate itself must know the controller too: make spiffe://cluster.local/ns/loopstrata-system/sa/controller one of its bootstrap owners.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: loopstrata-controller, namespace: ate-system }
+rules:
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [k8s-credential-provider-namespace-policy], verbs: [get, update] }
+  - { apiGroups: [apps], resources: [deployments], resourceNames: [k8s-credential-provider], verbs: [get, patch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: loopstrata-controller, namespace: ate-system }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: loopstrata-controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
+---
+# The provider can read every Secret in the cluster. Whoever may change its Deployment could run another program with that right.
+# So the controller may change one annotation of its pods, which restarts them, and nothing else.
+# If the controller's service account has another name, change `isController` here too.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: restarts.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  variables:
+    - { name: isController, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+    - { name: new, expression: "object.spec.template.metadata.?annotations.orValue({})" }
+    - { name: old, expression: "oldObject == null ? {} : oldObject.spec.template.metadata.?annotations.orValue({})" }
+  validations:
+    - expression: "!variables.isController || request.operation == 'UPDATE'"
+      message: the controller makes no Deployment
+    - expression: >-
+        !variables.isController || oldObject == null || (object.spec.template.spec == oldObject.spec.template.spec
+        && object.spec.template.metadata.?labels == oldObject.spec.template.metadata.?labels
+        && object.spec.template.metadata.?finalizers == oldObject.spec.template.metadata.?finalizers
+        && object.spec.template.metadata.?ownerReferences == oldObject.spec.template.metadata.?ownerReferences
+        && object.spec.template.metadata.?name == oldObject.spec.template.metadata.?name
+        && object.spec.template.metadata.?generateName == oldObject.spec.template.metadata.?generateName
+        && object.spec.template.metadata.?namespace == oldObject.spec.template.metadata.?namespace
+        && object.spec.selector == oldObject.spec.selector && object.spec.?replicas == oldObject.spec.?replicas
+        && object.spec.?strategy == oldObject.spec.?strategy && object.spec.?paused == oldObject.spec.?paused
+        && object.spec.?minReadySeconds == oldObject.spec.?minReadySeconds && object.spec.?progressDeadlineSeconds == oldObject.spec.?progressDeadlineSeconds
+        && object.spec.?revisionHistoryLimit == oldObject.spec.?revisionHistoryLimit
+        && object.metadata.?labels == oldObject.metadata.?labels && object.metadata.?annotations == oldObject.metadata.?annotations
+        && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences && object.metadata.?finalizers == oldObject.metadata.?finalizers)
+      message: the controller changes nothing of a Deployment but the annotation that restarts it
+    - expression: >-
+        !variables.isController || (variables.new.all(k, k == 'loopstrata.org/list' || (k in variables.old && variables.old[k] == variables.new[k]))
+        && variables.old.all(k, k in variables.new))
+      message: the controller changes no annotation but loopstrata.org/list
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: restarts.loopstrata.org }
+spec:
+  policyName: restarts.loopstrata.org
+  validationActions: [Deny]

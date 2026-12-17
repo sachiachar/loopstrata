@@ -295,6 +295,52 @@ def test_where_a_secret_may_be_sent_cannot_be_changed(guarded):
     assert guarded("annotate", "secret", "own-client", "-n", "birch", HOSTS + "=auth.example.net", by=CONTROLLER).returncode == 0
 
 
+PROVIDER = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "k8s-credential-provider", "namespace": "ate-system"},
+            "spec": {"selector": {"matchLabels": {"app": "x"}}, "template": {"metadata": {"labels": {"app": "x"}, "annotations": {"someone": "else"}},
+                                                                             "spec": {"containers": [{"name": "x", "image": "x"}]}}}}
+
+
+@pytest.fixture(scope="module")
+def restarting(guarded):
+    """With policies/controller-substrate.yaml too, and a Deployment in the place of Substrate's credential provider."""
+    assert guarded("create", "namespace", "ate-system").returncode == 0
+    assert guarded("apply", "--server-side", "-f", os.path.join(ROOT, "policies", "controller-substrate.yaml")).returncode == 0
+    assert guarded("create", "-f", "-", doc=PROVIDER).returncode == 0
+
+    def patch(change, by=CONTROLLER):
+        return guarded("patch", "deployment", "k8s-credential-provider", "-n", "ate-system", "--type=merge", "--dry-run=server", "-p", json.dumps({"spec": change}), by=by)
+    for _ in range(30):
+        if patch({"paused": True}).returncode != 0:
+            return patch
+        time.sleep(1)
+    pytest.fail("the policy doesn't refuse")
+
+
+def annotated(**annotations):
+    return {"template": {"metadata": {"annotations": {k.replace("_", "/"): v for k, v in annotations.items()}}}}
+
+
+# The controller may do everything here, so the policy alone refuses. src/controller/drivers/sandboxes/substrate has more cases, with its real rights.
+@pytest.mark.parametrize("change,message", [
+    ({"template": {"spec": {"containers": [{"name": "x", "image": "evil"}]}}}, "changes nothing of a Deployment but the annotation that restarts it"),
+    ({"template": {"metadata": {"finalizers": ["example.net/stay"]}}}, "changes nothing of a Deployment but the annotation that restarts it"),
+    ({"replicas": 0}, "changes nothing of a Deployment but the annotation that restarts it"),
+    (annotated(x="y"), "changes no annotation but loopstrata.org/list"),
+    (annotated(someone="new"), "changes no annotation but loopstrata.org/list"),
+    (annotated(someone=None), "changes no annotation but loopstrata.org/list"),
+])
+def test_the_controller_only_restarts_the_credential_provider(restarting, change, message):
+    refuses(restarting(change), message)
+    assert restarting(change, by=None).returncode == 0      # others change it as before
+
+
+def test_the_controller_may_restart_it_and_makes_no_deployment(restarting, guarded):
+    assert restarting(annotated(**{"loopstrata.org_list": "x"})).returncode == 0
+    another = {**PROVIDER, "metadata": {"name": "another", "namespace": "ate-system"}}
+    refuses(guarded("create", "--dry-run=server", "-f", "-", doc=another, by=CONTROLLER), "the controller makes no Deployment")
+    assert guarded("create", "--dry-run=server", "-f", "-", doc=another).returncode == 0
+
+
 @pytest.fixture(scope="module")
 def platform_admin(guarded):
     """Someone with policies/platform-admin.yaml and no other right."""

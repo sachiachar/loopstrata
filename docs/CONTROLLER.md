@@ -3,7 +3,7 @@
 # The controller, version 1
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
-**The program has no driver yet,** so it can't use any product, and no agent can run. Nobody has run it in a cluster. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+**The program has one driver, for Substrate,** and only [what an Org needs of it](#org). There's none for sign-in or for a gateway, so no Org gets ready, and no agent can run. It ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
@@ -502,7 +502,10 @@ The controller reads the mark before it uses, changes or deletes an object:
   could reach the new one. An Org that's deleted and made again gets another.
 - **Reading Secrets.** Substrate's credential provider has a list of which atespace may read which namespace. The controller adds the Org's, for Secrets labelled
   `loopstrata.org/credential: "true"` only. Version 1.0.1 reads that list only when it starts, so the controller restarts it. Orgs added within a minute share a
-  restart. **Meanwhile token requests can fail, with an error that can be retried, for agents of every Org.** Until the restart, `SandboxesReady` is `False` with the reason `NoAnswer`.
+  restart. If more come one after the other, it waits a little longer. **Meanwhile token requests can fail, with an error that can be retried, for agents of every Org.** Until the restart, the new Org's `SandboxesReady` is `False` with the reason `NoAnswer`. An Org that was ready stays so,
+  except while the provider restarts. That took 3 to 6 seconds on a cluster.
+- **If somebody else changes the list,** the provider may have read it in between. The controller sees the change when an Org's loop next runs, within about 10 minutes. It then restarts the provider once more. An Org whose loop runs before that has ended isn't `SandboxesReady`. The others keep their last status.
+  The controller can't see a change that was also taken back before it looked.
 - **Only the Org's own atespace may be on that list for its namespace.** An entry of an earlier Org with that name would let the old sandboxes read the new Org's Secrets.
   The new Org then gets `NotOurs`, until a person removes the entry.
 
@@ -961,12 +964,12 @@ The controller has more rights than any other part of the platform. [API.md](API
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
 | `agent-proxy`'s namespace, `loopstrata-proxy` | List the proxy's pods |
 | The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |
-| `ate-system` | Change the credential provider's list, and restart the provider: those two objects, by name |
+| `ate-system` | Change the credential provider's list, and restart the provider: those two objects, by name ([controller-substrate.yaml](../policies/controller-substrate.yaml)). **The list is powerful:** an entry lets an atespace use Secrets of any namespace, through the provider. No admission policy limits what the controller writes there |
 | `ateapi` | Owner, since only an owner creates atespaces |
 
 ### What the admission policies refuse
 
-RBAC can't set all the limits. [policies/controller.yaml](../policies/controller.yaml), [git.yaml](../policies/git.yaml) and [holds.yaml](../policies/holds.yaml) set the others. Install them before the controller.
+RBAC can't set all the limits. [policies/controller.yaml](../policies/controller.yaml), [controller-substrate.yaml](../policies/controller-substrate.yaml), [git.yaml](../policies/git.yaml) and [holds.yaml](../policies/holds.yaml) set the others. Install them before the controller.
 [Their tests](../tests/schema/test_apiserver.py) pass on a real API server, version 1.37.0.
 
 | Object | Refused | Because |
@@ -982,10 +985,12 @@ RBAC can't set all the limits. [policies/controller.yaml](../policies/controller
 | **Secrets** | A change by the controller to a Secret that it did not make | A team's Secret can have the name `traces` |
 | | The label `loopstrata.org/owner` from anyone else | It shows which Secrets the controller made |
 | | A change of the annotation `loopstrata.org/hosts`, except by the controller on its own | It says [where the value may be sent](#where-a-secret-may-be-sent) |
+| **Deployments** | Any change by the controller but to one annotation, which restarts the pods ([controller-substrate.yaml](../policies/controller-substrate.yaml)) | Substrate's credential provider can read every Secret in the cluster. Another image there would have that right too |
 
 **What to set at installation:**
 - **Argo CD's service account,** in `git.yaml`. The default is `argocd-application-controller` in `argocd`. Argo CD's own web page uses another account, so nobody can delete one of our resources there.
-- **The controller's service account,** in `controller.yaml` and `git.yaml`, if it has another name.
+- **The controller's service account,** in `controller.yaml`, `controller-substrate.yaml` and `git.yaml`, if it has another name.
+- **The controller as an owner at Substrate:** add `spiffe://cluster.local/ns/loopstrata-system/sa/controller` to `ateapi.authz.bootstrapOwners`. **A value there replaces the default owner.** So list your admins too, or `system:serviceaccount:ate-system:ate-client`, with commas between. Install Substrate first, with its credential provider for Kubernetes. Without Substrate, the controller's pods wait for their certificate.
 - **The right `release` on `holds`,** in a Role for each Org's security owner, and in the controller's. It's a verb of ours, and `holds.yaml` asks for it. Never give a team the verb `*`, since that has it too.
 
 **Two exceptions,** for our kinds and for Holds where they apply:
@@ -1229,7 +1234,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only four loops are built, and no driver, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only four loops are built, and a part of one driver, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1306,7 +1311,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, not built:** the drivers for Casdoor and Substrate | Questions: what else a client may do, where the owner mark goes |
+| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the driver for Substrate does what an Org needs, and [was tried on a cluster](../tests/cluster/README.md#the-driver). The driver for sign-in isn't built: [issue 54](https://github.com/sachiachar/loopstrata/issues/54) proposes which product comes first | Questions: what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
@@ -1330,7 +1335,7 @@ On 17 Dec 2026, on LKE with Kubernetes 1.37.4 and Substrate 1.0.1, with [a small
 | How long is a cold start? | Half within 0.52 s, in five starts of a small image that the nodes had already | Going back is quick enough with such an image. A large image, or a node without it, wasn't measured. An agent's own start comes on top |
 | Does a new egress policy also close connections that are open to a host it removes? | No. New calls are refused, and open streams go on | The controller [replaces the sandboxes](#connections-that-stay-open) |
 | Can an agent start from a warm snapshot that was made without a network? | Yes, and the network works after it. Half within 0.58 s | Agents go on starting cold, since it isn't faster. An agent that opens connections before it's ready wasn't tried |
-| Does controller-runtime 0.25.3 build with Substrate's Go package? | Yes, on a laptop and not on the cluster: they build and start together. Nothing was called at Substrate | Pin Substrate 1.0.1. The newest version needs other Kubernetes modules, and the build fails |
+| Does controller-runtime 0.25.3 build with Substrate's Go package? | Yes. On 17 Dec 2026 the driver also called Substrate [on a cluster](../tests/cluster/README.md#the-driver) | Pin Substrate 1.0.1. The newest version needs other Kubernetes modules, and the build fails |
 | [The identity broker's](IDENTITY-BROKER.md#test-first) proof, streams and load | Passed, with a test broker | The design stays |
 
 #### Still open

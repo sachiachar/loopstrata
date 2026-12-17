@@ -92,6 +92,7 @@ You can set these before `up.sh`:
 | `NODES` | 2 | |
 | `LOOPSTRATA_CLUSTER_DIR` | `~/.loopstrata-test-cluster` | The record, the kubeconfig, the programs and the results. It can't be in the repository or in a temporary folder |
 | `KUBECTL` | the first on `PATH` that fits | Set it for every script |
+| `CONTROLLER` | — | `1` for [the driver's test](#the-driver). Set it at every run of `up.sh`: without it, `install.sh` takes the credential provider away |
 | `SUBSTRATE_DIR` | — | Substrate's source, if you have it. It must be 1.0.1: this isn't checked |
 
 ## Run the tests
@@ -100,6 +101,26 @@ You can set these before `up.sh`:
 tests/cluster/broker-tests.sh           # proof, streams, load: about 15 minutes
 tests/cluster/questions.sh              # cold, warm, healthz, policy, usage, port: about 18 minutes
 ```
+
+### The driver
+
+```sh
+CONTROLLER=1 tests/cluster/up.sh        # with the credential provider, and the controller as an owner at Substrate
+tests/cluster/driver.sh                 # about 2 minutes
+```
+
+`driver.sh` runs [the controller's driver for Substrate](../../src/controller/drivers/sandboxes/substrate/substrate.go) in a pod, with the controller's account, certificate, rights and admission policies. Then it asks the credential provider what it has loaded.
+
+**It passed on 17 Dec 2026,** on LKE with Kubernetes 1.37.1, kernel 6.12.118 and Substrate 1.0.1:
+- Two Orgs got their atespaces. After 66 seconds the driver said that both may read their Secrets, with one restart of the provider. A minute of that is our own wait.
+- The provider had loaded exactly the driver's entries, with the label.
+- Substrate refused an account that isn't an owner. The admission policy refused another image for the provider.
+
+On another cluster of the same kind, earlier that day, the whole controller ran from [deployment.yaml](../../src/controller/deployment.yaml), by hand. Both replicas got ready and one got the Lease. It made an Org's namespace, and said which drivers are missing. The driver changed a little after that.
+
+Not tried: a sandbox that reads a Secret through this list, a provider on a node that dies, and an update of Substrate.
+
+### All the others
 
 The times are estimates from the tests' own waits. Give names to run only some, such as `questions.sh cold`. Each run writes a file in `~/.loopstrata-test-cluster/results`, with the versions.
 
@@ -238,7 +259,7 @@ Not tried:
 | Substrate's released images | `ghcr.io/agent-substrate/substrate` has them for 1.0.1. The manifests come from the same release, at a fixed commit |
 | The installer's `--kind` profile | Only this one keeps the snapshots inside the cluster, so no bucket is needed. The other one needs Google Cloud |
 | A stand-in for `docker` during the install | That profile stops unless `docker info` works, and uses Docker for nothing else here |
-| No credential provider | The tests add proof of the sandbox, and no Secret |
+| No credential provider, without `CONTROLLER=1` | The other tests add proof of the sandbox, and no Secret |
 | A StorageClass of our own | LKE can keep a volume after its claim is gone. Ours deletes it, and tags it |
 | The token can't delete volumes | It would be a right over every volume of the account. The cluster has a token of its own for its volumes |
 | `crane` and a registry in the cluster | It needs no Docker, and nothing is published |

@@ -23,7 +23,7 @@ Nothing has been released, so fixes go to `main` only. Don't use it in productio
 
 ## What counts
 
-The controller handles only four kinds and has no driver yet, so there's little to attack, but a flaw in the design matters now, because it's cheap to fix. We'd like to
+The controller handles only four kinds, and has a part of one driver, Substrate's. Both count. A flaw in the design matters too, because it's cheap to fix now. We'd like to
 hear of any way to break what Loopstrata promises:
 - an agent acts as someone other than the signed-in user, or beyond the rights it was granted;
 - an agent gets hold of a model or API key;
