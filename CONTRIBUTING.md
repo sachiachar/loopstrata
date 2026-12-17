@@ -11,28 +11,50 @@ exist. Of the controller, [its checks and its first four loops](src/controller/R
   Start with [API.md](docs/API.md).
 - **Drivers:** tell us what your identity provider, gateway or knowledge base needs that
   [the contract](docs/DRIVERS.md) doesn't allow for.
-- **The [roadmap](ROADMAP.md):** pick something, and open an issue before you start.
+- **The [roadmap](ROADMAP.md):** pick something. Look for its issue, or open one.
 
-For a typo or a small fix, go straight to a pull request. For a new kind, field or driver, open an issue first.
 Report a vulnerability [privately](SECURITY.md), never in an issue.
+
+## From an issue to a release
+
+**Every change starts from an issue.** This includes a small fix, a document and the website. A fix for a vulnerability is different: it starts from a [private report](SECURITY.md).
+
+The issue says why, and each part links to the next:
+
+```mermaid
+flowchart LR
+    issue["Issue"] --> branch["Linked branch"] --> pr["Pull request,<br/>which names the issue"]
+    pr -- "merged: the issue is closed,<br/>and a comment says what was done" --> issue
+```
+
+| Step | What to do |
+|---|---|
+| 1. Issue | Look for one, or open one with [a template](#titles-and-labels). For a small fix, start at once. For a change that needs more notice, such as a new kind or field, or a change to the driver contract, wait for [the decision](GOVERNANCE.md#decisions) |
+| 2. Branch | If you may write to this repository, run `gh issue develop 12 --name 12-short-name --base main --checkout`. It makes the branch and links it to issue 12. In a fork, use the same form of name: the pull request makes the link |
+| 3. Pull request | Write `Fixes #12` in its description. If more pull requests must follow, write `Part of #12`, and `Fixes #12` in the last one |
+| 4. Merge | GitHub closes the issue when the pull request is merged into `main`. If work is left, open it again |
+| 5. Comment | Right after the merge, whoever did the work comments on the issue. Say what was done, with the pull request, what was tested and what wasn't. Say what follows, and in which issue |
+
+**Each release is a [milestone](https://github.com/sachiachar/loopstrata/milestones) on GitHub.** An issue's milestone says which release it is planned for. *Later* holds what has no release yet. Only a maintainer sets the milestone. [ROADMAP.md](ROADMAP.md#releases) says what each release brings.
 
 ## Titles and labels
 
-GitHub offers a template for [a decision](.github/ISSUE_TEMPLATE/decision.md) and one for [a problem](.github/ISSUE_TEMPLATE/problem.md). Keep its headings, so that all issues read the same.
+GitHub offers a template for [a decision](.github/ISSUE_TEMPLATE/decision.md), one for [a problem](.github/ISSUE_TEMPLATE/problem.md) and one for [work](.github/ISSUE_TEMPLATE/work.md). Keep its headings, so that all issues read the same.
 
-**A title starts with its area in brackets.** Then it says the decision or the problem in plain words, in 70 characters at most. An example is `[Sign-in] Let the driver describe how to check a user's token`.
+**A title starts with its area in brackets.** Then it says the decision, the problem or the work in plain words, in 70 characters at most. An example is `[Sign-in] Let the driver describe how to check a user's token`.
 
-The areas are Drivers, Gateways, Sign-in, Agent status, Agent contract, Traces, Audit, Evals, Knowledge, Access and Budgets. If none fits, choose a short new one.
+The areas are Drivers, Gateways, Sign-in, Agent status, Agent contract, Traces, Audit, Evals, Knowledge, Access, Budgets, Tools, Assistant and Project. If none fits, choose a short new one.
 
 | Label | Means |
 |---|---|
 | `decision` | A choice that's open for comments, for at least [a week](GOVERNANCE.md#decisions) |
 | `problem` | A bug, or a place where the API doesn't fit |
+| `work` | A change to make, in the code, a document or the website |
 | `area: gateways` | The same area as in the title |
 | `blocks: step 3` | That step of [the build order](docs/CONTROLLER.md#the-order-to-build-it-in) waits for the answer |
 | `already merged` | It's in `main` already, at least in part. An objection can still change it |
 
-Each template adds its own label, `decision` or `problem`. Only a maintainer can add the others, so leave them out if you can't.
+Each template adds its own label: `decision`, `problem` or `work`. Only a maintainer can add the others, so leave them out if you can't.
 
 ## Setting up
 
@@ -79,8 +101,8 @@ For a release, a maintainer renames *Unreleased* to the version and its date, an
 
 ## Pull requests
 
-1. Fork the repository and branch from `main`.
-2. Make one change per pull request. Say what it changes and why.
+1. Start from [an issue](#from-an-issue-to-a-release). Branch from `main`, in a fork if you can't write to this repository.
+2. Make one change per pull request. Say what it changes and why, and name the issue: `Fixes #12`.
 3. Run the tests above. [A workflow](.github/workflows/checks.yaml) runs them on the pull request too, with a real API server.
    It skips them when a pull request changes only documents, so after editing an example or a link in one, run them yourself.
    The workflow always refuses hidden files that aren't in [its list](.github/allowed-files.sh), such as `.vscode/` or `.claude/settings.json`:
