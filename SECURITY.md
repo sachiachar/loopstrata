@@ -19,7 +19,7 @@ Please keep it private until then.
 
 ## Supported versions
 
-Nothing has been released, so fixes go to `main` only. Don't use it in production yet.
+Fixes go to `main`, and then into the next release. Older releases get none. [CHANGELOG.md](CHANGELOG.md) lists the releases. Don't use any of them in production yet.
 
 ## What counts
 
