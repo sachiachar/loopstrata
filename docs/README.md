@@ -41,6 +41,7 @@ These stay in the repository's root, where people and GitHub look for them.
 | Document | Answers |
 |---|---|
 | [ROADMAP.md](../ROADMAP.md) | What comes next? |
+| [CHANGELOG.md](../CHANGELOG.md) | What changed in each release? |
 | [GOVERNANCE.md](../GOVERNANCE.md), [MAINTAINERS.md](../MAINTAINERS.md) | Who decides, and how? |
 | [ADOPTERS.md](../ADOPTERS.md) | Who uses it? |
 | [SECURITY.md](../SECURITY.md) | How do I report a vulnerability? |
