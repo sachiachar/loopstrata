@@ -2,9 +2,9 @@
 
 # The controller, version 1
 
-**Status: design. No controller that does this runs.** [Step 1](#the-order-to-build-it-in) and the foundation of step 2 are built, in [src/controller/](../src/controller/README.md). The program starts, watches our kinds and elects a leader.
-It has no loop and no driver, so it writes no status and sets up nothing. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
-0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) and the program have been run on an API server, and not in a cluster.
+**Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
+**The program has no driver yet,** so it can't use any product, and no agent can run. Nobody has run it in a cluster. What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
 | To learn | Read |
@@ -149,6 +149,7 @@ flowchart LR
 | A Hold on an Agent or an Org | A Hold on a Loop |
 | An Org's `audit`, with `calls` or `conversations` | – |
 | An Org's own `identity`, `models`, `tools`, `knowledge`, `traces` or `audit` in `use`, with the drivers of version 1 | Its own `code`, `history` or `memory` |
+| The Platform's other parts in `use` | `code`, `history`, `memory` and `state` in its `use` |
 
 This is version 1 of the [roadmap](../ROADMAP.md), and nothing here prepares for the later ones. They start once this one is [stable](#when-version-1-is-stable).
 
@@ -188,10 +189,10 @@ flowchart LR
 
 | Loop for | Its own change, and a change to | Looks again after |
 |---|---|---|
-| Platform | Secrets its providers name (seen by looking, not by watching) | 1 min: are providers answering? |
-| Org | Platform | 10 min |
-| EgressProfile | Agents, AccessPolicies, Orgs | 10 min |
-| Model | Platform, Orgs | 10 min |
+| Platform | Secrets its providers name (seen by looking, not by watching) | 1 min: are providers answering? While one gives no answer and nothing else is wrong, sooner: after 1 s, then later each time, up to 1 min |
+| Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share every trace store) | 10 min |
+| EgressProfile | Platform, Agents, Orgs | 10 min |
+| Model | Platform and its status, Orgs | 10 min |
 | Tool | Platform, Org; its gateway going live | 10 min: has the OpenAPI document changed? |
 | Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
 | AccessPolicy | Org, Platform, Tools, Models, Agents; its gateways going live | 10 min |
@@ -199,6 +200,8 @@ flowchart LR
 | Eval | Its ConfigMap, Org, Agents | 10 min |
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
 | A gateway | Everything in its configuration | 10 s while deploying, else 1 min |
+
+**In the loops that are built, a status wakes no other loop, except the Platform's.** Each write of a status would otherwise make the controller call products again, for every Org. A later step adds the statuses that its loops read.
 
 `ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
 
@@ -239,7 +242,7 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, and the interfaces in `drivers/`.
+**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces in `drivers/`, and four loops in `loops/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -309,7 +312,9 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 ### The reasons
 
-Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know. [status/](../src/controller/status/status.go) can write `Held`, `NotChecked` and `Waiting`. [engine/](../src/controller/engine/kit.go) and [drivers/](../src/controller/drivers/errors.go) can give `NoAnswer`, `NotOurs` and `Refused`. Nothing gives the others yet.
+Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
+
+**Given now,** on a Platform, an Org, a Model and an EgressProfile only: what the shared checks find for these kinds, and `NoAnswer`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -467,6 +472,13 @@ The controller reads the mark before it uses, changes or deletes an object:
 
 **One bad provider stops only those that use it.** An Org's loops look at the providers it uses, never at the Platform's `Ready`.
 
+- **The controller asks all providers at the same time,** and waits 10 seconds at most for each. `status.providers` has the answer of each one.
+- **An Org's loop doesn't call a provider that isn't ready in `status.providers`.** It waits until that changes. Otherwise, the Orgs at a provider that hangs would hold up all others: the loop handles four Orgs at a time.
+  This can still happen for a short time: until the Platform's loop notices, and while a provider passes its check but hangs on other calls. Each step of an Org ends after 15 seconds.
+- **While `DriversFound` or `ConfigValid` is `False`, the controller looks once a minute only,** also if a provider gives no answer.
+- **The Secret of a model service must also name the host of the Platform's model gateway.** If not, `ConfigValid` is `False`. An Org's own model gateway counts for [the Model](#model) instead.
+- **An `audit` provider needs its driver in the controller too, for now.** The audit service isn't built, so nothing else could check that provider.
+
 ### Org
 
 | Condition | True when |
@@ -481,17 +493,27 @@ The controller reads the mark before it uses, changes or deletes an object:
   `defaultEgress` gives profiles to all its agents without a grant in the AccessPolicy. A new Org needs this approval too.
 - **A namespace that's already there without the label and the Org's mark is refused,** so nobody takes over another's by naming an Org after it.
 - **Names that begin with `loopstrata-` or `kube-` are reserved,** and so is `default`. Otherwise an Org could take one of the platform's own namespaces before it's made.
-- **The Org's `roles` decide which roles the identity provider has.** The controller makes the missing ones. It removes a role that somebody added there by hand: to keep it, add it to the Org, in git.
+- **The Org's `roles` decide which roles the identity provider has.** The controller makes the missing ones. It removes a role that somebody added there by hand: to keep it, add it to the Org, in git. A role with a new name is a new role: its users must get it again.
+- **The RoleBinding's name is `loopstrata`.** If one with that name gives other rights, or gives them to others, the controller leaves it as it is. `NamespaceReady` is then `False` with the reason `NotOurs`.
+- **`status.scopes` keeps a name while a provider is down,** since the Org's sandboxes must be found to stop them. So a name there doesn't show that all is well: its condition does.
+  The controller removes a name only if the place isn't the Org's any more.
 - **The atespace is `<org>-<first 8 characters of the Org's uid>`,** and `status.scopes.sandboxes` has it. Substrate warns
   [never to use an atespace's name again](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/authorization.md#known-limitations): a call allowed for the old one
   could reach the new one. An Org that's deleted and made again gets another.
 - **Reading Secrets.** Substrate's credential provider has a list of which atespace may read which namespace. The controller adds the Org's, for Secrets labelled
   `loopstrata.org/credential: "true"` only. Version 1.0.1 reads that list only when it starts, so the controller restarts it. Orgs added within a minute share a
-  restart. **Meanwhile token requests can fail, with an error that can be retried, for agents of every Org.**
+  restart. **Meanwhile token requests can fail, with an error that can be retried, for agents of every Org.** Until the restart, `SandboxesReady` is `False` with the reason `NoAnswer`.
+- **Only the Org's own atespace may be on that list for its namespace.** An entry of an earlier Org with that name would let the old sandboxes read the new Org's Secrets.
+  The new Org then gets `NotOurs`, until a person removes the entry.
 
 ### EgressProfile
 
 `Valid` when it passes [the checks on a profile](ARCHITECTURE.md#from-egress-profile-to-egress-policy). Those that depend on the agent, such as its Secret, are reported by the Agent.
+
+**The schema refuses an IP address, and a name inside the cluster or its network,** unless the profile is `internal`. So the controller doesn't check the hosts again.
+CI doesn't find them yet.
+
+`usedBy` counts the Agents that name the profile. It also counts those that name none, if the profile is in their Org's `defaultEgress`.
 
 **An `internal` profile reaches only the agent's own Org.** `internal: true` allows names in the cluster, and the security owner marks it. A profile is
 cluster-wide, though, so one host could be another Org's Service, or the platform's. So the controller checks each internal host with
@@ -501,6 +523,11 @@ refused. The Agent is then not `Granted`, with the reason `HostNotAllowed`.
 ### Model
 
 `Available` when its provider is in the Platform, serves models, answers, and can be signed in to by the model gateway of each Org granted it.
+
+- **For now, the model gateway of every Org counts,** with a grant or without. The AccessPolicies come in step 3.
+- **The provider's Secret must name the host of each of these gateways.** The message says how many aren't named, and not whose: everyone can see a Model.
+- **The Platform's loop asks the provider, and the Model's loop reads the answer** in the Platform's `status.providers`. So many Models don't ask one provider many times, and a slow provider holds up no other Model.
+  If that status is about an older version of the Platform, `Available` is `Unknown`.
 
 ### Tool
 
@@ -1071,7 +1098,7 @@ A new version accepts resources that this one refuses. An AccessPolicy that was 
 | Trace store | Agents | Platform not `Reachable` |
 | The audit service, or its bucket | Agents of Orgs without an `audit`. The others are refused | Those Orgs not `AuditReady` |
 
-Every retry waits longer than the last, from 1 second up to 5 minutes, with some chance in it so they don't all come at once.
+Every retry waits longer than the last, from 1 second up to 5 minutes, with some chance in it so they don't all come at once. The Platform's loop waits 1 minute at most. Otherwise, one provider that's down would hide for longer what happens to the others.
 
 ## Operating it
 
@@ -1202,7 +1229,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **No loop is built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only four loops are built, and no driver, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1249,14 +1276,14 @@ The defaults are guesses until they're measured.
 | Level | What |
 |---|---|
 | **Shared cases** | The Go checks give the same findings as the Python ones. **Built,** with random changes too |
-| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer |
-| **Crashes** | The controller is stopped after every step of the release table. The same for a roll, [a replacement](#connections-that-stay-open), a deploy and a deletion. The end must be the same |
+| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer. **Built** for Platform, Org, Model and EgressProfile, also [all together](../src/controller/README.md#see-it-work) |
+| **Crashes** | The controller is stopped after every step of the release table. The same for a roll, [a replacement](#connections-that-stay-open), a deploy and a deletion. The end must be the same. **Built** for the set-up of an Org: it's stopped after each write |
 | **Switches** | One replica of the proxy sees a switch late. No request is cut off, for a release and for a roll of an agent with one replica |
 | **Turns** | One Org releases 50 agents. Another Org's crashed sandbox is replaced within 1 minute of its cold start |
 | **Clean-up** | Nothing is left at any provider after an Org is deleted, and nothing that's in use is removed. An Org with a customer's Service in its namespace stays |
 | **Versions** | Upgrade, and go back one version, in the middle of a release and of a deploy. No agent is released again |
 | **Size** | [The numbers](#how-much-its-designed-for), with fake drivers |
-| **The simulator** | Its scenarios run on both, and must end in the same conditions, or the console shows something false |
+| **The simulator** | Its scenarios run on both, and must end in the same conditions, or the console shows something false. Compared by hand for the kinds of step 2: [the differences](../src/controller/README.md#where-the-simulator-differs) |
 | **Refusals** | Everything in [What version 1 covers](#what-version-1-covers), and a namespace, Secret, Tool or ConfigMap it didn't make |
 | **Owner marks** | An Org, and an Agent, is deleted and made again under the same name. It gets nothing of the first one's: no user, no document, no client, no grant |
 | **Grants and owners** | An Agent or a Tool made after its grant, or made again, gets nothing until the policy changes. A Tool's new host isn't published until it's approved |
@@ -1279,7 +1306,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | Platform, Org, Model and EgressProfile, with fake drivers and owner marks. Then Casdoor and Substrate. **Built:** [what the loops run in](../src/controller/README.md#write-a-loop), and no loop | Questions: what else a client may do, where the owner mark goes |
+| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, not built:** the drivers for Casdoor and Substrate | Questions: what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |

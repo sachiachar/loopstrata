@@ -64,7 +64,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -94,8 +94,9 @@ jobs:
       - name: Get a Kubernetes API server
         if: matrix.module == 'src/controller'
         run: bash "$GITHUB_WORKSPACE/tests/get-apiserver.sh"
+      # 15 minutes: the tests of loops/ wait for real retries, and Go stops a package after 10.
       # -count=1: Go's cache doesn't see a change in Python or in the shared cases, which are outside the module. It would answer "ok (cached)".
-      - run: go test -count=1 -race ./...
+      - run: go test -count=1 -race -timeout 15m ./...
 
   passed:
     name: Checks passed

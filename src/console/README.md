@@ -6,7 +6,7 @@ Set up the platform, define agents, follow their releases, stop them, and see wh
 Kubernetes. [CONSOLE.md](../../docs/CONSOLE.md)
 says why it works this way and what comes next.
 
-**The platform behind it is simulated.** The controller isn't built yet, so nothing here runs an agent or reaches any
+**The platform behind it is simulated.** The controller can't run an agent yet, and the console doesn't use it. So nothing here runs an agent or reaches any
 other system, unless you connect a [Langfuse](#read-traces-from-langfuse). The git repository is real, but temporary.
 
 ## Run it

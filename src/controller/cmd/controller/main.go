@@ -1,4 +1,4 @@
-// The controller. It elects a leader among its replicas, and watches our kinds. It has no loop and no driver yet, so it changes nothing else.
+// The controller. It elects a leader among its replicas, and watches our kinds. It has four loops and no driver yet.
 package main
 
 import (
@@ -12,13 +12,11 @@ import (
 
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/loops"
 )
 
-// What this program has. A stand-in for a product never gets in here: without its driver, a provider isn't DriversFound.
-var (
-	compiledIn = drivers.Set{}
-	loops      = []engine.Loop{}
-)
+// compiledIn is the drivers that this program has. A stand-in for a product never gets in here: without its driver, a provider isn't DriversFound.
+var compiledIn = drivers.Set{}
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -43,7 +41,7 @@ func run(s engine.Settings) error {
 	if err != nil {
 		return err
 	}
-	mgr, err := engine.New(ctx, to, s, compiledIn, loops)
+	mgr, err := engine.New(ctx, to, s, compiledIn, loops.All)
 	if err != nil {
 		return err
 	}

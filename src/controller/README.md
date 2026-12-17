@@ -1,7 +1,17 @@
 # The controller, in Go
 
-This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. **It sets up nothing yet.** The program starts, watches our kinds and elects a leader among its replicas.
-It has no loop and no driver, so it writes no status. [Step 1](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten is built, and the foundation of step 2.
+This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
+the loops for Platform, Org, Model and EgressProfile. **No driver is built, so it can't use any product, and no agent runs.** The loops were tested with stand-ins for the products, which the program doesn't have.
+
+So in a cluster, the program would do only this today:
+
+| Kind | It |
+|---|---|
+| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound` |
+| Org | Makes the Org's namespace and a RoleBinding in it. Then `IdentityReady` is `False`, with the same reason |
+| Model | Says `Available` is `False`, with the same reason |
+| EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
+| The other eight | Reads them, and writes nothing |
 
 | Here | What |
 |---|---|
@@ -10,22 +20,59 @@ It has no loop and no driver, so it writes no status. [Step 1](../../docs/CONTRO
 | [status/](status/) | A resource's conditions in their order, and how `Ready` sums them up |
 | [api/v1alpha1/](api/v1alpha1/) | The kinds as Go types. [gotypes.py](../schema/gotypes.py) writes `types.go`: don't edit it |
 | [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, and writing a status |
+| [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
 | [cmd/controller/](cmd/controller/) | The program |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
 | [deployment.yaml](deployment.yaml) | Two replicas of it. No image is published, and nobody has run it in a cluster. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) |
 
 **Not here yet:**
-- The loops, the drivers, the gateways and the releases.
+- The loops of the other kinds, the drivers, the gateways and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
 - What only a running controller can check, such as `NewOwner` and `NotApproved` ([the reasons](../../docs/CONTROLLER.md#the-reasons)).
-- `NotInThisVersion`. The checks accept the parts that come after version 1. The controller must refuse those itself.
+- `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
+
+## See it work
+
+This test needs the two programs that [the tests](#run-the-tests) need, and no cluster. It takes about 2 minutes:
+
+```sh
+cd src/controller
+go test -count=1 -run TheWhole -v ./loops
+```
+
+It starts two replicas with the loops of the program, on a real API server, with the controller's own rights and the admission policies. Only the products are stand-ins. It applies [examples/acme/](../../examples/acme/), and prints
+what each resource says. Then two providers go down and come back, and the leader loses its connection while it sets up a second Org. This is the table while the two providers are down:
+
+```
+EgressProfile git-github  Valid             True
+                          Ready             True
+Model claude-haiku-4-5    Available         True
+                          Ready             True
+Model claude-sonnet-5-5   Available         True
+                          Ready             True
+Model qwen3-14b-awq       Available         False  NoAnswer
+                          Ready             False  NoAnswer
+Org acme                  NamespaceReady    True
+                          IdentityReady     False    NoAnswer
+                          SandboxesReady    Unknown  Waiting
+                          TracesReady       Unknown  Waiting
+                          AuditReady        Unknown  Waiting
+                          Ready             False    NoAnswer
+Platform default          DriversFound      True
+                          ConfigValid       True
+                          Reachable         False    NoAnswer
+                          GatewaysDeployed  Unknown  Waiting
+                          Ready             False    NoAnswer
+```
+
+When all is well, the Platform and the Org are still not `Ready`: `GatewaysDeployed`, `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
 
 ## Write a loop
 
-A loop is one file in `loops/`, for one kind. `engine.For` makes it, and `loops` in [main.go](cmd/controller/main.go) lists it.
-[engine_test.go](engine/engine_test.go) has small ones, such as that of `TestALoopJudgesAndWritesOnlyWhatChanged`.
+A loop is one file in [loops/](loops/), for one kind. `engine.For` makes it, and `All` in [loops.go](loops/loops.go) lists it.
+Short ones to begin from are [model.go](loops/model.go) and [egressprofile.go](loops/egressprofile.go).
 
 | Rule | Because |
 |---|---|
@@ -52,7 +99,7 @@ A stand-in for a product is for tests only. It never gets into the program.
 
 ## Run the tests
 
-You need the Go version in [go.mod](go.mod) or a newer one, and [uv](https://docs.astral.sh/uv/). The tests of `engine/` and `cmd/` also need an API server: set `KUBEBUILDER_ASSETS` to a folder with `etcd` and
+You need the Go version in [go.mod](go.mod) or a newer one, and [uv](https://docs.astral.sh/uv/). The tests of `engine/`, `loops/` and `cmd/` also need an API server: set `KUBEBUILDER_ASSETS` to a folder with `etcd` and
 `kube-apiserver`, such as [envtest's](https://book.kubebuilder.io/reference/envtest). Without it, they're skipped. In CI they fail instead.
 
 ```sh
@@ -64,7 +111,10 @@ go test ./checks -run '^$' -fuzz FuzzAddressError -fuzztime 1m     # and FuzzCan
 go test -count=1 ./checks -run ReferencesAsPython -v -changes 5000 -seed 1  # 300 changes without the flags
 ```
 
+The tests of `loops/` take about 6 minutes on a laptop, because they wait for real retries and for a Lease to expire.
+
 **No test notices a mistake in these:**
+- the looks after 10 minutes;
 - how many resources a loop handles at the same time;
 - the limit of 1 minute for a run, which the Deployment's 90 seconds depend on;
 - the chance in the waiting times;
@@ -85,6 +135,23 @@ The verdicts are the same, with these exceptions. In each, Go refuses more:
 | A setting that ends with a line break, where its pattern ends with `$` | Allowed | Refused, as the API server does |
 
 The words for wrong settings (`ConfigInvalid`) can differ too. Neither language repeats the value, since it could be a credential that somebody put there by mistake.
+
+## Where the simulator differs
+
+The console's [simulator](../console/simulator.py) shows the same resources. On 17 Dec 2026 we compared the two by hand, for the four kinds, on 18 variants of [examples/acme/](../../examples/acme/). Where the shared checks judge a condition, both give the same reason,
+except where a row says otherwise.
+
+| Case | Simulator | Controller | Right |
+|---|---|---|---|
+| All is well | `GatewaysDeployed`, `TracesReady`, `AuditReady` and `Ready` are `True` | `Unknown` | Both: the simulator shows the finished product. The controller can't judge these yet |
+| A provider is down | `NotAnswering` (Platform), `Failed` (Org), `ProviderDown` (Model) | `NoAnswer` | The controller. [The reasons](../../docs/CONTROLLER.md#the-reasons) don't have the others |
+| There's no Platform | All is `True` | `False`, `NoPlatform` | The controller |
+| The identity provider lacks a credential, or has the wrong driver | The Org's `IdentityReady` is `True` | `False`, with the Platform's reason | The controller |
+| An Org's `defaultEgress` names a profile | `usedBy` doesn't count its Agents | Counts them | The controller |
+| An Org's `defaultEgress` names a profile that isn't there | `Ready` is `False`, `NotFound` | `Unknown`, `NotChecked`, if the Org has a trace store or an audit | The simulator, for a reader. The controller follows the rule that the first condition that isn't `True` decides, and says `NotFound` once later steps judge the others |
+| A part that comes after version 1 | Works, or has another reason | `False`, `NotInThisVersion` | Both: the demo shows those parts |
+
+The simulator isn't corrected yet.
 
 ## Dependencies
 

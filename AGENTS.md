@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, [its checks and its foundation](src/controller/README.md) exist, in Go: the program starts and elects a leader, and sets up nothing. No loop and no driver is built. Never write as if one were.
+exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist, in Go: Platform, Org, Model and EgressProfile, tested with stand-ins for the products. No driver is built, so no agent runs. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -17,7 +17,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/drivers/](src/drivers/) | What each driver says about itself: `<module>/<provider>.py` | Yes |
 | [src/schema/checks.py](src/schema/checks.py) | Is one resource valid: the schema, defaults and rules | Yes |
 | [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind. What's wrong is a [Finding](src/schema/findings.py), with [a reason](docs/CONTROLLER.md#the-reasons) | Yes |
-| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py` ([change both together](src/controller/README.md#change-a-check)), and what [a loop](src/controller/README.md#write-a-loop) runs in | Yes, except `catalogue/*.json` and `api/v1alpha1/types.go`: run `generate.py` |
+| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py` ([change both together](src/controller/README.md#change-a-check)), and [a loop](src/controller/README.md#write-a-loop) for each of four kinds | Yes, except `catalogue/*.json` and `api/v1alpha1/types.go`: run `generate.py` |
 | [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
 | [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |

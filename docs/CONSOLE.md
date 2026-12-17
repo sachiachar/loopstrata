@@ -238,7 +238,7 @@ tool carries a change across two owners.
 **Left out, on purpose:** writing agents' code or drawing them as flowcharts, building images, a chat
 front end for end users, managing users (the identity provider does), storing traces, showing Secrets.
 
-**The controller isn't built**, so release 1 runs against a **simulator**: a small program that moves conditions through
+**The controller can't run an agent yet**, so release 1 runs against a **simulator**: a small program that moves conditions through
 the documented steps, failures included. Every screen says so. The simulator isn't wasted: it shows what the
 controller must report.
 
