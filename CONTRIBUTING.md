@@ -61,6 +61,7 @@ The tests against a real Kubernetes API server are skipped unless you give them 
   the API. Its [skill](.claude/skills/) holds what goes wrong with it; [add-driver](.claude/skills/add-driver/SKILL.md) has the steps.
 - **Add a test** for each rule you add, including what it must refuse.
 - **Update the [docs](docs/README.md)** in the same pull request. The check also validates the complete resources shown in them.
+- **Add [a decision file](docs/decisions/README.md#when-a-change-needs-a-file)** for a decision that's hard to undo: in the API, the driver contract, a security rule, or the choice of a product or a language.
 - **Update the [website](site/index.html)** and [its summary for AI tools](site/llms.txt) when what they say changes, above all what's built. Vercel publishes it from `main`.
 - **Keep it vendor-neutral.** What only one product needs belongs in its driver's settings, not in the API.
 - **Keep it simple.** A new field needs a use that the existing ones can't cover.
