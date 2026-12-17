@@ -1014,7 +1014,7 @@ only stop things: it grants nothing and changes nothing. Argo CD leaves it alone
 what was decided; Kubernetes' audit log keeps who created and deleted it.
 
 **A fix can be made ready meanwhile.** While an Agent is held, a new revision is still released: its Evals run
-(only `eval-runner` gets through), and it's the one that serves once the Hold is gone. A Hold on the Org stops
+(only they get through, and only to that revision), and it's the one that serves once the Hold is gone. A Hold on the Org stops
 Evals too.
 
 **Who may:** Kubernetes' RBAC, on `holds` in the Org's namespace. Give it to the security owner, the Platform admins, the agent's team and [the Risk owner](ARCHITECTURE.md#the-risk-owner), if there is one ([who is responsible](ARCHITECTURE.md#who-is-responsible)). `policies/holds.yaml` makes sure `by` is the
@@ -1031,8 +1031,8 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 |---|---|---|
 | **Sessions** (one per user conversation) | Many, short-lived, carry a user's identity | Substrate actors, managed by `agent-proxy`, and their turns in `use.history`; counted in the Agent's status |
 | **Runs** of a task | Started by a person with their token, which mustn't be stored in a resource | Substrate actors, started by `agent-proxy`; scheduled runs by the controller. Their goals and results are in `use.history` |
-| **Runs of a Loop, and approvals** | Many, they can wait for days, and they show who decided what |
-| **[Audit records](#audit)** | Many, and personal data | The bucket in `use.audit`, written and read only through the audit service | The database in `use.state`, written only by the controller and `agent-proxy`; the newest run is in the Loop's status |
+| **Runs of a Loop, and approvals** | Many, they can wait for days, and they show who decided what | The database in `use.state`, written only by the controller and `agent-proxy`; the newest run is in the Loop's status |
+| **[Audit records](#audit)** | Many, and personal data | The bucket in `use.audit`, written and read only through the audit service |
 | **Front ends** | An agent has an address and an audience, so any client can use it | Their own configuration, and their clients in the identity provider |
 | **Users and roles** | They belong to the identity provider | The identity provider |
 | **Eval runs** | Started by releases and schedules | Their conversations in the traces' provider, marked as evals; the report for `retain`; the newest result in the Agent's status |
@@ -1044,7 +1044,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | Credential | For | Scope |
 |---|---|---|
 | Identity provider administrator | Organizations, roles, agents' clients | All Orgs that use it: the most privileged thing it holds |
-| Each Org's `eval-runner` client | Naming the revision that an Eval tests | That Org's agents |
+| Each Org's `eval-runner` client, after version 1 | Made by the controller, and used by the identity broker for [an Eval's framework](ARCHITECTURE.md#running-an-eval) | That Org's grants for `eval-runner`. In the broker's namespace |
 | An Org's test users' passwords, its sources' git tokens and bucket keys | Running Evals; reading sources | Read from the Org's namespace when needed. A source's goes to [the reader](CONTROLLER.md#reading-what-an-org-points-to), for that one read |
 | Agents' client credentials | Made by the controller, and used by [the identity broker](IDENTITY-BROKER.md) | One agent. In the broker's namespace |
 | The traces' keys | Made by the controller, and added outside the sandbox | One Org. In the Org's namespace |

@@ -103,13 +103,16 @@ The resource that runs it is in [API.md](API.md#agent). Its `needs` must name ea
 | `GET /healthz` | Answers 200 while the process works. Don't call a model or a tool here |
 | `GET /readyz` | Answers 200 when your agent can take a message |
 | The header `Loopstrata-Request` **(new)** | Copy it to each call to `MODEL_URL` and `MCP_URL`. It tells the [identity broker](IDENTITY-BROKER.md) for whom the call is. Don't read it, keep it or log it. It's of no use outside your sandbox |
+| The header `traceparent` **(new)** | The trace that your traces for this request belong to. OpenTelemetry's libraries for web servers continue it by themselves. It comes from the platform, never from the user |
 | The header `Authorization: Bearer none` **(new)** | Send it with each of these calls, exactly so. The platform replaces it with proof of which sandbox calls. If your library wants an API key, give it the key `none`, and check that it sends this header |
 | A refusal, such as 403 or 429 | Tell the user that you can't do it. Don't try again at once, and don't look for another way |
 | `SIGTERM` | `service`: finish the requests that you have, then exit. Others: don't exit, since a process that has can't be suspended |
 
 ### `service` and `session`: answering messages
 
-Answer [A2A](https://a2a-protocol.org/latest/specification/) 1.0's `POST /message:send`, as in the example.
+Answer [A2A](https://a2a-protocol.org/latest/specification/) 1.0's `POST /message:send`, as in the example. Answer with a `message`, or with a `task` that has ended. Nobody can ask for a task later.
+
+**In version 1, [users get no stream](AGENT-PROXY.md#streaming-and-time).** Finish within the longest request, 5 minutes at most.
 
 **You don't serve an agent card.** `agent-proxy` does **(new)**, from your Agent's `card`. Only the platform knows your address and how people sign in, and a change of the card doesn't restart your agent.
 
@@ -154,7 +157,7 @@ Send OpenTelemetry, with its [conventions for generative AI](https://github.com/
 
 | Span | One for each |
 |---|---|
-| `invoke_agent <agent>`, with `gen_ai.conversation.id` | Turn or run. It's the root |
+| `invoke_agent <agent>`, with `gen_ai.conversation.id` | Turn or run. It's your first span, in the trace that `traceparent` names |
 | `chat <model>` | Call to a model |
 | `execute_tool <tool>` | Call to a tool. A knowledge search is one too |
 
