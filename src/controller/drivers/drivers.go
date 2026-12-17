@@ -1,7 +1,7 @@
 // Package drivers is what loops know of the products: the parts' interfaces, and nothing of any product. docs/DRIVERS.md has the contract.
 // It has what is needed so far: to reach a provider, and what an Org needs of identity and sandboxes.
 //
-// A driver for a product is in a folder of its own here, <module>/<provider>/. Substrate's is begun.
+// A driver for a product is in a folder of its own here, <module>/<provider>/. Substrate's is begun. Those for model services share modelservices/.
 package drivers
 
 import (
@@ -37,8 +37,9 @@ const DefaultSandboxes = "substrate"
 //
 // Each error is an *Error. Its message is the driver's own words: never a provider's answer, an address with a path, or a setting's value.
 type Driver interface {
-	// Hosts is where the driver sends the credential besides the host of the provider's url, such as a token address in its settings
-	// or an address that's fixed in its code. Credential.Value refuses every host that the Secret doesn't name.
+	// Hosts is where the credential goes besides the host of the provider's url, such as a token address in its settings or an address that's
+	// fixed in its code. For a model service, that's where the model gateway sends it. Credential.Value refuses every host that the Secret
+	// doesn't name.
 	Hosts(Provider) []string
 
 	// Check says whether the product answers and takes the credential. A model service gets no credential here, since a model gateway signs in

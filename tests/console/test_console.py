@@ -1,5 +1,9 @@
 """The console against the simulator. Run: uv run pytest tests/console"""
 import copy
+import json
+import pathlib
+import shutil
+import subprocess
 
 import pytest
 import yaml
@@ -382,6 +386,23 @@ def test_every_driver_has_a_name_and_its_settings(p):
     assert all(d["label"] != n or n == d["label"] for n, d in by.items()) and set(by) == set(drivers.DRIVERS)
     fields = {".".join(f["path"]): f for f in by["openai-compatible"]["fields"]}
     assert fields["tokenUrl"]["when"] == "oauth" and fields["tokenUrl"]["required"] and fields["auth"]["enum"] == ["api-key", "oauth", "none"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js isn't installed")
+def test_the_command_for_a_secret_names_each_host_that_gets_it(p, tmp_path):
+    """Set-up's own code, in Node.js. The controller refuses a Secret that leaves one out."""
+    shutil.copytree(pathlib.Path(__file__).parents[2] / "src/console/static", tmp_path, dirs_exist_ok=True)
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    (tmp_path / "try.js").write_text('''import { hostsOf } from "./setup.js";
+const [o, all] = JSON.parse(process.argv[2]);
+console.log(JSON.stringify(all.map((p) => hostsOf(o, p, all))));''')
+    made = [{"url": "", "config": {}, **x} for x in (
+        {"driver": "akamai-ai-api-manager", "url": "https://gateway.example.net"},
+        {"driver": "anthropic"},
+        {"driver": "openai-compatible", "url": "https://models.example.net/v1", "config": {"tokenUrl": "https://login.example.net/token"}})]
+    ran = subprocess.run(["node", "try.js", json.dumps([p.as_("priya").get("/setup/options"), made])], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr
+    assert json.loads(ran.stdout) == ["gateway.example.net", "api.anthropic.com,gateway.example.net", "models.example.net,login.example.net,gateway.example.net"]
 
 
 # --- operating ---

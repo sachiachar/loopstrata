@@ -11,6 +11,7 @@ What is in `main`, and not in a release yet. Each pull request adds its entry he
 ### Added
 
 - A rule that every pull request adds an entry to this changelog.
+- A Model's `Available` now says whether its service answers, for the drivers `anthropic` and `openai-compatible`. The controller sends no key, so it doesn't say that the key works or that the model exists. The Secret for `anthropic` must name the host `api.anthropic.com`, and the command that the console shows does so.
 
 ### Fixed
 

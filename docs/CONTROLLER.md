@@ -3,7 +3,7 @@
 # The controller, version 1
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
-**The program has one driver, for Substrate,** and only [what an Org needs of it](#org). There's none for sign-in or for a gateway, so no Org gets ready, and no agent can run. It ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+**The program has these drivers:** for Substrate, only [what an Org needs of it](#org), and for [model services](#model), whether they answer. There's none for sign-in or for a gateway, so no Org gets ready, and no agent can run. It ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
@@ -236,13 +236,14 @@ src/controller/            a Go module
   evals/                   runs `cases`
   drivers/                 the parts' interfaces, a credential and its hosts
     <module>/<provider>/   what each driver does
+    modelservices/         one check for all model services
 src/proxy/                 agent-proxy: a program of its own
 src/broker/                the identity broker: another, with nothing of the controller's
 src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces in `drivers/`, and four loops in `loops/`.
+**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and four loops in `loops/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -467,7 +468,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 |---|---|
 | `DriversFound` | Every provider's driver is in this image, and serves the part `use` gives it |
 | `ConfigValid` | Every `config` passes its driver's schema, and every Secret has the keys its driver asks for and [names the hosts](#where-a-secret-may-be-sent) it's used for |
-| `Reachable` | Every provider answers and accepts the credential. For a model service the gateway signs in to, only its address is checked |
+| `Reachable` | Every provider answers and accepts the credential. For a model service the gateway signs in to, only [its address](#model) is checked |
 | `GatewaysDeployed` | Each gateway reports the hash of the configuration last wanted |
 
 **One bad provider stops only those that use it.** An Org's loops look at the providers it uses, never at the Platform's `Ready`.
@@ -531,6 +532,16 @@ refused. The Agent is then not `Granted`, with the reason `HostNotAllowed`.
 - **The provider's Secret must name the host of each of these gateways.** The message says how many aren't named, and not whose: everyone can see a Model.
 - **The Platform's loop asks the provider, and the Model's loop reads the answer** in the Platform's `status.providers`. So many Models don't ask one provider many times, and a slow provider holds up no other Model.
   If that status is about an older version of the Platform, `Available` is `Unknown`.
+- **"Answers" means that the address answers, and nothing more.** The controller has no key there, so it can't know that the key works, that the path in the `url` is right, or that the model exists.
+
+The driver sends one GET to the address, without a credential. This is what it makes of the answer:
+
+| The service | `Available` |
+|---|---|
+| Answers with a status below 500 | `True`. Without a key, 401, 403 and 404 are normal. 429 is a limit on the controller, and not on the gateway |
+| Answers with a redirect | `True`. The controller doesn't follow it |
+| Answers with 500 or more | `False`, `NoAnswer` |
+| Gives no answer, or has a certificate that the controller doesn't trust | `False`, `NoAnswer`. The Platform's `status.providers` says which, in the driver's own words |
 
 ### Tool
 
@@ -1028,14 +1039,14 @@ The annotation is a list of host names with commas between them, and no wildcard
 | A credential for | Names |
 |---|---|
 | A provider | The host of its `url`, and of `tokenUrl` if it has one |
-| A service that serves models | The same, and each model gateway that signs in to it. The controller copies the value there |
+| A service that serves models | The same, and each model gateway that signs in to it. The controller copies the value there. For `anthropic`, which has no `url`: `api.anthropic.com` |
 | A Tool's backend, a git repository or a bucket | Its host. For a Tool, also the tool gateway's |
 | An EgressProfile | Each host of the rule that adds it |
 | An Eval's test user | The identity provider's host |
 
 - **The controller compares the hosts each time before it uses the value.** It does this also before it gives an address to [the reader](#reading-what-an-org-points-to) or a rule to Substrate.
 - **If a host isn't named, or the annotation is missing,** it sends nothing. The condition that needs the Secret is `False` with the reason `HostNotAllowed`, and the message names the host. What's live at a gateway stays.
-- **An address that's fixed in a driver's code needs an entry too,** if the driver sends the credential there. The program checks each request in the same way, and has no exception.
+- **An address that's fixed in a driver's code needs an entry too,** if the driver or a gateway sends the credential there. The program checks each request in the same way, and has no exception.
 - **The controller sets the annotation on the Secrets that it makes,** and changes it when the provider's address changes.
 
 **The hosts are not enough alone.** Another project at the same host can belong to somebody else, and `config` names the project. So [the security owner approves each change of the Platform](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
@@ -1234,7 +1245,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only four loops are built, and a part of one driver, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only four loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1311,7 +1322,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the driver for Substrate does what an Org needs, and [was tried on a cluster](../tests/cluster/README.md#the-driver). The driver for sign-in isn't built: [issue 54](https://github.com/sachiachar/loopstrata/issues/54) proposes which product comes first | Questions: what else a client may do, where the owner mark goes |
+| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the driver for Substrate does what an Org needs, and [was tried on a cluster](../tests/cluster/README.md#the-driver). The drivers for [model services](#model) say whether these answer. The driver for sign-in isn't built: [issue 54](https://github.com/sachiachar/loopstrata/issues/54) proposes which product comes first | Questions: what else a client may do, where the owner mark goes |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |

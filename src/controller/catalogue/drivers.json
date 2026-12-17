@@ -156,6 +156,9 @@
         "type": "object"
       },
       "features": [],
+      "hosts": [
+        "api.anthropic.com"
+      ],
       "keys": [
         [
           "api-key"

@@ -27,7 +27,7 @@ def fields(schema, path=()):
 def options(platform):
     """The drivers, what each is for, and what the platform uses already."""
     spec = platform["doc"]["spec"]
-    ds = [{"name": n, "label": LABELS.get(n, n), "parts": d["parts"], "url": d["url"], "fields": fields(d["config"]), "keys": d["keys"], "keysByAuth": d.get("keys_by_auth")}
+    ds = [{"name": n, "label": LABELS.get(n, n), "parts": d["parts"], "url": d["url"], "hosts": d.get("hosts", []), "fields": fields(d["config"]), "keys": d["keys"], "keysByAuth": d.get("keys_by_auth")}
           for n, d in drivers.DRIVERS.items()]
     return {"drivers": ds, "parts": {p: d.replace("`", "") for p, d in model.PARTS.items()}, "namespace": CONTROLLER_NAMESPACE,
             "providers": {n: p["driver"] for n, p in spec["providers"].items()}, "use": spec["use"]}

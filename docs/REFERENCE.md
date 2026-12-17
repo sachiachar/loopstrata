@@ -742,7 +742,7 @@ Checked by the API server when the resource is applied (CEL).
 
 ## Drivers
 
-By module, then by provider, from [src/drivers/](../src/drivers/). None is built yet. [DRIVERS.md](DRIVERS.md) says what each
+By module, then by provider, from [src/drivers/](../src/drivers/). Only parts of some are built. [DRIVERS.md](DRIVERS.md) says what each
 module asks of a driver and how to add one.
 
 | Module | `use` | Driver | Provider | Features | Its Secret holds |

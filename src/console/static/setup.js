@@ -117,11 +117,11 @@ function providerSpec(o, p) {
   return out;
 }
 
-// Where a provider's credential may be sent: its own address, where it gets its tokens, and the gateway if that signs in to it. The controller sends it nowhere else.
-function hostsOf(o, p, providers) {
+// Where a provider's credential may be sent: its own address, also if that's fixed in its driver, where it gets its tokens, and the gateway if that signs in to it. The controller sends it nowhere else.
+export function hostsOf(o, p, providers) {
   const gateways = driverOf(o, p).parts.includes("model-api") ? providers.filter((x) => driverOf(o, x).parts.includes("models")).map((x) => x.url) : [];
   const host = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
-  return [...new Set([p.url, p.config.tokenUrl, ...gateways].map(host).filter(Boolean))].join(",");
+  return [...new Set([...driverOf(o, p).hosts, ...[p.url, p.config.tokenUrl, ...gateways].map(host)].filter(Boolean))].join(",");
 }
 
 // The Secrets that must be there first. Keys come from files, so they don't end up in the shell's history.
