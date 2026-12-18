@@ -70,6 +70,7 @@ Only a change to the controller needs more: Go, in the version of [go.mod](src/c
 | Run the controller's tests, in `src/controller/` | `go test -count=1 -race ./...` |
 | Run all the tests in Python | `uv run pytest` |
 | Run the console | `uv run src/console/serve.py` |
+| Show and check the [changelog entries](#the-changelog) of the next release | `python3 src/release/changelog.py`, and with `--check` |
 | Add a dependency, or update them | `uv add <name>`, or `uv lock --upgrade`. Commit `uv.lock` too |
 
 The tests against a real Kubernetes API server are skipped unless you give them one;
@@ -90,14 +91,18 @@ The tests against a real Kubernetes API server are skipped unless you give them 
 
 ## The changelog
 
-**Every pull request adds an entry to [CHANGELOG.md](CHANGELOG.md),** under *Unreleased*. This includes changes to documents, tests and the website.
+**Every pull request adds a changelog entry, as a new file in [changes/](changes/README.md).** This includes changes to documents, tests and the website. Don't add entries to [CHANGELOG.md](CHANGELOG.md): two pull requests that change the same lines conflict.
 
-- Write one line that says what is different for the reader, not which files changed.
-- Put it under *Added*, *Changed*, *Fixed*, *Removed* or *Security*. Add the heading if it isn't there.
-- Start it with **Breaking:** if somebody must change their files or commands, and say what to do.
-- If a later change makes an entry under *Unreleased* wrong, correct that entry.
+- Name the file after your branch, such as `changes/74-changelog-files.md`.
+- Write a heading in it: `### Added`, `### Changed`, `### Removed`, `### Fixed` or `### Security`. Under it, write a line that starts with `- `. Say what is different for the reader, not which files changed.
+- To go on over more lines, start each with two spaces. An entry has no blank line. A file can have more headings and entries.
+- Start the line with **Breaking:** if somebody must change their files or commands, and say what to do.
+- Write each link from the top folder, such as `[the guide](docs/AGENT-GUIDE.md)`. The entry moves into CHANGELOG.md, which is there.
+- If a later change makes an entry wrong, correct it where it is: in its file, or in CHANGELOG.md if it's there already. This is the only edit to CHANGELOG.md in a pull request.
 
-For a release, a maintainer renames *Unreleased* to the version and its date, and starts a new *Unreleased*. The same text becomes the notes on GitHub's [Releases page](https://github.com/sachiachar/loopstrata/releases).
+`python3 src/release/changelog.py` shows the entries of the next release, and `--check` checks the files. [The workflow](.github/workflows/checks.yaml) runs `--check` on every pull request. It doesn't see a missing file: the reviewer checks that the pull request adds one.
+
+For a release, a maintainer brings a branch up to date with `main` and runs `python3 src/release/changelog.py --release 0.2.0`. `--date 2026-12-24` sets another date than today. The script moves the entries into CHANGELOG.md, under the version and the date, and deletes the files. The maintainer reads the text, adds a short summary of the release if needed, and opens a pull request. Merge no other pull request until it's merged: its entry file would stay out of the release. The same text becomes the notes on GitHub's [Releases page](https://github.com/sachiachar/loopstrata/releases).
 
 ## Pull requests
 

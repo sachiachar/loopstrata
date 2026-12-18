@@ -29,6 +29,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller and of a Platform admin. Tested on a real API server only | Yes |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller with a real Keycloak | Yes |
+| [changes/](changes/README.md) | The changelog entries for the next release: a file for each pull request. [src/release/changelog.py](src/release/changelog.py) checks them, and moves them into [CHANGELOG.md](CHANGELOG.md) for a release | Yes: add your own file. In CHANGELOG.md, only correct an entry |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
 
 ## Skills
@@ -51,6 +52,8 @@ uv run python src/schema/generate.py
 uv run python tests/schema/cases.py
 # The schema's tests, the drivers' and the skills'.
 uv run pytest tests/schema tests/drivers
+# Check the changelog entries in changes/. Run with no option, it shows the next release's entries.
+python3 src/release/changelog.py --check
 # The console's tests. It uses the schema and the drivers, so run them after a change to either.
 uv run pytest tests/console
 # The controller's tests. They compare with Python, so run them after a change to the schema's checks or to a driver.
@@ -70,7 +73,7 @@ refuses schemas that the local checks accept.
 5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
 7. **Change the docs with the code,** in the same change.
-8. **Add an entry to [CHANGELOG.md](CHANGELOG.md) with every change,** under *Unreleased* ([how](CONTRIBUTING.md#the-changelog)).
+8. **Add a changelog entry with every change,** as a new file in [changes/](changes/README.md), named after the branch. Don't add entries to CHANGELOG.md ([how](CONTRIBUTING.md#the-changelog)).
 
 These hold in every design. A change that breaks one is wrong, however convenient:
 - an agent acts only as the signed-in user, or as itself when nobody asked;
@@ -117,6 +120,6 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 
 1. `generate.py` ran, and `--check` passes.
 2. The schema's, the console's and the controller's tests pass.
-3. The docs, the examples and any driver's skill match the change, and [CHANGELOG.md](CHANGELOG.md) has its entry.
+3. The docs, the examples and any driver's skill match the change. [changes/](changes/README.md) has your file for it, and `python3 src/release/changelog.py --check` passes. The check doesn't see a missing file.
 4. `git diff --check` is clean, and the diff has only what you meant to change.
 5. You've told the user what you didn't check.
