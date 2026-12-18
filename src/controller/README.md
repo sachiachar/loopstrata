@@ -1,7 +1,7 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses, but no loop calls it yet. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
+the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to) and the loop for Tools are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses, but no loop calls it yet. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
 
 So in a cluster, the program would do only this today:
 
@@ -11,7 +11,8 @@ So in a cluster, the program would do only this today:
 | Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Casdoor, `IdentityReady` is `False`, with the same reason |
 | Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
-| The other eight | Reads them, and writes nothing |
+| Tool | Asks the reader which of its operations the OpenAPI document has, and says so in `OperationsFound`. It's never `Published`: one with an `openapi` backend is `NotApproved`, since nothing records an approved host yet |
+| The other seven | Reads them, and writes nothing |
 
 | Here | What |
 |---|---|
@@ -27,14 +28,15 @@ So in a cluster, the program would do only this today:
 | [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |
 | [drivers/gateways/agentgateway/](drivers/gateways/agentgateway/) | The driver for agentgateway: render, deploy, and which rules each copy uses. Its tests in `cluster/` run on an API server with the controller's rights in [controller-agentgateway.yaml](../../policies/controller-agentgateway.yaml) |
 | [cmd/controller/](cmd/controller/) | The program |
+| [reader/](reader/), [cmd/reader/](cmd/reader/) | The reader, a program of its own: it opens the addresses that an Org's team wrote, without rights and without credentials. Also how the controller asks it |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
-| [deployment.yaml](deployment.yaml) | Two replicas of it. No image is published. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
+| [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. No image is published. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
 
 **Not here yet:**
 - The loops of the other kinds, the other drivers, the gateways' loop and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
-- What only a running controller can check, such as `NewOwner` and `NotApproved` ([the reasons](../../docs/CONTROLLER.md#the-reasons)).
+- What only a running controller can check, such as `NewOwner` ([the reasons](../../docs/CONTROLLER.md#the-reasons)). `NotApproved` is given, but nothing can approve a Tool's host yet.
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
 
 ## See it work
@@ -46,7 +48,7 @@ cd src/controller
 go test -count=1 -run TheWhole -v ./loops
 ```
 
-It starts two replicas with the loops of the program, on a real API server, with the controller's own rights and the admission policies. Only the products are stand-ins. It applies [examples/acme/](../../examples/acme/), and prints
+It starts two replicas with the loops of the program, on a real API server, with the controller's own rights and the admission policies. Only the products and the reader are stand-ins. It applies [examples/acme/](../../examples/acme/), and prints
 what each resource says. Then two providers go down and come back, and the leader loses its connection while it sets up a second Org. This is the table while the two providers are down:
 
 ```
@@ -69,9 +71,16 @@ Platform default          DriversFound      True
                           Reachable         False    NoAnswer
                           GatewaysDeployed  Unknown  Waiting
                           Ready             False    NoAnswer
+Tool orders               OperationsFound   True
+                          Published         False  NotApproved
+                          Ready             False  NotApproved
+Tool refunds              OperationsFound   True
+                          Published         False  NotApproved
+                          Ready             False  NotApproved
 ```
 
 When all is well, the Platform and the Org are still not `Ready`: `GatewaysDeployed`, `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
+The Tools are never `Published`: no step that's built deploys a gateway, or records an approved host.
 
 ## Write a loop
 
@@ -142,7 +151,7 @@ The words for wrong settings (`ConfigInvalid`) can differ too. Neither language 
 
 ## Where the simulator differs
 
-The console's [simulator](../console/simulator.py) shows the same resources. On 17 Dec 2026 we compared the two by hand, for the four kinds, on 18 variants of [examples/acme/](../../examples/acme/). Where the shared checks judge a condition, both give the same reason,
+The console's [simulator](../console/simulator.py) shows the same resources. On 17 Dec 2026 we compared the two by hand, for the four kinds of step 2, on 18 variants of [examples/acme/](../../examples/acme/). Where the shared checks judge a condition, both give the same reason,
 except where a row says otherwise.
 
 | Case | Simulator | Controller | Right |
@@ -154,6 +163,7 @@ except where a row says otherwise.
 | An Org's `defaultEgress` names a profile | `usedBy` doesn't count its Agents | Counts them | The controller |
 | An Org's `defaultEgress` names a profile that isn't there | `Ready` is `False`, `NotFound` | `Unknown`, `NotChecked`, if the Org has a trace store or an audit | The simulator, for a reader. The controller follows the rule that the first condition that isn't `True` decides, and says `NotFound` once later steps judge the others |
 | A part that comes after version 1 | Works, or has another reason | `False`, `NotInThisVersion` | Both: the demo shows those parts |
+| A Tool with an `openapi` backend, all well. Read in the simulator's code, and not compared on variants | `Published` and `Ready` are `True` | `Published` and `Ready` are `False`, `NotApproved` | Both: the simulator shows the finished product. The controller can't approve a host yet |
 
 The simulator isn't corrected yet.
 
@@ -162,4 +172,5 @@ The simulator isn't corrected yet.
 [cel-go](https://github.com/cel-expr/cel-go) runs the CEL rules in the drivers' schemas, as the API server does for ours. [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) 0.25.3 runs the loops, with
 the Kubernetes modules 0.37.0, which it was tested with. Update them together.
 [Substrate's own Go package](https://pkg.go.dev/go.ate.dev/substrate) 1.0.1 and gRPC call Substrate. Keep it at exactly the version that's installed.
+[golang.org/x/net](https://pkg.go.dev/golang.org/x/net/dns/dnsmessage) reads the answers of DNS in the reader, which must see a `CNAME`. It came with gRPC already.
 The rest comes with these: 68 modules are in the program. The licences are Apache-2.0, BSD, MIT and ISC.

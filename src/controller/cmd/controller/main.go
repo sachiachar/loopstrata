@@ -1,4 +1,4 @@
-// The controller. It elects a leader among its replicas, and watches our kinds. It has four loops, and the drivers in compiledIn.
+// The controller. It elects a leader among its replicas, and watches our kinds. It has the loops in loops.All, and the drivers in compiledIn.
 package main
 
 import (
@@ -39,6 +39,7 @@ func main() {
 	var s engine.Settings
 	flag.StringVar(&s.Namespace, "namespace", "loopstrata-system", "the controller's own namespace. The admission policies expect this one")
 	flag.StringVar(&s.HealthAddress, "health-address", ":8081", "where /healthz and /readyz are")
+	flag.StringVar(&s.Reader, "reader", "http://reader.loopstrata-system.svc.cluster.local:8080", "the reader's address. The controller never opens an address that an Org's team wrote")
 	flag.Parse()
 
 	// When this returns, the Lease may be another's. So nothing comes after it.

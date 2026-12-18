@@ -641,6 +641,15 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 ## Not designed
 
 - **What version 2 needs:** sessions, runs, history, and an id for a run that nobody asked for.
+- **WebSockets, for voice agents** ([on the roadmap](../ROADMAP.md#later)). A call can last longer than every limit above. Each of these needs an answer first:
+  - **Time.** Substrate 1.0.1 ends a request after its `--route-timeout`, and counts the whole request. Whether that holds for a WebSocket in a `CONNECT` tunnel isn't tried. The proxy's longest request, and step 8 of a release that waits for it, assume minutes, not a call of an hour.
+  - **Stopping.** A Hold, a right that's taken away and a suspend must end a call that's open. Today the controller waits up to 15 minutes for [open connections](CONTROLLER.md#connections-that-stay-open).
+  - **Tokens.** The proxy refuses a user's token that lives for more than one hour, [unless set](#to-decide). It must end a call when the token expires, or check a new one in the call.
+  - **The message.** The proxy checks and rewrites each message as JSON. It can't do that with audio. What it checks in a binary frame isn't known.
+  - **Records.** Voice is personal data. What goes in [the audit record](ARCHITECTURE.md#the-audit-record), and whether audio goes there at all, needs a decision.
+  - **Limits.** A call holds one of a replica's 200 places for all its time. The limits count requests, and not minutes or bytes.
+  - **The model.** The agent's speech model needs a stream too, through the egress gateway, the [identity broker](IDENTITY-BROKER.md) and the model gateway. None of them was tried with a WebSocket. Substrate's egress rules have only `http` and `https`, so WebRTC over UDP can't leave a sandbox.
+  - **Delay.** Each step on the way adds time, and a voice turn has little to spare. Nothing is measured.
 - **An Eval that uses [a fallback model](CONTROLLER.md#running-cases).** If the gateway can do it, the wish must reach it through the id, which then gets one more field.
 - **An Eval with `conversations`.** Its framework runs in a sandbox, and can't use the controller's port. It comes [after version 1](../ROADMAP.md).
 - **The audit service's address,** as said above.

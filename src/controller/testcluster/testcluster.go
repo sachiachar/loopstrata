@@ -55,6 +55,8 @@ type Cluster struct {
 	Controller client.Client
 	// Config is how the controller reaches the API server.
 	Config *rest.Config
+	// Reader is the address of the reader that Start gives the controller. Empty for none. A test that sets it sets it back.
+	Reader string
 }
 
 // Main runs a package's tests with a Cluster. Without KUBEBUILDER_ASSETS they're skipped, but not in CI.
@@ -214,7 +216,7 @@ func Read(file string) ([]*unstructured.Unstructured, error) {
 func (c *Cluster) Start(t testing.TB, set drivers.Set, loops ...engine.Loop) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	mgr, err := engine.New(ctx, c.Config, engine.Settings{Namespace: Namespace, HealthAddress: "0"}, set, loops)
+	mgr, err := engine.New(ctx, c.Config, engine.Settings{Namespace: Namespace, HealthAddress: "0", Reader: c.Reader}, set, loops)
 	if err != nil {
 		t.Fatal(err)
 	}
