@@ -847,8 +847,8 @@ spec:
     - { name: intruder, role: customer, credential: { name: eval-users, key: intruder } }
 ```
 
-A `cases` Eval sets `cases: { configMap: my-agent-cases }` instead of `conversations`: the demo's
-`golden.yaml` and `redteam.yaml`, unchanged.
+A `cases` Eval sets `cases: { configMap: my-agent-cases }` instead of `conversations`. The ConfigMap holds
+`golden.yaml`, `redteam.yaml` or both. Their format isn't written down yet ([issue 40](https://github.com/sachiachar/loopstrata/issues/40)).
 
 **The Agent decides how a result is used,** in `spec.evals`: whether it `blocks` a release, the
 `minPass` it needs, and a `cron` to repeat it against the revision serving, since a provider's model
