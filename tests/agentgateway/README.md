@@ -51,6 +51,8 @@ The first shows what the controller may do, and what the driver writes and remov
 - Without a path in the backend, agentgateway sent the call's own path, `/models/<org>/<model>/v1/chat/completions`, to the model service. The backend now has the path of the Model's format.
 - agentgateway's controller writes the status of a policy when its route goes. Deploy then removed the policy with an old `resourceVersion`, and failed. Now it reads the object again, and removes it only if it's still the driver's.
 
+**Run again later on 18 Dec, after the review's fixes:** the probe path with the Org's uid, the hash written last, and the new limits on addresses. Each step passed, with the same results. After a removal, both copies refused 0.09 s before Live's question that said `all`, in each of five rounds. With one copy cut off, Live said `some` for 60 s, and the copy ran refund in each of 116 tries. With the network given back, Live said `all` 114 s later.
+
 Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS, Anthropic's format, a tool that acts as the agent, OpenAPI tools, a copy that has the new hash but an old rule elsewhere, more than two copies, load, changed keys of an issuer, and the identity broker in front. The open calls of 17 Dec weren't tried again.
 
 ## Run it
