@@ -1,5 +1,42 @@
 {
   "drivers": {
+    "agentgateway": {
+      "config": {
+        "properties": {
+          "gateway": {
+            "default": "gateway",
+            "maxLength": 63,
+            "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+            "type": "string"
+          },
+          "namespace": {
+            "default": "loopstrata-gateways",
+            "maxLength": 63,
+            "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+            "type": "string"
+          },
+          "port": {
+            "default": 80,
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "features": [
+        "org-issuers"
+      ],
+      "keys": [],
+      "parts": [
+        "models",
+        "tools"
+      ],
+      "signs": [
+        "api-key"
+      ],
+      "url": true
+    },
     "akamai-ai-api-manager": {
       "config": {
         "properties": {

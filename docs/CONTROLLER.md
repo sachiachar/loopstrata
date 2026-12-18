@@ -243,10 +243,10 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and four loops in `loops/`.
+**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and four loops in `loops/`. `gateways/` doesn't exist yet, but agentgateway's driver in `drivers/gateways/` does.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
-- **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
+- **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
   The audit service has `s3`, which the controller doesn't use itself. A driver that's described but in neither list isn't `DriversFound`.
 - **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
 
@@ -771,6 +771,7 @@ sequenceDiagram
 - **One deploy at a time.** What changes meanwhile goes into the next.
 - **`Published` and `GatewaysReady` come from the live gateway,** never from a deploy that was accepted. A gateway can have many nodes, and a deploy reaches them one after the other. The hash is live only when
   **each node** has it. One answer with the new hash doesn't show that: a node with the old configuration can still allow a call that was taken away. The driver says how it knows.
+  [agentgateway's](../.claude/skills/driver-agentgateway/SKILL.md) asks each copy at its own address, and never Kubernetes' status.
 - **A deploy that isn't live after 15 minutes** makes `GatewaysDeployed` false, and is tried again after a growing delay.
 - **One Org's change never holds back another's.** Accepted input can still make a deploy fail, for example when it makes the configuration too large.
   The controller then deploys again, without the newest change of one Org at a time. The Org whose change fails alone stays out: its AccessPolicy or Tool
@@ -976,6 +977,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
 | `agent-proxy`'s namespace, `loopstrata-proxy` | List the proxy's pods |
 | The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |
+| agentgateway's namespace, `loopstrata-gateways` by default | Read the Gateway. Get, list, create, change and delete routes, agentgateway's policies and backends. Get any Secret there by name. Create Secrets, and change and delete only those it made ([admission policy](#what-the-admission-policies-refuse)). No list or watch of Secrets. List pods ([controller-agentgateway.yaml](../policies/controller-agentgateway.yaml)). **Keep other Secrets out of this namespace,** such as the Gateway's certificates: the controller can read them |
 | `ate-system` | Change the credential provider's list, and restart the provider: those two objects, by name ([controller-substrate.yaml](../policies/controller-substrate.yaml)). **The list is powerful:** an entry lets an atespace use Secrets of any namespace, through the provider. No admission policy limits what the controller writes there |
 | `ateapi` | Owner, since only an owner creates atespaces |
 
@@ -1079,7 +1081,8 @@ flowchart LR
 **The servers in an OpenAPI document get the same check.** The document can name another server than its own address. If one is refused, the Tool is not `OperationsFound`.
 
 **The gateway connects to the backend itself,** so the reader's check can't protect that connection. The gateway's way into the cluster, such as a tunnel, must reach only the Services that published Tools name.
-This is in [the driver contract](DRIVERS.md#what-a-driver-must-do).
+This is in [the driver contract](DRIVERS.md#what-a-driver-must-do). [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md) takes only a Service in the Org's own namespace as a Tool's backend.
+It can't check what a public name resolves to, and it sends the backend the user's token. It doesn't refuse an `ExternalName` Service.
 
 **What stays open:** a person who may create Services or EndpointSlices in an Org's namespace can point one at another Org's pods. Do not give Orgs' teams that right. Also, each business API must check the token's
 issuer and audience.
@@ -1324,7 +1327,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
-| 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
+| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md) renders, deploys and asks each copy which rules it uses, tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
@@ -1350,18 +1353,23 @@ On 17 Dec 2026, on LKE with Kubernetes 1.37.4 and Substrate 1.0.1, with [a small
 | Does controller-runtime 0.25.3 build with Substrate's Go package? | Yes. On 17 Dec 2026 the driver also called Substrate [on a cluster](../tests/cluster/README.md#the-driver) | Pin Substrate 1.0.1. The newest version needs other Kubernetes modules, and the build fails |
 | [The identity broker's](IDENTITY-BROKER.md#test-first) proof, streams and load | Passed, with a test broker | The design stays |
 
+On 17 Dec 2026, on kind, with agentgateway 1.8.1 and rules made by hand ([the results](../tests/agentgateway/README.md#results)):
+
+| Question | Answer | So |
+|---|---|---|
+| Can the gateway report a hash in a header, and how long is a deploy? | Yes: a rule sets a header with a fixed value. All copies had six changes within 1.2 s | The driver adds a route for each Org that answers with the hash |
+| How does the gateway show that each of its nodes has a configuration? | Each copy answers at its own address. Kubernetes' status showed no fault while one copy had old rules for 14 minutes | The driver asks each copy, and never the status |
+| What does a gateway do with an open stream when a deploy takes its right away? | It goes on to its end. New calls are refused. How long a stream can last wasn't tried | The identity broker ends each call when its id expires |
+
 #### Still open
 
 | Question | If not |
 |---|---|
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
-| Can the gateway report a hash in a header, and how long is a deploy? | Another way to know what's live. Without one, `Published` can't be true |
 | What else does Casdoor allow a client with that credential? | Limit it there. Only the broker has that credential, so this is a second line of defence |
 | Where can Casdoor, Langfuse and RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? | Part of the uid in the name |
 | Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.0.1 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
 | Does a suspend end a sandbox's open connections? The code of 1.0.1 closes them | After 15 minutes, delete the old sandboxes, also if no new one serves |
-| What does a gateway do with an open stream when a deploy takes its right away? How long can a stream last there? | If it goes on, the identity broker ends each call when its id expires |
-| How does the gateway show that each of its nodes has a configuration? | Wait for a fixed time after the first answer, and say in status that it's a guess |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |
@@ -1369,7 +1377,7 @@ On 17 Dec 2026, on LKE with Kubernetes 1.37.4 and Substrate 1.0.1, with [a small
 | Can a Langfuse project key read traces, or only write them? | The agents' traces go through [a collector of ours](#secrets) that accepts only new traces |
 | Can Casdoor limit the audiences for which a client may exchange a token? | Only the broker's own code limits them: say so, and test it |
 | Can Casdoor mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
-| What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval |
+| What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval. agentgateway's driver sends the token for the gateway's own audience. So it takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists |
 | When a tool acts as the agent, how does the gateway see which user asked, to check the role? | It can't check the role for those tools. Say so in API.md: the grant alone decides |
 | Can the gateway send an Eval's calls to a fallback model when asked? | A fallback model is untested: say so in API.md |
 | [The identity broker's](IDENTITY-BROKER.md#test-first) encryption, and its streams through the real gateways | Each has its own answer there |
@@ -1423,7 +1431,6 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | Proposal | Why |
 |---|---|
 | **identity** also signs in a test user, for one agent's audience | `cases` need it, and how it's done is the provider's |
-| **models** and **tools** split "render and deploy" into render, deploy, and which hash is live | The controller batches, and compares, in between |
 | **knowledge** gives the search's MCP address and its credential, the secret part apart, as **traces** does | The gateway needs both, and the contract doesn't say who serves the search. WeKnora can itself. RAGFlow needs a small service in front, [which fixes the dataset](DRIVERS.md#what-a-knowledge-base-leaves-to-its-driver) |
 | **knowledge** builds a new dataset when the embedding model changes, and the old one answers until it's ready | Neither RAGFlow nor WeKnora changes the model of a dataset with documents in it |
 | [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |

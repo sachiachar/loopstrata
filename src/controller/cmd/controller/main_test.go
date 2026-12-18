@@ -117,7 +117,7 @@ func said(t *testing.T, o v1alpha1.Object) string {
 // The console tells people which hosts a Secret must name, and goes by the descriptions. So these and the drivers must agree.
 func TestTheProgramHasItsDrivers(t *testing.T) {
 	has := compiledIn(nil)
-	for _, name := range []string{"anthropic", "openai-compatible", "substrate"} {
+	for _, name := range []string{"agentgateway", "anthropic", "openai-compatible", "substrate"} {
 		if has[name] == nil {
 			t.Fatalf("no driver %s", name)
 		}

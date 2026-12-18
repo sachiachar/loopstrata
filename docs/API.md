@@ -262,6 +262,10 @@ AccessPolicies. The Akamai driver:
 - **checks what's live:** the rendered configuration's hash is a response header on the gateway, and
   `GatewaysDeployed` turns true only when the live gateway reports it.
 
+The `agentgateway` driver runs the gateway in the cluster instead. It writes the rules as Kubernetes resources, and asks each copy
+of the gateway which hash it has. Unlike the Akamai driver, its gateway can be shared by Orgs with issuers of their own (`org-issuers`). It has no limits,
+budgets, approvals or OpenAPI tools yet, so what needs them is refused. [Its skill](../.claude/skills/driver-agentgateway/SKILL.md) has the details.
+
 Status: `DriversFound`, `ConfigValid`, `Reachable`, `GatewaysDeployed`, `Ready`, and each provider's own
 state in `status.providers`.
 

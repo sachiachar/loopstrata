@@ -1,0 +1,166 @@
+package try
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"math/big"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The stand-ins run in the cluster, from this test's own binary: tests/agentgateway/run.sh starts them. Each is a role.
+//
+//   - standin-issuer: an issuer of tokens for each Org, with a key each. It signs what the test asks: so the test can also forge.
+//   - standin-model: a model service in the format openai-chat. It says which model was asked for, and whether the key came.
+//   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says which Org it is, and whether a token came.
+//
+// None repeats a token or a key.
+
+func TestStandIn(t *testing.T) {
+	var h http.Handler
+	switch role {
+	case "standin-issuer":
+		h = issuer()
+	case "standin-model":
+		h = http.HandlerFunc(model)
+	case "standin-mcp":
+		h = http.HandlerFunc(mcpServer)
+	default:
+		t.Skip("not a stand-in")
+	}
+	t.Fatal(http.ListenAndServe(":9000", h))
+}
+
+// jwks is a key set with one key.
+func jwks(kid string, k *rsa.PublicKey) map[string]any {
+	return map[string]any{"keys": []any{map[string]any{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": kid,
+		"n": b64(k.N.Bytes()), "e": b64(big.NewInt(int64(k.E)).Bytes())}}}
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+// sign makes a token. With no key, it's `alg: none`.
+func sign(kid string, k *rsa.PrivateKey, claims map[string]any) string {
+	header := map[string]any{"typ": "JWT", "alg": "none"}
+	if k != nil {
+		header = map[string]any{"typ": "JWT", "alg": "RS256", "kid": kid}
+	}
+	h, _ := json.Marshal(header)
+	c, _ := json.Marshal(claims)
+	body := b64(h) + "." + b64(c)
+	if k == nil {
+		return body + "."
+	}
+	sum := sha256.Sum256([]byte(body))
+	s, err := rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, sum[:])
+	if err != nil {
+		panic(err)
+	}
+	return body + "." + b64(s)
+}
+
+// issuer serves /<org>/jwks, and signs at /<org>/sign the claims that it's given, with that Org's key.
+func issuer() http.Handler {
+	keys := map[string]*rsa.PrivateKey{}
+	for _, org := range orgs {
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			panic(err)
+		}
+		keys[org] = k
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		org, what, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		k := keys[org]
+		switch {
+		case k == nil:
+			http.NotFound(w, r)
+		case what == "jwks" && r.Method == http.MethodGet:
+			answer(w, jwks(org+"-1", &k.PublicKey))
+		case what == "sign" && r.Method == http.MethodPost:
+			var claims map[string]any
+			if json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&claims) != nil {
+				http.Error(w, "claims", http.StatusBadRequest)
+				return
+			}
+			_, _ = io.WriteString(w, sign(org+"-1", k, claims))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func answer(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// model answers a chat with the model that it was asked for, and whether the gateway sent the key.
+func model(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+		http.NotFound(w, r)
+		return
+	}
+	var in struct {
+		Model string `json:"model"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
+	key := "none"
+	if a := r.Header.Get("Authorization"); a != "" {
+		key = "wrong"
+		if a == "Bearer "+os.Getenv("MODEL_KEY") {
+			key = "right"
+		}
+	}
+	answer(w, map[string]any{"id": "x", "object": "chat.completion", "created": 1, "model": in.Model,
+		"choices": []any{map[string]any{"index": 0, "finish_reason": "stop",
+			"message": map[string]any{"role": "assistant", "content": "model=" + in.Model + " key=" + key + " path=" + r.URL.Path}}},
+		"usage": map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+}
+
+// mcpServer is an Org's MCP server, without sessions.
+func mcpServer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var in struct {
+		ID     any    `json:"id"`
+		Method string `json:"method"`
+		Params struct {
+			Name            string `json:"name"`
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"params"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
+	if in.ID == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	result := map[string]any{}
+	switch in.Method {
+	case "initialize":
+		result = map[string]any{"protocolVersion": in.Params.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{"name": "orders", "version": "1"}}
+	case "tools/list":
+		var tools []any
+		for _, n := range []string{"get_order", "refund"} {
+			tools = append(tools, map[string]any{"name": n, "description": n, "inputSchema": map[string]any{"type": "object"}})
+		}
+		result = map[string]any{"tools": tools}
+	case "tools/call":
+		token := "none"
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			token = "bearer"
+		}
+		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": in.Params.Name + " ran for " + os.Getenv("ORG") + ", token " + token}}}
+	}
+	answer(w, map[string]any{"jsonrpc": "2.0", "id": in.ID, "result": result})
+}

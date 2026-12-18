@@ -1,0 +1,234 @@
+{
+ "name": "agentgateway without org-issuers",
+ "put": [
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Platform",
+   "metadata": {
+    "name": "default"
+   },
+   "spec": {
+    "providers": {
+     "login": {
+      "driver": "keycloak",
+      "url": "https://auth.example.net",
+      "credential": {
+       "name": "login"
+      }
+     },
+     "ai-gateway": {
+      "driver": "akamai-ai-api-manager",
+      "url": "https://ai-gateway.example.net",
+      "credential": {
+       "name": "ai-gateway"
+      },
+      "config": {
+       "project": "demoagent-ai-gateway",
+       "firewall": {
+        "prompt": "block",
+        "answer": "block"
+       },
+       "masking": {
+        "prompt": "mask",
+        "answer": "mask",
+        "types": [
+         "finance-credit-card",
+         "id",
+         "secret"
+        ]
+       }
+      }
+     },
+     "mcp-gateway": {
+      "driver": "akamai-ai-api-manager",
+      "url": "https://mcp-gateway.example.net",
+      "credential": {
+       "name": "mcp-gateway"
+      },
+      "config": {
+       "project": "demoagent-mcp-gateway"
+      }
+     },
+     "anthropic": {
+      "driver": "anthropic",
+      "credential": {
+       "name": "anthropic"
+      }
+     },
+     "in-house": {
+      "driver": "openai-compatible",
+      "url": "https://models.internal.example.net/v1",
+      "credential": {
+       "name": "in-house"
+      },
+      "config": {
+       "auth": "oauth",
+       "tokenUrl": "https://login.internal.example.net/oauth/token"
+      }
+     },
+     "knowledge-base": {
+      "driver": "ragflow",
+      "url": "https://ragflow.example.net",
+      "credential": {
+       "name": "knowledge-base"
+      }
+     },
+     "tracing": {
+      "driver": "langfuse",
+      "url": "https://langfuse.example.net",
+      "credential": {
+       "name": "tracing"
+      }
+     },
+     "audit-records": {
+      "driver": "s3",
+      "url": "https://storage.example.net/demoagent-audit",
+      "credential": {
+       "name": "audit-records"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "code-runner": {
+      "driver": "akamai-functions",
+      "url": "https://code.example.net",
+      "credential": {
+       "name": "code-runner"
+      }
+     },
+     "conversations": {
+      "driver": "s3",
+      "url": "https://storage.example.net/demoagent-conversations",
+      "credential": {
+       "name": "conversations"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "memories": {
+      "driver": "okf",
+      "url": "https://storage.example.net/demoagent-memories",
+      "credential": {
+       "name": "memories"
+      },
+      "config": {
+       "region": "us-ord-1"
+      }
+     },
+     "database": {
+      "driver": "postgresql",
+      "credential": {
+       "name": "database"
+      }
+     },
+     "gateway": {
+      "driver": "agentgateway",
+      "url": "http://gateway.loopstrata-gateways.svc.cluster.local"
+     }
+    },
+    "use": {
+     "identity": "login",
+     "models": "gateway",
+     "tools": "gateway",
+     "knowledge": "knowledge-base",
+     "traces": "tracing",
+     "audit": "audit-records",
+     "code": "code-runner",
+     "history": "conversations",
+     "memory": "memories",
+     "state": "database"
+    },
+    "currency": "USD"
+   }
+  }
+ ],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "agentgateway",
+  "feature": "org-issuers"
+ },
+ "findings": [
+  {
+   "kind": "Model",
+   "org": null,
+   "name": "qwen3-14b-awq",
+   "condition": "Available",
+   "reason": "CannotSignIn",
+   "message": "the model gateway's driver of 1 Org can't sign in to in-house (oauth)"
+  },
+  {
+   "kind": "Model",
+   "org": null,
+   "name": "qwen3-embedding-0-6b",
+   "condition": "Available",
+   "reason": "CannotSignIn",
+   "message": "the model gateway's driver of 1 Org can't sign in to in-house (oauth)"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "AccessPolicy `approvals`, which the gateway's driver can't enforce"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "`perUser` and `rate` limits, which the gateway's driver can't enforce"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "GatewaysReady",
+   "reason": "NotSupported",
+   "message": "the model gateway's driver can't fall back to another Model"
+  },
+  {
+   "kind": "Org",
+   "org": null,
+   "name": "acme",
+   "condition": "IdentityReady",
+   "reason": "TokensNotAccepted",
+   "message": "its tokens have an issuer of their own, and the shared models gateway accepts only one: give the Org its own in use.models"
+  },
+  {
+   "kind": "Org",
+   "org": null,
+   "name": "acme",
+   "condition": "IdentityReady",
+   "reason": "TokensNotAccepted",
+   "message": "its tokens have an issuer of their own, and the shared tools gateway accepts only one: give the Org its own in use.tools"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "orders",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the tool gateway's driver can't serve an openapi backend"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "refunds",
+   "condition": "Published",
+   "reason": "NotSupported",
+   "message": "the tool gateway's driver can't serve an openapi backend"
+  }
+ ]
+}

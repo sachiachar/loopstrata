@@ -1,0 +1,64 @@
+<a href="../../README.md"><img src="../../src/console/static/logo.svg" width="64" alt="Loopstrata"></a>
+
+# The driver with a real agentgateway
+
+[The driver for agentgateway](../../src/controller/drivers/gateways/agentgateway/agentgateway.go) is tested in two ways:
+
+| Test | Real | Stand-in |
+|---|---|---|
+| [Its own tests](../../src/controller/drivers/gateways/agentgateway/) | The API server, with the admission policies and the controller's own rights | agentgateway's kinds and those of the Gateway API, which take any spec. The copies of the gateway |
+| [A run on a cluster](#run-it), on a computer | agentgateway, Kubernetes, the controller's rights and the admission policies | The issuer of tokens, the model service and the MCP servers |
+
+The first shows what the controller may do, and what the driver writes and removes. Only the second shows what agentgateway enforces.
+
+## Results
+
+**17 Dec 2026, with rules made by hand.** Before the driver was written, the same rules were made by a script, and tried with agentgateway 1.8.1 and Keycloak 26.8.3 on kind, with Kubernetes 1.37.0 and one node. There were two Orgs, a realm each, and one Gateway with two copies.
+
+| Tried | Result |
+|---|---|
+| One Org's agent calls the other Org's model and tools | 403 |
+| A rule that checks the agent's name only, and a client of that name in another Org's realm | It passed: 200. With the issuer and the agent together, 403 |
+| A forged issuer or agent, another key id, `alg: none`, the realm `master`, no token, a token for the other gateway, the user's token before the exchange | 401 |
+| A user without the role | The tool isn't in the list, and a call answers 400 |
+| A right is taken away, all copies healthy | Both copies had the new rules within 1.2 s, six times |
+| The same, with one copy cut off from agentgateway's controller for about a minute | That copy allowed the removed right for 857 s, and its header showed the old version. Kubernetes showed no fault |
+| A call that's open when its right is taken away | It runs to its end. New calls are refused |
+| A rule on a claim that the token lacks | Refused |
+
+**18 Dec 2026, the driver's own rules: passed.** [run.sh](run.sh) ran agentgateway 1.8.1 (both Helm charts, image `cr.agentgateway.dev/controller:v1.8.1`), the Gateway API 1.7.0 and Kubernetes 1.37.0, on kind 0.33.0 with one node. There were two Orgs, an issuer each, and one Gateway with two copies. The driver ran in a pod as the controller's service account, with [controller-agentgateway.yaml](../../policies/controller-agentgateway.yaml) and [controller.yaml](../../policies/controller.yaml). Version 1.8.1 was the newest chart in agentgateway's registry that day.
+
+| Tried | Result |
+|---|---|
+| `Check`, with the Gateway, the policy `loopstrata-deny` and only the controller's rights | Passed |
+| The first deploy: two Orgs, both parts, 19 objects | The real API server took all of them. `Live` said `all` after 0.2 s, and version `v1.8.1` for each copy |
+| The same deploy again | No object changed |
+| Each Org's agent calls its own model and tools | 200. The model service got the key, and the path `/v1/chat/completions` |
+| An agent asks the same service for another model | The service got the Model's own name |
+| One Org's agent calls the other Org's model or tools | 401 |
+| A client named `agent-globex--a` in Acme's issuer, at Globex's routes | 401. At Acme's model, which it isn't granted: 403 |
+| An agent granted nothing | 403 |
+| No token, a changed agent with the signature kept, Globex's issuer signed with Acme's key, another key under Acme's key id, `alg: none`, the tool gateway's audience, an expired token | 401 |
+| A token without the claim `azp` | 403 |
+| A path that no route has | 404 |
+| The route with the hash, without a token | 200, with the hash |
+| A user without the role | The tool list is empty. A call answers 400, with the JSON-RPC error -32602 |
+| Refund and the model taken away from Acme's agent, five times, with calls every 20 ms at each copy | Deploy took 0.17 to 0.30 s. Each time, both copies refused before `Live` said `all`: the last call allowed began 0.07 to 0.18 s before Live's question. Globex's rights stayed |
+| Refund taken away from Globex's agent, with one copy cut off from agentgateway's controller | `Live` said `some` for all of 60 s. The healthy copy had the new hash after 0.2 s. The cut-off copy ran refund in each of 115 tries |
+| The copy's network given back | `Live` said `all` 116 s later, and both copies refused refund. In an earlier run on the same day: 114 s |
+
+**The run found two faults, which are fixed:**
+- Without a path in the backend, agentgateway sent the call's own path, `/models/<org>/<model>/v1/chat/completions`, to the model service. The backend now has the path of the Model's format.
+- agentgateway's controller writes the status of a policy when its route goes. Deploy then removed the policy with an old `resourceVersion`, and failed. Now it reads the object again, and removes it only if it's still the driver's.
+
+Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS, Anthropic's format, a tool that acts as the agent, OpenAPI tools, a copy that has the new hash but an old rule elsewhere, more than two copies, load, changed keys of an issuer, and the identity broker in front. The open calls of 17 Dec weren't tried again.
+
+## Run it
+
+You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 8 minutes, most of it the wait for the copy that was cut off:
+
+```sh
+tests/agentgateway/run.sh          # KEEP=1 tests/agentgateway/run.sh keeps the cluster
+```
+
+[run.sh](run.sh) makes the kind cluster `lt-62-agw` and installs agentgateway as [the skill](../../.claude/skills/driver-agentgateway/SKILL.md) says. It builds [the test](../../src/controller/drivers/gateways/agentgateway/try/try_test.go) into an image, which is both the stand-ins and the runner. It runs four steps, each in a pod, as the controller's service account. Between them it cuts one copy off from agentgateway's controller, and gives the network back. It deletes the cluster at the end. The key of the model service is made up for the run, and never printed. Without the script, `go test` skips the test.
