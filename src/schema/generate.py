@@ -162,7 +162,7 @@ def keys_text(d):
 def driver_catalogue():
     """Every driver described in src/drivers/, by module and provider."""
     link = lambda m, n: f"[{n}](../src/drivers/{m}/{n.replace('-', '_')}.py)"     # noqa: E731
-    parts = ["", "## Drivers", "", "By module, then by provider, from [src/drivers/](../src/drivers/). Only parts of `keycloak` and `substrate` are built. [DRIVERS.md](DRIVERS.md) says what each",
+    parts = ["", "## Drivers", "", "By module, then by provider, from [src/drivers/](../src/drivers/). Only parts of some are built. [DRIVERS.md](DRIVERS.md) says what each",
              "module asks of a driver and how to add one.", "",
              table(["Module", "`use`", "Driver", "Provider", "Features", "Its Secret holds"],
                    [(m, ", ".join(f"`{p}`" for p in d["parts"] if p in model.PARTS) or "—", link(m, n), f"{d['title']}. {d['about']}", ", ".join(f"`{f}`" for f in d["features"]) or "—", keys_text(d))

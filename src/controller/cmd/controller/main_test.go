@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/catalogue"
+	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/testcluster"
 )
@@ -109,6 +112,25 @@ func said(t *testing.T, o v1alpha1.Object) string {
 		out = append(out, c.Type+" "+c.Status+" "+c.Reason)
 	}
 	return strings.Join(out, ", ")
+}
+
+// The console tells people which hosts a Secret must name, and goes by the descriptions. So these and the drivers must agree.
+func TestTheProgramHasItsDrivers(t *testing.T) {
+	has := compiledIn(nil)
+	for _, name := range []string{"anthropic", "openai-compatible", "substrate"} {
+		if has[name] == nil {
+			t.Fatalf("no driver %s", name)
+		}
+	}
+	for name, driver := range has {
+		described, ok := catalogue.Drivers().Drivers[name]
+		if got := driver.Hosts(drivers.Provider{}); !ok || !slices.Equal(got, described.Hosts) {
+			t.Errorf("%s: the driver has the hosts %q, and its description %q", name, got, described.Hosts)
+		}
+	}
+	if got := has["anthropic"].Hosts(drivers.Provider{}); !slices.Equal(got, []string{"api.anthropic.com"}) {
+		t.Errorf("anthropic is at %q", got)
+	}
 }
 
 // Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver

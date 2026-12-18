@@ -7,6 +7,7 @@ built for any of them, but for a part of Keycloak's. [DRIVERS.md](DRIVERS.md) sa
 
 Products that the design is already written against, such as Casdoor and RAGFlow, are left off, except METIS and Keycloak. Some on the map could use a
 driver that's already described, because they speak the same protocol: `s3`, `postgresql`, `openai-compatible` and `otlp`.
+Of these, only `openai-compatible` is begun: it says [whether the service answers](CONTROLLER.md#model).
 
 Most products were read about in their own docs or code on 13 and 14 Dec 2026. An asterisk (\*) means the fit wasn't checked, and comes
 from general knowledge. Only Keycloak was run.

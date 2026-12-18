@@ -1,7 +1,7 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. **Of the drivers, only Keycloak's and Substrate's are begun:** they do [what an Org needs](../../docs/CONTROLLER.md#org). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
+the loops for Platform, Org, Model and EgressProfile. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
 
 So in a cluster, the program would do only this today:
 
@@ -9,7 +9,7 @@ So in a cluster, the program would do only this today:
 |---|---|
 | Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the drivers for the gateways are missing |
 | Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Casdoor, `IdentityReady` is `False`, with the same reason |
-| Model | Says `Available` is `False`, with the same reason |
+| Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | The other eight | Reads them, and writes nothing |
 
@@ -24,6 +24,7 @@ So in a cluster, the program would do only this today:
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
 | [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, and a test that [tries it with a real one](../../tests/keycloak/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
+| [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |
 | [cmd/controller/](cmd/controller/) | The program |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
 | [deployment.yaml](deployment.yaml) | Two replicas of it. No image is published. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |

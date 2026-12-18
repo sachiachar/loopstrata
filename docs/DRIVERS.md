@@ -6,7 +6,11 @@ Loopstrata reaches every outside product through a **driver**: the identity prov
 knowledge base, the trace store, the sandboxes. To support another vendor, write a driver. The API, the
 CRDs and everyone's resources stay as they are.
 
-**Status: design.** Two drivers are built in part, for what an Org needs: [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go). So this contract will change. It's fixed only once two
+**Status: design.** These drivers are built in part:
+- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs;
+- [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers.
+
+So this contract will change. It's fixed only once two
 different products work behind each part ([below](#checked-against-a-second-product)).
 
 ## How a driver is named
@@ -53,7 +57,7 @@ src/drivers/
 | `features` | What it can do beyond the contract | Refusing what it can't enforce |
 
 Some parts add to this: an identity driver says if each Org's tokens have an issuer of their own (`issuer_per_org`), a knowledge driver has the schema of a Knowledge's `config`, a memory driver the most
-entries a user may have, a code driver its languages and longest run, a model service how it's signed in to, and a model gateway the ways it can. A trace store says how it's read, and an eval
+entries a user may have, a code driver its languages and longest run, a model service how it's signed in to and the host of an address that's fixed in its code, and a model gateway the ways it can. A trace store says how it's read, and an eval
 framework which of those it reads.
 
 ### What each Secret holds
@@ -96,7 +100,7 @@ vouch only for its own Org's agents. That's `org-issuers`. No gateway described 
 
 ## What a driver must do
 
-Every driver checks that its product answers and its credential works. Every `ensure` can be repeated
+Every driver checks that its product answers and its credential works. One for a model service checks only the first. Every `ensure` can be repeated
 safely, and every `remove` undoes it.
 
 **Every object that a driver makes carries [its owner's mark](CONTROLLER.md#the-owner-mark),** the uid of its Org, and of its Agent if it has one. The driver reports the mark of an object that exists already. It
@@ -115,7 +119,7 @@ never takes over, changes or removes an object with another mark or none. If the
 | **audit** | Add a record, and refuse a second one under the same name; never change one; find an Org's by time, agent, user and trace; delete those whose time is over | What agents did can be shown later |
 | **memory** | Add a memory, find a user's, and delete one, reaching only the Org, Memory and user it's told; show a new one at once, and an expired one never; delete a user's or a whole Memory's | Nobody sees another's memories, whatever the store, and they can be erased |
 | **state** | Give a PostgreSQL connection | Runs and decisions survive a restart |
-| **model-api** (a Model's provider) | Say its address and how it's signed in to: a fixed key, OAuth, or nothing | Any model gateway can call it |
+| **model-api** (a Model's provider) | Say its address and how it's signed in to: a fixed key, OAuth, or nothing. Say whether the address answers, [without a credential](CONTROLLER.md#model) | Any model gateway can call it |
 | **evals** (an Eval's `driver`) | Run a specification as the given test users; report each behaviour's pass rate and every error; say which trace stores it reads | The controller decides, not the framework |
 
 ## Token requests
@@ -217,7 +221,7 @@ Both are [proposals](CONTROLLER.md#proposals-to-settle).
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
 2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity` and `sandboxes` have
-   [an interface](../src/controller/drivers/drivers.go), and only [Keycloak's driver](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go) are begun. The controller is
+   [an interface](../src/controller/drivers/drivers.go), and only [some drivers](#drivers) are begun. A model service needs no code of its own if [the shared check](../src/controller/drivers/modelservices/modelservices.go) fits it. The controller is
    built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
    its description.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a
