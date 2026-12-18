@@ -1,5 +1,5 @@
 # What CONTRIBUTING.md asks for before a pull request. When only documents change, the tests are skipped;
-# allowed-files.sh always runs.
+# allowed-files.sh and the check of the changelog entries always run.
 # main requires "Checks passed", which reports either way: a check that never starts would block the pull request.
 name: Checks
 
@@ -29,6 +29,9 @@ jobs:
           persist-credentials: false
       - name: No file runs when someone opens the folder
         run: bash .github/allowed-files.sh
+      # Here, and not with the tests: a pull request that adds only its entry file changes no code, and skips them.
+      - name: The changelog entries in changes/ can be read
+        run: python3 -I src/release/changelog.py --check
       - id: diff
         env:
           # A pull request is compared with main, all of it: it's checked out merged into main, the first parent.

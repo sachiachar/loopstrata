@@ -6,7 +6,7 @@ What changed in each release, for people who use or follow Loopstrata. The newes
 
 ## Unreleased
 
-What is in `main`, and not in a release yet. Each pull request adds its entry here ([how](CONTRIBUTING.md#the-changelog)).
+What is in `main`, and not in a release yet. Most entries are in [changes/](changes/README.md), a file for each pull request, until a release moves them here ([how](CONTRIBUTING.md#the-changelog)).
 
 ### Added
 
