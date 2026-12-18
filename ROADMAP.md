@@ -158,6 +158,8 @@ These have no release number yet. Their checks are written when each gets a mile
 - **Needs first:** the [gaps](#gaps-to-close-first) marked v4.
 
 **Not in an order yet**
+- **Answers as a stream.** A user sees an agent's answer while it's written, with A2A's `message:stream` over server-sent events. It needs a change of [the agent contract](docs/AGENT-GUIDE.md#the-contract), and a way to [record a stream for an audit](docs/ARCHITECTURE.md#the-audit-record). With a stream, a long answer also keeps its connection open ([why](docs/AGENT-PROXY.md#streaming-and-time)).
+- **Voice agents, over WebSockets.** A user talks to an agent, and the agent answers in speech. Voice needs a connection that stays open in both directions. A2A has no such connection, so this is an address of our own. It needs conversations from v2 first. [Its open questions](docs/AGENT-PROXY.md#not-designed) come before a design.
 - Moving a customer to another cluster, and keeping its users and settings. Until then, a customer stays in one cluster ([why](docs/CONTROLLER.md#several-clusters)).
 - An agent that acts as itself signs in to an outside service with its own identity. It needs no shared key. A [draft standard](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/) may allow this. It waits until the draft is stable. We haven't checked that the products can use it.
 - A view in the console for [the risk owner](docs/ARCHITECTURE.md#the-risk-owner): test results, refusals and approvals, and a way to stop agents. It needs [roles for operators](docs/CONSOLE.md#gaps-in-the-api) first.
