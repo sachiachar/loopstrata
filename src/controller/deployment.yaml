@@ -1,4 +1,4 @@
-# The controller: two replicas, one at work. Install Substrate, policies/ and crds/ first: without Substrate, the pods wait for their certificate. No image is published, so set `image` to one that you built.
+# The controller: two replicas, one at work. The reader is below it. Install Substrate, policies/ and crds/ first: without Substrate, the pods wait for their certificate. No image is published, so set `image` to one that you built.
 # The admission policies expect the names `controller` and `loopstrata-system`. It ran in a cluster once, on 17 Dec 2026.
 apiVersion: apps/v1
 kind: Deployment
@@ -18,7 +18,7 @@ spec:
       containers:
         - name: controller
           image: registry.example.net/loopstrata/controller@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          args: [--namespace=loopstrata-system, --health-address=:8081]
+          args: [--namespace=loopstrata-system, --health-address=:8081, --reader=http://reader.loopstrata-system.svc.cluster.local:8080]
           ports: [{ name: health, containerPort: 8081 }]
           livenessProbe: { httpGet: { path: /healthz, port: health } }
           readinessProbe: { httpGet: { path: /readyz, port: health } }
@@ -43,3 +43,65 @@ metadata: { name: controller, namespace: loopstrata-system }
 spec:
   podSelector: { matchLabels: { app: controller } }
   policyTypes: [Ingress]
+---
+# The reader opens what an Org's team points to, for the controller: docs/CONTROLLER.md#reading-what-an-org-points-to. It has no rights in the
+# cluster, no token and no credential. No image is published, so set `image` to one of cmd/reader that you built. It needs the CA certificates.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: reader, namespace: loopstrata-system }
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: reader, namespace: loopstrata-system, labels: { app: reader } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: reader } }
+  template:
+    metadata: { labels: { app: reader } }
+    spec:
+      serviceAccountName: reader
+      automountServiceAccountToken: false # also set on the ServiceAccount. The Pod's value wins
+      enableServiceLinks: false # no variables with the addresses of the namespace's Services
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: reader
+          image: registry.example.net/loopstrata/reader@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          # Required: the API server's public address, such as a managed cluster's, the nodes' public addresses and the cluster's other ranges that
+          # aren't private, or `none`. Until it's set, the reader doesn't start. Add the same ranges to `except` in its NetworkPolicy below.
+          args: [--address=:8080, --also-refuse=SET-AT-INSTALLATION]
+          ports: [{ name: http, containerPort: 8080 }]
+          livenessProbe: { httpGet: { path: /healthz, port: http } }
+          readinessProbe: { httpGet: { path: /healthz, port: http } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: reader, namespace: loopstrata-system }
+spec:
+  selector: { app: reader }
+  ports: [{ name: http, port: 8080, targetPort: http }]
+---
+# Only the controller calls the reader. The reader reaches DNS, the Orgs' namespaces and public addresses: nothing of the platform's own, no node
+# and no metadata service. Its own checks come first, since a NetworkPolicy can't see names. Add the ranges of --also-refuse to both `except` lists.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: reader, namespace: loopstrata-system }
+spec:
+  podSelector: { matchLabels: { app: reader } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: controller } } }]
+      ports: [{ port: http }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    - to: [{ namespaceSelector: { matchExpressions: [{ key: loopstrata.org/org, operator: Exists }] } }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4]
+        - ipBlock:
+            cidr: ::/0
+            except: ["::/96", "64:ff9b::/96", "64:ff9b:1::/48", "100:0:0:1::/64", "2001::/23", "2002::/16", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "ff00::/8"]

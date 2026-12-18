@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -155,6 +156,60 @@ func TestTheDeploymentIsValid(t *testing.T) {
 	for _, d := range docs {
 		if err := cluster.Admin.Create(t.Context(), d, client.DryRunAll, client.FieldValidation("Strict")); err != nil {
 			t.Errorf("%s: %v", d.GetKind(), err)
+		}
+	}
+}
+
+// The reader gets no token, and only the controller may call it.
+func TestTheReaderHasNoRights(t *testing.T) {
+	docs, err := testcluster.Read(testcluster.Root() + "/src/controller/deployment.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, d := range docs {
+		if strings.HasSuffix(d.GetKind(), "Binding") && strings.Contains(fmt.Sprint(d.Object["subjects"]), "reader") {
+			t.Errorf("deployment.yaml binds it: %s %s", d.GetKind(), d.GetName())
+		}
+		if d.GetName() != "reader" {
+			continue
+		}
+		seen[d.GetKind()] = true
+		switch d.GetKind() {
+		case "ServiceAccount": // a missing field mounts a token too
+			if mounts, found, _ := unstructured.NestedBool(d.Object, "automountServiceAccountToken"); !found || mounts {
+				t.Error("its ServiceAccount mounts a token")
+			}
+		case "Deployment":
+			if mounts, found, _ := unstructured.NestedBool(d.Object, "spec", "template", "spec", "automountServiceAccountToken"); !found || mounts {
+				t.Error("its pods mount a token")
+			}
+		case "NetworkPolicy":
+			types, _, _ := unstructured.NestedStringSlice(d.Object, "spec", "policyTypes")
+			from, _, _ := unstructured.NestedSlice(d.Object, "spec", "ingress")
+			if strings.Join(types, ",") != "Ingress,Egress" || len(from) != 1 || !strings.Contains(fmt.Sprint(from), "app:controller") {
+				t.Errorf("its NetworkPolicy: %v %v", types, from)
+			}
+		}
+	}
+	if len(seen) != 4 {
+		t.Errorf("only %v", seen)
+	}
+	// No binding gives it a right: testcluster installed each of policies/, and deployment.yaml was read above.
+	roles, clusterRoles := &rbacv1.RoleBindingList{}, &rbacv1.ClusterRoleBindingList{}
+	if err := errors.Join(cluster.Admin.List(t.Context(), roles), cluster.Admin.List(t.Context(), clusterRoles)); err != nil {
+		t.Fatal(err)
+	}
+	var subjects []rbacv1.Subject
+	for _, b := range roles.Items {
+		subjects = append(subjects, b.Subjects...)
+	}
+	for _, b := range clusterRoles.Items {
+		subjects = append(subjects, b.Subjects...)
+	}
+	for _, s := range subjects {
+		if s.Kind == "ServiceAccount" && s.Name == "reader" || s.Kind == "Group" && s.Name == "system:serviceaccounts:"+testcluster.Namespace {
+			t.Errorf("a binding names it: %+v", s)
 		}
 	}
 }

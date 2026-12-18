@@ -33,12 +33,14 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/reader"
 )
 
 // Settings is what's set at installation. docs/CONTROLLER.md#settings has those of all steps.
 type Settings struct {
 	Namespace     string // the controller's own: its Lease, and the Secrets of the Platform's providers
 	HealthAddress string // where it answers /healthz and /readyz. "0" for nowhere
+	Reader        string // the reader's address, such as http://reader.loopstrata-system.svc:8080. Empty for none
 }
 
 // Lease is the name of the Lease in the controller's namespace. Who holds it is the leader.
@@ -100,7 +102,8 @@ func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loop
 			return nil, fmt.Errorf("can't watch %T: are the CRDs installed? %w", k.Object, err)
 		}
 	}
-	kit := &Kit{Reader: mgr.GetCache(), Live: mgr.GetAPIReader(), Writer: mgr.GetClient(), status: mgr.GetClient().Status(), Drivers: set, Namespace: s.Namespace}
+	kit := &Kit{Reader: mgr.GetCache(), Live: mgr.GetAPIReader(), Writer: mgr.GetClient(), status: mgr.GetClient().Status(), Drivers: set, Namespace: s.Namespace,
+		Documents: reader.NewClient(s.Reader)}
 	for _, loop := range loops {
 		if err := loop(mgr, kit); err != nil {
 			return nil, err

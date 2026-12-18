@@ -24,6 +24,7 @@ import (
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
+	readerpkg "loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 	"loopstrata.org/controller/testcluster"
 )
@@ -63,7 +64,7 @@ func newReplica(t *testing.T, set drivers.Set) *replica {
 	r := &replica{ended: make(chan error, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	var err error
-	if r.Manager, err = engine.New(ctx, via(r.between).Config, engine.Settings{Namespace: testcluster.Namespace, HealthAddress: "0"}, set, loops.All); err != nil {
+	if r.Manager, err = engine.New(ctx, via(r.between).Config, engine.Settings{Namespace: testcluster.Namespace, HealthAddress: "0", Reader: cluster.Reader}, set, loops.All); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -168,6 +169,8 @@ func says(t *testing.T, want said) {
 // `go test -run TheWhole -v ./loops` prints what each resource says at each point.
 func TestTheWhole(t *testing.T) {
 	n, set := acmes()
+	startReader(t).says(readerpkg.Answer{Found: []string{ // what Acme's orders API has
+		"get_order_status", "create_return_label", "issue_refund", "list_refunds", "count_exceptions", "flag_refund", "unflag_refund", "reverse_refund"}})
 	first := newReplica(t, set)
 	first.leads(t)
 	second := newReplica(t, set)
@@ -203,6 +206,9 @@ func TestTheWhole(t *testing.T) {
 		"Model claude-sonnet-5-5":  ready,
 		"Model qwen3-14b-awq":      ready,
 		"EgressProfile git-github": {"Valid True", "Ready True"},
+		// No gateway carries a Tool yet, and nothing can approve its host.
+		"Tool orders":  {"OperationsFound True", "Published False NotApproved", "Ready False NotApproved"},
+		"Tool refunds": {"OperationsFound True", "Published False NotApproved", "Ready False NotApproved"},
 	}
 
 	// quiet checks that nobody writes while nothing changes, and gives what's there.

@@ -1,0 +1,4 @@
+### Added
+
+- [The reader](docs/CONTROLLER.md#reading-what-an-org-points-to), a program without rights and without credentials, opens a Tool's OpenAPI document for the controller. It refuses another Org's Services and the platform's own addresses. For a public name, it also refuses private, loopback and metadata addresses, and the ranges of the required setting `--also-refuse`. This holds through an alias, a redirect, a server in the document, or a name whose address changes. [deployment.yaml](src/controller/deployment.yaml) runs it with a NetworkPolicy. [A script](tests/reader/README.md) tries the two on a kind cluster: the reader's pod can't reach the API server, the node, a metadata address or a namespace that isn't an Org's.
+- The controller's loop for [Tools](docs/CONTROLLER.md#tool) sets `OperationsFound`. No Tool is `Published` yet: one with an `openapi` backend is `NotApproved`, since nothing records an approved host.

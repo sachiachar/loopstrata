@@ -3,6 +3,7 @@
 # The controller, version 1
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
+Of step 3, [the reader](#reading-what-an-org-points-to) and the loop for [Tools](#tool) are built. No Tool is `Published` yet.
 **The program has these drivers:** for Keycloak and Substrate, only [what an Org needs of them](#org), and for [model services](#model), whether they answer. There's none for a gateway, so no agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
@@ -224,6 +225,7 @@ The first two rows decided it. That Substrate is written in Go helps, but its AP
 src/controller/            a Go module
   cmd/controller/          the program: its settings, its drivers and its loops
   cmd/reader/              reads documents and repositories, without rights
+  reader/                  what the reader does, and how the controller asks it
   api/v1alpha1/            the kinds as Go types        (generated)
   catalogue/               the drivers' descriptions, and parts of the model    (generated)
   checks/                  references, rights, a driver's settings, the revision's hash
@@ -243,7 +245,7 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and four loops in `loops/`.
+**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and five loops in `loops/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -315,7 +317,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model and an EgressProfile only: what the shared checks find for these kinds, and `NoAnswer`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile and a Tool only: what the shared checks find for these kinds, and `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -552,8 +554,22 @@ The driver sends one GET to the address, without a credential. This is what it m
 | `Published` | The live configuration of the Org's tool gateway carries it as it is now |
 
 **An Org's team wrote the address,** so [the reader](#reading-what-an-org-points-to) opens it, and not the controller. The reader sends no credential and follows no reference to another document. An error says
-only that the document could not be read: a status code would show what answers there. If a document can't be read later, the operations found before stay published. If its address or a server in it is refused
+only that the document could not be read: a status code would show what answers there. If a document can't be read later, the operations found before stay published, while the Tool's spec stays the same. If its address or a server in it is refused
 later, the Tool is removed from the next deploy.
+
+**What the loop gives now:**
+
+| Case | `OperationsFound` | `status.found` |
+|---|---|---|
+| The document has every operation in `operations`, by `backendName` where it has one | `True` | The Tool's names for them |
+| It lacks one or more | `False`, `NotFound`, with their names | Those that it has |
+| The document can't be read, or the reader gives no answer | `False`, `NoAnswer`. The loop tries again | As before, if the Tool's spec is the same as when they were found. Empty if the spec changed, such as its address: nobody read the new one |
+| The address, or a server in the document, is refused | `False`, `HostNotAllowed` | Empty |
+| An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
+| A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
+
+**`Published` is never `True` yet.** No loop deploys a gateway's configuration, and the AccessPolicy's loop doesn't record approved hosts. So a Tool with an `openapi` backend is `Published` `False`, with the reason `NotApproved`.
+The reader accepts OpenAPI 3 only. A document of Swagger 2.0 can't be read.
 
 **The security owner approves a Tool's backend host.** A Tool's owner writes its `url`, and the gateway sends users' calls there. So the accepted policy
 records each Tool's [uid](#the-owner-mark) and backend host, in `policy-<org>`. A Tool whose host or uid has changed isn't `Published`, with the reason
@@ -1070,13 +1086,26 @@ flowchart LR
    address, a name of one label, and the names in the cluster that end in `svc`, `local`, `localhost` or `internal`. **Not refused yet:** a name of two labels over `https`, such as `orders.birch`.
    A pod's DNS search list can complete it to another Org's Service.
 2. **The reader finds the IP address once, and connects to that one.** It looks up the full name only, without the cluster's search list. For a public name, it refuses a private, loopback or link-local address,
-   and each address of the cluster. For a Service, it refuses an alias (`ExternalName`).
+   and each address of the cluster. For a Service, it refuses an alias (`ExternalName`). DNS answers with a `CNAME` for an alias, so the reader asks DNS itself, and doesn't read `/etc/hosts`.
 3. **The reader follows no redirect,** runs no git hook, and reads no submodule and no symbolic link. It sends a credential only to the host in the address. It stops at 10 seconds and 5 MiB for a document, and at
    the limits in [Settings](#settings) for a source.
 4. **The reader keeps nothing** from one read to the next.
 5. **A NetworkPolicy stops the rest.** The reader can reach DNS, the Orgs' namespaces and public addresses. Only the controller can call it. It has no service account token.
 
-**The servers in an OpenAPI document get the same check.** The document can name another server than its own address. If one is refused, the Tool is not `OperationsFound`.
+**The servers in an OpenAPI document get the same check.** The document can name another server than its own address. If one is refused, the Tool is not `OperationsFound`. The check covers the servers of the
+document, of each path and of each operation, and each value that a server's variables may take. A server whose address can't be read, or has a variable that the server doesn't define, is refused too. A document with more than 64 addresses of servers isn't read.
+
+**What's built:** the reader for OpenAPI documents, in [src/controller/reader/](../src/controller/reader/), and its program, `cmd/reader`. [deployment.yaml](../src/controller/deployment.yaml) runs it, with its NetworkPolicy.
+
+| Part | Is |
+|---|---|
+| The question | The controller sends the address, the Org and the backend's names of the Tool's operations. No credential |
+| The answer | The operations of the question that the document has, the address that's refused and why, or "not read". Nothing else of the document, and nothing of what answered |
+| Addresses that a public name may not lead to | Each range that IANA's special-purpose registries say isn't globally reachable: private, loopback, link-local, multicast, documentation and others. Also IPv6 ranges that carry an IPv4 address, and the ranges of `--also-refuse`. Checked against the registries on 18 Dec 2026 |
+| Addresses that a Service may not lead to | Loopback, link-local and multicast, and the metadata addresses of AWS, Alibaba Cloud and Oracle Cloud. Those were checked in their docs on 18 Dec 2026. Other clouds' metadata addresses aren't checked |
+| Tested | With a name server and servers of the tests' own: each way in [Testing it](#testing-it) to reach another Org's Service, the API server, `ateapi` and a metadata address, in Go. The NetworkPolicy [was tried on a kind cluster](../tests/reader/README.md#results) on 18 Dec 2026: the reader's pod can't reach the API server, the node, a metadata address or a namespace that isn't an Org's |
+
+**Not built yet:** documents and sources for a Knowledge. The question and the answer have no TLS and no proof of who asks. Only the NetworkPolicy keeps others out, and no credential crosses.
 
 **The gateway connects to the backend itself,** so the reader's check can't protect that connection. The gateway's way into the cluster, such as a tunnel, must reach only the Services that published Tools name.
 This is in [the driver contract](DRIVERS.md#what-a-driver-must-do).
@@ -1246,7 +1275,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only four loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only five loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1274,6 +1303,10 @@ Set at installation. Everything else is in the resources.
 |---|---|
 | The controller's namespace, `--namespace`. [The admission policies](#what-the-admission-policies-refuse) expect the default | `loopstrata-system` |
 | Where the controller answers health checks, `--health-address` | `:8081` |
+| The reader's address, `--reader` | `http://reader.loopstrata-system.svc.cluster.local:8080` |
+| More ranges that a public name may not lead to, the reader's `--also-refuse`: the API server's public address, the nodes' public addresses, and the cluster's other ranges that aren't private. `none` if there are none. The `except` lists of [the reader's NetworkPolicy](../src/controller/deployment.yaml) must have the same ranges | None: required. The reader doesn't start without it |
+| Where the reader answers the controller, the reader's `--address` | `:8080` |
+| The file with the reader's name servers, the reader's `--resolv-conf`. Its search list isn't used | `/etc/resolv.conf` |
 | `agent-proxy`'s host and its Service | None: required |
 | The longest request. `agent-proxy` ends one after this time, and step 8 waits for it. Substrate's `--route-timeout` must be longer. With Substrate 1.0.1, [more than 5 minutes isn't possible](AGENT-PROXY.md#streaming-and-time), and the controller doesn't start with more | 5 min |
 | How long a sandbox may take to start | 120 s |
@@ -1282,7 +1315,7 @@ Set at installation. Everything else is in the resources.
 | The identity broker's replicas | 2, on different nodes |
 | Sandboxes started at once, [for all Orgs](#who-goes-first) | 10 |
 | Evals run at once, for all Orgs | 4 |
-| Documents and sources read at once, for all Orgs | 5 |
+| Documents and sources read at once, for all Orgs, in each of the reader's replicas. [deployment.yaml](../src/controller/deployment.yaml) runs 2, so 10 in all | 5 |
 | How much the reader takes from one source | 1 GiB, 10,000 files, 10 min |
 | Private address ranges that a public name may lead to, such as a git server on the company's network | None |
 
@@ -1293,7 +1326,7 @@ The defaults are guesses until they're measured.
 | Level | What |
 |---|---|
 | **Shared cases** | The Go checks give the same findings as the Python ones. **Built,** with random changes too |
-| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer. **Built** for Platform, Org, Model and EgressProfile, also [all together](../src/controller/README.md#see-it-work) |
+| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer. **Built** for Platform, Org, Model, EgressProfile and Tool, also [all together](../src/controller/README.md#see-it-work) |
 | **Crashes** | The controller is stopped after every step of the release table. The same for a roll, [a replacement](#connections-that-stay-open), a deploy and a deletion. The end must be the same. **Built** for the set-up of an Org: it's stopped after each write |
 | **Switches** | One replica of the proxy sees a switch late. No request is cut off, for a release and for a roll of an agent with one replica |
 | **Turns** | One Org releases 50 agents. Another Org's crashed sandbox is replaced within 1 minute of its cold start |
@@ -1309,7 +1342,7 @@ The defaults are guesses until they're measured.
 | **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. An Eval's call from the candidate passes a Hold on the Agent, and not one on the Org. An Eval's call from the revision that serves passes neither. A gateway dies during a call: the broker ends the call [when its id expires](IDENTITY-BROKER.md#not-designed-yet) at the latest. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
 | **The audit record** | A `service` that sends no traces still has each of its calls in the record. With the service stopped, requests and calls are refused. A reader without the role, or without a reason, sees nothing, and neither does a Platform admin |
 | **Tokens** | A user's token from another Org, and an agent's own token, are refused by `agent-proxy`. An agent can't exchange a token for another agent's audience |
-| **The reader** | It can't reach another Org's Service, the API server, `ateapi` or a metadata address: by name, by alias, by redirect, by a server in a document, or by a name whose address changes |
+| **The reader** | It can't reach another Org's Service, the API server, `ateapi` or a metadata address: by name, by alias, by redirect, by a server in a document, or by a name whose address changes. **Built,** in Go, without a cluster. Its NetworkPolicy [was tried on a kind cluster](../tests/reader/README.md#results), with IPv4 only |
 | **Budgets** | An Eval leaves the agent's budget as it was. When the gateway can't count, calls are refused |
 | **Secrets** | No credential leaves for a host that its Secret doesn't name: after a change of a `url`, a `tokenUrl`, a model gateway, a Tool's backend, a repository and an EgressProfile |
 | **Rights taken away** | Each row of [the table](#when-a-right-is-taken-away), on a sandbox that runs. A stream is open to a host that's removed. New calls are refused within 15 seconds. If the controller, the API server and `ateapi` work, the stream is gone after 15 minutes at most. The same if the new sandboxes don't start, or a replica of the proxy doesn't answer. A sandbox crashes just after the change, and a candidate is made again: neither opens a connection to that host. The same when a Hold ends, and after a suspend. Each row of [the cases](#connections-that-stay-open) is tested too. No user's request is cut off if all goes well. A policy that only adds a host replaces nothing |
@@ -1324,7 +1357,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
-| 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
+| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, and `OperationsFound` of a Tool | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
