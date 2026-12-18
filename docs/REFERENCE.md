@@ -742,12 +742,13 @@ Checked by the API server when the resource is applied (CEL).
 
 ## Drivers
 
-By module, then by provider, from [src/drivers/](../src/drivers/). None is built yet. [DRIVERS.md](DRIVERS.md) says what each
+By module, then by provider, from [src/drivers/](../src/drivers/). Only parts of `keycloak` and `substrate` are built. [DRIVERS.md](DRIVERS.md) says what each
 module asks of a driver and how to add one.
 
 | Module | `use` | Driver | Provider | Features | Its Secret holds |
 |---|---|---|---|---|---|
 | identity | `identity` | [casdoor](../src/drivers/identity/casdoor.py) | Casdoor. An open-source identity provider. | — | `client-id` and `client-secret`; or `client-id` and `username` and `password` |
+| identity | `identity` | [keycloak](../src/drivers/identity/keycloak.py) | Keycloak. An open-source identity provider. Each Org gets a realm, with an issuer of its own. | — | `client-id` and `client-secret` |
 | gateways | `models`, `tools` | [akamai-ai-api-manager](../src/drivers/gateways/akamai_ai_api_manager.py) | Akamai AI API Manager. AI Gateway for models and MCP Gateway for tools, with Firewall for AI. | `rate-limits`, `budgets`, `cost-budgets`, `usage`, `fallback`, `openapi`, `approvals` | `deploy-key`, `tunnel-token` too, if it reaches backends through a tunnel |
 | model_services | — | [anthropic](../src/drivers/model_services/anthropic.py) | Anthropic. The Claude models, at Anthropic's API. | — | `api-key` |
 | model_services | — | [openai-compatible](../src/drivers/model_services/openai_compatible.py) | Any OpenAI-compatible service. Anything that speaks OpenAI's API, such as vLLM. | — | With `auth: api-key`, `api-key`. With `auth: oauth`, `client-id` and `client-secret`; or `client-id` and `username` and `password`. With `auth: none`, none |

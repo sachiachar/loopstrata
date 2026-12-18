@@ -1,7 +1,7 @@
 // Package drivers is what loops know of the products: the parts' interfaces, and nothing of any product. docs/DRIVERS.md has the contract.
 // It has what is needed so far: to reach a provider, and what an Org needs of identity and sandboxes.
 //
-// A driver for a product is in a folder of its own here, <module>/<provider>/. Substrate's is begun.
+// A driver for a product is in a folder of its own here, <module>/<provider>/. Keycloak's and Substrate's are begun.
 package drivers
 
 import (

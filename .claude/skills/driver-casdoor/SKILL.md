@@ -31,4 +31,4 @@ Module **identity**: [casdoor.py](../../../src/drivers/identity/casdoor.py). [It
 - Not checked: where an organization and a client can keep the owner mark, and whether an Org admin, the organization's own administrator, can change it or an agent's client there. Whoever changes a client can act as that agent.
 - Not checked: what else a client may call with its credential, and signing in an Eval's test user with a password for one agent's audience.
   [The questions to try first](../../../docs/CONTROLLER.md#to-try-first).
-- The driver isn't built. The demo's `identity.py`, in another repository, is the pattern to follow: the controller's drivers are in Go.
+- The driver isn't built. [Keycloak's](../driver-keycloak/SKILL.md) is the pattern for what an Org needs, in Go. The demo's `identity.py`, in another repository, shows the calls to Casdoor.

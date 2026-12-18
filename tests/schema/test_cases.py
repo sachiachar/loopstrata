@@ -8,6 +8,7 @@ import re
 import pytest
 
 import cases
+import drivers
 import findings
 import model
 import references
@@ -40,6 +41,17 @@ def test_a_case_gives_its_findings(file):
     assert in_order(vars(f) for f in found) == in_order(c["findings"])
     # A controller lists the resources from a cache, in no fixed order.
     assert in_order(vars(f) for f in cases.findings(list(docs.values())[::-1], c.get("withoutFeature"))) == in_order(c["findings"])
+
+
+@pytest.mark.parametrize("file", [n for n, c in SHARED.items() if any(f["reason"] == "TokensNotAccepted" for f in c["findings"])])
+def test_what_takes_every_orgs_issuer_can_be_shared(file, monkeypatch):
+    """No driver has org-issuers yet. One that has it can serve Orgs of any issuer, so nothing else is said of them."""
+    for name, d in drivers.DRIVERS.items():
+        if {"models", "tools", "code"} & set(d["parts"]):
+            monkeypatch.setitem(drivers.DRIVERS, name, {**d, "features": [*d["features"], "org-issuers"]})
+    c, docs = SHARED[file], {key(d): d for d in copy.deepcopy(BASE)}
+    docs.update({key(d): d for d in c["put"]})
+    assert in_order(vars(f) for f in cases.findings(list(docs.values()))) == in_order(f for f in c["findings"] if f["reason"] != "TokensNotAccepted")
 
 
 def test_a_hash_is_its_specs():

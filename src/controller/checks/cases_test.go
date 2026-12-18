@@ -91,6 +91,39 @@ func compared(t testing.TB, found []Finding) []string {
 	return out
 }
 
+// No driver has org-issuers yet. One that has it can serve Orgs of any issuer, so nothing else is said of them.
+func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
+	files, _ := filepath.Glob(filepath.Join(casesFolder, "*.json"))
+	base, tried := readBase(t), 0
+	refused := func(f Finding) bool { return f.Reason == "TokensNotAccepted" }
+	for _, file := range files {
+		file = filepath.Base(file)
+		if file == "base.json" || file == "hashes.json" {
+			continue
+		}
+		var c sharedCase
+		if readCase(t, file, &c); !slices.ContainsFunc(c.Findings, refused) {
+			continue
+		}
+		tried++
+		cat := *catalogue.Drivers()
+		cat.Drivers = maps.Clone(cat.Drivers)
+		for name, d := range cat.Drivers {
+			if slices.ContainsFunc(d.Parts, func(p string) bool { return slices.Contains([]string{"models", "tools", "code"}, p) }) {
+				d.Features = append(slices.Clone(d.Features), "org-issuers")
+				cat.Drivers[name] = d
+			}
+		}
+		want := compared(t, slices.DeleteFunc(c.Findings, refused))
+		if got := compared(t, References(c.in(base), &cat)); !slices.Equal(got, want) {
+			t.Errorf("%s\ngives: %s\nnot:   %s", c.Name, strings.Join(got, "\n       "), strings.Join(want, "\n       "))
+		}
+	}
+	if tried < 6 {
+		t.Errorf("only %d cases", tried)
+	}
+}
+
 func TestSharedCases(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(casesFolder, "*.json"))
 	if err != nil || len(files) < 100 {

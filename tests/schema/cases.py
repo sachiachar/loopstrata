@@ -22,7 +22,7 @@ import drivers
 import references
 from checks import API_VERSION, KINDS, apply_defaults, revision_hash
 from generate import ROOT
-from test_model import EXAMPLES, FEATURES, MAY_NOT_READ, MAY_READ, REFERENCES, agents_made, example, grant_tool, internal_egress, key, limit, policy, spec, tool_named
+from test_model import EXAMPLES, FEATURES, MAY_NOT_READ, MAY_READ, REFERENCES, agents_made, example, grant_tool, internal_egress, issuer_per_org, key, limit, own_identity, policy, provider, second_org, spec, tool_named
 
 FOLDER = os.path.join(ROOT, "tests", "fixtures", "cases")
 
@@ -47,6 +47,10 @@ MORE = [
     ("the Tools that the controller makes", lambda ds: (tool_named("memory-preferences", {"memory": {"name": "preferences"}})(ds),
                                                         tool_named("knowledge-policies", {"knowledge": {"name": "policies"}})(ds))),
     ("a Tool named like a Memory's, where there is no such Memory", tool_named("memory-notes")),
+    ("an issuer for each Org, and gateways of its own", lambda ds: issuer_per_org(ds, "models", "tools", "code")),
+    ("an Org's own identity provider stops no other Org at the shared gateway", lambda ds: (own_identity(ds), second_org(ds))),
+    ("a gateway that two Orgs of one issuer share", lambda ds: (spec(ds, "Platform", "default")["providers"].update(second=copy.deepcopy(provider(ds, "mcp-gateway"))),
+                                                                spec(ds, "Org", "acme").update(use={"tools": "second"}), second_org(ds, tools="second"))),
     ("no audit record", lambda ds: (spec(ds, "Org", "acme").pop("audit"), spec(ds, "Platform", "default")["use"].pop("audit"))),
 ]
 

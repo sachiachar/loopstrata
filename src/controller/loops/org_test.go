@@ -493,6 +493,7 @@ func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 		own := p.Spec.Providers["login"]
 		own.URL, own.Credential = "https://own.example.net", &v1alpha1.Secret{Name: "own"}
 		p.Spec.Providers["own"] = own
+		p.Spec.Providers["own-models"], p.Spec.Providers["own-tools"] = p.Spec.Providers["ai-gateway"], p.Spec.Providers["mcp-gateway"]
 	})
 	putSecret(t, "own", "own.example.net", "client-id", "client-secret")
 	n, set := acmes()
@@ -504,7 +505,7 @@ func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 		waiting = append(waiting, newOrg(t, fmt.Sprintf("org-hangs-%d", i), "a"))
 	}
 	one := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "org-hangs-not"},
-		Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Identity: "own", Models: "ai-gateway", Tools: "mcp-gateway"}}}
+		Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Identity: "own", Models: "own-models", Tools: "own-tools"}}}
 	put(t, cluster.Git, one)
 	orgIs(t, one, "IdentityReady", "True", "IdentityReady")
 	for _, o := range waiting {
@@ -519,6 +520,9 @@ func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 func TestWhichProviderAnOrgUses(t *testing.T) {
 	orgPlatform(t, func(p *v1alpha1.Platform) {
 		p.Spec.Providers["own"] = p.Spec.Providers["login"]
+		for _, name := range []string{"for-own", "for-wrong", "for-lost", "for-host"} { // two issuers can't share one
+			p.Spec.Providers[name] = p.Spec.Providers["gateway"]
+		}
 		p.Spec.Providers["ate"] = v1alpha1.Provider{Driver: "substrate"}
 		p.Spec.Providers["stranger"] = v1alpha1.Provider{Driver: "casdoor", URL: "https://elsewhere.example.net", Credential: &v1alpha1.Secret{Name: "login"}}
 		p.Spec.Use.Sandboxes = "ate"
@@ -529,11 +533,12 @@ func TestWhichProviderAnOrgUses(t *testing.T) {
 		condition, is, why string
 	}{
 		"org-use-none":  {nil, "Ready", "True", "Ready"},
-		"org-use-own":   {&v1alpha1.OrgUse{Identity: "own", Models: "gateway"}, "Ready", "True", "Ready"},
+		"org-use-own":   {&v1alpha1.OrgUse{Identity: "own", Models: "for-own"}, "Ready", "True", "Ready"},
 		"org-use-share": {&v1alpha1.OrgUse{Identity: "own"}, "IdentityReady", "False", "TokensNotAccepted"},
-		"org-use-wrong": {&v1alpha1.OrgUse{Identity: "ate", Models: "gateway"}, "IdentityReady", "False", "WrongPart"},
-		"org-use-lost":  {&v1alpha1.OrgUse{Identity: "nobody", Models: "gateway"}, "IdentityReady", "False", "NotFound"},
-		"org-use-host":  {&v1alpha1.OrgUse{Identity: "stranger", Models: "gateway"}, "IdentityReady", "False", "HostNotAllowed"},
+		"org-use-named": {&v1alpha1.OrgUse{Identity: "own", Models: "gateway"}, "IdentityReady", "False", "TokensNotAccepted"},
+		"org-use-wrong": {&v1alpha1.OrgUse{Identity: "ate", Models: "for-wrong"}, "IdentityReady", "False", "WrongPart"},
+		"org-use-lost":  {&v1alpha1.OrgUse{Identity: "nobody", Models: "for-lost"}, "IdentityReady", "False", "NotFound"},
+		"org-use-host":  {&v1alpha1.OrgUse{Identity: "stranger", Models: "for-host"}, "IdentityReady", "False", "HostNotAllowed"},
 		"org-use-later": {&v1alpha1.OrgUse{Identity: "own", Models: "nobody"}, "Ready", "False", "NotFound"},
 	} {
 		o := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: c.use}}
