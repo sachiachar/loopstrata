@@ -1331,7 +1331,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 7 | Holds | Nothing more |
 | 8 | Knowledge, with the search service that fixes the dataset | Proposals: the search's address, and a new dataset for another model. `embeddingModel` can wait |
 | 9 | Deleting, metrics, upgrade and going back a version | Nothing more |
-| 10 | The demo, from an empty cluster | Nothing more |
+| 10 | Install from git alone on an empty cluster: [examples/acme/](../examples/acme/), and its agent answers. That agent's image and its test cases aren't in this repository yet. This step adds them | Nothing more |
 
 ### To try first
 
@@ -1409,7 +1409,7 @@ Read in RAGFlow 1.1.0 and WeKnora 0.9.1 on 14 Dec 2026. Nothing has been run.
 
 Version 2 starts when all of these are true:
 
-1. The demo runs from an empty cluster, from git alone, and agents answer.
+1. A platform team installs Loopstrata from git alone on an empty cluster. It adds customers, and their agents answer.
 2. Every row of the release table has a test, and they pass 20 times in a row.
 3. Every refusal has a test.
 4. The controller is upgraded, and goes back one version, while agents answer. No request fails.
@@ -1427,7 +1427,7 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | **knowledge** gives the search's MCP address and its credential, the secret part apart, as **traces** does | The gateway needs both, and the contract doesn't say who serves the search. WeKnora can itself. RAGFlow needs a small service in front, [which fixes the dataset](DRIVERS.md#what-a-knowledge-base-leaves-to-its-driver) |
 | **knowledge** builds a new dataset when the embedding model changes, and the old one answers until it's ready | Neither RAGFlow nor WeKnora changes the model of a dataset with documents in it |
 | [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |
-| The format of `golden.yaml` and `redteam.yaml`, written down | They're called "the demo's", which isn't in this repository |
+| The format of `golden.yaml` and `redteam.yaml`, written down ([issue 40](https://github.com/sachiachar/loopstrata/issues/40)) | No document describes it, so nobody can write these files |
 | **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
 | **identity** says how `agent-proxy` checks a token: the issuer, its keys, and where the Org, the user, the roles and the kind of caller are | [The proxy](AGENT-PROXY.md#tokens) must know no product |
 | `port` and `sandboxes` in the current revision and the candidate, in an Agent's status | While a release changes the port, [the proxy can't know](AGENT-PROXY.md#to-decide) where the one that serves listens. And it must not ask a sandbox that isn't started, since that starts it |
