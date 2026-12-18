@@ -2,7 +2,11 @@
 
 ## What and why
 
-<!-- What is different once this is merged, and which problem it solves. Link the issue: "Fixes #12". -->
+<!-- What is different once this is merged, and which problem it solves.
+     Then the issue's number, such as "Fixes #12". Every change has an issue, also one to a document or the website. None yet? Open it first, but never for a vulnerability:
+     https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md#from-an-issue-to-a-release -->
+
+Fixes #
 
 ## Where to look
 

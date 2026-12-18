@@ -11,6 +11,7 @@ What is in `main`, and not in a release yet. Each pull request adds its entry he
 ### Added
 
 - A rule that every pull request adds an entry to this changelog.
+- A rule that [every change starts from an issue](CONTRIBUTING.md#from-an-issue-to-a-release), a template for work, and [the plan of releases](ROADMAP.md#releases).
 
 ### Fixed
 
