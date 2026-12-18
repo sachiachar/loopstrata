@@ -35,6 +35,13 @@ flowchart LR
 | 4. Merge | GitHub closes the issue when the pull request is merged into `main`. If work is left, open it again |
 | 5. Comment | Right after the merge, whoever did the work comments on the issue. Say what was done, with the pull request, what was tested and what wasn't. Say what follows, and in which issue |
 
+### Dependabot
+
+[Dependabot](.github/dependabot.yml) proposes new versions of the Python packages, the Go modules and the GitHub actions, each Monday. Its pull requests are the exception to the steps above:
+
+- They need no issue, and no file in [changes/](#the-changelog). A maintainer reviews each one, and merges it when the checks pass.
+- An update needs an issue if it also needs a change to our code or docs, or changes a version that a document names. Open the issue, and do the work in its branch, with an entry file. Then close Dependabot's pull request.
+
 **Each release is a [milestone](https://github.com/sachiachar/loopstrata/milestones) on GitHub.** An issue's milestone says which release it is planned for. *Later* holds what has no release yet. Only a maintainer sets the milestone. [ROADMAP.md](ROADMAP.md#releases) says what each release brings.
 
 ## Titles and labels
@@ -102,7 +109,7 @@ The tests against a real Kubernetes API server are skipped unless you give them 
 
 `python3 src/release/changelog.py` shows the entries of the next release, and `--check` checks the files. [The workflow](.github/workflows/checks.yaml) runs `--check` on every pull request. It doesn't see a missing file: the reviewer checks that the pull request adds one.
 
-For a release, a maintainer brings a branch up to date with `main` and runs `python3 src/release/changelog.py --release 0.2.0`. `--date 2026-12-24` sets another date than today. The script moves the entries into CHANGELOG.md, under the version and the date, and deletes the files. The maintainer reads the text, adds a short summary of the release if needed, and opens a pull request. Merge no other pull request until it's merged: its entry file would stay out of the release. The same text becomes the notes on GitHub's [Releases page](https://github.com/sachiachar/loopstrata/releases).
+For a release, a maintainer brings a branch up to date with `main` and runs `python3 src/release/changelog.py --release 0.2.0`. `--date 2026-12-24` sets another date than today. The script moves the entries into CHANGELOG.md, under the version and the date, and deletes the files. The maintainer reads the text, adds a short summary of the release if needed, and opens a pull request. If [Dependabot's](#dependabot) pull requests were merged since the last release, the maintainer adds one entry under *Changed*: `- Dependencies are updated.` Merge no other pull request until it's merged: its entry file would stay out of the release. The same text becomes the notes on GitHub's [Releases page](https://github.com/sachiachar/loopstrata/releases).
 
 ## Pull requests
 

@@ -70,10 +70,10 @@ refuses schemas that the local checks accept.
 2. **Refuse, never weaken.** If a driver can't enforce something, the resource that needs it is refused with the reason.
 3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
-5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this.
+5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this. [Dependabot's](CONTRIBUTING.md#dependabot) pull requests need no issue.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
 7. **Change the docs with the code,** in the same change.
-8. **Add a changelog entry with every change,** as a new file in [changes/](changes/README.md), named after the branch. Don't add entries to CHANGELOG.md ([how](CONTRIBUTING.md#the-changelog)).
+8. **Add a changelog entry with every change,** as a new file in [changes/](changes/README.md), named after the branch. Don't add entries to CHANGELOG.md ([how](CONTRIBUTING.md#the-changelog)). [Dependabot's](CONTRIBUTING.md#dependabot) pull requests add none.
 
 These hold in every design. A change that breaks one is wrong, however convenient:
 - an agent acts only as the signed-in user, or as itself when nobody asked;
