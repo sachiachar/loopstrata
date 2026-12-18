@@ -53,7 +53,20 @@ The first shows what the controller may do, and what the driver writes and remov
 
 **Run again later on 18 Dec, after the review's fixes:** the probe path with the Org's uid, the hash written last, and the new limits on addresses. Each step passed, with the same results. After a removal, both copies refused 0.09 s before Live's question that said `all`, in each of five rounds. With one copy cut off, Live said `some` for 60 s, and the copy ran refund in each of 116 tries. With the network given back, Live said `all` 114 s later.
 
-Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS, Anthropic's format, a tool that acts as the agent, OpenAPI tools, a copy that has the new hash but an old rule elsewhere, more than two copies, load, changed keys of an issuer, and the identity broker in front. The open calls of 17 Dec weren't tried again.
+**A model service outside the cluster, 18 Dec.** The step `external` added a Model of Acme at `https://api.anthropic.com`, in the format `anthropic-messages`, with the model `claude-haiku-5-5` and a real key. Its first run found a fault, which is fixed.
+
+| Tried | Result |
+|---|---|
+| Deploy, with the key copied to the gateway | `Live` said `all`. The key wasn't in the configuration, the hash, an answer or the log |
+| Acme's agent asks, in Anthropic's format, for `claude-opus-5-5` | 200, an answer in Anthropic's format, from `claude-haiku-5-5`: the gateway fixed the model |
+| The same, in OpenAI's format, at `/v1/chat/completions` | 200, an answer in OpenAI's format. agentgateway translates it |
+| Globex's agent at Acme's route | 401 |
+| Acme's agent b, granted nothing | 403 |
+| No token | 401 |
+
+**The fault:** an AI backend of agentgateway 1.8.1 takes each call as OpenAI's completions, unless `policies.ai.routes` names another type for the path's end. A call in Anthropic's format got an answer in OpenAI's. Each model backend now has the route of its own format: `/v1/chat/completions` → `Completions`, or `/v1/messages` → `Messages`. After the fix, the steps `rights` and `external` ran again, and passed. The steps `remove`, `cut` and `heal` didn't run again after it.
+
+Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a backend inside the cluster, streaming from Anthropic, a tool that acts as the agent, OpenAPI tools, a copy that has the new hash but an old rule elsewhere, more than two copies, load, changed keys of an issuer, and the identity broker in front. The open calls of 17 Dec weren't tried again.
 
 ## Run it
 
@@ -63,4 +76,6 @@ You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It tak
 tests/agentgateway/run.sh          # KEEP=1 tests/agentgateway/run.sh keeps the cluster
 ```
 
-[run.sh](run.sh) makes the kind cluster `lt-62-agw` and installs agentgateway as [the skill](../../.claude/skills/driver-agentgateway/SKILL.md) says. It builds [the test](../../src/controller/drivers/gateways/agentgateway/try/try_test.go) into an image, which is both the stand-ins and the runner. It runs four steps, each in a pod, as the controller's service account. Between them it cuts one copy off from agentgateway's controller, and gives the network back. It deletes the cluster at the end. The key of the model service is made up for the run, and never printed. Without the script, `go test` skips the test.
+[run.sh](run.sh) makes the kind cluster `lt-62-agw` and installs agentgateway as [the skill](../../.claude/skills/driver-agentgateway/SKILL.md) says. It builds [the test](../../src/controller/drivers/gateways/agentgateway/try/try_test.go) into an image, which is both the stand-ins and the runner. It runs four steps, each in a pod, as the controller's service account. Between them it cuts one copy off from agentgateway's controller, and gives the network back. It deletes the cluster at the end. The key of the model service is made up for the run, and never printed.
+
+With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs the step `external` after `rights`. That sends four short requests to Anthropic, with `claude-haiku-5-5` and at most 16 tokens each. The key goes into a Secret in the cluster, and isn't printed. `ONLY_EXTERNAL=1` stops after that step. Without the script, `go test` skips the test.

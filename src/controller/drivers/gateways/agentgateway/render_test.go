@@ -231,6 +231,19 @@ func TestAModelCallCantChooseAnotherModel(t *testing.T) {
 	}
 }
 
+// agentgateway takes a call as OpenAI's completions unless a route says otherwise. A Model in Anthropic's format must be called, and
+// answer, in Anthropic's format: the run on kind of 18 Dec got OpenAI's answer from Anthropic's API without this route.
+func TestAModelIsCalledInItsOwnFormat(t *testing.T) {
+	for api, want := range map[string]string{"openai-chat": "map[/v1/chat/completions:Completions]", "anthropic-messages": "map[/v1/messages:Messages]"} {
+		in := orgs("models")
+		in.Models[0].API = api
+		backend := find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.models.qwen3-14b-awq")
+		if routes, _, _ := unstructured.NestedMap(backend.Object, "spec", "policies", "ai", "routes"); fmt.Sprint(routes) != want {
+			t.Errorf("%s: the routes are %v, want %s", api, routes, want)
+		}
+	}
+}
+
 func TestNoSecretIsInTheConfigurationAndANewSecretGivesANewHash(t *testing.T) {
 	r := render(t, orgs("models"))
 	if strings.Contains(string(r.Config)+r.Hash+fmt.Sprintf("%v %+v", r.Left, r.Keys), secretValue) {

@@ -68,6 +68,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **A limit on a claim that a token lacks counts nothing.** It needs a default, such as `default(jwt.x, "nobody")`. The driver has no limits yet.
 - **The model's name is fixed in its backend.** Without it, an agent granted one model of a service could ask that service for another.
 - **So is the path.** Without `path` in the backend, agentgateway 1.8.1 sent the call's own path, such as `/models/acme/m1/v1/chat/completions`, to the model service.
+- **And so is the format.** An AI backend takes each call as OpenAI's completions unless `policies.ai.routes` names another type for the path's end. Without it, a call to Anthropic's API in Anthropic's format got an answer in OpenAI's, on 18 Dec. A call in OpenAI's format at `/v1/chat/completions` is still translated.
 - **agentgateway's controller writes each object's status,** also when a policy's route goes. So a delete with the `resourceVersion` that a list gave can fail. Deploy reads the object again, and removes it only if it's still the driver's.
 - **A copy cut off from the controller for a minute** needed about 115 s after its network came back to get the new rules, on 18 Dec. On 17 Dec, one needed 796 s.
 - The admin port, 15000, listens on the pod's loopback only. The driver doesn't use it.
@@ -85,6 +86,6 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature such as limits or budgets; Tools with another backend than `mcp`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
-- Not tried: TLS to a backend, Anthropic's own format, OpenAPI tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)), a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
+- Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, OpenAPI tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)), a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - The driver doesn't limit which hosts the gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.

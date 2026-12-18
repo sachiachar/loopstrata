@@ -383,7 +383,10 @@ func (r *renderer) modelBackend(m drivers.Model) {
 	// So an agent reaches only the one endpoint of its format.
 	endpoint := map[string]string{"openai-chat": "/v1/chat/completions", "anthropic-messages": "/v1/messages"}[m.API]
 	provider := map[string]any{format: map[string]any{"model": m.Upstream}, "host": u.Hostname(), "port": int64(port(u)), "path": endpoint}
-	policies := map[string]any{}
+	// agentgateway 1.8.1 takes every call to an AI backend as OpenAI's completions unless a route says otherwise: a call in Anthropic's
+	// format got an answer in OpenAI's. The keys are path suffixes. So the agent calls the Model in its own format, and gets it back.
+	kind := map[string]string{"openai-chat": "Completions", "anthropic-messages": "Messages"}[m.API]
+	policies := map[string]any{"ai": map[string]any{"routes": map[string]any{endpoint: kind}}}
 	if u.Scheme == "https" {
 		policies["tls"] = map[string]any{}
 	}
@@ -393,10 +396,7 @@ func (r *renderer) modelBackend(m drivers.Model) {
 		r.keys = append(r.keys, drivers.Key{Secret: n, Owner: m.UID, Credential: m.Service.Credential, Key: "api-key", To: u})
 		r.versions = append(r.versions, n+"="+m.Service.Version)
 	}
-	spec := map[string]any{"ai": map[string]any{"provider": provider}}
-	if len(policies) > 0 {
-		spec["policies"] = policies
-	}
+	spec := map[string]any{"ai": map[string]any{"provider": provider}, "policies": policies}
 	r.add(agw, "AgentgatewayBackend", n, m.UID, nil, spec)
 }
 

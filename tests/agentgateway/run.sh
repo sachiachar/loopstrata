@@ -107,7 +107,7 @@ spec:
       image: $IMAGE
       imagePullPolicy: Never
       args: ["-test.run=TestWithARealAgentgateway"]
-      env: [{ name: AGENTGATEWAY_TRY, value: $1 }, { name: CUT_POD, value: "${2:-}" }, { name: MODEL_KEY, valueFrom: { secretKeyRef: { name: model-key, key: key } } }]
+      env: [{ name: AGENTGATEWAY_TRY, value: $1 }, { name: CUT_POD, value: "${2:-}" }, { name: MODEL_KEY, valueFrom: { secretKeyRef: { name: model-key, key: key } } }, { name: EXTERNAL_KEY, valueFrom: { secretKeyRef: { name: external-key, key: key, optional: true } } }]
 YAML
   kubectl -n loopstrata-system wait --for=jsonpath='{.status.phase}'=Running pod/$name --timeout=60s >/dev/null || true
   kubectl -n loopstrata-system logs -f pod/$name || true
@@ -121,6 +121,14 @@ YAML
 
 echo "agentgateway $AGENTGATEWAY, Gateway API $GATEWAY_API, Kubernetes $(kubectl get --raw /version | sed -n 's/.*"gitVersion": "\(.*\)".*/\1/p'), $(date -u +%FT%TZ)"
 step rights
+# EXTERNAL_KEY_FILE: a file with a key for Anthropic's API. The step external then sends four short requests there, with the model claude-haiku-5-5.
+if [ -n "${EXTERNAL_KEY_FILE:-}" ]; then
+  tr -d '\n' < "$EXTERNAL_KEY_FILE" > "$WORK/external-key"
+  kubectl -n loopstrata-system create secret generic external-key --from-file=key="$WORK/external-key" >/dev/null
+  rm -f "$WORK/external-key"
+  step external
+fi
+[ -n "${ONLY_EXTERNAL:-}" ] && exit 0
 step remove
 
 # One copy is cut off from agentgateway's controller: its packets to the controller's ports, and theirs back, are dropped.
