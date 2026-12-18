@@ -40,7 +40,7 @@ Loopstrata looks for partners: companies with a process to run, people who answe
 - [README](https://github.com/sachiachar/loopstrata/blob/main/README.md): what it is, how agents run, and the kinds in short
 - [API](https://github.com/sachiachar/loopstrata/blob/main/docs/API.md): what each kind is for, with examples
 - [Architecture](https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md): how the controller, the sandboxes and the platform are designed to work together
-- [Roadmap](https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md): what exists, and what each version adds
+- [Roadmap](https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md): the goals of each release, and how to see that they're met
 - [Similar projects](https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md): a comparison with kagent, Ark, AX and others
 
 ## Optional

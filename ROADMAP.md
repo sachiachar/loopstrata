@@ -2,70 +2,184 @@
 
 # Roadmap
 
-What exists today is the schema, its checks in Python and [in Go](src/controller/README.md), and a console over a simulated platform. The controller handles its first four kinds, and has parts of its first drivers, so no agent runs. These versions come next, in this
-order. There are no dates: each starts when the one before it works.
+**Loopstrata is an open platform for running AI agents for business processes.** An agent can come from any vendor, and use any framework or language. Each product that the platform uses, such as sign-in or a model service, plugs in through a [driver](docs/DRIVERS.md). So no part is tied to one vendor.
 
-1. **v1, what the 30-minute demo needs:** Platform with the drivers it uses, Org, EgressProfile,
-   Model, Tool (OpenAPI), Knowledge, AccessPolicy, and Agent with `service`, in an image that needs no
-   wrapper: identity,
-   grants, gateways, revisions, `agent-proxy`, and the [identity broker](docs/IDENTITY-BROKER.md), which keeps users' tokens out of the sandboxes; the [audit record](docs/ARCHITECTURE.md#the-audit-record), for Orgs that ask for it; Eval with `cases`, as the gate; Hold, for Agents and the Org.
-   Its controller is designed in [CONTROLLER.md](docs/CONTROLLER.md), which also says [when it's stable](docs/CONTROLLER.md#when-version-1-is-stable).
-2. **v2:** `session` and `task` (with harnesses), their history in a bucket and recovery after a crash, the code sandbox as a Tool; Eval
-   with `conversations`, only reporting at first. Then Memory, with the `okf` driver.
-   Usage, prices, and budgets in money with a warning ([what it costs](docs/ARCHITECTURE.md#what-it-costs-finops)).
-3. **v3:** one framework's runtime image (Pydantic AI or ADK), then `schedule` on tasks; and a second
-   driver for identity and for the gateways, to prove the contract before others build on it.
-   Until v4, `irreversible` operations are refused in scheduled runs.
-   Some [gaps](#gaps-to-close-first) must be closed first.
-4. **v4:** approvals and Loop, with the state database.
-   Loop comes this late because it needs the others: its stages are `task` Agents (v2), its `irreversible` calls need approvals, and its runs can wait for
-   days, so the database keeps them. Simple regular work doesn't wait for it: `schedule` comes in v3.
-   More [gaps](#gaps-to-close-first) must be closed first.
-5. **Later,** in no order yet:
-   - moving an Org from one cluster to another without losing its users or its place at shared providers. Until then an Org stays in one cluster, and a cluster can
-     have many Orgs ([CONTROLLER.md](docs/CONTROLLER.md#several-clusters));
-   - letting an agent that acts as itself sign in to an outside service with its own identity, not a shared key. The candidate is the
-     [Workload Authorization Grant](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/) (WAG), an early IETF draft. The tool gateway would present the
-     grant, so the agent still reaches only the platform's own addresses. A call for a user doesn't change. This waits until the draft is more stable, and a real
-     service accepts a grant from an issuer of our own. We haven't checked that Casdoor can issue one, or that a gateway can present one;
-   - [the Risk owner](docs/ARCHITECTURE.md#the-risk-owner) in the console: see the Evals' results, the refusals and the approvals, and create a Hold. It needs
-     [roles for operators](docs/CONSOLE.md#gaps-in-the-api) first;
-   - checking the design against the rules that banks must follow, with a bank's compliance team. No rule or law was checked yet;
-   - comparing with kagent again once its Substrate line is stable ([LANDSCAPE.md](docs/LANDSCAPE.md)).
+This page says what each release must achieve, and how we see that it does. It has no dates: a release starts when the one before it works. The details of each are in the design documents that it links to.
+
+## Where it is today
+
+The API, its checks and a [console over a simulated platform](src/console/README.md) exist. The [controller](src/controller/README.md) sets up a platform and a customer's space. Its first drivers are begun. **No agent runs yet.** [CHANGELOG.md](CHANGELOG.md) says what each release added.
 
 ## Releases
 
-The versions above say what Loopstrata can do. Releases have numbers of their own: **v1 above is release 1.0.0.** The releases before it bring v1 in parts. v2 to v4 come after it, and have no release number yet.
+Each release is [a milestone on GitHub](https://github.com/sachiachar/loopstrata/milestones), with its issues. **The goals of a release decide what's in it.** An issue goes in a milestone only if it helps to meet one of that milestone's goals. Work on the project itself, such as documents and how we work, goes in the milestone that is open.
 
-The steps are those of [the build order](docs/CONTROLLER.md#the-order-to-build-it-in). Each release is [a milestone on GitHub](https://github.com/sachiachar/loopstrata/milestones), with its issues. The milestone *Later* holds what has no release yet. The plan can change.
-
-| Release | Build steps | Also |
+| Release | Goal | State |
 |---|---|---|
-| [0.1.0](CHANGELOG.md#010-17-december-2026), released on 17 December 2026 | 1 and 2a, and of 2b the part for Substrate | The API, its checks and the console |
-| 0.2.0 | The rest of 2b, and 3 | The Langfuse driver. The first stage of an MCP server, with which AI tools describe, read and check resources |
-| 0.3.0 | 4 | |
-| 0.4.0 | 5 to 7 | |
-| 0.5.0 | 8 | |
-| 1.0.0 | 9 and 10 | |
+| [0.1.0](#010) | People can read the design and try it | Released on 17 December 2026 |
+| [0.2.0](#020) | A customer is set up fully, with its own sign-in, gateways, tools and rights | Open |
+| [0.3.0](#030) | The first agent runs, and answers a customer's users | Planned |
+| [0.4.0](#040) | Agents are tested before they serve, recorded for an audit, and can be stopped at once | Planned |
+| [0.5.0](#050) | Agents search a customer's own documents | Planned |
+| [1.0.0](#100) | A platform team can install, run, upgrade and remove Loopstrata without help | Planned |
+| [Later](#later) | Long work, work on a schedule, and business processes with goals and approvals | No release number yet |
+
+Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 and v4. The build steps that the releases name are those of [the build order](docs/CONTROLLER.md#the-order-to-build-it-in).
+
+### 0.1.0
+
+**Goal:** people can read the design and try it.
+
+**Goals**
+1. A reader sees every kind, field and rule of the API, and can check their own resources against them.
+2. A person tries the console on a simulated platform, with no cluster.
+3. The controller sets up a platform and a customer's space, with stand-ins for the products.
+
+**Done when:** these were met on 17 December 2026. [The release notes](CHANGELOG.md#010-17-december-2026) say what it has.
+
+**Details:** build steps 1 and 2a, and a part of 2b.
+
+### 0.2.0
+
+**Goal:** a customer is set up fully, with its own sign-in, gateways, tools and rights.
+
+**Goals**
+1. A Platform admin adds a customer. The customer's people sign in, and reach only their own customer.
+2. A customer's agents can reach models and tools only through the platform's gateways. The gateways allow only what the customer's access policies grant.
+3. Each customer gets its own place for traces.
+
+**Done when**
+- The controller sets up two customers on a real cluster, with real products for sign-in, gateways and traces.
+- Tests show that one customer's people, tools and traces never reach the other's.
+- A call that no access policy allows is refused, and a test shows it.
+- When a right is taken away, the gateways refuse the next call. The status says whether this is confirmed, or only expected.
+
+**Adds:** the drivers for sign-in, the gateways and traces. The loops for tools, access policies and gateways. A way for AI tools to describe, read and check resources.
+
+**Not in it:** no agent runs yet.
+
+**Details:** build steps 2b and 3.
+
+### 0.3.0
+
+**Goal:** the first agent runs, and answers a customer's users.
+
+**Goals**
+1. A team releases an agent from any image that meets [the agent contract](docs/AGENT-GUIDE.md). The customer's users can talk to it.
+2. The agent acts only as the user who signed in. It holds no model key, API key or user's token: the [identity broker](docs/IDENTITY-BROKER.md) adds the token outside the sandbox.
+3. A new version of an agent replaces the old one, and no request fails.
+
+**Done when**
+- An image with no Loopstrata code in it answers a signed-in user.
+- A test shows that the sandbox holds no key and no token.
+- A user of another customer is refused.
+- A release, a crash and a right that's taken away each have a test. After a right is taken away, no running sandbox keeps it.
+
+**Adds:** agents that answer requests, the identity broker, the proxy in front of each agent, and versions of an agent.
+
+**Not in it:** tests before a release, the audit record, documents, and work that runs for a long time. Answers come whole, not streamed.
+
+**Details:** build step 4.
+
+### 0.4.0
+
+**Goal:** agents are tested before they serve, recorded for an audit, and can be stopped at once.
+
+**Goals**
+1. A new version of an agent serves only after its tests pass. The security owner can require tests that the agent's team can't remove.
+2. A customer that asks for it gets an [audit record](docs/ARCHITECTURE.md#the-audit-record): who did what, and when. The agents can't change it.
+3. The security owner stops one agent, or all the agents of a customer, at once.
+
+**Done when**
+- A version that fails its tests doesn't serve, and the version before it goes on serving.
+- A test finds a call in the audit record, and shows that an agent can't change or delete it.
+- A stop ends what is running, and not only what starts next.
+
+**Adds:** the audit service, tests as the gate before a release, going back to the version before, and stopping agents.
+
+**Not in it:** tests over whole conversations. They come [later](#later).
+
+**Details:** build steps 5, 6 and 7.
+
+### 0.5.0
+
+**Goal:** agents search a customer's own documents.
+
+**Goals**
+1. A customer's team adds a set of documents, and its agents search them.
+2. An agent finds only the documents that its customer gave it.
+
+**Done when**
+- A test shows that a search never returns another customer's documents.
+- An agent that has no grant for a set of documents is refused.
+
+**Adds:** knowledge bases, each with its own search address.
+
+**Not in it:** a customer's own model for the search. The knowledge base uses its own until the platform can [give it a token safely](docs/CONTROLLER.md#a-knowledge-base-and-the-model-gateway).
+
+**Details:** build step 8.
+
+### 1.0.0
+
+**Goal:** a platform team can install, run, upgrade and remove Loopstrata without help.
+
+**Goals**
+1. A platform team installs Loopstrata from git on an empty cluster. It adds customers, and their agents answer.
+2. The team upgrades Loopstrata, and goes back a version, while agents answer.
+3. The team deletes an agent or a customer, and nothing of it remains.
+4. The team sees from metrics that the platform works.
+
+**Done when:** all the checks in [When version 1 is stable](docs/CONTROLLER.md#when-version-1-is-stable) pass. In short:
+- the tests pass 20 times in a row, and every refusal has a test;
+- an upgrade and a downgrade fail no request;
+- it runs for two weeks, and nobody corrects its state by hand;
+- it handles [the numbers it's designed for](docs/CONTROLLER.md#how-much-its-designed-for).
+
+**Adds:** deleting, metrics, upgrades and going back a version.
+
+**Details:** build steps 9 and 10.
+
+### Later
+
+These have no release number yet. Their checks are written when each gets a milestone. They come in this order.
+
+**v2: long work, and what it costs**
+- **Goals:** an agent keeps a conversation over many turns, or does a job and stops. A run goes on after a crash. Teams see what each agent costs, and set budgets in money.
+- **Adds:** conversations and jobs, with [harnesses](docs/API.md#agent-harness-and-loop) such as coding agents. Their history, and recovery after a crash. A sandbox for generated code, as a tool. Tests over whole conversations, which only report at first. Memory. Usage, prices and budgets ([what it costs](docs/ARCHITECTURE.md#what-it-costs-finops)).
+
+**v3: work that nobody watches**
+- **Goals:** agents run on a schedule. A second product for sign-in and for the gateways shows that drivers can be replaced. A ready runtime for one framework means less code for a team.
+- **Needs first:** the [gaps](#gaps-to-close-first) marked v3.
+- **Not in it:** actions that can't be undone. Scheduled runs can't use them until v4.
+
+**v4: business processes**
+- **Goals:** a process owner sets a goal that can be measured. Agents work on it in stages until the goal is met, or a person must decide. An action that can't be undone waits for a person's approval.
+- **Adds:** [Loops](docs/API.md#loop), approvals, and a database that keeps runs that wait for days.
+- **Needs first:** the [gaps](#gaps-to-close-first) marked v4.
+
+**Not in an order yet**
+- Moving a customer to another cluster, and keeping its users and settings. Until then, a customer stays in one cluster ([why](docs/CONTROLLER.md#several-clusters)).
+- An agent that acts as itself signs in to an outside service with its own identity. It needs no shared key. A [draft standard](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/) may allow this. It waits until the draft is stable. We haven't checked that the products can use it.
+- A view in the console for [the risk owner](docs/ARCHITECTURE.md#the-risk-owner): test results, refusals and approvals, and a way to stop agents. It needs [roles for operators](docs/CONSOLE.md#gaps-in-the-api) first.
+- A check of the design against the rules of a regulated industry, with a compliance team. No rule or law has been checked yet.
+- A new comparison with [similar projects](docs/LANDSCAPE.md).
 
 ## Gaps to close first
 
-From v3, agents work when nobody watches. We wrote examples for [security operations](docs/API.md#security-risk-and-business-operations) and for paying invoices, and compared the design with what risk teams in banks need. These gaps came out. None has a design yet, and each starts as
-an issue.
+From v3, agents work when nobody watches. We wrote [examples](docs/API.md#security-risk-and-business-operations), and compared the design with what risk teams need. These gaps came out. None has a design yet, and each starts as an issue.
 
 | Gap | Why it matters | First idea | Before |
 |---|---|---|---|
-| **A webhook's caller isn't verified** | Anyone who finds the address could start runs | A signature or a token, checked by `agent-proxy` | v3 |
-| **A `task` Agent can't have Evals** | It works unattended, but no test holds back a bad revision | Let Evals run a task against test data, and judge its result | v3 |
-| **A `reversible` action needs no approval, and nothing warns about it** | To isolate a production server can be undone, but it stops a business | Report a `reversible` operation that unattended runs can use and `approvals` doesn't list | v4 |
+| **Nobody checks who calls an agent's webhook** | Anyone who finds the address could start runs | A signature or a token, checked by the proxy in front of the agent | v3 |
+| **An agent that does a job can't have tests** | It works alone, but no test stops a bad version | Run the job on test data, and judge its result | v3 |
+| **An action that can be undone needs no approval, and nothing warns about it** | To isolate a server can be undone, but it can still stop a business | Report such actions that scheduled runs can use and that need no approval | v4 |
 | **Nobody is told that a decision waits** | The run stops when its time is over, and the work isn't done | [A signed webhook](docs/CONSOLE.md#gaps-in-the-api) for chat and paging tools | v4 |
-| **One person can decide twice** | With both roles, they accept a stage and then approve its action. Payments often need two people | A rule that the two must be different people | v4 |
-| **A decision has no reason** | The record says who, when and on what, but not why. An auditor asks for that | A reason with each decision, which a policy can make mandatory | v4 |
-| **A target can't use the run's input** | A Loop can measure "no invoice is open", but not "this alert is contained" | Let a target pass inputs to its operation | v4 |
+| **One person can decide twice** | A person with both roles accepts a stage, and then approves its action. Payments often need two people | A rule that two different people decide | v4 |
+| **A decision has no reason** | The record says who, when and on what, but not why. An auditor asks why | A reason with each decision, which a policy can make mandatory | v4 |
+| **A goal can't use the run's input** | A Loop can measure "no invoice is open", but not "this alert is contained" | Let a goal pass inputs to the check that measures it | v4 |
 
-**To decide, not yet a gap:** approval only above an amount. Each payment now needs a person, and too many requests make people approve without reading. But a rule that approves is
-[left out on purpose](docs/DATA-MODEL.md#left-out-on-purpose) until people's recorded decisions can be compared with it.
+**To decide, not yet a gap:** approval only above an amount. Now each payment needs a person. Too many requests make people approve without reading. But a rule that approves is [left out on purpose](docs/DATA-MODEL.md#left-out-on-purpose). It stays out until it can be compared with the decisions that people recorded.
 
-**Not planned:** branches and timers in a Loop. A workflow or security automation product already has them, and can start a Loop by webhook for the part that needs judgement.
+**Not planned:** branches and timers in a Loop. Workflow products already have them. They can start a Loop by webhook for the part that needs judgement.
 
 To suggest a change, or take something on, open an issue ([CONTRIBUTING.md](CONTRIBUTING.md)).
