@@ -24,8 +24,8 @@ rules:
     verbs: [list, watch]
   # An Org is read again just before anything is made for it.
   - { apiGroups: [loopstrata.org], resources: [orgs], verbs: [get] }
-  # The kinds of step 2.
-  - { apiGroups: [loopstrata.org], resources: [egressprofiles/status, models/status, orgs/status, platforms/status], verbs: [update] }
+  # The kinds that have a loop.
+  - { apiGroups: [loopstrata.org], resources: [egressprofiles/status, models/status, orgs/status, platforms/status, tools/status], verbs: [update] }
   # An Org's namespace, and the controller's own rights in it. policies/controller.yaml refuses every other namespace and role.
   - { apiGroups: [""], resources: [namespaces], verbs: [get, create] }
   - { apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings], verbs: [get, create] }

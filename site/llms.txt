@@ -1,6 +1,6 @@
 # Loopstrata
 
-> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The first drivers are begun. The controller handles only its first four kinds: Platform, Org, Model and EgressProfile. They were tested with stand-ins for most products. So it can't run agents yet.
+> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The first drivers are begun. The controller handles only its first five kinds: Platform, Org, Model, EgressProfile and Tool. They were tested with stand-ins for most products. So it can't run agents yet.
 
 It's vendor-neutral by design. An agent is any container image that meets a small contract, in any language and with any framework. Models, sign-in, gateways, knowledge bases and traces each plug in through a driver. Agents that run only in a vendor's own cloud aren't covered.
 

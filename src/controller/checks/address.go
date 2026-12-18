@@ -128,3 +128,6 @@ func lower(s string) string {
 		return r
 	}, s)
 }
+
+// Shown is an address for a message or a log: its scheme, host and port. The rest can hold a token.
+func Shown(address string) string { return shown(address) }

@@ -23,6 +23,7 @@ import (
 	"loopstrata.org/controller/catalogue"
 	"loopstrata.org/controller/checks"
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 )
 
@@ -38,6 +39,8 @@ type Kit struct {
 
 	Drivers   drivers.Set
 	Namespace string // the controller's own
+	// Documents opens what an Org's team points to, through the reader. The controller never opens such an address itself.
+	Documents *reader.Client
 }
 
 // --- what's wrong ---
