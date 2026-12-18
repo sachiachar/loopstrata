@@ -5,7 +5,7 @@
 set -euo pipefail
 
 refused=$(git -c core.quotePath=off ls-files --stage | awk -F '\t' '
-  BEGIN { allowed = "^(\\.gitignore|\\.claude/skills/[a-z0-9-]+/SKILL\\.md|\\.github/(CODEOWNERS|ISSUE_TEMPLATE/(config\\.yml|decision\\.md|problem\\.md)|allowed-files\\.sh|dependabot\\.yml|pull_request_template\\.md|workflows/checks\\.yaml))$" }
+  BEGIN { allowed = "^(\\.gitignore|\\.claude/skills/[a-z0-9-]+/SKILL\\.md|\\.github/(CODEOWNERS|ISSUE_TEMPLATE/(config\\.yml|decision\\.md|problem\\.md|work\\.md)|allowed-files\\.sh|dependabot\\.yml|pull_request_template\\.md|workflows/checks\\.yaml))$" }
   $1 ~ /^120000/                       { print $2 ": a symbolic link"; next }
   $1 ~ /^160000/                       { print $2 ": a submodule"; next }
   $2 ~ /^"/                            { print $2 ": a name with control characters, quotes or backslashes"; next }

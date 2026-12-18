@@ -67,7 +67,7 @@ refuses schemas that the local checks accept.
 2. **Refuse, never weaken.** If a driver can't enforce something, the resource that needs it is refused with the reason.
 3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
-5. **A new kind, field or driver, or a change to the driver contract, starts as an issue.** If the user asks for one directly, do it, and remind them of this.
+5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
 7. **Change the docs with the code,** in the same change.
 8. **Add an entry to [CHANGELOG.md](CHANGELOG.md) with every change,** under *Unreleased* ([how](CONTRIBUTING.md#the-changelog)).
@@ -101,6 +101,7 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 - **Don't report a vulnerability in public.** [SECURITY.md](SECURITY.md) says how.
 - **Others may be working in the same folder.** Run `git status` first. Don't revert, overwrite or commit changes that aren't yours.
 - **Commit, push or open a pull request only when asked.** Each commit needs the person's sign-off (`git commit -s`). It's their statement about the work, so don't add it unless they've agreed.
+- **Open, close or comment on an issue only when asked,** or when the person asked you to work that way. Otherwise, give them the text.
 - **Fill in [the template](.github/pull_request_template.md) for a pull request,** every heading. `gh pr create --body` doesn't add it for you. Tick only what's true, and name the AI tool used.
 - A new dependency needs a licence on the [CNCF's allowlist](https://github.com/cncf/foundation/blob/main/policies-guidance/allowed-third-party-license-policy.md).
 

@@ -12,6 +12,7 @@ What is in `main`, and not in a release yet. Each pull request adds its entry he
 
 - A rule that every pull request adds an entry to this changelog.
 - A part of the driver for Keycloak. It gives each Org a realm with the Org's roles, and leaves another's realm as it is. It was [tested with a real Keycloak](tests/keycloak/README.md#results), 26.8.3. Agents can't sign in with it yet.
+- A rule that [every change starts from an issue](CONTRIBUTING.md#from-an-issue-to-a-release), a template for work, and [the plan of releases](ROADMAP.md#releases).
 
 ### Changed
 

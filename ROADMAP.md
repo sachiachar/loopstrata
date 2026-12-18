@@ -33,6 +33,21 @@ order. There are no dates: each starts when the one before it works.
    - checking the design against the rules that banks must follow, with a bank's compliance team. No rule or law was checked yet;
    - comparing with kagent again once its Substrate line is stable ([LANDSCAPE.md](docs/LANDSCAPE.md)).
 
+## Releases
+
+The versions above say what Loopstrata can do. Releases have numbers of their own: **v1 above is release 1.0.0.** The releases before it bring v1 in parts. v2 to v4 come after it, and have no release number yet.
+
+The steps are those of [the build order](docs/CONTROLLER.md#the-order-to-build-it-in). Each release is [a milestone on GitHub](https://github.com/sachiachar/loopstrata/milestones), with its issues. The milestone *Later* holds what has no release yet. The plan can change.
+
+| Release | Build steps | Also |
+|---|---|---|
+| [0.1.0](CHANGELOG.md#010-17-december-2026), released on 17 December 2026 | 1 and 2a, and of 2b the part for Substrate | The API, its checks and the console |
+| 0.2.0 | The rest of 2b, and 3 | The Langfuse driver. The first stage of an MCP server, with which AI tools describe, read and check resources |
+| 0.3.0 | 4 | |
+| 0.4.0 | 5 to 7 | |
+| 0.5.0 | 8 | |
+| 1.0.0 | 9 and 10 | |
+
 ## Gaps to close first
 
 From v3, agents work when nobody watches. We wrote examples for [security operations](docs/API.md#security-risk-and-business-operations) and for paying invoices, and compared the design with what risk teams in banks need. These gaps came out. None has a design yet, and each starts as
