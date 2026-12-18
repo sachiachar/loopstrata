@@ -17,6 +17,7 @@ What is in `main`, and not in a release yet. Each pull request adds its entry he
 
 ### Changed
 
+- [The roadmap](ROADMAP.md) now says the goals of each release in plain words, and how to see that they're met. It uses the releases' numbers, and names no product.
 - **Breaking:** Orgs whose tokens have different issuers can't share a gateway, or a code sandbox reached directly, that accepts only one issuer. Before, the checks missed this if an Org named the shared one in its own `use`. Give such an Org gateways of its own. With Keycloak, this holds for each Org.
 
 ### Fixed
