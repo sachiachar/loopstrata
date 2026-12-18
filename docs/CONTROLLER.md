@@ -3,7 +3,7 @@
 # The controller, version 1
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
-**The program has these drivers:** for Substrate, only [what an Org needs of it](#org), and for [model services](#model), whether they answer. There's none for sign-in or for a gateway, so no Org gets ready, and no agent can run. It ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+**The program has these drivers:** for Keycloak and Substrate, only [what an Org needs of them](#org), and for [model services](#model), whether they answer. There's none for a gateway, so no agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
@@ -246,7 +246,7 @@ src/audit/                 the audit service: another
 **What exists:** `cmd/controller/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and four loops in `loops/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
-- **Drivers are compiled in.** Version 1 has `casdoor`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
+- **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
   The audit service has `s3`, which the controller doesn't use itself. A driver that's described but in neither list isn't `DriversFound`.
 - **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
 
@@ -341,7 +341,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `OverLimit` | The Org has more Agents than [its limit](#the-limit-of-agents) | Both |
 | `SameModel` | An Eval is judged by a Model that the agent uses itself | Both |
 | `SharedProvider` | Two things that must be apart share a provider: Orgs' traces, or the audit record and the history | Both |
-| `TokensNotAccepted` | The Org has its own identity provider, and a shared gateway or sandbox takes only the Platform's tokens | Both |
+| `TokensNotAccepted` | The Org's tokens have an issuer of their own, and a shared gateway or sandbox accepts only one | Both |
 | `UrlMissing` | A provider has no `url`, and its driver needs one | Both |
 | `UserNotAllowed` | The role of an Eval's user may not use the agent | Both |
 | `Withheld` | A set names an `irreversible` operation, and a set never grants those. It's in `status.withheld` | Both |
@@ -458,7 +458,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 | Missing, or another Org's | Changes nothing and deletes nothing. The condition is `False` with the reason `NotOurs`, and the message gives the uid that it expects |
 | This Org's, on the client of an earlier Agent with the same name | Deletes that client, and makes one with a new id and a new credential. It never enables the old one |
 
-- **To use a place that exists already,** a person writes the Org's uid there as the mark. An example is an identity organization that has users. The controller never does this by itself.
+- **To use a place that exists already,** a person writes the Org's uid there as the mark. An example is an identity organization that has users. The controller never does this by itself. It can also need rights over that place: the driver's skill says which, such as [Keycloak's](../.claude/skills/driver-keycloak/SKILL.md#watch-out-for).
 - **If a product can't keep a mark,** the driver puts the first 8 characters of the uid in the object's name. If it can't do that either, the product can't be used for that part.
 - **After a restore from a backup, each resource has a new uid.** A person must then confirm each Org's place again. This takes time, but it keeps one customer's users from another customer.
 
@@ -495,6 +495,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 - **A namespace that's already there without the label and the Org's mark is refused,** so nobody takes over another's by naming an Org after it.
 - **Names that begin with `loopstrata-` or `kube-` are reserved,** and so is `default`. Otherwise an Org could take one of the platform's own namespaces before it's made.
 - **The Org's `roles` decide which roles the identity provider has.** The controller makes the missing ones. It removes a role that somebody added there by hand: to keep it, add it to the Org, in git. A role with a new name is a new role: its users must get it again.
+- **No person of an Org may have the right to change the mark at the identity provider.** [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md) says which rights those are there, and who can take them over.
 - **The RoleBinding's name is `loopstrata`.** If one with that name gives other rights, or gives them to others, the controller leaves it as it is. `NamespaceReady` is then `False` with the reason `NotOurs`.
 - **`status.scopes` keeps a name while a provider is down,** since the Org's sandboxes must be found to stop them. So a name there doesn't show that all is well: its condition does.
   The controller removes a name only if the place isn't the Org's any more.
@@ -1322,7 +1323,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the driver for Substrate does what an Org needs, and [was tried on a cluster](../tests/cluster/README.md#the-driver). The drivers for [model services](#model) say whether these answer. The driver for sign-in isn't built: [issue 54](https://github.com/sachiachar/loopstrata/issues/54) proposes which product comes first | Questions: what else a client may do, where the owner mark goes |
+| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop | Questions: the hash in a header, each node of a gateway, the tunnel, what a backend receives. Proposal: render, deploy and which hash is live |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |

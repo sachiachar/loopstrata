@@ -288,7 +288,8 @@ The controller keeps:
 
 **`use`** gives an Org its own identity provider, so its users sign in with the accounts they have, or a
 gateway to itself. With its own identity provider behind a shared gateway, the gateway must accept several
-issuers, and let each vouch only for its own Org's agents. That's the feature `org-issuers`.
+issuers, and let each vouch only for its own Org's agents. That's the feature `org-issuers`. Some identity providers give
+[each Org an issuer of its own](DRIVERS.md#an-issuer-for-each-org): then every Org needs that feature, or gateways to itself.
 
 **The security owner approves `use`, `defaultEgress` and `audit`,** in a new Org and in each change. `use` decides where the Org's data goes. `defaultEgress` lets the Org's
 agents reach more hosts without a grant. `audit` decides what can be proved later.

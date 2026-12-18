@@ -7,7 +7,7 @@ knowledge base, the trace store, the sandboxes. To support another vendor, write
 CRDs and everyone's resources stay as they are.
 
 **Status: design.** These drivers are built in part:
-- [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs;
+- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs;
 - [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers.
 
 So this contract will change. It's fixed only once two
@@ -56,7 +56,7 @@ src/drivers/
 | `keys` | Which keys its Secret holds | Asking for a credential where one is needed, and naming a missing key |
 | `features` | What it can do beyond the contract | Refusing what it can't enforce |
 
-Some parts add to this: a knowledge driver has the schema of a Knowledge's `config`, a memory driver the most
+Some parts add to this: an identity driver says if each Org's tokens have an issuer of their own (`issuer_per_org`), a knowledge driver has the schema of a Knowledge's `config`, a memory driver the most
 entries a user may have, a code driver its languages and longest run, a model service how it's signed in to and the host of an address that's fixed in its code, and a model gateway the ways it can. A trace store says how it's read, and an eval
 framework which of those it reads.
 
@@ -85,13 +85,18 @@ limit that looks set but isn't enforced is worse than none.
 | `usage` | models | [What was used](ARCHITECTURE.md#usage), and `warnAt` | AccessPolicy `Enforceable` |
 | `fallback` | models | An Agent's `fallback` | Agent `GatewaysReady` |
 | `openapi` | tools | Tools with an `openapi` backend | Tool `Published` |
-| `org-issuers` | models, tools, code | An Org with its own identity provider behind a shared gateway, or a shared code sandbox reached directly | Org `IdentityReady`; Tool `Published` |
+| `org-issuers` | models, tools, code | An Org with its own identity provider, or an [issuer of its own](#an-issuer-for-each-org), behind a shared gateway or a shared code sandbox reached directly | Org `IdentityReady`; Tool `Published` |
 | `org-projects` | traces | Several Orgs sharing one trace store | Org `TracesReady` |
 | `suspend` | sandboxes | `session` agents | Agent `RevisionReady` |
 | `code-sessions` | code | A `codeSandbox` with `keep: session` | Tool `Published` |
 | `direct` | code | A `codeSandbox` with `route: direct` | Tool `Published` |
 
 While an AccessPolicy isn't `Enforceable`, the version before stays in force.
+
+### An issuer for each Org
+
+Some identity providers give each Org an issuer of its own, such as a realm of Keycloak. The driver's description then has `issuer_per_org`. A gateway that several Orgs share must accept all their issuers, and let each
+vouch only for its own Org's agents. That's `org-issuers`. No gateway described here has it yet, so with such a provider **each Org needs gateways of its own,** in its `use`. The Platform's gateway counts as shared, also if only one Org uses it.
 
 ## What a driver must do
 
@@ -179,11 +184,11 @@ Nothing here is built. Whether each product can write such an entry isn't checke
 ## Checked against a second product
 
 A contract written around one product fits only that product. Before a part is fixed, it's compared with a
-second one that works differently. Read on 13 and 14 Dec 2026; nothing has been run:
+second one that works differently. Read on 13 and 14 Dec 2026. Only Keycloak has been run:
 
 | Part | Second product | What it showed |
 |---|---|---|
-| identity | [Keycloak](https://www.keycloak.org/securing-apps/token-exchange) | Exchange stays within one realm, so an Org with its own realm has its own issuer: an Org's `use.identity`, and `org-issuers` |
+| identity | [Keycloak](https://www.keycloak.org/securing-apps/token-exchange) | Exchange stays within one realm, so an Org with its own realm has its own issuer: an Org's `use.identity`, and `org-issuers`. Its driver [ran for what an Org needs](../tests/keycloak/README.md#results) on 17 Dec 2026, and the contract didn't change |
 | identity | [Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow) | Another grant, and scopes instead of audiences: token requests come from the driver, and the audience is in the Agent's status |
 | tools | [Envoy AI Gateway](https://theagentrouter.ai/docs/capabilities/mcp/) | Rules per tool on scopes and claims, and backend keys from Secrets. Its MCP page doesn't mention approvals: hence features |
 | sandboxes | [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/docs/getting_started/overview/) | It can pause and resume. Limits by hostname, and credentials added outside the sandbox, weren't found: to settle before a driver |

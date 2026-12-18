@@ -306,6 +306,30 @@ func (g *given) lacks(feature, org string) bool {
 	})
 }
 
+// issuer is who issues the tokens of an Org's users and agents: a provider, for all that use it or for one Org alone.
+type issuer struct{ provider, org string }
+
+func (g *given) issuer(org string) issuer {
+	i := issuer{provider: g.providerFor("identity", org)}
+	if d := g.driverFor("identity", org); d != nil && d.IssuerPerOrg {
+		i.org = org
+	}
+	return i
+}
+
+// oneIssuerOnly says whether an Org shares a gateway or a code sandbox that accepts only one issuer, and not its own. The Platform's accepts the
+// Platform's, whoever else names it.
+func (g *given) oneIssuerOnly(part, org string) bool {
+	d, name, mine := g.driverFor(part, org), g.providerFor(part, org), g.issuer(org)
+	if d == nil || slices.Contains(d.Features, "org-issuers") {
+		return false
+	}
+	if name == text(at(g.platform, "use", part)) {
+		return mine != issuer{provider: text(at(g.platform, "use", "identity"))}
+	}
+	return slices.ContainsFunc(g.by["Org"], func(x Resource) bool { return g.providerFor(part, x.Name()) == name && g.issuer(x.Name()) != mine })
+}
+
 // unattended checks what a run nobody asked for can't do: act as a user, or do the irreversible without an approver.
 func (g *given) unattended(say say, org string, needed []string, who string) {
 	approvals := dict(at(g.policies[org].Spec(), "approvals"))
@@ -341,19 +365,12 @@ func checkOrgs(g *given) {
 				say("AuditReady", "SharedProvider", "%s keeps the history too, and whoever reads that could read the audit record", audit)
 			}
 		}
-		if g.ownIdentity(n) {
-			for _, part := range []string{"models", "tools"} {
-				if d := g.driverFor(part, n); d != nil && !has(own, part) && !slices.Contains(d.Features, "org-issuers") {
-					say("IdentityReady", "TokensNotAccepted", "has its own identity provider, but the shared %s gateway accepts only the Platform's tokens", part)
-				}
+		for _, part := range []string{"models", "tools"} {
+			if g.oneIssuerOnly(part, n) {
+				say("IdentityReady", "TokensNotAccepted", "its tokens have an issuer of their own, and the shared %s gateway accepts only one: give the Org its own in use.%s", part, part)
 			}
 		}
 	}
-}
-
-// ownIdentity says whether an Org's people sign in at another provider than the Platform's.
-func (g *given) ownIdentity(org string) bool {
-	return g.providerFor("identity", org) != text(at(g.platform, "use", "identity"))
 }
 
 // checkLimits finds the Agents over an Org's `limits.agents`: the newest. Only the API server knows which those are, so files in git give one
@@ -464,8 +481,8 @@ func checkTools(g *given) {
 			}
 			if direct && g.lacks("direct", org) {
 				say("Published", "NotSupported", "the code driver can't check who may use it, so it can't be reached directly: route must be gateway")
-			} else if direct && g.ownIdentity(org) && !has(dict(g.orgs[org].Spec()["use"]), "code") && !slices.Contains(d.Features, "org-issuers") {
-				say("Published", "TokensNotAccepted", "Org %s has its own identity provider, but the shared code sandbox accepts only the Platform's tokens", org)
+			} else if direct && g.oneIssuerOnly("code", org) {
+				say("Published", "TokensNotAccepted", "the tokens of Org %s have an issuer of their own, and the shared code sandbox accepts only one: give the Org its own in use.code", org)
 			}
 		}
 	}

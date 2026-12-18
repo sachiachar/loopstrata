@@ -7,7 +7,7 @@ description: How to add a driver to this repository, or a module or optional fea
 
 A driver connects one product to one or more modules of the platform. Adding one changes **no kind and no field**: if it seems to need that, stop at step 2.
 
-Only parts of `substrate`, `anthropic` and `openai-compatible` are built, so today most drivers are only their **description**: what the checks, the catalogue and the console need to know about it. Never write that it works.
+Only parts of `keycloak`, `substrate`, `anthropic` and `openai-compatible` are built, so today most drivers are only their **description**: what the checks, the catalogue and the console need to know about it. Never write that it works.
 Its operations come later, in Go ([CONTROLLER.md](../../../docs/CONTROLLER.md#where-the-code-goes)).
 
 ## 1. Is a new driver needed?
@@ -50,7 +50,7 @@ DRIVER = describe(
 ```
 
 - Read `describe()` and the shared key sets in [base.py](../../../src/drivers/base.py), and a neighbour in the same folder.
-- **Some modules need more.** `most` for memory, `languages` and `longest` for code, `auth` for model services, and `hosts` if the address is fixed in the code, `signs` for a model gateway, `read_api` for traces, `reads` and `model_api` for
+- **Some modules need more.** `issuer_per_org` for identity, if each Org's tokens have [an issuer of their own](../../../docs/DRIVERS.md#an-issuer-for-each-org), `most` for memory, `languages` and `longest` for code, `auth` for model services, and `hosts` if the address is fixed in the code, `signs` for a model gateway, `read_api` for traces, `reads` and `model_api` for
   evals, `resource_config` for knowledge. Copy what the neighbour gives.
 - `url=False` if it has no address of its own to give.
 - Never put a secret in `config`. A key that only sometimes applies goes in `keys_note`.

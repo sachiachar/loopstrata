@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/drivers/identity/keycloak"
 	"loopstrata.org/controller/drivers/modelservices"
 	"loopstrata.org/controller/drivers/sandboxes/substrate"
 	"loopstrata.org/controller/engine"
@@ -22,6 +23,7 @@ import (
 func compiledIn(kube client.Client) drivers.Set {
 	return drivers.Set{
 		"anthropic":         modelservices.Anthropic(),
+		"keycloak":          keycloak.New(),
 		"openai-compatible": modelservices.OpenAICompatible(),
 		"substrate":         substrate.New(kube),
 	}

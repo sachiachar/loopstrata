@@ -218,7 +218,7 @@
    "name": "acme",
    "condition": "IdentityReady",
    "reason": "TokensNotAccepted",
-   "message": "has its own identity provider, but the shared models gateway accepts only the Platform's tokens"
+   "message": "its tokens have an issuer of their own, and the shared models gateway accepts only one: give the Org its own in use.models"
   },
   {
    "kind": "Org",
@@ -226,7 +226,7 @@
    "name": "acme",
    "condition": "IdentityReady",
    "reason": "TokensNotAccepted",
-   "message": "has its own identity provider, but the shared tools gateway accepts only the Platform's tokens"
+   "message": "its tokens have an issuer of their own, and the shared tools gateway accepts only one: give the Org its own in use.tools"
   },
   {
    "kind": "Tool",
@@ -234,7 +234,7 @@
    "name": "code",
    "condition": "Published",
    "reason": "TokensNotAccepted",
-   "message": "Org acme has its own identity provider, but the shared code sandbox accepts only the Platform's tokens"
+   "message": "the tokens of Org acme have an issuer of their own, and the shared code sandbox accepts only one: give the Org its own in use.code"
   }
  ]
 }

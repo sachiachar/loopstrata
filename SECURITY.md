@@ -23,7 +23,7 @@ Fixes go to `main`, and then into the next release. Older releases get none. [CH
 
 ## What counts
 
-The controller handles only four kinds, and has parts of its first drivers, for Substrate and for model services. All of it counts. A flaw in the design matters too, because it's cheap to fix now. We'd like to
+The controller handles only four kinds, and has parts of its first drivers, for Keycloak, Substrate and for model services. All of it counts. A flaw in the design matters too, because it's cheap to fix now. We'd like to
 hear of any way to break what Loopstrata promises:
 - an agent acts as someone other than the signed-in user, or beyond the rights it was granted;
 - an agent gets hold of a model or API key;

@@ -11,7 +11,13 @@ What is in `main`, and not in a release yet. Each pull request adds its entry he
 ### Added
 
 - A rule that every pull request adds an entry to this changelog.
+- A part of the driver for Keycloak. It gives each Org a realm with the Org's roles, and leaves another's realm as it is. It was [tested with a real Keycloak](tests/keycloak/README.md#results), 26.8.3. Agents can't sign in with it yet.
+- A rule that [every change starts from an issue](CONTRIBUTING.md#from-an-issue-to-a-release), a template for work, and [the plan of releases](ROADMAP.md#releases).
 - A Model's `Available` now says whether its service answers, for the drivers `anthropic` and `openai-compatible`. The controller sends no key, so it doesn't say that the key works or that the model exists. The Secret for `anthropic` must name the host `api.anthropic.com`, and the command that the console shows does so.
+
+### Changed
+
+- **Breaking:** Orgs whose tokens have different issuers can't share a gateway, or a code sandbox reached directly, that accepts only one issuer. Before, the checks missed this if an Org named the shared one in its own `use`. Give such an Org gateways of its own. With Keycloak, this holds for each Org.
 
 ### Fixed
 

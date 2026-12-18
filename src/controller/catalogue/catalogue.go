@@ -35,6 +35,7 @@ type Driver struct {
 	Config     *Schema               `json:"config"`
 
 	// What its module asks for besides.
+	IssuerPerOrg   bool     `json:"issuer_per_org"`  // identity: an Org's tokens have an issuer that no other Org's have
 	Hosts          []string `json:"hosts"`           // model services: the host of an address that's fixed in its code
 	Signs          []string `json:"signs"`           // gateways: how it can sign in to a model service
 	ResourceConfig *Schema  `json:"resource_config"` // knowledge: a Knowledge's config

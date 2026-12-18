@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist, in Go: Platform, Org, Model and EgressProfile, tested with stand-ins for the products. These drivers are begun: Substrate's, for what an Org needs, and those for model services, which say whether these answer. No agent runs. Never write as if one did.
+exist. Of the controller, [its checks and its first four loops](src/controller/README.md) exist, in Go: Platform, Org, Model and EgressProfile, tested with stand-ins for the products. These drivers are begun: Keycloak's and Substrate's, for what an Org needs, and those for model services, which say whether these answer. No agent runs. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -28,7 +28,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller and of a Platform admin. Tested on a real API server only | Yes |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
-| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster | Yes |
+| [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller with a real Keycloak | Yes |
 | [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
 
 ## Skills
@@ -67,7 +67,7 @@ refuses schemas that the local checks accept.
 2. **Refuse, never weaken.** If a driver can't enforce something, the resource that needs it is refused with the reason.
 3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
-5. **A new kind, field or driver, or a change to the driver contract, starts as an issue.** If the user asks for one directly, do it, and remind them of this.
+5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
 7. **Change the docs with the code,** in the same change.
 8. **Add an entry to [CHANGELOG.md](CHANGELOG.md) with every change,** under *Unreleased* ([how](CONTRIBUTING.md#the-changelog)).
@@ -101,6 +101,7 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 - **Don't report a vulnerability in public.** [SECURITY.md](SECURITY.md) says how.
 - **Others may be working in the same folder.** Run `git status` first. Don't revert, overwrite or commit changes that aren't yours.
 - **Commit, push or open a pull request only when asked.** Each commit needs the person's sign-off (`git commit -s`). It's their statement about the work, so don't add it unless they've agreed.
+- **Open, close or comment on an issue only when asked,** or when the person asked you to work that way. Otherwise, give them the text.
 - **Fill in [the template](.github/pull_request_template.md) for a pull request,** every heading. `gh pr create --body` doesn't add it for you. Tick only what's true, and name the AI tool used.
 - A new dependency needs a licence on the [CNCF's allowlist](https://github.com/cncf/foundation/blob/main/policies-guidance/allowed-third-party-license-policy.md).
 
