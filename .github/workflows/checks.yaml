@@ -39,7 +39,7 @@ jobs:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
           code=true                   # also when the two can't be compared
-          if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml .github/allowed-files.sh ':!*.md'; then code=false; fi
+          if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml .github/workflows/images.yaml .github/allowed-files.sh ':!*.md'; then code=false; fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   checks:

@@ -30,7 +30,8 @@ So in a cluster, the program would do only this today:
 | [cmd/controller/](cmd/controller/) | The program |
 | [reader/](reader/), [cmd/reader/](cmd/reader/) | The reader, a program of its own: it opens the addresses that an Org's team wrote, without rights and without credentials. Also how the controller asks it |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
-| [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. No image is published. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
+| [Dockerfile](Dockerfile) | The image of the controller, and of the reader: [the images](#the-images) |
+| [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. Set the digests of [the images](#the-images) in it. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
 
 **Not here yet:**
 - The loops of the other kinds, the other drivers, the gateways' loop and the releases.
@@ -109,6 +110,35 @@ A stand-in for a product is for tests only. It never gets into the program.
 2. Run `uv run python tests/schema/cases.py`. It writes the case to [tests/fixtures/cases/](../../tests/fixtures/cases/).
 3. Change `references.go`, until `go test -count=1 ./checks` passes.
 4. Compare the two on more changes, made at random: the last command below.
+
+## The images
+
+[images.yaml](../../.github/workflows/images.yaml) publishes the images to GitHub's registry. All of them come from [the Dockerfile](Dockerfile).
+
+| Image | What it is | Tags | How long it stays |
+|---|---|---|---|
+| `ghcr.io/sachiachar/loopstrata/controller`, `…/reader` | A release | `v0.2.0`, `latest`, and `sha-` with 12 characters of the commit | Always |
+| `ghcr.io/sachiachar/loopstrata/controller-daily`, `…/reader-daily` | The top of `main`. For tests only | `main`, the next release and the date such as `0.2.0-dev.20261219`, and `sha-` | Until the next release |
+
+**A release:** a maintainer pushes the tag. The commit must be on `main`, and its *Checks passed* must have passed there. When both images of the release are published, the workflow deletes the two daily packages whole. It never deletes part of a package: a release's own manifests and attestations stay.
+
+**The daily images:** the workflow runs once a day, at 03:17 UTC, for the commit at the top of `main`. It builds only if a file of `src/controller/` changed since the last images, other than a `.md` file. After a release, it compares with the release. The commit's *Checks passed* must have passed. Pull requests build no image.
+
+The next release is the lowest open [milestone](https://github.com/sachiachar/loopstrata/milestones) that is newer than the newest release tag. So close a milestone when its release is done. Until then, the daily images name the milestone after it. If no open milestone is newer, the run fails.
+
+Each image is for `linux/amd64` and `linux/arm64`. It runs as user 65532, and has no shell. It has the system's certificate authorities, and nothing more than the program.
+
+Pull an image by its digest, never by a tag. The workflow writes the digest in its summary. Check where an image came from:
+
+```sh
+gh attestation verify oci://ghcr.io/sachiachar/loopstrata/controller@sha256:<digest> --repo sachiachar/loopstrata
+```
+
+The answer names the commit and the workflow that built it. To build an image yourself, run `docker build src/controller`, and add `--build-arg PROGRAM=reader` for the reader.
+
+**Not checked yet:** no image is published until this workflow runs. Then a maintainer makes each package public in its settings on GitHub, if GitHub made it private. GitHub's docs disagree on this. A daily package is new after each release, so check it again then. That the workflow may delete a package is in GitHub's docs, but in preview. It isn't tested.
+
+A change to the Dockerfile or to a base image is first built that night, not in its pull request.
 
 ## Run the tests
 
