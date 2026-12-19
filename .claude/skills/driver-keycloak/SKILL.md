@@ -16,6 +16,15 @@ Module **identity**: [keycloak.py](../../../src/drivers/identity/keycloak.py). [
 - The Org's roles are realm roles. Keycloak needs three of its own in each realm: `offline_access`, `uma_authorization` and `default-roles-<realm>`. The driver leaves them, and refuses an Org's role with such a name.
 - The controller signs in again for each step, in the realm `master`, with client credentials.
 - **Each Org has an issuer of its own** (`issuer_per_org`). So an Org needs gateways of its own, unless the gateway's driver has `org-issuers`.
+- **A gateway knows an Org's tokens from [token.go](../../../src/controller/drivers/identity/keycloak/token.go).** It calls nobody. Only unit tests ran it.
+
+| Token field | Value | Why |
+|---|---|---|
+| Issuer | `<url>/realms/<realm>` | The realm is the Org's `status.scopes.identity`. Another realm, or none, is refused |
+| Keys | The issuer, then `/protocol/openid-connect/certs` | Keycloak's JWKS path |
+| Agent | `azp` | The client that asked for the token: after an exchange, the agent's client |
+| Roles | `realm_access.roles` | The Org's roles are realm roles |
+| Audience | `loopstrata-models` or `loopstrata-tools` | Provisional, see below |
 
 **Set up the controller's client,** in the realm `master`. [run.sh](../../../tests/keycloak/run.sh) has the commands.
 
@@ -57,6 +66,10 @@ The realm gets three settings when it's made. The driver never changes them late
 ## Not built or checked
 
 - **Agents' clients, and the token requests for them, aren't built.** In our tests of 17 Dec 2026, one client could exchange a user's token for an audience, if the user's token named that client and the request had a `scope`.
+- **The audience in a gateway's Token is provisional.** The Platform's gateway provider has an `audience`, or its name if none. The driver isn't told that provider, so it gives `loopstrata-<part>`. The broker must ask for the same audience. That isn't settled.
+- **Not checked against a real Keycloak:** the issuer, the claims, and the audience of an exchanged token. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
+  Keycloak may also need a client with the audience's name in each realm.
+- **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.
 - Not built: deleting a realm, users, and the link to an Org's own accounts.
 - Not tried: a Keycloak with a database of its own or with several nodes, one behind a proxy, and another version than 26.8.3.
 - Not tried in a cluster, or together with a real Substrate or a real gateway.

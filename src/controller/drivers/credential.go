@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -59,3 +60,11 @@ func (c Credential) Value(key string, to *url.URL) (string, error) {
 }
 
 func (Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "(a credential)") }
+
+// MarshalJSON gives the Secret's name and hosts, and never a value. A record or a hash can then hold a Credential.
+func (c Credential) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Secret string   `json:"secret,omitempty"`
+		Hosts  []string `json:"hosts,omitempty"`
+	}{c.secret, c.hosts})
+}

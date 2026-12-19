@@ -1,7 +1,8 @@
 // Package keycloak is the driver for Keycloak, where people sign in. docs/DRIVERS.md has the contract, and the skill driver-keycloak what to
 // set up there, and what to watch out for. It was tested with 26.8.3.
 //
-// So far it does what an Org needs: a realm, and its roles. Agents' clients and their tokens aren't here yet.
+// So far it does what an Org needs: a realm, and its roles. It also says how a gateway knows the realm's tokens. Agents' clients and the
+// token requests aren't here yet.
 package keycloak
 
 import (

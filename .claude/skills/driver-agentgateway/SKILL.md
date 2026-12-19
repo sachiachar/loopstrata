@@ -9,7 +9,7 @@ Modules **gateways**, parts `models` and `tools`: [agentgateway.py](../../../src
 
 ## How it does its part
 
-**Built in part,** in Go: [the driver](../../../src/controller/drivers/gateways/agentgateway/agentgateway.go), against agentgateway **1.8.1**. It has the three steps that [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed. The loop that calls them is [issue 63](https://github.com/sachiachar/loopstrata/issues/63), and isn't built.
+**Built in part,** in Go: [the driver](../../../src/controller/drivers/gateways/agentgateway/agentgateway.go), against agentgateway **1.8.1**. It has the three steps that [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed. [The gateways' loop](../../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) calls them. It was tested with a stand-in for this driver, and the two haven't run together.
 
 | Step | What the driver does |
 |---|---|
@@ -89,3 +89,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, OpenAPI tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)), a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - The driver doesn't limit which hosts the gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
+- **With the gateways' loop,** read in the code of both on 19 Dec 2026, and not run:
+  - The loop gives only Tools with an `openapi` backend, and this driver leaves those out. So no Tool reaches agentgateway until [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
+  - The loop gives a Model of `anthropic` with no `url` an empty address, and this driver leaves it out with `NotSupported`. The loop has no way yet to pass the address that the model service's driver knows.
+  - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.

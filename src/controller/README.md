@@ -1,13 +1,13 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to) and the loop for Tools are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses, but no loop calls it yet. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
+the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loop for Tools and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, but the two haven't run together. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
 
 So in a cluster, the program would do only this today:
 
 | Kind | It |
 |---|---|
-| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the driver for Akamai's gateways, which [examples/acme/](../../examples/acme/) uses, is missing |
+| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the gateway driver that [examples/acme/](../../examples/acme/) names is missing. With agentgateway, the gateways' loop deploys its configuration and judges `GatewaysDeployed`. That configuration gives no Org a right: no loop writes `policy-<org>` yet |
 | Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Casdoor, `IdentityReady` is `False`, with the same reason |
 | Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
@@ -33,7 +33,7 @@ So in a cluster, the program would do only this today:
 | [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. No image is published. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
 
 **Not here yet:**
-- The loops of the other kinds, the other drivers, the gateways' loop and the releases.
+- The loops of the other kinds, the other drivers and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
 - What only a running controller can check, such as `NewOwner` ([the reasons](../../docs/CONTROLLER.md#the-reasons)). `NotApproved` is given, but nothing can approve a Tool's host yet.
@@ -79,8 +79,13 @@ Tool refunds              OperationsFound   True
                           Ready             False  NotApproved
 ```
 
-When all is well, the Platform and the Org are still not `Ready`: `GatewaysDeployed`, `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
-The Tools are never `Published`: no step that's built deploys a gateway, or records an approved host.
+When all is well, the Platform and the Org are still not `Ready`:
+- The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can.
+- The Org's `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
+
+The Tools are never `Published`: no step that's built records an approved host, or judges `Published`.
+
+To see the gateways' loop alone, run `go test -count=1 -run '^Test(AGateway|GatewaysDeployed|OneDeploy|OneOrgs|ARefused|AConfiguration|OnlyWhat|ARestart|ADeployThat|TheGateways)' -v ./loops` in this folder. Its tests move the loop's clock, so they don't wait 15 minutes.
 
 ## Write a loop
 
@@ -156,7 +161,7 @@ except where a row says otherwise.
 
 | Case | Simulator | Controller | Right |
 |---|---|---|---|
-| All is well | `GatewaysDeployed`, `TracesReady`, `AuditReady` and `Ready` are `True` | `Unknown` | Both: the simulator shows the finished product. The controller can't judge these yet |
+| All is well | `GatewaysDeployed`, `TracesReady`, `AuditReady` and `Ready` are `True` | `Unknown`. The gateways' loop, added after this comparison, judges `GatewaysDeployed` | Both: the simulator shows the finished product. The controller can't judge the others yet |
 | A provider is down | `NotAnswering` (Platform), `Failed` (Org), `ProviderDown` (Model) | `NoAnswer` | The controller. [The reasons](../../docs/CONTROLLER.md#the-reasons) don't have the others |
 | There's no Platform | All is `True` | `False`, `NoPlatform` | The controller |
 | The identity provider lacks a credential, or has the wrong driver | The Org's `IdentityReady` is `True` | `False`, with the Platform's reason | The controller |

@@ -74,8 +74,8 @@ type Sandboxes interface {
 
 // Org is whose place it is. The uid is the owner mark: a name can be used again, and a uid can't.
 type Org struct {
-	Name string
-	UID  types.UID
+	Name string    `json:"name"`
+	UID  types.UID `json:"uid"`
 }
 
 // Marked is a name with part of the uid in it, for a product that can't keep a mark.

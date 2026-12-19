@@ -232,8 +232,7 @@ src/controller/            a Go module
   status/                  conditions, in their order
   engine/                  what every loop runs in: leader election, waking, retries, reading, writing a status
   testcluster/             an API server for tests, with the policies and the controller's rights
-  loops/                   one file for each kind
-  gateways/                collect, render, batch, deploy, confirm
+  loops/                   one file for each kind, and one for the gateways: collect, render, batch, deploy, confirm
   release/                 an Agent's revisions
   evals/                   runs `cases`
   drivers/                 the parts' interfaces, a credential and its hosts
@@ -245,7 +244,7 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and five loops in `loops/`. `gateways/` doesn't exist yet, but agentgateway's driver in `drivers/gateways/` does.
+**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and six loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -317,7 +316,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile and a Tool only: what the shared checks find for these kinds, and `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile and a Tool only: what the shared checks find for these kinds, and `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed` also gives `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -354,6 +353,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `ConnectionsOpen` | A host or a credential was taken away, and [a sandbox that could use it](#connections-that-stay-open) still runs. The condition is `Unknown` | Controller |
 | `Crashing` | The revision's sandbox [crashed three times](#when-the-platforms-part-changes) in 10 minutes | Controller |
 | `DeletionBlocked` | A provider is down, so [the deletion](#deleting-and-cleaning-up) waits | Controller |
+| `Deploying` | A gateway's [deploy](#gateways) is under way, or waits for others to share it. The condition is `Unknown` | Controller |
 | `DeployFailed` | This change alone makes [a gateway's deploy](#gateways) fail | Controller |
 | `EgressNotApplied` | A running sandbox has an [older egress policy](#when-a-right-is-taken-away) | Controller |
 | `GateFailed` | A blocking Eval failed on the revision that serves, after [a new right](#agent) | Controller |
@@ -365,6 +365,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `NotApproved` | The security owner hasn't approved [the Tool's host or uid](#tool) | Controller |
 | `NotATestUser` | An Eval's user doesn't have [the mark of a test user](#eval) | Controller |
 | `NotInThisVersion` | [Version 1](#what-version-1-covers) doesn't have it | Controller |
+| `NotLive` | A gateway's [deploy](#gateways) isn't live on every copy 15 minutes after it was sent. The controller sends it again, later and later | Controller |
 | `NotOurs` | The object has [another owner mark, or none](#the-owner-mark) | Controller |
 | `Refused` | A provider, or the API server, said no. An example is a credential that isn't accepted. A person must act | Controller |
 | `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
@@ -405,14 +406,61 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
 | ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
-| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one gateway: the AccessPolicy in full and the Tools, in the configuration that's live and in the one being deployed, with both hashes |
+| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the policy record and the rules that are live, and those being deployed, with both hashes. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
+| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
 
 **Why the ConfigMaps.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
 And a deploy takes minutes: after a restart in the middle of one, the controller must still know what the live configuration allows.
 
-**They have a limit.** A ConfigMap holds at most 1 MiB, and `live-…` has two AccessPolicies in full. So an AccessPolicy of more than 400 KiB isn't `Enforceable`, with the reason `TooLarge`.
+**They have a limit.** A ConfigMap holds at most 1 MiB. So an AccessPolicy of more than 400 KiB isn't `Enforceable`, with the reason `TooLarge`.
+**Not settled:** that limit allows two copies of a policy in a record. But `live-<org>--<provider>` can hold the policy four times: live and being deployed, in each part. That's when one provider serves both parts, as agentgateway can. A maintainer must choose: keep each policy once in the record, or lower the limit.
+**Not built:** nothing checks this size yet. Until the AccessPolicy's loop does ([issue 65](https://github.com/sachiachar/loopstrata/issues/65)), a larger policy makes the write of its record fail. Then that gateway deploys nothing, for any Org.
 
 The name of `live-…` has the Org first, with `--` after it. An Org's name can't contain `--`, so two pairs of Org and provider never share a record.
+An Org's name can't be empty either, so no Org's record is called `live--<provider>`.
+
+**How they're kept:**
+- Each record has the label `loopstrata.org/gateway`, with the provider's name. An Org's record also has [the owner mark](#the-owner-mark). The controller doesn't use or change a record with another mark, or none.
+- The records are written before each deploy: the Orgs' records first, and then the gateway's. So after a restart, the controller knows that a deploy is under way.
+- Each write gives the version that was read. A write that another one overtook fails, and the loop runs again.
+- The record of an Org that left the gateway is deleted only when a configuration without it is live.
+
+**Their format.** The key `record` holds JSON, with `format: 1`. A record with another format or another owner is not used. The format can still change: the types are [provisional](../src/controller/drivers/gateway.go).
+
+```yaml
+# live-<org>--<provider>
+format: 1
+orgUid: <the Org's uid>
+provider: <the provider's name>
+parts:
+  tools:                        # or models
+    live:                       # also deploying, with the same fields
+      hash: <the configuration's hash>
+      policy: <the record of policy-<org> that these rules come from>
+      full: true                # false or left out: only what the new rules take away
+      rules:
+        org: { name: acme, uid: <uid> }
+        token: { issuer: <iss>, keys: <JWKS address>, audience: <aud>, agent: azp, roles: realm_access.roles }
+        needs: [rate-limits]
+        agents: [{ name: helper, uid: <uid>, client: <identity client>, models: [], operations: [orders.get_order] }]
+        roles: { orders.get_order: [customer] }
+        tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order } }]
+    refused: { inputs: <hash of the Org's rules in full>, message: <the driver's words> }
+    suspect: true
+---
+# live--<provider>
+format: 1
+provider: <the provider's name>
+parts:
+  tools:
+    live: { hash: <hash>, guess: true }      # guess: the driver couldn't tell
+    deploying: { hash: <hash>, since: <time>, trying: <org>, sent: true }
+    attempts: 2
+    next: <time of the next try>
+    failed: { input: <hash>, reason: <reason>, message: <text> }
+```
+
+An empty field is left out. A Credential gives only its Secret's name and hosts, never a value. A test fixes these names.
 
 They hold no secret. Whoever can write in the controller's namespace can change them, as they could its Secrets: nobody else may.
 
@@ -421,7 +469,8 @@ They hold no secret. Whoever can write in the controller's namespace can change 
 | An Agent's status | **The agent doesn't answer until its Evals pass again,** since nothing says which revision may serve. The controller finds the revisions in Substrate's templates: the names have the number, the environment has the hash. It takes a running sandbox of the wanted revision as the candidate, so there's no cold start. To prevent this, include status when you [back up](#backup-and-restore) |
 | `policy-<org>` | `agent-proxy` refuses that Org's requests until it's back. The controller makes it again from the policy that's live in `live-…`, and then judges the present AccessPolicy. Other Orgs' deploys go on |
 | `signin-<org>` | `agent-proxy` refuses that Org's requests until it's back. The controller makes it again from the Platform and the identity driver |
-| `live-…` | Agents aren't `GatewaysReady` until the next deploy confirms. Those serving go on |
+| `live-<org>--<provider>` | Agents aren't `GatewaysReady` until the next deploy confirms. Those serving go on |
+| `live--<provider>` | The controller deploys what's accepted again, after [the batch window](#gateways). Those serving go on |
 | `policy-<org>` and `live-…` | The present AccessPolicy is judged as if new. If it can't be enforced, that Org has no rights until one can. Other Orgs' deploys go on |
 
 ## Status
@@ -472,6 +521,21 @@ The controller reads the mark before it uses, changes or deletes an object:
 | `ConfigValid` | Every `config` passes its driver's schema, and every Secret has the keys its driver asks for and [names the hosts](#where-a-secret-may-be-sent) it's used for |
 | `Reachable` | Every provider answers and accepts the credential. For a model service the gateway signs in to, only [its address](#model) is checked |
 | `GatewaysDeployed` | Each gateway reports the hash of the configuration last wanted |
+
+**[The gateways' loop](#gateways) judges `GatewaysDeployed`,** and writes only that condition. The Platform's loop keeps what it said for the same generation. The gateways' loop writes only once the Platform's loop has seen that generation. Each loop can overwrite the other's write, and then runs again: that's normal.
+
+| `GatewaysDeployed` | When |
+|---|---|
+| `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess |
+| `Unknown`, `Deploying` | A deploy is under way, or a change waits for the batch window |
+| `Unknown`, `NotChecked` | The Platform's loop hasn't asked the gateway's provider yet |
+| `Unknown`, `NoAnswer` | Nothing is being deployed, but not each copy says that it has the live configuration. A copy that starts can do that |
+| `False`, `NotLive` | A deploy isn't live 15 minutes after it was started |
+| `False`, `WrongPart` | The provider's driver in this program can't deploy a gateway |
+| `False`, `NoAnswer` | The provider isn't ready in `status.providers`. Or for 15 minutes, not each copy has said that it has the live configuration |
+| `False`, the driver's reason | A deploy failed, and no Org's change was the cause. It's tried again later and later. While the driver says "try again", the same deploy is sent again sooner |
+
+With several gateways, `False` comes before `Unknown`, and `Unknown` before `True`. Each message starts with the provider and the part. The loop's own words never name an Org. A driver's words can: only a Platform admin reads them.
 
 **One bad provider stops only those that use it.** An Org's loops look at the providers it uses, never at the Platform's `Ready`.
 
@@ -568,7 +632,7 @@ later, the Tool is removed from the next deploy.
 | An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
 | A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
 
-**`Published` is never `True` yet.** No loop deploys a gateway's configuration, and the AccessPolicy's loop doesn't record approved hosts. So a Tool with an `openapi` backend is `Published` `False`, with the reason `NotApproved`.
+**`Published` is never `True` yet.** [The gateways' loop](#gateways) deploys a Tool only if `policy-<org>` has its uid and host. No loop writes that record yet. No loop judges `Published` from the `live-…` records yet. So a Tool with an `openapi` backend is `Published` `False`, with the reason `NotApproved`.
 The reader accepts OpenAPI 3 only. A document of Swagger 2.0 can't be read.
 
 **The security owner approves a Tool's backend host.** A Tool's owner writes its `url`, and the gateway sends users' calls there. So the accepted policy
@@ -796,6 +860,74 @@ sequenceDiagram
 - **A hash it doesn't know** means someone else deployed. It deploys its own again, and says so.
 
 **Taking a right away takes a whole deploy.** Until then the gateway still allows the call. When it can't wait, create a [Hold](API.md#hold).
+
+### What the gateways' loop does now
+
+[The loop](../src/controller/loops/gateways.go) runs on the Platform `default`. It was tested on an API server, with a stand-in for the gateway only.
+
+**A gateway is a provider and a part,** `models` or `tools`. The Platform's `use` names it, and an Org's own `use` replaces that for the Org. A gateway that still has a configuration from before is handled too, so that its rights can go.
+
+**Its times** are fixed in the code. They aren't [settings](#settings):
+
+| What | Time |
+|---|---|
+| The batch window: a change waits for others, from the first that the loop sees | 30 s |
+| A look while nothing is deployed. Statuses and `policy-<org>` wake no loop, so this is how it sees them | 30 s |
+| A look while a deploy is under way | 10 s |
+| A deploy that isn't live after this is `NotLive` | 15 min |
+| The wait before a try again, after a failure or `NotLive`. It doubles each time | 30 s, up to 10 min |
+
+A new controller starts the batch window again, and the 15 minutes for copies that don't answer.
+
+**What an Org gets.** Each piece must be there and be the Org's own. If one isn't, the Org gets less, and never more:
+
+| Piece | Comes from | If it's missing or wrong |
+|---|---|---|
+| How the gateway knows its tokens | The Org's identity driver, with the Org's `status.scopes.identity` as the place. The driver needs `Token` ([DRIVERS.md](DRIVERS.md#adding-one)) | No rights. While the driver says "try again", the live token stays. Without `Token`, the message of `GatewaysDeployed` names the identity provider, with `NotSupported` |
+| The policy | `policy-<org>`, with format 1 and the Org's uid | No rights. Until [issue 65](https://github.com/sachiachar/loopstrata/issues/65), no loop writes it, so no Org gets rights yet |
+| Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
+| Tools | Those with an `openapi` backend, the uid and host that the record has, and `OperationsFound` `True`. Only the operations in `status.found` | The Tool is left out |
+| Models | Each Model granted to an agent, if it's `Available`. The version of its service's Secret is in the hash | The Model is left out |
+| Roles, and the features that the policy needs | The policy, and the Org's limits | — |
+
+Everything is put in order first, so the same input gives the same bytes.
+
+**Full, or removals only.** In each deploy, an Org gets either its accepted rules in full, or only its live rules less what the new ones take away. The second gives nothing new.
+
+```mermaid
+flowchart TD
+    A[deploy: each Org in full] --> B{Render and Deploy}
+    B -- ok --> L[wait until live]
+    B -- no Org adds anything --> R[False. Try the same again later and later]
+    B -- one Org adds something --> O[that Org is refused: removals only, until its rules change]
+    B -- several add something --> S[each is a suspect]
+    S --> T[deploy the live rules and one suspect's change, in name order]
+    T -- ok --> L
+    T -- fails --> O
+    O --> A
+```
+
+- A Deploy error that says "try again" is not a failure. The same deploy is sent again.
+- Only an Org whose rules add something can be blamed. A change that only takes rights away is never left out.
+- A change of the Org's token, such as to another realm, takes the live token's trust away. Until that change is deployed, the Org gets no rights.
+- A refused Org's change is recorded in its `live-…` record. The record has only the driver's reason. The driver's words are about the whole configuration, and can name another Org's objects. The Platform's condition and the controller's log have them.
+- The wait after a failure grows only while the input is the same. Another input is tried at once. Its AccessPolicy or Tool isn't `DeployFailed` yet: those loops will read it ([issue 65](https://github.com/sachiachar/loopstrata/issues/65)).
+- Live can say `unknown`. The loop then takes the deploy as live after the driver's wait, and the message says it's a guess.
+- When a deploy is under way after a restart, the loop waits for it. It doesn't send a second one.
+- A deploy that was sent is waited for, even when what's accepted changed meanwhile. But the loop never sends a configuration that its records don't name. If the deploy is late, and the input changed, the loop deploys what's accepted now.
+- An Org that left the gateway during a deploy has its rules in that deploy. Its record then says that they're live. It's deleted when a deploy without the Org is live.
+- A gateway that no Org uses any more gets a configuration without rights. When that's live, its record goes.
+- A Platform's `spec.services` grants aren't rendered: the gateway gets no service's rules yet.
+
+**Not built or not checked:**
+- A gateway whose provider the Platform no longer names, or whose driver isn't a gateway's, keeps its last configuration. The loop can't take its rights away, and `GatewaysDeployed` is `False` with a message that says so. Nothing stops that change of the Platform yet. A maintainer must decide whether the Platform's loop refuses it, or the loop keeps such a provider until a configuration without rights is live.
+- Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend. agentgateway's driver serves only `mcp` Tools, so no Tool reaches agentgateway yet. [Issue 84](https://github.com/sachiachar/loopstrata/issues/84) adds OpenAPI Tools at the gateway.
+- [examples/acme](../examples/acme/) still uses the earlier gateway driver. So does the console's demo. That driver isn't a gateway's in this program, so the example's `GatewaysDeployed` is `False`, with `WrongPart`. Issue 84 moves them to agentgateway.
+- An AccessPolicy's and a Tool's `Published` and `DeployFailed`, and the Platform's `status.providers[].deployedHash`.
+- A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
+- The audience in a token. Keycloak's `Token` gives `loopstrata-models` or `loopstrata-tools`, but the schema says the gateway provider's `audience`. The interface doesn't give the driver that provider. A maintainer must decide.
+- Not tested: an Org that moves to another gateway, a change of an Org's token, and the live token kept while the driver says "try again".
+- Not run with agentgateway's driver, or on a real gateway.
 
 ## Releasing
 
@@ -1278,7 +1410,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only five loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only six loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1329,8 +1461,8 @@ The defaults are guesses until they're measured.
 | Level | What |
 |---|---|
 | **Shared cases** | The Go checks give the same findings as the Python ones. **Built,** with random changes too |
-| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer. **Built** for Platform, Org, Model, EgressProfile and Tool, also [all together](../src/controller/README.md#see-it-work) |
-| **Crashes** | The controller is stopped after every step of the release table. The same for a roll, [a replacement](#connections-that-stay-open), a deploy and a deletion. The end must be the same. **Built** for the set-up of an Org: it's stopped after each write |
+| **Loops** | A real API server (envtest, which [the schema's tests](../tests/schema/test_apiserver.py) use already) with fake drivers that can be slow, fail, or lose an answer. **Built** for Platform, Org, Model, EgressProfile, Tool and the gateways, also [all together](../src/controller/README.md#see-it-work) |
+| **Crashes** | The controller is stopped after every step of the release table. The same for a roll, [a replacement](#connections-that-stay-open), a deploy and a deletion. The end must be the same. **Built** for the set-up of an Org, and for a gateway's deploy: it's stopped after each write, and after each call to the gateway |
 | **Switches** | One replica of the proxy sees a switch late. No request is cut off, for a release and for a roll of an agent with one replica |
 | **Turns** | One Org releases 50 agents. Another Org's crashed sandbox is replaced within 1 minute of its cold start |
 | **Clean-up** | Nothing is left at any provider after an Org is deleted, and nothing that's in use is removed. An Org with a customer's Service in its namespace stays |
@@ -1340,7 +1472,7 @@ The defaults are guesses until they're measured.
 | **Refusals** | Everything in [What version 1 covers](#what-version-1-covers), and a namespace, Secret, Tool or ConfigMap it didn't make |
 | **Owner marks** | An Org, and an Agent, is deleted and made again under the same name. It gets nothing of the first one's: no user, no document, no client, no grant |
 | **Grants and owners** | An Agent or a Tool made after its grant, or made again, gets nothing until the policy changes. A Tool's new host isn't published until it's approved |
-| **Deploys that fail** | One Org's change makes a deploy fail. The others' changes go live, and its removed rights go too |
+| **Deploys that fail** | One Org's change makes a deploy fail. The others' changes go live, and its removed rights go too. **Built,** with a stand-in for the gateway |
 | **Holds** | The held team can't delete a Hold. The person in `by` and a security owner can. A sandbox that wakes just after it was suspended is suspended again, and `Stopped` isn't true before. With a Hold, an Eval by `cron` waits and the candidate's Evals run |
 | **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. An Eval's call from the candidate passes a Hold on the Agent, and not one on the Org. An Eval's call from the revision that serves passes neither. A gateway dies during a call: the broker ends the call [when its id expires](IDENTITY-BROKER.md#not-designed-yet) at the latest. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
 | **The audit record** | A `service` that sends no traces still has each of its calls in the record. With the service stopped, requests and calls are refused. A reader without the role, or without a reason, sees nothing, and neither does a Platform admin |
@@ -1360,7 +1492,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
-| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, `OperationsFound` of a Tool, and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
+| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, `OperationsFound` of a Tool, [the gateways' loop](#what-the-gateways-loop-does-now) with a stand-in for the gateway, and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |

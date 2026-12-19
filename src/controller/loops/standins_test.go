@@ -181,6 +181,17 @@ func (d loginDriver) KeepOrg(ctx context.Context, _ drivers.Provider, o drivers.
 	return "org/" + o.Name, nil // its own name for it, so that nobody can work it out
 }
 
+// Token calls nobody, as Keycloak's driver doesn't. Only the place that KeepOrg gave the Org has an issuer.
+func (loginDriver) Token(_ drivers.Provider, o drivers.Org, place, part string) (drivers.Token, error) {
+	if place != "org/"+o.Name {
+		return drivers.Token{}, drivers.Refused("the Org %s has no place of its own yet", o.Name)
+	}
+	issuer := "https://auth.example.net/" + place
+	return drivers.Token{Issuer: issuer, Keys: issuer + "/keys", Audience: "loopstrata-" + part, Agent: "azp", Roles: "roles"}, nil
+}
+
+var _ drivers.Tokens = loginDriver{}
+
 // --- sandboxes ---
 
 // ate keeps the spaces, and the list of which space may read which namespace. The part that uses the list reads it only when it starts.
