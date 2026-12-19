@@ -4,7 +4,7 @@
 
 What Loopstrata needs, and which versions it's designed against. Versions were checked live on
 11 Dec 2026. "Checked" means read in the project's docs or code, "tested" means run. On 17 Dec 2026, Substrate and [our test broker](../tests/broker/README.md) ran together
-[on LKE](../tests/cluster/README.md#results). Nothing else below has run together on a cluster yet.
+[on LKE](../tests/cluster/README.md#results), and agentgateway and Keycloak [on kind](../tests/agentgateway/README.md#results). Nothing else below has run together on a cluster yet.
 
 The products here are the ones the design is written against. Another can replace any provider with its own
 driver, if it can do what [DRIVERS.md](DRIVERS.md) asks of one.
@@ -26,6 +26,7 @@ The layer doesn't work without these.
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | Model services | Anthropic's API, or any with OpenAI's. No version is pinned | The gateway calls them for the agents. The controller asks only [whether they answer](CONTROLLER.md#model) | That check was tested on 18 Dec 2026, from a laptop and without a key: `api.anthropic.com` and `api.openai.com/v1` both answered, with a status below 500. The day before, with an earlier version of the check, it was 404. Nothing signed in or called a model. Not tested: a service inside a cluster |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
+| or agentgateway | **1.8.1**, Apache 2.0 | Both gateways, in the cluster: the first gateway driver with code | Checked in its code at v1.8.1. Rules made by hand were [tested](../tests/agentgateway/README.md#results) on kind on 17 Dec 2026, with Keycloak 26.8.3. The driver's own rules were tested on kind on 18 Dec 2026, with a stand-in issuer |
 | Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
 | The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating atespaces, sandboxes and egress policies | Tested on LKE for atespaces. An account that isn't an owner was refused |
 | [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Built with it, and tested on a Kubernetes 1.37.0 API server. The program also ran once [in a cluster](../tests/cluster/README.md#the-driver). Substrate 1.0.1 uses 0.24.1 itself |
@@ -118,6 +119,21 @@ What the `akamai-ai-api-manager` driver needs to render and deploy a model or to
 | A tunnel to the cluster | The demo's tunnel | The MCP Gateway reaching business APIs and the knowledge base inside the cluster | Used by the demo |
 | A response header carrying the configuration's hash | New | Knowing the deployed version (`Deployed`) | Not built |
 | Time to deploy | Not measured | `GatewaysReady` waits for it | The demo's spike 3 left it open |
+
+## The gateway driver: agentgateway
+
+What the `agentgateway` driver needs. [Its skill](../.claude/skills/driver-agentgateway/SKILL.md) has the set-up.
+
+| Dependency | Version | Why | Status |
+|---|---|---|---|
+| agentgateway, with its kinds `AgentgatewayPolicy` and `AgentgatewayBackend` | **1.8.1** | The driver writes the rules as these, and as `HTTPRoute`s of the Gateway API | Checked in its code at the tag. The driver's own tests use stand-ins for these kinds. [The run on 18 Dec 2026](../tests/agentgateway/README.md#results) used the real ones, with the Gateway API 1.7.0 |
+| A Gateway of the class `agentgateway`, and the policy `loopstrata-deny` | Made by the operator | The driver makes no Gateway and no pod. The policy refuses a call that no route of the driver allows | `Check` asks for both. Tested on an API server with stand-ins, and with agentgateway 1.8.1 |
+| The controller's rights in the Gateway's namespace | [controller-agentgateway.yaml](../policies/controller-agentgateway.yaml) | Writing the rules, copying model services' keys, listing the copies | Tested on an API server, and with agentgateway 1.8.1. The controller can get any Secret in that namespace by name. So keep the Gateway's certificates and agentgateway's own Secrets in another namespace |
+| A route on each copy that answers with the configuration's hash | Each Org's `/.loopstrata/<part>/<the Org's uid>` | Knowing that each copy has the newest rules. Kubernetes' status isn't proof | Tested with stand-ins for the copies, and on 18 Dec 2026 with two real copies, one of them cut off from agentgateway's controller |
+| Time to deploy | — | `GatewaysReady` waits for it | All copies had six changes within 1.2 s of `kubectl apply`, with rules made by hand. On 18 Dec, the driver's deploy took 0.17 to 0.30 s, and Live said `all` at its first question |
+| The decision log | — | Required by the contract | Not built. Whether agentgateway's access log can hold its fields isn't checked |
+| A copy that stays behind is replaced | — | [Issue 55](https://github.com/sachiachar/loopstrata/issues/55) agreed it | Not built. It needs rights on the gateway's pods, which need a decision. Until then, use a Hold, as [issue 33](https://github.com/sachiachar/loopstrata/issues/33) says |
+| A Tool's backend | A Service in the Org's own namespace | The gateway resolves the name itself, and sends the backend the user's token | A public name, or a name of two labels, is refused with `HostNotAllowed`. An `ExternalName` Service isn't refused: don't let Orgs' teams create Services |
 
 ## Tools and the code sandbox
 

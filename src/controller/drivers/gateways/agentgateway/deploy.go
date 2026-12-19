@@ -1,0 +1,287 @@
+package agentgateway
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/url"
+	"reflect"
+	"slices"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"loopstrata.org/controller/drivers"
+)
+
+// Deploy writes the configuration in the Gateway's namespace, and removes the driver's objects of this provider and part that it doesn't
+// have. It writes the keys first, then backends, policies and routes. It removes routes first. An object of that name without the driver's
+// labels stays as it is: that's NotOurs, and the routes of its owner aren't written, so nothing reaches what another owner set up. An object
+// of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and written again at the next deploy.
+//
+// The routes that answer with the hash, and their policies, come last: after every other write and every removal, and only if all of those
+// succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`. It doesn't wait for the copies: Live says when
+// they have it.
+func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rendered) error {
+	s, err := settingsOf(p)
+	if err != nil {
+		return err
+	}
+	var objects []*unstructured.Unstructured
+	if err := json.Unmarshal(r.Config, &objects); err != nil {
+		return &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
+	}
+	for _, o := range objects {
+		if _, known := rank[o.GetKind()]; !known || o.GetNamespace() != s.namespace || !ours(o.GetLabels(), p.Name, r.Part, "") {
+			return &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered for this provider and part"}
+		}
+	}
+
+	var first error
+	failed := map[string]bool{} // owners with an object that wasn't written: their routes aren't either
+	note := func(owner string, err error) {
+		if err != nil {
+			failed[owner] = true
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	// A model's backend has the name of its key. Without its key, neither it nor a route to it is written.
+	gw, _ := url.Parse(p.URL)
+	keyless := map[string]bool{}
+	for _, k := range r.Keys {
+		if err := d.putKey(ctx, s, p.Name, r.Part, gw, k); err != nil {
+			keyless[k.Secret] = true
+			note(string(k.Owner), err)
+		}
+	}
+	var probes []*unstructured.Unstructured
+	for _, o := range objects {
+		owner := o.GetLabels()[ownerLabel]
+		if o.GetLabels()[probeLabel] == "true" {
+			probes = append(probes, o)
+			continue
+		}
+		if o.GetKind() == "AgentgatewayBackend" && keyless[o.GetName()] {
+			continue
+		}
+		if o.GetKind() == "HTTPRoute" && (failed[owner] || slices.ContainsFunc(backendsOf(o), func(b string) bool { return keyless[b] })) {
+			continue
+		}
+		note(owner, d.put(ctx, o))
+	}
+	// Removing takes rights away, so it's done also when something wasn't written. A route goes before its policy.
+	if err := d.prune(ctx, s, p.Name, r, objects); first == nil {
+		first = err
+	}
+	if first != nil {
+		return first // the hash stays the one before
+	}
+	for _, o := range probes {
+		if err := d.put(ctx, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// backendsOf is the backends that a route sends to.
+func backendsOf(route *unstructured.Unstructured) []string {
+	var out []string
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	for _, r := range rules {
+		refs, _, _ := unstructured.NestedSlice(r.(map[string]any), "backendRefs")
+		for _, ref := range refs {
+			if n, _, _ := unstructured.NestedString(ref.(map[string]any), "name"); n != "" {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// ours says whether an object there is the driver's, for this provider and part, and this owner if one is given.
+func ours(labels map[string]string, provider, part, owner string) bool {
+	return labels[gatewayLabel] == provider && labels[partLabel] == part && labels[ownerLabel] != "" && (owner == "" || labels[ownerLabel] == owner)
+}
+
+// marked says whether the object there may be changed into the one wanted. One without the driver's labels of this provider and part is
+// another's: NotOurs. One with them, and the mark of another owner, was made for an earlier owner of that name, such as a Model deleted and
+// made again. It isn't changed: prune removes it, and the next deploy writes the new one.
+func marked(there, want map[string]string, what string) error {
+	switch {
+	case !ours(there, want[gatewayLabel], want[partLabel], ""):
+		return drivers.NotOurs(what, types.UID(want[ownerLabel]))
+	case there[ownerLabel] != want[ownerLabel]:
+		return drivers.TryAgain("%s has the mark of an earlier owner of that name. It's removed now, and written at the next deploy", what)
+	}
+	return nil
+}
+
+func (d *Driver) put(ctx context.Context, want *unstructured.Unstructured) error {
+	ctx, cancel := context.WithTimeout(ctx, longestCall)
+	defer cancel()
+	what := fmt.Sprintf("to write the %s %s", want.GetKind(), want.GetName())
+	there := object(want.GetAPIVersion(), want.GetKind())
+	err := d.kube.Get(ctx, client.ObjectKeyFromObject(want), there)
+	if apierrors.IsNotFound(err) {
+		return asked(d.kube.Create(ctx, want.DeepCopy()), what)
+	}
+	if err != nil {
+		return asked(err, what)
+	}
+	if err := marked(there.GetLabels(), want.GetLabels(), fmt.Sprintf("The %s %s in the namespace %s", want.GetKind(), want.GetName(), want.GetNamespace())); err != nil {
+		return err
+	}
+	if reflect.DeepEqual(there.Object["spec"], want.Object["spec"]) && maps.Equal(there.GetLabels(), want.GetLabels()) {
+		return nil
+	}
+	there.Object["spec"] = want.Object["spec"]
+	there.SetLabels(want.GetLabels())
+	return asked(d.kube.Update(ctx, there), what)
+}
+
+// putKey copies a model service's key to the gateway's Secret. Credential.Value refuses it if its Secret doesn't name the host it's for.
+// The gateway receives it, and sends it to k.To: the Secret must name both hosts.
+func (d *Driver) putKey(ctx context.Context, s settings, provider, part string, gw *url.URL, k drivers.Key) error {
+	if gw == nil || gw.Hostname() == "" {
+		return &drivers.Error{Reason: "UrlMissing", Message: "provider " + provider + " needs a url with a host"}
+	}
+	if err := k.Credential.Allows(gw.Hostname(), k.To.Hostname()); err != nil {
+		return err
+	}
+	value, err := k.Credential.Value(k.Key, k.To)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, longestCall)
+	defer cancel()
+	what := "to write the Secret " + k.Secret
+	labels := map[string]string{ownerLabel: string(k.Owner), gatewayLabel: provider, partLabel: part, managedBy: "loopstrata"}
+	// agentgateway 1.8.1 reads the key `Authorization`, and sends its value in the form that the model's format needs.
+	data := map[string][]byte{"Authorization": []byte(value)}
+	there := &corev1.Secret{}
+	err = d.kube.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: k.Secret}, there)
+	if apierrors.IsNotFound(err) {
+		return asked(d.kube.Create(ctx, &corev1.Secret{ObjectMeta: objectMeta(s.namespace, k.Secret, labels, k.To.Hostname()), Data: data}), what)
+	}
+	if err != nil {
+		return asked(err, what)
+	}
+	if err := marked(there.Labels, labels, "The Secret "+k.Secret+" in the namespace "+s.namespace); err != nil {
+		return err
+	}
+	if maps.EqualFunc(there.Data, data, slices.Equal) && maps.Equal(there.Labels, labels) && there.Annotations[hostsAnnotation] == k.To.Hostname() {
+		return nil
+	}
+	there.Data, there.Labels = data, labels
+	if there.Annotations == nil {
+		there.Annotations = map[string]string{}
+	}
+	there.Annotations[hostsAnnotation] = k.To.Hostname()
+	return asked(d.kube.Update(ctx, there), what)
+}
+
+// prune removes the driver's objects of this provider and part that the configuration doesn't have, or has for another owner: routes, then
+// policies, then backends and their keys. Their owner may be gone, so it isn't asked for: the labels of the provider and the part say that
+// the driver made them.
+func (d *Driver) prune(ctx context.Context, s settings, provider string, r drivers.Rendered, objects []*unstructured.Unstructured) error {
+	wanted := map[string]string{} // the owner of each object that's wanted, by kind and name
+	for _, o := range objects {
+		wanted[o.GetKind()+"/"+o.GetName()] = o.GetLabels()[ownerLabel]
+	}
+	for _, k := range r.Keys {
+		wanted["Secret/"+k.Secret] = string(k.Owner)
+	}
+	keep := func(kind string, labels map[string]string, name string) bool {
+		owner, ok := wanted[kind+"/"+name]
+		return ok && labels[ownerLabel] == owner
+	}
+	for _, kind := range []struct{ apiVersion, kind string }{{gwAPI, "HTTPRoute"}, {agw, "AgentgatewayPolicy"}, {agw, "AgentgatewayBackend"}} {
+		found := &unstructured.UnstructuredList{}
+		found.SetAPIVersion(kind.apiVersion)
+		found.SetKind(kind.kind + "List")
+		lctx, cancel := context.WithTimeout(ctx, longestCall)
+		err := d.kube.List(lctx, found, client.InNamespace(s.namespace), client.MatchingLabels{gatewayLabel: provider, partLabel: r.Part})
+		cancel()
+		if err != nil {
+			return asked(err, "to list its "+kind.kind+"s")
+		}
+		for _, o := range found.Items {
+			if !ours(o.GetLabels(), provider, r.Part, "") {
+				continue
+			}
+			// A model's key has the name of its backend. The controller may not list Secrets, so it looks for each by that name. The key goes
+			// before its backend: if it can't go, the backend stays, and the next deploy finds the key again by it.
+			if kind.kind == "AgentgatewayBackend" && r.Part == "models" {
+				if err := d.pruneKey(ctx, s, provider, r.Part, o.GetName(), keep); err != nil {
+					return err
+				}
+			}
+			if keep(kind.kind, o.GetLabels(), o.GetName()) {
+				continue
+			}
+			if err := d.remove(ctx, &o, "to remove the "+kind.kind+" "+o.GetName()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// pruneKey removes the Secret of a model's backend, if it's the driver's and isn't wanted for the same owner.
+func (d *Driver) pruneKey(ctx context.Context, s settings, provider, part, n string, keep func(kind string, labels map[string]string, name string) bool) error {
+	there := &corev1.Secret{}
+	gctx, cancel := context.WithTimeout(ctx, longestCall)
+	err := d.kube.Get(gctx, types.NamespacedName{Namespace: s.namespace, Name: n}, there)
+	cancel()
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return asked(err, "to read the Secret "+n)
+	case !ours(there.Labels, provider, part, "") || keep("Secret", there.Labels, n):
+		return nil
+	}
+	return d.remove(ctx, there, "to remove the Secret "+n)
+}
+
+// remove deletes an object, if it's still the one that was read and still the driver's. agentgateway's controller writes the status of
+// each object, and that changes its resourceVersion. So on a conflict, remove reads the object again, and asks again whether it's the
+// driver's, of this provider and part.
+func (d *Driver) remove(ctx context.Context, o client.Object, what string) error {
+	ctx, cancel := context.WithTimeout(ctx, longestCall)
+	defer cancel()
+	labels := o.GetLabels()
+	uid := o.GetUID()
+	for range 3 {
+		version := o.GetResourceVersion()
+		err := d.kube.Delete(ctx, o, client.Preconditions{UID: &uid, ResourceVersion: &version})
+		switch {
+		case apierrors.IsNotFound(err):
+			return nil
+		case !apierrors.IsConflict(err):
+			return asked(err, what)
+		}
+		if err := d.kube.Get(ctx, client.ObjectKeyFromObject(o), o); apierrors.IsNotFound(err) {
+			return nil
+		} else if err != nil {
+			return asked(err, what)
+		}
+		if o.GetUID() != uid || !ours(o.GetLabels(), labels[gatewayLabel], labels[partLabel], "") {
+			return nil // another object now, or no longer the driver's: it stays
+		}
+	}
+	return asked(apierrors.NewConflict(schema.GroupResource{}, o.GetName(), nil), what)
+}
+
+func objectMeta(namespace, name string, labels map[string]string, host string) metav1.ObjectMeta {
+	return metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: labels, Annotations: map[string]string{hostsAnnotation: host}}
+}

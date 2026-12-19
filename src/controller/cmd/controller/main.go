@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/drivers/gateways/agentgateway"
 	"loopstrata.org/controller/drivers/identity/keycloak"
 	"loopstrata.org/controller/drivers/modelservices"
 	"loopstrata.org/controller/drivers/sandboxes/substrate"
@@ -22,6 +23,7 @@ import (
 // compiledIn is the drivers that this program has. A stand-in for a product never gets in here: without its driver, a provider isn't DriversFound.
 func compiledIn(kube client.Client) drivers.Set {
 	return drivers.Set{
+		"agentgateway":      agentgateway.New(kube),
 		"anthropic":         modelservices.Anthropic(),
 		"keycloak":          keycloak.New(),
 		"openai-compatible": modelservices.OpenAICompatible(),

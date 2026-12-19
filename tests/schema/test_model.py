@@ -637,6 +637,7 @@ FEATURES = [     # a driver without this feature, what's then refused, and a cha
     ("akamai-ai-api-manager", "usage", "not Enforceable: reporting what was used", in_money),
     ("akamai-ai-api-manager", "fallback", "can't fall back"),
     ("akamai-ai-api-manager", "openapi", "can't serve an openapi backend"),
+    ("agentgateway", "org-issuers", "its tokens have an issuer of their own, and the shared models gateway", lambda ds: agentgateway(ds, issuer_per_org=True)),
     ("substrate", "suspend", "can't suspend"),
     ("akamai-functions", "code-sessions", "can't keep data for a session"),
     ("akamai-functions", "direct", "the code driver can't check who may use it", lambda ds: direct(spec(ds, "Tool", "code"))),
@@ -825,6 +826,43 @@ def test_a_model_service_may_need_no_credential():
     provider(docs, "in-house").pop("credential")
     provider(docs, "in-house")["config"] = {"auth": "none"}
     assert check_references(docs) == []
+
+
+def agentgateway(docs, issuer_per_org=False):
+    """The Platform's gateways are one agentgateway, for models and tools. With `issuer_per_org`, each Org's tokens have an issuer of their own."""
+    platform = spec(docs, "Platform", "default")
+    platform["providers"]["gateway"] = {"driver": "agentgateway", "url": "http://gateway.loopstrata-gateways.svc.cluster.local"}
+    platform["use"].update(models="gateway", tools="gateway")
+    if issuer_per_org:
+        platform["providers"]["login"]["driver"] = "keycloak"
+
+
+def test_orgs_with_issuers_of_their_own_may_share_agentgateway():
+    docs = copy.deepcopy(EXAMPLES)
+    agentgateway(docs, issuer_per_org=True)
+    second_org(docs)
+    errors = check_references(docs)
+    assert not any("gateway accepts only one" in e for e in errors), errors
+
+
+def test_agentgateway_refuses_what_it_cannot_enforce():
+    """acme's policy has limits and budgets, its Tools have an openapi backend, and its in-house model service takes OAuth. agentgateway's driver can do none of these."""
+    docs = copy.deepcopy(EXAMPLES)
+    agentgateway(docs)
+    errors = "\n".join(check_references(docs))
+    for expected in ("not Enforceable: `perUser`", "not Enforceable: daily budgets", "can't serve an openapi backend", "can't sign in to in-house (oauth)"):
+        assert expected in errors, errors
+
+
+@pytest.mark.parametrize("config,expected", [
+    ({"port": 0}, "config: port: is less than 1"), ({"namespace": "Not-A-Name"}, "config: namespace:"), ({"gateway": "x" * 64}, "config: gateway:"),
+    ({"region": "eu"}, "config.region: unknown field"),
+])
+def test_agentgateways_settings_are_checked(config, expected):
+    docs = copy.deepcopy(EXAMPLES)
+    agentgateway(docs)
+    provider(docs, "gateway")["config"] = config
+    assert any(expected in e for e in check_references(docs))
 
 
 def test_a_gateway_that_cannot_do_oauth_is_refused(monkeypatch):

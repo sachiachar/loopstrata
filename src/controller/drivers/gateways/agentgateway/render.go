@@ -1,0 +1,533 @@
+package agentgateway
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/types"
+
+	"loopstrata.org/controller/checks"
+	"loopstrata.org/controller/drivers"
+)
+
+var (
+	// plain is a DNS label: the names of Orgs, Agents, Tools, Models, providers and namespaces.
+	plain = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`).MatchString
+	// claim is a claim of a token, with dots between its parts, as CEL reads it after `jwt.`.
+	claim = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`).MatchString
+	// operation is an operation's name here.
+	operation = regexp.MustCompile(`^[A-Za-z0-9_-]{1,63}$`).MatchString
+	// path is a path that the gateway may send to: no query, no escapes.
+	path = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*/?$`).MatchString
+	// hashForm is the form of a configuration's hash.
+	hashForm = regexp.MustCompile(`^1-[0-9a-f]{16}$`).MatchString
+	// uidForm is a uid that can be part of a path, as Kubernetes' are.
+	uidForm = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,62})$`).MatchString
+)
+
+const (
+	// mostExpressions is the most expressions in one rule of agentgateway 1.8.1, and mostExpression the longest.
+	mostExpressions = 256
+	mostExpression  = 16384
+	// hashHeader is in each answer of a route of the driver, with the configuration's hash.
+	hashHeader = "x-loopstrata-config"
+)
+
+// Render makes the configuration of one part. It's a JSON list of Kubernetes objects, in the order that Deploy writes them: backends, then
+// policies, then routes. So a route never reaches a copy before what checks its calls, if the copy takes them in that order. If it doesn't,
+// the policy DenyPolicy refuses the calls.
+//
+// Each Org gets a route that answers with the configuration's hash, at /.loopstrata/<part>/<the Org's uid>: Live asks each copy there. The
+// path has the uid and not the name, so that nobody who reaches the gateway can find which Orgs it serves. Deploy writes these routes last.
+func (d *Driver) Render(p drivers.Provider, in drivers.Accepted) (drivers.Rendered, error) {
+	s, err := settingsOf(p)
+	if err != nil {
+		return drivers.Rendered{}, err
+	}
+	if in.Part != "models" && in.Part != "tools" {
+		return drivers.Rendered{}, &drivers.Error{Reason: "WrongPart", Message: "agentgateway's driver serves the parts models and tools only"}
+	}
+	gw, err := url.Parse(p.URL)
+	if err != nil || gw.Hostname() == "" || !plain(p.Name) {
+		return drivers.Rendered{}, &drivers.Error{Reason: "UrlMissing", Message: "provider " + p.Name + " needs a url with a host: agents reach the gateway there"}
+	}
+	r := &renderer{s: s, provider: p.Name, part: in.Part, gateway: strings.ToLower(gw.Hostname())}
+	// The hash covers the configuration without it, and the version of each Secret it uses. Then it goes into the configuration.
+	r.run(in)
+	before, err := r.encode()
+	if err != nil {
+		return drivers.Rendered{}, err
+	}
+	sum := sha256.New()
+	sum.Write(before)
+	for _, v := range r.versions {
+		sum.Write([]byte("\n" + v))
+	}
+	r.hash = "1-" + hex.EncodeToString(sum.Sum(nil))[:16]
+	r.run(in)
+	config, err := r.encode()
+	if err != nil {
+		return drivers.Rendered{}, err
+	}
+	return drivers.Rendered{Part: in.Part, Config: config, Hash: r.hash, Left: r.left, Keys: r.keys}, nil
+}
+
+type renderer struct {
+	s                       settings
+	provider, part, gateway string
+	hash                    string
+
+	objects  []map[string]any
+	left     []drivers.Left
+	keys     []drivers.Key
+	versions []string // `<secret>=<version>`, for the hash
+}
+
+func (r *renderer) leave(what, reason, format string, args ...any) {
+	r.left = append(r.left, drivers.Left{What: what, Reason: reason, Message: fmt.Sprintf(format, args...)})
+}
+
+func (r *renderer) run(in drivers.Accepted) {
+	r.objects, r.left, r.keys, r.versions = nil, nil, nil, nil
+	models := map[string]drivers.Model{}
+	if r.part == "models" {
+		models = r.models(in.Models)
+	}
+	used := map[string]bool{}
+	orgs := slices.Clone(in.Orgs)
+	slices.SortFunc(orgs, func(a, b drivers.Rules) int { return strings.Compare(a.Org.Name, b.Org.Name) })
+	for i, o := range orgs {
+		if i > 0 && o.Org.Name == orgs[i-1].Org.Name {
+			r.leave("Org "+o.Org.Name, "NotSupported", "the Org is given twice, so neither is rendered")
+			continue
+		}
+		if i+1 < len(orgs) && o.Org.Name == orgs[i+1].Org.Name {
+			continue
+		}
+		who, ok := r.org(o)
+		if !ok {
+			continue
+		}
+		r.probe(o.Org)
+		if r.part == "models" {
+			r.modelRoutes(o, who, models, used)
+		} else {
+			r.tools(o, who)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(used)) {
+		r.modelBackend(models[name])
+	}
+	slices.SortStableFunc(r.objects, func(a, b map[string]any) int {
+		if c := rank[a["kind"].(string)] - rank[b["kind"].(string)]; c != 0 {
+			return c
+		}
+		return strings.Compare(name(a), name(b))
+	})
+	slices.SortFunc(r.left, func(a, b drivers.Left) int { return strings.Compare(a.What+a.Message, b.What+b.Message) })
+	slices.SortFunc(r.keys, func(a, b drivers.Key) int { return strings.Compare(a.Secret, b.Secret) })
+	slices.Sort(r.versions)
+}
+
+// rank is the order in which Deploy writes the kinds. It removes in the other order.
+var rank = map[string]int{"AgentgatewayBackend": 0, "AgentgatewayPolicy": 1, "HTTPRoute": 2}
+
+func name(o map[string]any) string { return o["metadata"].(map[string]any)["name"].(string) }
+
+func (r *renderer) encode() ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(r.objects); err != nil {
+		return nil, &drivers.Error{Reason: "NotSupported", Message: "the configuration can't be written as JSON"}
+	}
+	return b.Bytes(), nil
+}
+
+// The names of objects have the provider, the part and the Org, with dots between them. None of those can have a dot, so two never share a
+// name. Each Org's route that answers with the hash has three parts, and the others four.
+func (r *renderer) named(parts ...string) string {
+	return strings.Join(append([]string{r.provider, r.part}, parts...), ".")
+}
+
+func (r *renderer) add(apiVersion, kind, name string, owner types.UID, labels map[string]string, spec map[string]any) {
+	l := map[string]any{ownerLabel: string(owner), gatewayLabel: r.provider, partLabel: r.part, managedBy: "loopstrata"}
+	for k, v := range labels {
+		l[k] = v
+	}
+	r.objects = append(r.objects, map[string]any{
+		"apiVersion": apiVersion, "kind": kind,
+		"metadata": map[string]any{"name": name, "namespace": r.s.namespace, "labels": l},
+		"spec":     spec,
+	})
+}
+
+// quoted is a string for CEL, or false if it has a character that the driver doesn't put in an expression.
+func quoted(s string) (string, bool) {
+	if s == "" || len(s) > 1024 {
+		return "", false
+	}
+	for _, c := range s {
+		if c < 0x20 || c > 0x7e || c == '"' || c == '\\' {
+			return "", false
+		}
+	}
+	return `"` + s + `"`, true
+}
+
+func list(quoted []string) string { return "[" + strings.Join(quoted, ", ") + "]" }
+
+// org checks an Org's Token, and gives the part of each expression that says whose token it is: its issuer.
+func (r *renderer) org(o drivers.Rules) (string, bool) {
+	what := "Org " + o.Org.Name
+	if !plain(o.Org.Name) || !uidForm(string(o.Org.UID)) {
+		r.leave(what, "NotSupported", "the Org has no name or uid that the driver can use")
+		return "", false
+	}
+	for _, f := range slices.Sorted(slices.Values(o.Needs)) {
+		if !slices.Contains(features, f) {
+			r.leave(what, "NotSupported", "its AccessPolicy needs %s, which agentgateway's driver can't enforce. Nothing of the Org is in the configuration", f)
+			return "", false
+		}
+	}
+	t := o.Token
+	issuer, ok := quoted(t.Issuer)
+	if u, err := url.Parse(t.Issuer); !ok || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		r.leave(what, "NotSupported", "the issuer of its tokens isn't an address that the driver can use")
+		return "", false
+	}
+	if !keysAddress(t.Keys) {
+		r.leave(what, "NotSupported", "the address of its issuer's keys must be https, or http to a Service in the cluster, with no user, query or fragment")
+		return "", false
+	}
+	if _, ok := quoted(t.Audience); !ok {
+		r.leave(what, "NotSupported", "the gateway's audience has a character that the driver doesn't put in a rule")
+		return "", false
+	}
+	if !claim(t.Agent) || (r.part == "tools" && !claim(t.Roles)) {
+		r.leave(what, "NotSupported", "the claims that name the agent and the user's roles must be names, with dots between them")
+		return "", false
+	}
+	return "jwt.iss == " + issuer, true
+}
+
+// keysAddress is an address that agentgateway 1.8.1 takes for the keys: `^https?://[^/?#@]+(/[^?#]*)?$`. Over a network that the platform
+// doesn't own, http would let anyone on the path give the gateway keys of their own, and sign tokens with any Org's issuer. So http is only
+// for a Service in the cluster.
+func keysAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || (u.Scheme == "http" && inCluster(u.Hostname()))) && u.Host != "" && u.User == nil &&
+		u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery && !strings.ContainsAny(s, " #?@\\\"") && len(s) <= 1024
+}
+
+// inCluster is a host that's a Service in the cluster: `<service>.<namespace>.svc`, with `.cluster.local` or without.
+func inCluster(host string) bool {
+	labels := strings.Split(strings.TrimSuffix(strings.ToLower(host), ".cluster.local"), ".")
+	return len(labels) >= 3 && labels[len(labels)-1] == "svc" && !slices.Contains(labels, "")
+}
+
+// agents is the Org's agents that can be in a rule, with their client quoted.
+func (r *renderer) agents(o drivers.Rules) []agent {
+	var out []agent
+	for _, a := range o.Agents {
+		what := "Agent " + o.Org.Name + "/" + a.Name
+		c, ok := quoted(a.Client)
+		if !plain(a.Name) || !ok {
+			r.leave(what, "NotSupported", "the agent has no identity client, or its id has a character that the driver doesn't put in a rule. It gets nothing at this gateway")
+			continue
+		}
+		out = append(out, agent{Rights: a, client: c})
+	}
+	slices.SortFunc(out, func(a, b agent) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+type agent struct {
+	drivers.Rights
+	client string
+}
+
+// who is the rule for a call by one of these clients, with a token of the Org's issuer. Both are checked together: a rule on the name alone
+// let another Org's client of that name in.
+func who(issuer string, t drivers.Token, clients []string) string {
+	slices.Sort(clients)
+	return issuer + " && jwt." + t.Agent + " in " + list(slices.Compact(clients))
+}
+
+// check is the policy of one of the Org's routes: only a token of its issuer, for this gateway, and only these agents.
+func (r *renderer) check(o drivers.Rules, rule string) map[string]any {
+	return map[string]any{
+		"jwtAuthentication": map[string]any{
+			"mode": "Strict", // the other modes let a call without a token through
+			"providers": []any{map[string]any{
+				"issuer": o.Token.Issuer, "audiences": []any{o.Token.Audience},
+				"jwks": map[string]any{"remote": map[string]any{"url": o.Token.Keys}},
+			}},
+		},
+		"authorization":  allow(rule),
+		"transformation": map[string]any{"response": map[string]any{"set": []any{map[string]any{"name": hashHeader, "value": "'" + r.hash + "'"}}}},
+	}
+}
+
+// allow is a rule of agentgateway that allows a call if one of the expressions is true. Never Deny: a Deny whose expression fails allows.
+func allow(expressions ...string) map[string]any {
+	e := make([]any, len(expressions))
+	for i, x := range expressions {
+		e[i] = x
+	}
+	return map[string]any{"action": "Allow", "policy": map[string]any{"matchExpressions": e}}
+}
+
+func route(gateway, path, pathType string, backend string) map[string]any {
+	rule := map[string]any{"matches": []any{map[string]any{"path": map[string]any{"type": pathType, "value": path}}}}
+	if backend != "" {
+		rule["backendRefs"] = []any{map[string]any{"group": "agentgateway.dev", "kind": "AgentgatewayBackend", "name": backend}}
+	}
+	return map[string]any{"parentRefs": []any{map[string]any{"name": gateway}}, "rules": []any{rule}}
+}
+
+func targets(kind, group, name string) []any {
+	return []any{map[string]any{"group": group, "kind": kind, "name": name}}
+}
+
+// probe is the Org's route that answers with the configuration's hash, without a token. The hash is public. The path has the Org's uid, not
+// its name: a name that anyone could try would show which Orgs the gateway serves.
+func (r *renderer) probe(o drivers.Org) {
+	n := r.named(o.Name)
+	r.add(gwAPI, "HTTPRoute", n, o.UID, map[string]string{probeLabel: "true"}, route(r.s.gateway, "/.loopstrata/"+r.part+"/"+string(o.UID), "Exact", ""))
+	r.add(agw, "AgentgatewayPolicy", n, o.UID, map[string]string{probeLabel: "true"}, map[string]any{
+		"targetRefs": targets("HTTPRoute", gwGroup, n),
+		"traffic":    map[string]any{"authorization": allow("true"), "directResponse": map[string]any{"status": int64(200), "body": r.hash}},
+	})
+}
+
+// models checks each Model, and gives those that the gateway can serve.
+func (r *renderer) models(given []drivers.Model) map[string]drivers.Model {
+	out := map[string]drivers.Model{}
+	for _, m := range given {
+		what := "Model " + m.Name
+		svc := m.Service
+		u, err := url.Parse(svc.URL)
+		switch {
+		case !plain(m.Name) || m.UID == "":
+			r.leave(what, "NotSupported", "the Model has no name or uid that the driver can use")
+		case m.API != "openai-chat" && m.API != "anthropic-messages":
+			r.leave(what, "NotSupported", "agentgateway's driver serves the formats openai-chat and anthropic-messages only, and not %s", m.API)
+		case m.Upstream == "" || len(m.Upstream) > 253 || strings.ContainsFunc(m.Upstream, func(c rune) bool { return c < 0x20 || c == 0x7f }):
+			r.leave(what, "NotSupported", "its name at the service can't be used")
+		case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+			r.leave(what, "NotSupported", "the address of %s must be http or https, with no user, query or fragment", svc.Name)
+		case u.Path != "" && u.Path != "/" && u.Path != "/v1" && u.Path != "/v1/":
+			r.leave(what, "NotSupported", "the address of %s has a path, and the driver doesn't send one yet", svc.Name)
+		case svc.Auth == "api-key" && u.Scheme != "https" && !inCluster(u.Hostname()):
+			// Over a network that the platform doesn't own, anyone on the path could read the key.
+			r.leave(what, "HostNotAllowed", "the gateway sends the key of %s over https only, or over http to a Service in the cluster", svc.Name)
+		case svc.Auth == "oauth":
+			r.leave(what, "CannotSignIn", "agentgateway's driver can't renew an OAuth token for %s", svc.Name)
+		case svc.Auth != "api-key" && svc.Auth != "none":
+			r.leave(what, "CannotSignIn", "agentgateway's driver can't sign in to %s", svc.Name)
+		case svc.Auth == "api-key" && svc.Credential.Allows(r.gateway) != nil:
+			r.leave(what, "HostNotAllowed", "the Secret of %s doesn't name the gateway's host %s, so its key isn't copied there", svc.Name, r.gateway)
+		case svc.Auth == "api-key" && svc.Credential.Allows(u.Hostname()) != nil:
+			r.leave(what, "HostNotAllowed", "the Secret of %s doesn't name the host of its address, so its key isn't sent there", svc.Name)
+		default:
+			if _, twice := out[m.Name]; twice {
+				r.leave(what, "NotSupported", "the Model is given twice, so neither is rendered")
+				out[m.Name] = drivers.Model{}
+				continue
+			}
+			out[m.Name] = m
+		}
+	}
+	maps.DeleteFunc(out, func(_ string, m drivers.Model) bool { return m.Name == "" })
+	return out
+}
+
+// modelRoutes gives each Model that one of the Org's agents is granted a route, which only those agents pass.
+func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string]drivers.Model, used map[string]bool) {
+	granted := map[string][]string{}
+	for _, a := range r.agents(o) {
+		for _, m := range a.Models {
+			granted[m] = append(granted[m], a.client)
+		}
+	}
+	for _, m := range slices.Sorted(maps.Keys(granted)) {
+		if _, ok := models[m]; !ok {
+			continue // reported once, as the Model
+		}
+		used[m] = true
+		n := r.named(o.Org.Name, m)
+		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
+			"targetRefs": targets("HTTPRoute", gwGroup, n),
+			"traffic":    r.check(o, who(issuer, o.Token, granted[m])),
+		})
+		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, "/models/"+o.Org.Name+"/"+m, "PathPrefix", r.named(m)))
+	}
+}
+
+// modelBackend is a Model's service, with the Model's name there fixed: a call can't choose another model of the same service. The key goes
+// in a Secret of the gateway's, which Deploy writes, and which has the name of the backend.
+func (r *renderer) modelBackend(m drivers.Model) {
+	u, _ := url.Parse(m.Service.URL)
+	format := map[string]string{"openai-chat": "openai", "anthropic-messages": "anthropic"}[m.API]
+	// The path is fixed too. Without it, agentgateway 1.8.1 sent the path of the call as it came, /models/<org>/<model>/..., to the service.
+	// So an agent reaches only the one endpoint of its format.
+	endpoint := map[string]string{"openai-chat": "/v1/chat/completions", "anthropic-messages": "/v1/messages"}[m.API]
+	provider := map[string]any{format: map[string]any{"model": m.Upstream}, "host": u.Hostname(), "port": int64(port(u)), "path": endpoint}
+	// agentgateway 1.8.1 takes every call to an AI backend as OpenAI's completions unless a route says otherwise: a call in Anthropic's
+	// format got an answer in OpenAI's. The keys are path suffixes. So the agent calls the Model in its own format, and gets it back.
+	kind := map[string]string{"openai-chat": "Completions", "anthropic-messages": "Messages"}[m.API]
+	policies := map[string]any{"ai": map[string]any{"routes": map[string]any{endpoint: kind}}}
+	if u.Scheme == "https" {
+		policies["tls"] = map[string]any{}
+	}
+	n := r.named(m.Name)
+	if m.Service.Auth == "api-key" {
+		policies["auth"] = map[string]any{"secretRef": map[string]any{"name": n}}
+		r.keys = append(r.keys, drivers.Key{Secret: n, Owner: m.UID, Credential: m.Service.Credential, Key: "api-key", To: u})
+		r.versions = append(r.versions, n+"="+m.Service.Version)
+	}
+	spec := map[string]any{"ai": map[string]any{"provider": provider}, "policies": policies}
+	r.add(agw, "AgentgatewayBackend", n, m.UID, nil, spec)
+}
+
+func port(u *url.URL) int {
+	if p, err := strconv.Atoi(u.Port()); err == nil {
+		return p
+	}
+	if u.Scheme == "https" {
+		return 443
+	}
+	return 80
+}
+
+// tools gives each of the Org's Tools a backend and a route. A call needs the issuer and the agent on the route, and at the backend the
+// agent's grant of that operation and a role that may use it, both together.
+func (r *renderer) tools(o drivers.Rules, issuer string) {
+	agents := r.agents(o)
+	given := slices.Clone(o.Tools)
+	slices.SortFunc(given, func(a, b drivers.Tool) int { return strings.Compare(a.Name, b.Name) })
+	for i, t := range given {
+		what := "Tool " + o.Org.Name + "/" + t.Name
+		if (i > 0 && t.Name == given[i-1].Name) || (i+1 < len(given) && t.Name == given[i+1].Name) {
+			r.leave(what, "NotSupported", "the Tool is given twice, so neither is rendered")
+			continue
+		}
+		target, ok := r.backendOf(o.Org.Name, t, what)
+		if !ok {
+			continue
+		}
+		var rules []string
+		var clients []string
+		for _, op := range slices.Sorted(maps.Keys(t.Operations)) {
+			at, ok := quoted(t.Operations[op])
+			if !operation(op) || !ok {
+				r.leave(what, "NotSupported", "an operation's name has a character that the driver doesn't put in a rule, so the operation is left out")
+				continue
+			}
+			var grantees []string
+			for _, a := range agents {
+				if slices.Contains(a.Operations, t.Name+"."+op) {
+					grantees = append(grantees, a.client)
+				}
+			}
+			var roles []string
+			for _, role := range o.Roles[t.Name+"."+op] {
+				if q, ok := quoted(role); ok {
+					roles = append(roles, q)
+				}
+			}
+			if len(grantees) == 0 || len(roles) == 0 {
+				continue // nobody may use it
+			}
+			slices.Sort(roles)
+			clients = append(clients, grantees...)
+			rules = append(rules, "mcp.tool.name == "+at+" && "+who(issuer, o.Token, grantees)+" && jwt."+o.Token.Roles+".exists(r, r in "+list(slices.Compact(roles))+")")
+		}
+		if len(rules) == 0 {
+			continue
+		}
+		if len(rules) > mostExpressions || slices.ContainsFunc(rules, func(x string) bool { return len(x) > mostExpression }) {
+			r.leave(what, "NotSupported", "its rules are more than agentgateway takes: at most %d operations, and a rule of at most %d characters", mostExpressions, mostExpression)
+			continue
+		}
+		n := r.named(o.Org.Name, t.Name)
+		policies := map[string]any{
+			"mcp": map[string]any{"authorization": allow(rules...)},
+			// The backend sees the user's token: it acts as the user. That token is valid at this gateway, so the backend could use it here
+			// too. backendOf takes only a Service in the Org's own namespace for that reason.
+			"auth": map[string]any{"passthrough": map[string]any{}},
+		}
+		if target.tls {
+			policies["tls"] = map[string]any{}
+		}
+		r.add(agw, "AgentgatewayBackend", n, o.Org.UID, nil, map[string]any{
+			"mcp": map[string]any{
+				"sessionRouting": "Stateless",
+				"targets": []any{map[string]any{"name": t.Name, "static": map[string]any{
+					"host": target.host, "port": int64(target.port), "path": target.path, "protocol": "StreamableHTTP"}}},
+			},
+			"policies": policies,
+		})
+		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
+			"targetRefs": targets("HTTPRoute", gwGroup, n),
+			"traffic":    r.check(o, who(issuer, o.Token, clients)),
+		})
+		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n))
+	}
+}
+
+type target struct {
+	host, path string
+	port       int
+	tls        bool
+}
+
+// backendOf is where a Tool's calls go. An Org's team wrote the address, so it's checked as the reader checks it, and the gateway gets it only
+// as a host, a port and a path.
+//
+// It must also be a Service in the Org's own namespace. The gateway resolves the name itself, and the driver can't check what it resolves
+// to: a public name could resolve to an address in the cluster, or a name of two labels be completed by the search list. And the backend
+// gets the user's token for this gateway, which it could use at the gateway as that user. Until the token is exchanged for one of the
+// backend's own, it may go only to the Org's own Services.
+func (r *renderer) backendOf(org string, t drivers.Tool, what string) (target, bool) {
+	switch {
+	case !plain(t.Name) || t.UID == "":
+		r.leave(what, "NotSupported", "the Tool has no name or uid that the driver can use")
+	case t.Backend != "mcp":
+		r.leave(what, "NotSupported", "agentgateway's driver serves Tools with an mcp backend only, and not %s", t.Backend)
+	case t.ActsAs != "user":
+		r.leave(what, "NotSupported", "the Tool acts as the agent, and agentgateway's driver can't give the backend the agent's own identity yet")
+	case t.Credential:
+		r.leave(what, "NotSupported", "agentgateway's driver can't add a key for the backend yet")
+	case checks.AddressError(t.URL, org) != "":
+		r.leave(what, "HostNotAllowed", "%s", checks.AddressError(t.URL, org))
+	default:
+		u, err := url.Parse(t.URL)
+		if err == nil && !inCluster(u.Hostname()) {
+			// AddressError takes a Service only in the Org's own namespace, so a Service here is one of the Org's.
+			r.leave(what, "HostNotAllowed", "agentgateway's driver sends a Tool's calls, with the user's token, only to a Service in the Org's own namespace, %s", org)
+			return target{}, false
+		}
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			!path(u.EscapedPath()) || u.EscapedPath() != u.Path || len(t.URL) > 1024 {
+			r.leave(what, "HostNotAllowed", "its address must be http or https, with a plain path, and no user, query or fragment")
+			return target{}, false
+		}
+		p := u.Path
+		if p == "" {
+			p = "/mcp" // agentgateway's default
+		}
+		return target{host: strings.ToLower(u.Hostname()), path: p, port: port(u), tls: u.Scheme == "https"}, true
+	}
+	return target{}, false
+}

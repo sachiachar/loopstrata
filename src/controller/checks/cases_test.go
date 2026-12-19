@@ -91,7 +91,7 @@ func compared(t testing.TB, found []Finding) []string {
 	return out
 }
 
-// No driver has org-issuers yet. One that has it can serve Orgs of any issuer, so nothing else is said of them.
+// A driver that has org-issuers, as agentgateway does, can serve Orgs of any issuer. So with it, nothing else is said of them.
 func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(casesFolder, "*.json"))
 	base, tried := readBase(t), 0

@@ -1,0 +1,131 @@
+package agentgateway
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"loopstrata.org/controller/drivers"
+)
+
+// Live asks each copy of the gateway, at its own address, which configuration it uses: once for each Org, at the Org's route that answers
+// with the hash. Kubernetes' status isn't asked. When agentgateway 1.8.1 lost its controller for a minute, it said each copy had the newest
+// rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
+//
+// A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
+// controller, doesn't. So Live says `all` only when each copy that runs said so itself.
+func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
+	s, err := settingsOf(p)
+	if err != nil {
+		return drivers.Live{}, err
+	}
+	var objects []*unstructured.Unstructured
+	if err := json.Unmarshal(want.Config, &objects); err != nil {
+		return drivers.Live{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
+	}
+	var paths []string
+	for _, o := range objects {
+		if o.GetKind() == "HTTPRoute" && o.GetLabels()[probeLabel] == "true" {
+			if v, _, _ := unstructured.NestedSlice(o.Object, "spec", "rules"); len(v) == 1 {
+				if m, _, _ := unstructured.NestedSlice(v[0].(map[string]any), "matches"); len(m) == 1 {
+					if at, _, _ := unstructured.NestedString(m[0].(map[string]any), "path", "value"); path(at) {
+						paths = append(paths, at)
+					}
+				}
+			}
+		}
+	}
+
+	pods := &corev1.PodList{}
+	lctx, cancel := context.WithTimeout(ctx, longestCall)
+	err = d.kube.List(lctx, pods, client.InNamespace(s.namespace), client.MatchingLabels{copyLabel: s.gateway})
+	cancel()
+	if err != nil {
+		return drivers.Live{}, asked(err, "to list the copies of the gateway")
+	}
+	out := drivers.Live{Has: "some"}
+	for _, pod := range pods.Items {
+		switch pod.Status.Phase {
+		case corev1.PodPending, corev1.PodSucceeded, corev1.PodFailed:
+			continue // it serves nothing: when it starts, it asks agentgateway's controller for the newest rules
+		}
+		// Any other phase must answer, Unknown above all: its node lost the API server, and the copy can still serve the agents that reach it.
+		c := drivers.Copy{Name: pod.Name, Version: version(pod)}
+		switch ip := pod.Status.PodIP; {
+		case net.ParseIP(ip) == nil:
+			c.Problem = "it has no address yet"
+		case len(paths) > 0:
+			c.Hash, c.Problem = d.ask(ctx, net.JoinHostPort(ip, strconv.Itoa(s.port)), paths)
+		}
+		out.Copies = append(out.Copies, c)
+	}
+	slices.SortFunc(out.Copies, func(a, b drivers.Copy) int { return strings.Compare(a.Name, b.Name) })
+	switch {
+	case len(paths) == 0:
+		// No Org has a route here, so no copy can say what it has.
+		out.Has, out.Wait = "unknown", stale
+	case len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }):
+		out.Has = "all"
+	}
+	return out, nil
+}
+
+// ask asks one copy at each path, and stops at the first that shows it lacks the configuration: a copy that doesn't answer takes the time of
+// a call for each. Its hash is the one that every path gave. The problem doesn't name an Org: who reads it may not see them.
+func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash, problem string) {
+	for _, p := range paths {
+		h := d.hashAt(ctx, "http://"+address+p)
+		switch {
+		case h == "":
+			return "", "a route that tells the configuration didn't answer with one"
+		case hash != "" && h != hash:
+			return "", "its routes tell different configurations: it has part of a new one"
+		}
+		hash = h
+	}
+	return hash, ""
+}
+
+// hashAt is the hash that one route of a copy answers with, or nothing.
+func (d *Driver) hashAt(ctx context.Context, address string) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return ""
+	}
+	answer, err := d.probe.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer answer.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(answer.Body, 64))
+	if err != nil || answer.StatusCode != http.StatusOK || !hashForm(string(body)) {
+		return ""
+	}
+	return string(body)
+}
+
+// version is the version of agentgateway in a copy: the tag or the digest of its image.
+func version(pod corev1.Pod) string {
+	image := ""
+	for i, c := range pod.Spec.Containers {
+		if i == 0 || c.Name == "agentgateway" {
+			image = c.Image
+		}
+	}
+	if _, digest, ok := strings.Cut(image, "@"); ok {
+		return digest
+	}
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		return image[i+1:]
+	}
+	return "unknown"
+}

@@ -749,6 +749,7 @@ module asks of a driver and how to add one.
 |---|---|---|---|---|---|
 | identity | `identity` | [casdoor](../src/drivers/identity/casdoor.py) | Casdoor. An open-source identity provider. | — | `client-id` and `client-secret`; or `client-id` and `username` and `password` |
 | identity | `identity` | [keycloak](../src/drivers/identity/keycloak.py) | Keycloak. An open-source identity provider. Each Org gets a realm, with an issuer of its own. | — | `client-id` and `client-secret` |
+| gateways | `models`, `tools` | [agentgateway](../src/drivers/gateways/agentgateway.py) | agentgateway. An open-source gateway for models and MCP tools, in the cluster. Its rules are Kubernetes resources, and each copy reports which it uses. | `org-issuers` | none |
 | gateways | `models`, `tools` | [akamai-ai-api-manager](../src/drivers/gateways/akamai_ai_api_manager.py) | Akamai AI API Manager. AI Gateway for models and MCP Gateway for tools, with Firewall for AI. | `rate-limits`, `budgets`, `cost-budgets`, `usage`, `fallback`, `openapi`, `approvals` | `deploy-key`, `tunnel-token` too, if it reaches backends through a tunnel |
 | model_services | — | [anthropic](../src/drivers/model_services/anthropic.py) | Anthropic. The Claude models, at Anthropic's API. | — | `api-key` |
 | model_services | — | [openai-compatible](../src/drivers/model_services/openai_compatible.py) | Any OpenAI-compatible service. Anything that speaks OpenAI's API, such as vLLM. | — | With `auth: api-key`, `api-key`. With `auth: oauth`, `client-id` and `client-secret`; or `client-id` and `username` and `password`. With `auth: none`, none |
@@ -762,6 +763,16 @@ module asks of a driver and how to add one.
 | traces | `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store, with a project for each Org. | `org-projects` | `public-key` and `secret-key` |
 | traces | `traces` | [otlp](../src/drivers/traces/otlp.py) | Any OpenTelemetry store. Traces are sent over HTTP, and not read back. | — | any: each key is a header, and its value that header's |
 | evals | — | [metis](../src/drivers/evals/metis.py) | METIS. Plays customers and grades the conversations from their traces. | — | none |
+
+### gateways: agentgateway
+
+Settings, in its provider's `config`:
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| config.namespace | name |  | `loopstrata-gateways` | The namespace of its Gateway. The driver writes its routes and policies there, and the controller needs rights there. |
+| config.gateway | name |  | `gateway` | The name of its Gateway, of the class `agentgateway`. |
+| config.port | integer |  | `80` | The port of the Gateway's listener, on each copy. (1–65535) |
 
 ### gateways: akamai-ai-api-manager
 

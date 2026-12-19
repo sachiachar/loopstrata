@@ -8,7 +8,8 @@ CRDs and everyone's resources stay as they are.
 
 **Status: design.** These drivers are built in part:
 - [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs;
-- [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers.
+- [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers;
+- [agentgateway's](../src/controller/drivers/gateways/agentgateway/agentgateway.go), for both gateways: render, deploy and live. It was [run against agentgateway 1.8.1](../tests/agentgateway/README.md#results) on kind, with a stand-in issuer. The loop that calls it isn't built. It has no decision log yet, which the contract requires.
 
 So this contract will change. It's fixed only once two
 different products work behind each part ([below](#checked-against-a-second-product)).
@@ -96,7 +97,7 @@ While an AccessPolicy isn't `Enforceable`, the version before stays in force.
 ### An issuer for each Org
 
 Some identity providers give each Org an issuer of its own, such as a realm of Keycloak. The driver's description then has `issuer_per_org`. A gateway that several Orgs share must accept all their issuers, and let each
-vouch only for its own Org's agents. That's `org-issuers`. No gateway described here has it yet, so with such a provider **each Org needs gateways of its own,** in its `use`. The Platform's gateway counts as shared, also if only one Org uses it.
+vouch only for its own Org's agents. That's `org-issuers`. Only `agentgateway` has it: each of its rules checks the issuer and the agent together ([its skill](../.claude/skills/driver-agentgateway/SKILL.md)). With another gateway and such a provider, **each Org needs gateways of its own,** in its `use`. The Platform's gateway counts as shared, also if only one Org uses it.
 
 ## What a driver must do
 
@@ -109,7 +110,7 @@ never takes over, changes or removes an object with another mark or none. If the
 | Part | Must | So that |
 |---|---|---|
 | **identity** | Keep an Org's place and roles; keep a client for each agent, and report its id and audience; never enable an earlier agent's client again; keep a client for each Org's `eval-runner`, after version 1; give the token requests ([below](#token-requests)) | Agents act as the user, or as themselves, with a token for one gateway only |
-| **models** | Render and deploy the configuration; report what's live, and only once every node has it; check the token's issuer and audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens; refuse a call if a limit can't be counted; count an Eval's calls against [`eval-runner`'s budget](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget); keep [the decision log](#the-decision-log) | No agent holds a model key |
+| **models** | Render the configuration, and list what it leaves out, and why; deploy it, without waiting; say which configuration is live on every node: `all`, `some` or `unknown`, and how long to wait if it's `unknown` ([issue 33](https://github.com/sachiachar/loopstrata/issues/33)); check the token's issuer and agent together, and its audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens; refuse a call if a limit can't be counted; count an Eval's calls against [`eval-runner`'s budget](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget); keep [the decision log](#the-decision-log) | No agent holds a model key |
 | **tools** | The same for tools; reach only the Services that published Tools name, if it has a way into the cluster; check the user's role and the agent's grant on every call; keep [the decision log](#the-decision-log); give the backend the caller's identity, or the key in the Tool's `credential` | The AccessPolicy holds on every call |
 | **knowledge** | Keep a dataset in step with given documents; answer searches over MCP, in that dataset only | A Knowledge is one Tool |
 | **traces** | Give an OpenTelemetry (HTTP) address and the headers to send, secret ones apart; say how it's read back, if it can be | Any store works, and an eval framework that can't read it is refused |
@@ -184,7 +185,7 @@ Nothing here is built. Whether each product can write such an entry isn't checke
 ## Checked against a second product
 
 A contract written around one product fits only that product. Before a part is fixed, it's compared with a
-second one that works differently. Read on 13 and 14 Dec 2026. Only Keycloak has been run:
+second one that works differently. Read on 13 and 14 Dec 2026. Only Keycloak and agentgateway have been run:
 
 | Part | Second product | What it showed |
 |---|---|---|
@@ -197,7 +198,8 @@ second one that works differently. Read on 13 and 14 Dec 2026. Only Keycloak has
 | memory | [Mem0](https://github.com/mem0ai/mem0/blob/main/server/main.py), [Hindsight](https://github.com/hindsightai/hindsight/blob/main/hindsight-docs/docs/developer/extensions.md) | Mem0's server trusts the `user_id` it's sent, and Hindsight's built-in sign-in is one key for all. So the memory service, not the store, decides whose memories a call reaches |
 | code | Substrate, beside [spin-code-sandbox](https://github.com/spinframework/spin-code-sandbox) | One keeps files for minutes of work, the other values for seconds: hence a longest run for each driver. Neither knows who's calling, so a piece of the layer's own stands in front of both |
 | knowledge | [WeKnora](https://github.com/Tencent/WeKnora/blob/v0.9.1/internal/types/mcp_endpoint.go) 0.9.1, beside RAGFlow 1.1.0 | Both keep datasets and documents over an API, and their splitting settings differ, so `config` is rightly the driver's. But "in that dataset only" isn't a given: [below](#what-a-knowledge-base-leaves-to-its-driver) |
-| models, history, state | None yet | — |
+| models, tools | [agentgateway](../tests/agentgateway/README.md#results) 1.8.1, beside Akamai AI API Manager | One copy kept rules that were taken away for 14 minutes, while Kubernetes showed no fault: hence render, deploy and live, with `unknown` for a gateway that can't tell. A rule on the agent's name alone let another Org's client of that name in: hence the issuer and the agent together |
+| history, state | None yet | — |
 
 ### What a knowledge base leaves to its driver
 
@@ -220,8 +222,9 @@ Both are [proposals](CONTROLLER.md#proposals-to-settle).
    and `src/schema/generate.py` adds it to the catalogue. With it goes a skill, `.claude/skills/driver-<name>/SKILL.md`: what goes wrong with the product, and what isn't checked.
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
-2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity` and `sandboxes` have
-   [an interface](../src/controller/drivers/drivers.go), and only [some drivers](#drivers) are begun. A model service needs no code of its own if [the shared check](../src/controller/drivers/modelservices/modelservices.go) fits it. The controller is
+2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity`, `sandboxes` and the gateways have
+   an interface ([drivers.go](../src/controller/drivers/drivers.go), [gateway.go](../src/controller/drivers/gateway.go)), and only [some drivers](#drivers) are begun.
+   The gateways' types are provisional: [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed only the three steps. How a gateway checks a token, `Token.Agent` and `Token.Roles`, is part of [a proposal](CONTROLLER.md#proposals-to-settle). A model service needs no code of its own if [the shared check](../src/controller/drivers/modelservices/modelservices.go) fits it. The controller is
    built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
    its description.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a

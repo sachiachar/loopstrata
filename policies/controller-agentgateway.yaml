@@ -1,0 +1,26 @@
+# What the controller may do in the namespace of an agentgateway Gateway, for the driver agentgateway. docs/CONTROLLER.md#security has the reasons.
+# Install agentgateway first, and make the namespace. If the provider's config names another namespace, change it here.
+# The driver writes the gateway's routes, its policies and its backends, and the keys of model services, with its labels on each.
+# It reads the Gateway, and lists the gateway's pods to ask each one which rules it uses.
+# Keep the Gateway's certificates and agentgateway's own Secrets in another namespace: `get` reads any Secret here by name.
+# Never add these:
+#   secrets: list, watch     a list or a watch gives the value of every Secret here
+#   gateways: create, update, delete     the operator makes the Gateway, its listeners and its copies
+#   pods: anything but list
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: loopstrata-controller, namespace: loopstrata-gateways }
+rules:
+  - { apiGroups: [gateway.networking.k8s.io], resources: [gateways], verbs: [get] }
+  - { apiGroups: [gateway.networking.k8s.io], resources: [httproutes], verbs: [get, list, create, update, delete] }
+  - { apiGroups: [agentgateway.dev], resources: [agentgatewaypolicies, agentgatewaybackends], verbs: [get, list, create, update, delete] }
+  # The keys of model services, each by its name. policies/controller.yaml lets the controller change and delete only the Secrets that it made.
+  # It doesn't limit get: the controller can read any Secret here whose name it knows.
+  - { apiGroups: [""], resources: [secrets], verbs: [get, create, update, delete] }
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: loopstrata-controller, namespace: loopstrata-gateways }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: loopstrata-controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]

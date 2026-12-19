@@ -42,6 +42,9 @@ import (
 // Namespace is the controller's, as the admission policies have it.
 const Namespace = "loopstrata-system"
 
+// GatewayNamespace is the namespace of agentgateway's Gateway, as policies/controller-agentgateway.yaml has it.
+const GatewayNamespace = "loopstrata-gateways"
+
 // Cluster is the API server, and who may do what there.
 type Cluster struct {
 	// Admin may do all that the admission policies allow, such as put a Secret in place.
@@ -110,9 +113,11 @@ func prepare(admin *rest.Config) (*Cluster, error) {
 		return nil, err
 	}
 
-	// Substrate makes its namespace, and controller-substrate.yaml gives rights in it.
-	if err := c.Admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ate-system"}}); err != nil {
-		return nil, err
+	// Substrate makes its namespace, and controller-substrate.yaml gives rights in it. The same for agentgateway's, and controller-agentgateway.yaml.
+	for _, n := range []string{"ate-system", GatewayNamespace} {
+		if err := c.Admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: n}}); err != nil {
+			return nil, err
+		}
 	}
 	files, err := filepath.Glob(filepath.Join(Root(), "policies", "*.yaml"))
 	if err != nil || len(files) == 0 {
