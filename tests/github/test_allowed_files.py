@@ -49,7 +49,7 @@ def test_links_and_submodules_are_refused(tmp_path, mode):
 
 @pytest.mark.parametrize("path", [
     "README.md", "src/schema/model.py", "docs/a..b.md", "docs/résumé.md", ".gitignore",
-    ".claude/skills/driver-new/SKILL.md", ".github/workflows/checks.yaml",
+    ".claude/skills/driver-new/SKILL.md", ".github/workflows/checks.yaml", ".github/workflows/images.yaml",
     ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/config.yml", ".github/ISSUE_TEMPLATE/decision.md", ".github/ISSUE_TEMPLATE/problem.md",
     ".github/ISSUE_TEMPLATE/work.md",
 ])

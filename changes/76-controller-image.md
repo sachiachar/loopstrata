@@ -1,0 +1,3 @@
+### Added
+
+- [The controller's images](src/controller/README.md#the-images): the controller and the reader, from one [Dockerfile](src/controller/Dockerfile). [images.yaml](.github/workflows/images.yaml) publishes them to `ghcr.io` with a provenance attestation, only for a commit on `main` whose checks passed. A release tag publishes the release's images. Once a day, the workflow publishes daily images in packages of their own, if the controller's files changed. Each is tagged with the next release and the date, such as `0.2.0-dev.20261219`. A release deletes the daily images. Pull requests build no image. Each image runs as user 65532, with no shell. Dependabot updates their base images.
