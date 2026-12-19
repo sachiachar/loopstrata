@@ -1,5 +1,6 @@
 # Dependabot opens pull requests for new versions, each Monday. checks.yaml tests them, and a person merges them.
 # It doesn't see the Kubernetes API server the tests use, nor the Go version: change ENVTEST and its hash, and go-version, in checks.yaml by hand.
+# Change the Go version of src/controller/Dockerfile with go-version, in the same pull request, with the image's new digest.
 version: 2
 updates:
   - package-ecosystem: uv              # pyproject.toml and uv.lock
@@ -26,4 +27,15 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker          # the base images of src/controller/Dockerfile, fixed by digest
+    directory: /src/controller
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: golang        # its version is checks.yaml's go-version: see the note at the top
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+    groups:
+      images:
         patterns: ["*"]
