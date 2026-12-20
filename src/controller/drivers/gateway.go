@@ -16,7 +16,8 @@ import (
 // Accepted and the rest, are new, and the maintainer hasn't confirmed them. Token is part of an open proposal, how a token is checked
 // (docs/CONTROLLER.md#proposals-to-settle). If that's settled otherwise, these types change.
 //
-// Set.Has doesn't ask for this interface yet: the gateways' loop, which uses it, isn't built.
+// Set.Has doesn't ask for this interface: the Platform's loop would then refuse each driver that the tests use as a stand-in for a gateway's
+// product. The gateways' loop asks for it itself, and says WrongPart for a driver without it.
 type Gateway interface {
 	Driver
 
@@ -34,73 +35,88 @@ type Gateway interface {
 
 // Accepted is what the gateways' loop gives a gateway's driver: the rules that were accepted for one part, for each Org that uses the
 // provider for it. Only accepted policies, Tools whose operations were found, and Agents with an identity client are here.
+//
+// The JSON names of these types are the format of the gateways' records, live-… (docs/CONTROLLER.md#what-it-stores). No secret is in them: a
+// Credential gives only its Secret's name and hosts.
 type Accepted struct {
-	Part   string  // models or tools
-	Orgs   []Rules // in any order
-	Models []Model // the part models: each Model that an Org's agent is granted
+	Part   string  `json:"part"`             // models or tools
+	Orgs   []Rules `json:"orgs,omitempty"`   // in any order
+	Models []Model `json:"models,omitempty"` // the part models: each Model that an Org's agent is granted
 }
 
 // Rules is one Org's accepted rules.
 type Rules struct {
-	Org   Org
-	Token Token
+	Org   Org   `json:"org"`
+	Token Token `json:"token"`
 	// Needs is the features that the Org's AccessPolicy needs, such as rate-limits. A driver without one leaves the Org out.
-	Needs  []string
-	Agents []Rights
+	Needs  []string `json:"needs,omitempty"`
+	Agents []Rights `json:"agents,omitempty"`
 	// Roles is the AccessPolicy's `roles`: for each operation `<tool>.<operation>`, the roles that may use it.
-	Roles map[string][]string
-	Tools []Tool // the part tools
+	Roles map[string][]string `json:"roles,omitempty"`
+	Tools []Tool              `json:"tools,omitempty"` // the part tools
+}
+
+// Tokens is an identity driver that tells a gateway how to know an Org's tokens. The gateways' loop asks the driver of each Org's identity
+// provider. An Org whose driver doesn't have it gets no rights at any gateway: NotSupported.
+//
+// Provisional, as Token is.
+type Tokens interface {
+	Identity
+
+	// Token is how a gateway of a part, models or tools, knows the Org's tokens. place is the Org's `status.scopes.identity`, which KeepOrg
+	// gave. It's the same for the same input, and calls the provider only if it must.
+	Token(p Provider, o Org, place, part string) (Token, error)
 }
 
 // Token is how the gateway knows an Org's tokens. The identity driver decides these: the gateway's driver knows no identity provider.
 // Provisional: Agent and Roles say how a token is checked, which is an open proposal (docs/CONTROLLER.md#proposals-to-settle).
 type Token struct {
-	Issuer   string // the claim iss
-	Keys     string // the address of the issuer's keys (JWKS)
-	Audience string // this gateway's audience
-	Agent    string // the claim that names the agent's identity client, such as azp
-	Roles    string // the claim with the user's roles, with dots between its parts, such as realm_access.roles
+	Issuer   string `json:"issuer,omitempty"`   // the claim iss
+	Keys     string `json:"keys,omitempty"`     // the address of the issuer's keys (JWKS)
+	Audience string `json:"audience,omitempty"` // this gateway's audience
+	Agent    string `json:"agent,omitempty"`    // the claim that names the agent's identity client, such as azp
+	Roles    string `json:"roles,omitempty"`    // the claim with the user's roles, with dots between its parts, such as realm_access.roles
 }
 
 // Rights is what one Agent is granted, its sets included.
 type Rights struct {
-	Name       string
-	UID        types.UID
-	Client     string   // the agent's identity client: what Token.Agent holds
-	Models     []string // Models, by name
-	Operations []string // `<tool>.<operation>`
+	Name       string    `json:"name"`
+	UID        types.UID `json:"uid"`
+	Client     string    `json:"client"`               // the agent's identity client: what Token.Agent holds
+	Models     []string  `json:"models,omitempty"`     // Models, by name
+	Operations []string  `json:"operations,omitempty"` // `<tool>.<operation>`
 }
 
 // Tool is a Tool whose operations were found.
 type Tool struct {
-	Name    string
-	UID     types.UID
-	Backend string // openapi, mcp, knowledge, memory or codeSandbox
-	URL     string // the backend's address, for openapi and mcp
-	ActsAs  string // user or agent
+	Name    string    `json:"name"`
+	UID     types.UID `json:"uid"`
+	Backend string    `json:"backend"`          // openapi, mcp, knowledge, memory or codeSandbox
+	URL     string    `json:"url,omitempty"`    // the backend's address, for openapi and mcp
+	ActsAs  string    `json:"actsAs,omitempty"` // user or agent
 	// Credential says whether the Tool names a key for its backend.
-	Credential bool
+	Credential bool `json:"credential,omitempty"`
 	// Operations is each operation's name at the backend, by its name here.
-	Operations map[string]string
+	Operations map[string]string `json:"operations,omitempty"`
 }
 
 // Model is a Model, and the service that serves it.
 type Model struct {
-	Name     string
-	UID      types.UID
-	Upstream string // its name at the service
-	API      string // the format it's called in, such as openai-chat
-	Service  Service
+	Name     string    `json:"name"`
+	UID      types.UID `json:"uid"`
+	Upstream string    `json:"upstream"`      // its name at the service
+	API      string    `json:"api,omitempty"` // the format it's called in, such as openai-chat
+	Service  Service   `json:"service"`
 }
 
 // Service is a model service, as the model gateway signs in to it.
 type Service struct {
-	Name       string
-	Driver     string
-	URL        string // its address. For a driver that knows it, the address in its code
-	Auth       string // api-key, oauth or none
-	Credential Credential
-	Version    string // the resourceVersion of its Secret: a new value gives a new hash
+	Name       string     `json:"name"`
+	Driver     string     `json:"driver"`
+	URL        string     `json:"url,omitempty"`     // its address. For a driver that knows it, the address in its code
+	Auth       string     `json:"auth"`              // api-key, oauth or none
+	Credential Credential `json:"credential"`        // only the Secret's name and hosts: see Credential.MarshalJSON
+	Version    string     `json:"version,omitempty"` // the resourceVersion of its Secret: a new value gives a new hash
 }
 
 // Rendered is a configuration. Config and Hash hold no secret: the hash is public, in a response header.

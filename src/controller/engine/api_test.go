@@ -82,6 +82,11 @@ func TestTheControllersRights(t *testing.T) {
 		{"get", "loopstrata.org", "orgs", "", "acme", true},
 		{"create", "", "events", testcluster.Namespace, "", true},
 		{"patch", "", "events", testcluster.Namespace, "x", true},
+		{"get", "", "configmaps", testcluster.Namespace, "policy-acme", true},
+		{"list", "", "configmaps", testcluster.Namespace, "", true},
+		{"create", "", "configmaps", testcluster.Namespace, "", true},
+		{"update", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
+		{"delete", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
 
 		{"get", "loopstrata.org", "agents", "acme", "x", false},
 		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false}, // nothing needs it while that role is empty
@@ -90,7 +95,10 @@ func TestTheControllersRights(t *testing.T) {
 		{"create", "", "secrets", testcluster.Namespace, "", false},
 		{"get", "", "secrets", "default", "x", false},
 		{"get", "", "secrets", "kube-system", "x", false},
-		{"get", "", "configmaps", testcluster.Namespace, "x", false},
+		{"watch", "", "configmaps", testcluster.Namespace, "", false},
+		{"patch", "", "configmaps", testcluster.Namespace, "x", false},
+		{"get", "", "configmaps", "default", "x", false},
+		{"create", "", "configmaps", "default", "", false},
 		{"update", "", "namespaces", "", "acme", false},
 		{"delete", "", "namespaces", "", "acme", false},
 		{"list", "", "namespaces", "", "", false},

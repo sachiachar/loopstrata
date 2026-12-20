@@ -7,9 +7,9 @@ knowledge base, the trace store, the sandboxes. To support another vendor, write
 CRDs and everyone's resources stay as they are.
 
 **Status: design.** These drivers are built in part:
-- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs;
+- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. Keycloak's also tells a gateway how to know an Org's tokens, which wasn't tried with a real Keycloak;
 - [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers;
-- [agentgateway's](../src/controller/drivers/gateways/agentgateway/agentgateway.go), for both gateways: render, deploy and live. It was [run against agentgateway 1.8.1](../tests/agentgateway/README.md#results) on kind, with a stand-in issuer. The loop that calls it isn't built. It has no decision log yet, which the contract requires.
+- [agentgateway's](../src/controller/drivers/gateways/agentgateway/agentgateway.go), for both gateways: render, deploy and live. It was [run against agentgateway 1.8.1](../tests/agentgateway/README.md#results) on kind, with a stand-in issuer. [The gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now) calls it. The two haven't run together: the loop was tested with a stand-in for the driver. It has no decision log yet, which the contract requires.
 
 So this contract will change. It's fixed only once two
 different products work behind each part ([below](#checked-against-a-second-product)).
@@ -224,7 +224,7 @@ Both are [proposals](CONTROLLER.md#proposals-to-settle).
    with only what concerns that module: together they're one driver, as `substrate` is.
 2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity`, `sandboxes` and the gateways have
    an interface ([drivers.go](../src/controller/drivers/drivers.go), [gateway.go](../src/controller/drivers/gateway.go)), and only [some drivers](#drivers) are begun.
-   The gateways' types are provisional: [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed only the three steps. How a gateway checks a token, `Token.Agent` and `Token.Roles`, is part of [a proposal](CONTROLLER.md#proposals-to-settle). A model service needs no code of its own if [the shared check](../src/controller/drivers/modelservices/modelservices.go) fits it. The controller is
+   The gateways' types are provisional: [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed only the three steps. How a gateway checks a token, `Token.Agent` and `Token.Roles`, is part of [a proposal](CONTROLLER.md#proposals-to-settle). An identity driver gives that `Token` for each Org and part through the optional interface `Tokens`, which is provisional too. Without it, no Org of that provider gets rights at a gateway. A model service needs no code of its own if [the shared check](../src/controller/drivers/modelservices/modelservices.go) fits it. The controller is
    built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
    its description.
 3. Run the part's conformance tests against the real product. Most matter for what must be **refused**: a

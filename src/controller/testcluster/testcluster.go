@@ -53,6 +53,9 @@ type Cluster struct {
 	Git client.Client
 	// Controller is the controller's service account, with the rights in policies/controller-rights.yaml and no others.
 	Controller client.Client
+	// Status writes any status in the controller's name, with the rights of a cluster admin. It's for a test that needs a status that no
+	// loop writes yet, such as an Agent's identity client.
+	Status client.Client
 	// Config is how the controller reaches the API server.
 	Config *rest.Config
 	// Reader is the address of the reader that Start gives the controller. Empty for none. A test that sets it sets it back.
@@ -110,6 +113,12 @@ func prepare(admin *rest.Config) (*Cluster, error) {
 	asArgo := rest.CopyConfig(admin)
 	asArgo.Impersonate.UserName = "system:serviceaccount:argocd:argocd-application-controller"
 	if c.Git, err = client.New(asArgo, client.Options{Scheme: scheme}); err != nil {
+		return nil, err
+	}
+	// The admission policy lets only the controller's name write a status. The group gives the rights that the controller doesn't have.
+	asController := rest.CopyConfig(admin)
+	asController.Impersonate = rest.ImpersonationConfig{UserName: "system:serviceaccount:" + Namespace + ":controller", Groups: []string{"system:masters", "system:authenticated"}}
+	if c.Status, err = client.New(asController, client.Options{Scheme: scheme}); err != nil {
 		return nil, err
 	}
 

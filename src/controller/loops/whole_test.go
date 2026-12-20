@@ -200,7 +200,8 @@ func TestTheWhole(t *testing.T) {
 	ready := []string{"Available True", "Ready True"}
 	org := []string{"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady Unknown NotChecked", "AuditReady Unknown Waiting", "Ready Unknown NotChecked"}
 	well := said{
-		"Platform default":         {"DriversFound True", "ConfigValid True", "Reachable True", "GatewaysDeployed Unknown NotChecked", "Ready Unknown NotChecked"},
+		// The stand-in for the gateways of examples/acme isn't a drivers.Gateway, so nothing is deployed.
+		"Platform default":         {"DriversFound True", "ConfigValid True", "Reachable True", "GatewaysDeployed False WrongPart", "Ready False WrongPart"},
 		"Org acme":                 org,
 		"Model claude-haiku-4-5":   ready,
 		"Model claude-sonnet-5-5":  ready,

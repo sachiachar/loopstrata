@@ -84,6 +84,34 @@ func TestACredentialIsNeverPrinted(t *testing.T) {
 	}
 }
 
+// A record of the gateways' loop holds these types as JSON: lowerCamelCase names, and a Credential's Secret and hosts, never its value.
+func TestTheGatewaysTypesHaveTheirJSONNames(t *testing.T) {
+	m := Model{Name: "fast", UID: "m-1", Upstream: "fast-1", API: "openai-chat", Service: Service{
+		Name: "in-house", Driver: "openai-compatible", URL: "https://llm.example.net/v1", Auth: "api-key", Credential: credential("llm.example.net"), Version: "7"}}
+	r := Rules{Org: Org{Name: "acme", UID: "o-1"}, Token: Token{Issuer: "https://auth.example.net/realms/acme", Keys: "https://auth.example.net/keys",
+		Audience: "loopstrata-tools", Agent: "azp", Roles: "realm_access.roles"},
+		Needs: []string{"rate-limits"}, Agents: []Rights{{Name: "helper", UID: "a-1", Client: "helper-client", Models: []string{"fast"}, Operations: []string{"orders.get_order"}}},
+		Roles: map[string][]string{"orders.get_order": {"customer"}},
+		Tools: []Tool{{Name: "orders", UID: "t-1", Backend: "openapi", URL: "https://orders.example.net", ActsAs: "user", Credential: true, Operations: map[string]string{"get_order": "get_order"}}}}
+	b, err := json.Marshal(Accepted{Part: "models", Orgs: []Rules{r}, Models: []Model{m}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"part":"models","orgs":[{"org":{"name":"acme","uid":"o-1"},` +
+		`"token":{"issuer":"https://auth.example.net/realms/acme","keys":"https://auth.example.net/keys","audience":"loopstrata-tools","agent":"azp","roles":"realm_access.roles"},` +
+		`"needs":["rate-limits"],"agents":[{"name":"helper","uid":"a-1","client":"helper-client","models":["fast"],"operations":["orders.get_order"]}],` +
+		`"roles":{"orders.get_order":["customer"]},` +
+		`"tools":[{"name":"orders","uid":"t-1","backend":"openapi","url":"https://orders.example.net","actsAs":"user","credential":true,"operations":{"get_order":"get_order"}}]}],` +
+		`"models":[{"name":"fast","uid":"m-1","upstream":"fast-1","api":"openai-chat","service":{"name":"in-house","driver":"openai-compatible","url":"https://llm.example.net/v1",` +
+		`"auth":"api-key","credential":{"secret":"login","hosts":["llm.example.net"]},"version":"7"}}]}`
+	if string(b) != want {
+		t.Errorf("the JSON is\n%s\nand not\n%s", b, want)
+	}
+	if strings.Contains(string(b), "hunter2") {
+		t.Error("it holds the Secret's value")
+	}
+}
+
 type plain struct{ Driver }
 type login struct{ Identity }
 

@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, [its checks and its first five loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile and Tool, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun: Keycloak's and Substrate's, for what an Org needs, those for model services, which say whether these answer, and agentgateway's, which no loop calls yet. No agent runs. Never write as if one did.
+exist. Of the controller, [its checks and its first six loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile, Tool and the gateways, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun: Keycloak's and Substrate's, for what an Org needs, those for model services, which say whether these answer, and agentgateway's, which the gateways' loop calls, but which hasn't run with it. No agent runs. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -17,7 +17,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/drivers/](src/drivers/) | What each driver says about itself: `<module>/<provider>.py` | Yes |
 | [src/schema/checks.py](src/schema/checks.py) | Is one resource valid: the schema, defaults and rules | Yes |
 | [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind. What's wrong is a [Finding](src/schema/findings.py), with [a reason](docs/CONTROLLER.md#the-reasons) | Yes |
-| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py` ([change both together](src/controller/README.md#change-a-check)), and [a loop](src/controller/README.md#write-a-loop) for each of five kinds, and [the reader](docs/CONTROLLER.md#reading-what-an-org-points-to) | Yes, except `catalogue/*.json` and `api/v1alpha1/types.go`: run `generate.py` |
+| [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py` ([change both together](src/controller/README.md#change-a-check)), and [a loop](src/controller/README.md#write-a-loop) for each of five kinds and one for the gateways, and [the reader](docs/CONTROLLER.md#reading-what-an-org-points-to) | Yes, except `catalogue/*.json` and `api/v1alpha1/types.go`: run `generate.py` |
 | [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
 | [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |

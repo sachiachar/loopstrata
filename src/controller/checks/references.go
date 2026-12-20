@@ -539,6 +539,36 @@ func checkMemories(g *given) {
 	}
 }
 
+// Needs is the features of a gateway that an AccessPolicy's spec needs, with its Org's `limits`, in a fixed order. checkPolicies refuses a
+// policy whose gateway lacks one, and the gateways' loop gives them to the driver.
+func Needs(policy, limits map[string]any) []string {
+	var grants []map[string]any
+	for _, section := range []string{"agents", "services"} {
+		for _, grant := range inOrder(dict(policy[section])) {
+			grants = append(grants, dict(grant))
+		}
+	}
+	asks := func(field string) bool {
+		return has(limits, field) || slices.ContainsFunc(grants, func(g map[string]any) bool { return has(dict(g["budget"]), field) })
+	}
+	var out []string
+	for _, needed := range []struct {
+		feature string
+		wanted  bool
+	}{
+		{"rate-limits", has(limits, "perUser") || slices.ContainsFunc(grants, func(g map[string]any) bool { return has(g, "perUser") || has(g, "rate") })},
+		{"budgets", asks("modelTokensPerDay")},
+		{"cost-budgets", asks("costPerMonth")},
+		{"usage", asks("warnAt")},
+		{"approvals", len(dict(policy["approvals"])) > 0},
+	} {
+		if needed.wanted {
+			out = append(out, needed.feature)
+		}
+	}
+	return out
+}
+
 // checkPolicies checks that an AccessPolicy names what exists, and that the gateways can enforce it.
 func checkPolicies(g *given) {
 	for _, p := range g.by["AccessPolicy"] {
@@ -547,34 +577,22 @@ func checkPolicies(g *given) {
 		effectOf := g.effectIn(org)
 		// Who is granted models, and their budget.
 		type user struct {
-			who           string
-			models        []string
-			grant, budget map[string]any
+			who    string
+			models []string
+			budget map[string]any
 		}
 		var users []user
 		for a, grant := range inOrder(dict(sp["agents"])) {
-			users = append(users, user{"agents." + a, RightsOf(sp, a, effectOf).Models, dict(grant), dict(at(grant, "budget"))})
+			users = append(users, user{"agents." + a, RightsOf(sp, a, effectOf).Models, dict(at(grant, "budget"))})
 		}
 		for s, grant := range inOrder(dict(sp["services"])) {
-			users = append(users, user{"services." + s, texts(at(grant, "models")), dict(grant), dict(at(grant, "budget"))})
+			users = append(users, user{"services." + s, texts(at(grant, "models")), dict(at(grant, "budget"))})
 		}
 
 		// What the gateways can't enforce is refused, not dropped: `Enforceable`.
-		asks := func(field string) bool {
-			return has(limits, field) || slices.ContainsFunc(users, func(u user) bool { return has(u.budget, field) })
-		}
-		for _, needed := range []struct {
-			feature string
-			wanted  bool
-		}{
-			{"rate-limits", has(limits, "perUser") || slices.ContainsFunc(users, func(u user) bool { return has(u.grant, "perUser") || has(u.grant, "rate") })},
-			{"budgets", asks("modelTokensPerDay")},
-			{"cost-budgets", asks("costPerMonth")},
-			{"usage", asks("warnAt")},
-			{"approvals", len(dict(sp["approvals"])) > 0},
-		} {
-			if needed.wanted && g.lacks(needed.feature, org) {
-				say("Enforceable", "NotSupported", "%s, which the gateway's driver can't enforce", g.cat.Features[needed.feature].Asks)
+		for _, feature := range Needs(sp, limits) {
+			if g.lacks(feature, org) {
+				say("Enforceable", "NotSupported", "%s, which the gateway's driver can't enforce", g.cat.Features[feature].Asks)
 			}
 		}
 		// A call to a Model without a price would count as free, and the budget would never be spent.

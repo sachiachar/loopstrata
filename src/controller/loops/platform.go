@@ -86,7 +86,14 @@ func platform(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform) (time.Du
 	for _, condition := range []string{"DriversFound", "ConfigValid", "Reachable"} {
 		judged.True(condition)
 	}
-	// Nobody judges GatewaysDeployed before step 3, so it's NotChecked, and Ready with it.
+	// The gateways' loop judges GatewaysDeployed, and writes only that. What it said for this spec stays.
+	if _, said := judged["GatewaysDeployed"]; !said {
+		for _, c := range p.Status.Conditions {
+			if c.Type == "GatewaysDeployed" && c.ObservedGeneration == p.Generation && c.Reason != "Waiting" && c.Reason != "NotChecked" {
+				judged["GatewaysDeployed"] = status.Judged{Status: c.Status, Reason: c.Reason, Message: c.Message}
+			}
+		}
+	}
 	judged.True(status.Ready)
 	return soon(p.Status.Conditions, judged), k.WriteStatus(ctx, p, after, judged)
 }

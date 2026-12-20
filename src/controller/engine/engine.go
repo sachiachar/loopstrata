@@ -173,6 +173,12 @@ func For[T v1alpha1.Object](run func(context.Context, *Kit, T) (again time.Durat
 				ctrl.LoggerFrom(ctx).Info("something changed meanwhile, so the loop reads again")
 				return reconcile.Result{RequeueAfter: later(firstRetry)}, nil
 			}
+			if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+				// The controller stops, and that ended the run. It's no fault: the next leader runs every loop again. A run that takes too long
+				// ends with DeadlineExceeded instead, and is one.
+				ctrl.LoggerFrom(ctx).Info("the controller stops, so the run ended")
+				return reconcile.Result{}, nil
+			}
 			if err != nil {
 				return reconcile.Result{}, err
 			}
