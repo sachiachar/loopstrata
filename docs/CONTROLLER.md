@@ -406,15 +406,19 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
 | ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
-| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the policy record and the rules that are live, and those being deployed, with both hashes. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
-| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
+| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
+| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
 
 **Why the ConfigMaps.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
 And a deploy takes minutes: after a restart in the middle of one, the controller must still know what the live configuration allows.
 
 **They have a limit.** A ConfigMap holds at most 1 MiB. So an AccessPolicy of more than 400 KiB isn't `Enforceable`, with the reason `TooLarge`.
-**Not settled:** that limit allows two copies of a policy in a record. But `live-<org>--<provider>` can hold the policy four times: live and being deployed, in each part. That's when one provider serves both parts, as agentgateway can. A maintainer must choose: keep each policy once in the record, or lower the limit.
-**Not built:** nothing checks this size yet. Until the AccessPolicy's loop does ([issue 65](https://github.com/sachiachar/loopstrata/issues/65)), a larger policy makes the write of its record fail. Then that gateway deploys nothing, for any Org.
+That leaves room for two policy records in `live-<org>--<provider>`. The record holds each policy record once, by its hash, and holds two at most:
+- those that a part deploys. A part deploys a new policy only if the other part deploys the same one, or none. Otherwise it waits: it takes away what the new policy takes away, and gives nothing new.
+- the newest that went live. The parts' live rules can come from two policies while a third is deployed. Then the older live one keeps only its hash.
+
+The rules aren't in that budget. A record holds the rules up to four times: live and being deployed, in each part. They can be larger than the policy, since each agent's rules list the operations of its sets.
+**Not built:** nothing checks this size yet. Until the AccessPolicy's loop does ([issue 65](https://github.com/sachiachar/loopstrata/issues/65)), a larger record makes its write fail. Then that gateway deploys nothing, for any Org.
 
 The name of `live-…` has the Org first, with `--` after it. An Org's name can't contain `--`, so two pairs of Org and provider never share a record.
 An Org's name can't be empty either, so no Org's record is called `live--<provider>`.
@@ -432,11 +436,14 @@ An Org's name can't be empty either, so no Org's record is called `live--<provid
 format: 1
 orgUid: <the Org's uid>
 provider: <the provider's name>
+policies:                       # each record of policy-<org> that a part names, by its hash. Two at most
+  <hash>: <the record of policy-<org>>
+newest: <the hash of the policy that went live last>
 parts:
   tools:                        # or models
     live:                       # also deploying, with the same fields
       hash: <the configuration's hash>
-      policy: <the record of policy-<org> that these rules come from>
+      policy: <the hash of the policy that these rules come from>   # an older live one can be missing in policies
       full: true                # false or left out: only what the new rules take away
       rules:
         org: { name: acme, uid: <uid> }
@@ -453,6 +460,7 @@ format: 1
 provider: <the provider's name>
 parts:
   tools:
+    target: { driver: agentgateway, url: <url>, credential: <the Secret's name>, config: <with the driver's defaults> }   # where the last deploy went
     live: { hash: <hash>, guess: true }      # guess: the driver couldn't tell
     deploying: { hash: <hash>, since: <time>, trying: <org>, sent: true }
     attempts: 2
@@ -527,11 +535,11 @@ The controller reads the mark before it uses, changes or deletes an object:
 | `GatewaysDeployed` | When |
 |---|---|
 | `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess |
-| `Unknown`, `Deploying` | A deploy is under way, or a change waits for the batch window |
+| `Unknown`, `Deploying` | A deploy is under way, or a change waits for the batch window. Or the provider got other settings, and the rights are taken away at the first place |
 | `Unknown`, `NotChecked` | The Platform's loop hasn't asked the gateway's provider yet |
 | `Unknown`, `NoAnswer` | Nothing is being deployed, but not each copy says that it has the live configuration. A copy that starts can do that |
 | `False`, `NotLive` | A deploy isn't live 15 minutes after it was started |
-| `False`, `WrongPart` | The provider's driver in this program can't deploy a gateway |
+| `False`, `WrongPart` | The provider's driver in this program can't deploy a gateway. Or this program has no driver of the last deploy, so it can't take the rights away there |
 | `False`, `NoAnswer` | The provider isn't ready in `status.providers`. Or for 15 minutes, not each copy has said that it has the live configuration |
 | `False`, the driver's reason | A deploy failed, and no Org's change was the cause. It's tried again later and later. While the driver says "try again", the same deploy is sent again sooner |
 
@@ -917,16 +925,29 @@ flowchart TD
 - A deploy that was sent is waited for, even when what's accepted changed meanwhile. But the loop never sends a configuration that its records don't name. If the deploy is late, and the input changed, the loop deploys what's accepted now.
 - An Org that left the gateway during a deploy has its rules in that deploy. Its record then says that they're live. It's deleted when a deploy without the Org is live.
 - A gateway that no Org uses any more gets a configuration without rights. When that's live, its record goes.
+- An Org that moves to another gateway gets its rights there. Its first gateway gets a configuration without them. The Org's record there goes when that's live.
+- A gateway keeps its configuration when the Platform no longer uses it, or when its provider gets another driver or other settings. The loop continues to deploy to that gateway until a configuration without rights is live there. Then its records go:
+
+  | The Platform's provider | What the loop does |
+  |---|---|
+  | Still there, with the same driver and settings | It deploys a configuration without rights |
+  | Still there, with another driver or other settings | It deploys a configuration without rights, with the driver and settings of the last deploy. `live--<provider>` has them in each part, as `target`. The Secret is the one that `target` names. Only then does it deploy at the new place. Meanwhile, an Org that uses the provider gets no rights at the new place, and `GatewaysDeployed` isn't `True`. With a driver that isn't a gateway's, it's `False`, with `WrongPart`. If the Platform's own check refuses that driver for the part, it's `Unknown`, with `Waiting` |
+  | Gone, or this program has no driver of the last deploy, or the settings of the last deploy don't work any more | `GatewaysDeployed` stays `False`. The message says that the last configuration can still be live, with its rights. Put the provider back, or correct what the message says, until a configuration without them is live |
+
+  The settings are the driver, the `url`, the Secret's name and the `config`, with the driver's defaults. The `audience` isn't one of them. So a change of agentgateway's `namespace` or `gateway` makes the loop take the rights away from the first Gateway. A change of the Secret's name does so too.
+
 - A Platform's `spec.services` grants aren't rendered: the gateway gets no service's rules yet.
+- An Org's new policy waits in one part while the other part deploys an older one. Meanwhile, that part takes away what the new policy takes away. So `live-<org>--<provider>` holds two policies at most ([what it stores](#what-it-stores)).
 
 **Not built or not checked:**
-- A gateway whose provider the Platform no longer names, or whose driver isn't a gateway's, keeps its last configuration. The loop can't take its rights away, and `GatewaysDeployed` is `False` with a message that says so. Nothing stops that change of the Platform yet. A maintainer must decide whether the Platform's loop refuses it, or the loop keeps such a provider until a configuration without rights is live.
+- Nothing stops the Platform from taking out a provider that still has rights. The loop says so in `GatewaysDeployed`, as above.
+- While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
 - Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend. agentgateway's driver serves only `mcp` Tools, so no Tool reaches agentgateway yet. [Issue 84](https://github.com/sachiachar/loopstrata/issues/84) adds OpenAPI Tools at the gateway.
 - [examples/acme](../examples/acme/) still uses the earlier gateway driver. So does the console's demo. That driver isn't a gateway's in this program, so the example's `GatewaysDeployed` is `False`, with `WrongPart`. Issue 84 moves them to agentgateway.
 - An AccessPolicy's and a Tool's `Published` and `DeployFailed`, and the Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - The audience in a token. Keycloak's `Token` gives `loopstrata-models` or `loopstrata-tools`, but the schema says the gateway provider's `audience`. The interface doesn't give the driver that provider. A maintainer must decide.
-- Not tested: an Org that moves to another gateway, a change of an Org's token, and the live token kept while the driver says "try again".
+- Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
 - Not run with agentgateway's driver, or on a real gateway.
 
 ## Releasing

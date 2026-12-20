@@ -43,6 +43,8 @@ For each Org that uses the provider, it writes:
 5. Keep the Gateway's certificates and agentgateway's own Secrets in another namespace. The controller can get any Secret in this one by name.
 6. Don't let Orgs' teams create Services. An `ExternalName` Service in an Org's namespace could send its Tool's calls to another Org.
 
+**To move to another namespace or Gateway,** keep the first Gateway and the controller's rights there. The loop takes the rights away there first, with the settings of the last deploy ([how](../../../docs/CONTROLLER.md#what-the-gateways-loop-does-now)). Remove them when `GatewaysDeployed` is `True`.
+
 ```yaml
 # Refuses every call that no route of the driver allows. agentgateway joins it with each route's rules.
 apiVersion: agentgateway.dev/v1alpha1

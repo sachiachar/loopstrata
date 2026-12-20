@@ -99,11 +99,17 @@ func (g *gateways) forget(key string) {
 // --- the records ---
 
 // orgRecord is `live-<org>--<provider>`: for one Org at one gateway, the rules that are live and those being deployed, in each part.
+//
+// Each part's rules name their policy record by its hash, and the record has each policy once. It keeps at most two: those that the parts
+// deploy, and the newest that went live. While the two parts' live rules come from two policies, and a third is deployed, the older live
+// one keeps only its hash. A part deploys only the policy that the other part deploys, or its own live one, so the parts deploy one at most.
 type orgRecord struct {
-	Format   int                 `json:"format"`
-	OrgUID   types.UID           `json:"orgUid"`
-	Provider string              `json:"provider"`
-	Parts    map[string]*orgPart `json:"parts,omitempty"`
+	Format   int                        `json:"format"`
+	OrgUID   types.UID                  `json:"orgUid"`
+	Provider string                     `json:"provider"`
+	Policies map[string]json.RawMessage `json:"policies,omitempty"` // by hash
+	Newest   string                     `json:"newest,omitempty"`   // the hash of the policy that went live last
+	Parts    map[string]*orgPart        `json:"parts,omitempty"`
 }
 
 type orgPart struct {
@@ -119,11 +125,11 @@ func (p *orgPart) empty() bool {
 	return p == nil || (p.Live == nil && p.Deploying == nil && p.Refused == nil && !p.Suspect)
 }
 
-// orgRules is the Org's rules in one configuration, and the policy record that they come from.
+// orgRules is the Org's rules in one configuration, and the hash of the policy record that they come from.
 type orgRules struct {
-	Hash   string          `json:"hash"` // the configuration's
-	Policy json.RawMessage `json:"policy,omitempty"`
-	Rules  drivers.Rules   `json:"rules"`
+	Hash   string        `json:"hash"`             // the configuration's
+	Policy string        `json:"policy,omitempty"` // a key of the record's policies
+	Rules  drivers.Rules `json:"rules"`
 	// Full is true if these are the Org's accepted rules, and not only what they take away.
 	Full bool `json:"full,omitempty"`
 }
@@ -141,12 +147,49 @@ type gatewayRecord struct {
 }
 
 type gatewayPart struct {
+	// Target is where the part's configuration went: the provider's driver and settings at the last deploy. If they change, the loop takes
+	// the rights away there first, with these.
+	Target    *target     `json:"target,omitempty"`
 	Live      *liveConfig `json:"live,omitempty"`
 	Deploying *deploying  `json:"deploying,omitempty"`
 	Attempts  int         `json:"attempts,omitempty"`
 	Next      time.Time   `json:"next,omitzero"` // when to try again
 	// Failed is why the last deploy failed, when no Org's change was the cause. Until Next, the same input isn't deployed again.
 	Failed *failure `json:"failed,omitempty"`
+}
+
+// target is a provider's driver and the settings that find its gateway. The audience isn't one of them: it changes only what's rendered.
+type target struct {
+	Driver     string         `json:"driver"`
+	URL        string         `json:"url,omitempty"`
+	Credential string         `json:"credential,omitempty"` // the Secret's name, never its value
+	Config     map[string]any `json:"config,omitempty"`     // with the driver's defaults
+}
+
+func targetOf(p v1alpha1.Provider) target {
+	t := target{Driver: p.Driver, URL: p.URL, Config: p.Config}
+	if p.Credential != nil {
+		t.Credential = p.Credential.Name
+	}
+	if s := catalogue.Drivers().Drivers[p.Driver].Config; s != nil {
+		given := p.Config
+		if given == nil {
+			given = map[string]any{}
+		}
+		t.Config, _ = s.WithDefaults(given).(map[string]any)
+	}
+	return t
+}
+
+func (t target) same(other target) bool { return hashOf(t) == hashOf(other) }
+
+// onto is the provider p, with the driver and settings of t.
+func (t target) onto(p v1alpha1.Provider) v1alpha1.Provider {
+	p.Driver, p.URL, p.Config, p.Credential = t.Driver, t.URL, t.Config, nil
+	if t.Credential != "" {
+		p.Credential = &v1alpha1.Secret{Name: t.Credential}
+	}
+	return p
 }
 
 type liveConfig struct {
@@ -294,6 +337,8 @@ type gateway struct {
 	orgs           []*v1alpha1.Org // by name
 	// kept is a gateway whose record has a configuration that's live or being deployed. Its rights stay there until the loop deploys again.
 	kept bool
+	// target is where the last deploy went, as the record has it. Nil in a record from before targets.
+	target *target
 }
 
 // gatewaysOf is each gateway: the Platform's for each part, each that an Org uses instead, and each that still has a configuration from before.
@@ -329,7 +374,8 @@ func gatewaysOf(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform, orgs [
 		if provider := cm.Labels[gatewayLabel]; cm.Name == gatewayRecordName(provider) && read(&cm, &r) && r.Format == 1 && r.Provider == provider {
 			for part, state := range r.Parts {
 				if slices.Contains(gatewayParts, part) && (state.Live != nil || state.Deploying != nil) {
-					add(provider, part).kept = true
+					g := add(provider, part)
+					g.kept, g.target = true, state.Target
 				}
 			}
 		}
@@ -345,35 +391,91 @@ func gatewaysOf(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform, orgs [
 
 // one takes the next step for one gateway.
 func (g *gateways) one(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform, gw gateway) (verdict, time.Duration, error) {
-	// A gateway that can't be deployed keeps the configuration that it has, with its rights. The loop can't take them away: it says so.
+	about, there := p.Spec.Providers[gw.provider]
+	// A gateway that the loop can't reach keeps the configuration that it has, with its rights. The loop can't take them away: it says so,
+	// and never says True.
 	stuck := func(v verdict) (verdict, time.Duration, error) {
 		if gw.kept {
-			v.message += ". Its last configuration can still be live, with its rights. Keep the provider, with a gateway's driver, until one without them is live"
+			v.message += ". Its last configuration can still be live, with its rights. "
+			if there {
+				v.message += "Correct this until a configuration without them is live"
+			} else {
+				v.message += "Put the provider back until a configuration without them is live"
+			}
 		}
 		return v, idleLooks, nil
 	}
-	about, there := p.Spec.Providers[gw.provider]
 	d, isGateway := k.Drivers[about.Driver].(drivers.Gateway)
-	if there && k.Drivers[about.Driver] != nil && !isGateway {
+	to := targetOf(about)
+	// A part whose provider has another driver or other settings keeps its configuration where the last deploy put it. The loop takes its
+	// rights away there first, with the driver and settings of that deploy. No Org gets rights there, or at the new place until then.
+	retiring := there && gw.kept && gw.target != nil && !gw.target.same(to)
+	if retiring {
+		old, ok := k.Drivers[gw.target.Driver].(drivers.Gateway)
+		if !ok {
+			return stuck(verdict{status.False, "WrongPart", "this program has no gateway driver " + gw.target.Driver + ", which made the last configuration"})
+		}
+		d, to = old, *gw.target
+	} else if there && k.Drivers[about.Driver] != nil && !isGateway {
 		return stuck(verdict{status.False, "WrongPart", "this program's driver " + about.Driver + " can't deploy a gateway"})
 	}
-	provider, err := k.Provider(ctx, p, gw.provider)
+	platform := p
+	if retiring {
+		changed := *p
+		changed.Spec.Providers = maps.Clone(p.Spec.Providers)
+		changed.Spec.Providers[gw.provider] = to.onto(about)
+		platform = &changed
+	}
+	provider, err := k.Provider(ctx, platform, gw.provider)
 	if e, ours := errors.AsType[*drivers.Error](err); ours {
 		return stuck(verdict{status.False, e.Reason, e.Message})
 	} else if err != nil {
 		return verdict{}, 0, err
 	}
-	if known, err := answers(p, gw.provider); !known {
+	// The Platform's loop asks the provider with its present driver and settings. While the loop retires a gateway, that answer is about
+	// another place.
+	if known, err := answers(p, gw.provider); !retiring && !known {
 		return verdict{status.Unknown, "NotChecked", "the Platform's loop hasn't asked the provider yet"}, deployLooks, nil
-	} else if err != nil {
+	} else if !retiring && err != nil {
 		e, _ := errors.AsType[*drivers.Error](err)
 		return verdict{status.False, e.Reason, e.Message}, idleLooks, nil
 	}
 
-	r := &round{ctx: ctx, k: k, g: g, platform: p, provider: gw.provider, part: gw.part, driver: d, p: provider, unsupported: map[string]string{}}
-	if err := r.load(gw.orgs); err != nil {
+	orgs := gw.orgs
+	if retiring {
+		orgs = nil // each Org's record is one that leaves
+	}
+	r := &round{ctx: ctx, k: k, g: g, platform: platform, provider: gw.provider, part: gw.part, driver: d, target: to, p: provider, unsupported: map[string]string{}}
+	if err := r.load(orgs); err != nil {
 		return verdict{}, 0, err
 	}
+	if !retiring {
+		return r.step()
+	}
+	v, after, err := r.step()
+	text := "the driver " + to.Driver + " takes the rights away from the last configuration, with the settings of the last deploy"
+	if v.message != "" {
+		text += ": " + v.message
+	}
+	switch {
+	case len(gw.orgs) == 0:
+		v.message = text
+	case k.Drivers[about.Driver] == nil:
+		v = verdict{status.False, "DriverNotFound", "this program has no driver " + about.Driver + ". Meanwhile " + text}
+	case !isGateway:
+		v = verdict{status.False, "WrongPart", "this program's driver " + about.Driver + " can't deploy a gateway. Meanwhile " + text}
+	default:
+		// The Orgs get their rights at the new place only after this, so the gateway isn't deployed yet.
+		if v.status == status.True {
+			v.status, v.reason = status.Unknown, "Deploying"
+		}
+		v.message = "the provider's driver or settings changed. Its Orgs get rights at the new place after " + text
+	}
+	return v, after, err
+}
+
+// step takes the next step for one gateway, from its records.
+func (r *round) step() (verdict, time.Duration, error) {
 	state := r.gw.Parts[r.part]
 	if len(r.members) == 0 && len(r.leaving) == 0 && (state == nil || (state.Live == nil && state.Deploying == nil)) {
 		return verdict{status.True, gatewaysDeployed, ""}, idleLooks, nil // nobody uses it, and it has nothing of ours
@@ -387,6 +489,7 @@ func (g *gateways) one(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform,
 	}
 	var v verdict
 	var after time.Duration
+	var err error
 	if state != nil && state.Deploying != nil {
 		v, after, err = r.underWay()
 	} else {
@@ -409,6 +512,7 @@ type round struct {
 	platform       *v1alpha1.Platform
 	provider, part string
 	driver         drivers.Gateway
+	target         target // where it deploys: the provider's, or the last deploy's while it retires a gateway
 	p              drivers.Provider
 
 	gwCM    *corev1.ConfigMap
@@ -437,12 +541,43 @@ func (h *held) part(name string) *orgPart {
 	return h.rec.Parts[name]
 }
 
-// tidy removes the parts that hold nothing.
+// tidy removes the parts that hold nothing, and the policies that no part names. Of more than two policies, it keeps only those that a part
+// deploys and the newest that went live: see orgRecord.
 func (h *held) tidy() {
 	for name, p := range h.rec.Parts {
 		if p.empty() {
 			delete(h.rec.Parts, name)
 		}
+	}
+	named, deployed := map[string]bool{}, map[string]bool{}
+	for _, p := range h.rec.Parts {
+		if p.Live != nil && p.Live.Policy != "" {
+			named[p.Live.Policy] = true
+		}
+		if d := p.Deploying; d != nil && d.Policy != "" {
+			named[d.Policy] = true
+			if p.Live == nil || p.Live.Policy != d.Policy {
+				deployed[d.Policy] = true
+			}
+		}
+	}
+	if !named[h.rec.Newest] {
+		h.rec.Newest = ""
+	}
+	for hash := range h.rec.Policies {
+		if !named[hash] || (len(named) > 2 && !deployed[hash] && hash != h.rec.Newest) {
+			delete(h.rec.Policies, hash)
+		}
+	}
+	if len(h.rec.Policies) == 0 {
+		h.rec.Policies = nil
+	}
+}
+
+// wentLive is for a part whose rules went live: their policy is the newest that went live, if the record has it.
+func (h *held) wentLive(p *orgPart) {
+	if ref := p.Live.Policy; ref != "" && h.rec.Policies[ref] != nil {
+		h.rec.Newest = ref
 	}
 }
 
@@ -452,10 +587,11 @@ type member struct {
 	org *v1alpha1.Org
 	// blocked is an Org whose record's name has another owner, such as an earlier Org of that name. Nothing of it is rendered until that
 	// record is gone, after a deploy without the earlier Org is live.
-	blocked bool
-	full    drivers.Rules   // its accepted rules
-	policy  json.RawMessage // the policy record that they come from
-	chosen  *orgRules       // what this deploy gives it
+	blocked    bool
+	full       drivers.Rules   // its accepted rules
+	policy     json.RawMessage // the policy record that they come from
+	policyHash string          // its hash
+	chosen     *orgRules       // what this deploy gives it
 }
 
 func (r *round) key() string { return r.provider + "/" + r.part }
@@ -570,7 +706,7 @@ func (r *round) accept(m *member) error {
 	if json.Unmarshal([]byte(raw), &accepted) != nil || accepted.Format != 1 || accepted.OrgUID != o.UID || !json.Valid([]byte(raw)) {
 		return nil
 	}
-	m.policy = json.RawMessage(raw)
+	m.policy, m.policyHash = json.RawMessage(raw), hashOf(json.RawMessage(raw))
 
 	agents, tools := &v1alpha1.AgentList{}, &v1alpha1.ToolList{}
 	if err := errors.Join(r.k.List(r.ctx, agents, client.InNamespace(o.Name)), r.k.List(r.ctx, tools, client.InNamespace(o.Name))); err != nil {
@@ -803,17 +939,31 @@ func (r *round) plan() (drivers.Accepted, error) {
 			continue
 		}
 		state, full := m.part(r.part), hashOf(m.full)
-		if (r.trying != "" && m.org.Name != r.trying) || (state.Refused != nil && state.Refused.Inputs == full) {
+		if (r.trying != "" && m.org.Name != r.trying) || (state.Refused != nil && state.Refused.Inputs == full) || r.waits(m) {
 			given := removals(state.Live, m.full)
 			m.chosen = &orgRules{Rules: given, Full: hashOf(given) == full}
 			if state.Live != nil {
 				m.chosen.Policy = state.Live.Policy
 			}
 		} else {
-			m.chosen = &orgRules{Rules: m.full, Policy: m.policy, Full: true}
+			m.chosen = &orgRules{Rules: m.full, Policy: m.policyHash, Full: true}
 		}
 	}
 	return r.accepted()
+}
+
+// waits says whether an Org's new policy waits in this part, because the other part deploys another of its policies. Then the record never
+// holds more than two. Meanwhile this part takes away what the new policy takes away, and gives nothing new, until that deploy ends.
+func (r *round) waits(m *member) bool {
+	if m.policyHash == "" || (m.part(r.part).Live != nil && m.part(r.part).Live.Policy == m.policyHash) {
+		return false
+	}
+	for name, p := range m.rec.Parts {
+		if d := p.Deploying; name != r.part && d != nil && d.Policy != "" && d.Policy != m.policyHash && (p.Live == nil || p.Live.Policy != d.Policy) {
+			return true
+		}
+	}
+	return false
 }
 
 // accepted is what the driver gets: each Org's chosen rules, and the Models that they grant.
@@ -910,6 +1060,9 @@ func (r *round) idle() (verdict, time.Duration, error) {
 	}
 	if state.Live != nil && rendered.Hash == state.Live.Hash {
 		r.g.forget(r.key())
+		if err := r.samePolicy(rendered.Hash); err != nil {
+			return verdict{}, 0, err
+		}
 		return r.check(rendered)
 	}
 	first := r.g.first(r.key())
@@ -918,6 +1071,32 @@ func (r *round) idle() (verdict, time.Duration, error) {
 	}
 	r.g.forget(r.key())
 	return r.deploy(rendered, "")
+}
+
+// samePolicy is for an Org whose new policy gives the rules that are live: the record then names that policy, with no deploy.
+func (r *round) samePolicy(live string) error {
+	for _, m := range r.members {
+		p := m.part(r.part)
+		if m.blocked || p.Live == nil || p.Live.Hash != live || !p.Live.Full || !m.chosen.Full || m.chosen.Policy != m.policyHash ||
+			p.Live.Policy == m.chosen.Policy || hashOf(p.Live.Rules) != hashOf(m.chosen.Rules) {
+			continue
+		}
+		m.keepPolicy()
+		p.Live.Policy = m.chosen.Policy
+		m.wentLive(p)
+	}
+	return r.writeMembers()
+}
+
+// keepPolicy puts the Org's policy in its record.
+func (m *member) keepPolicy() {
+	if m.policyHash == "" {
+		return
+	}
+	if m.rec.Policies == nil {
+		m.rec.Policies = map[string]json.RawMessage{}
+	}
+	m.rec.Policies[m.policyHash] = m.policy
 }
 
 // check asks the gateway whether each copy has the configuration that's live, as the records say. A copy with a configuration that the loop
@@ -1005,11 +1184,16 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 		given := *m.chosen
 		given.Hash = rendered.Hash
 		state.Deploying = &given
+		if given.Policy != "" && given.Policy == m.policyHash {
+			m.keepPolicy()
+		}
 	}
 	if err := r.writeMembers(); err != nil {
 		return verdict{}, 0, err
 	}
 	state := r.state()
+	t := r.target
+	state.Target = &t
 	state.Deploying = &deploying{Hash: rendered.Hash, Since: now(), Trying: r.trying}
 	// The same input that failed counts its tries on, so the wait grows. Another input starts again.
 	if f := state.Failed; f == nil || f.Input != r.input {
@@ -1217,6 +1401,7 @@ func (r *round) commit(guess bool) (verdict, time.Duration, error) {
 		switch {
 		case p.Deploying != nil && p.Deploying.Hash == d.Hash:
 			p.Live, p.Deploying = p.Deploying, nil
+			m.wentLive(p)
 			if p.Live.Full || m.org.Name == d.Trying {
 				p.Suspect = false
 			}
@@ -1235,6 +1420,7 @@ func (r *round) commit(guess bool) (verdict, time.Duration, error) {
 	for _, h := range r.leaving {
 		if p := h.rec.Parts[r.part]; p != nil && p.Deploying != nil && p.Deploying.Hash == d.Hash {
 			p.Live, p.Deploying = p.Deploying, nil
+			h.wentLive(p)
 		}
 	}
 	if err := r.forgetLeaving(d.Hash); err != nil {

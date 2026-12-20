@@ -40,6 +40,7 @@ type gate struct {
 	refused   []drivers.Accepted          // each configuration that Render or Deploy refused, in order
 	asked     int                         // the calls to Live
 	lag       bool                        // the copies keep what they had
+	slow      string                      // the copies keep what they had in this part
 	unknown   time.Duration               // if not 0, the driver can't tell what a copy uses, and says to wait this long
 	foreign   string                      // a configuration of the part tools that one copy uses, and the controller didn't deploy. A deploy replaces it
 	refuses   string                      // Deploy fails for a configuration that grants an agent of this name
@@ -184,7 +185,7 @@ func (d gateDriver) Live(_ context.Context, _ drivers.Provider, want drivers.Ren
 		return drivers.Live{}, drivers.TryAgain("the stand-in doesn't answer")
 	}
 	d.asked++
-	if !d.lag {
+	if !d.lag && want.Part != d.slow {
 		d.has[want.Part] = d.sent[want.Part]
 	}
 	if d.unknown > 0 {
@@ -473,7 +474,8 @@ func TestAGatewayIsDeployedAndGoesLive(t *testing.T) {
 	if labels["loopstrata.org/owner"] != string(w.org.UID) || labels["loopstrata.org/gateway"] != "gw" {
 		t.Errorf("its labels: %v", labels)
 	}
-	if spec := field(org, "parts", "tools", "live", "policy", "spec"); spec == nil {
+	ref, _ := field(org, "parts", "tools", "live", "policy").(string)
+	if spec := field(org, "policies", ref, "spec"); spec == nil || field(org, "newest") != ref {
 		t.Errorf("it doesn't have the policy in force: %v", org)
 	}
 	gw, _ := recordOf(t, "live--gw")
@@ -505,7 +507,7 @@ func goNames(v any, path string) []string {
 	switch v := v.(type) {
 	case map[string]any:
 		for k, inner := range v {
-			if k == "policy" {
+			if k == "policies" {
 				continue
 			}
 			if k != "" && k[0] >= 'A' && k[0] <= 'Z' {
@@ -532,7 +534,11 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 	liveIs(t, g, map[string][]string{"gw-format": {"helper:orders.get_order"}})
 
 	org, _ := recordOf(t, "live-gw-format--gw")
-	keysAre(t, "the Org's record", org, "format", "orgUid", "provider", "parts")
+	keysAre(t, "the Org's record", org, "format", "orgUid", "provider", "policies", "newest", "parts")
+	ref, _ := field(org, "parts", "tools", "live", "policy").(string)
+	if policies, _ := org["policies"].(map[string]any); len(policies) != 1 || policies[ref] == nil || field(org, "parts", "models", "live", "policy") != ref {
+		t.Errorf("the record doesn't have the policy once, by the hash that each part names: %v", org)
+	}
 	keysAre(t, "parts.tools", field(org, "parts", "tools"), "live")
 	keysAre(t, "parts.tools.live", field(org, "parts", "tools", "live"), "hash", "policy", "rules", "full")
 	rules := field(org, "parts", "tools", "live", "rules")
@@ -552,7 +558,8 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 
 	gw, _ := recordOf(t, "live--gw")
 	keysAre(t, "the gateway's record", gw, "format", "provider", "parts")
-	keysAre(t, "parts.tools", field(gw, "parts", "tools"), "live")
+	keysAre(t, "parts.tools", field(gw, "parts", "tools"), "target", "live")
+	keysAre(t, "parts.tools.target", field(gw, "parts", "tools", "target"), "driver", "url", "config")
 	keysAre(t, "parts.tools.live", field(gw, "parts", "tools", "live"), "hash")
 	if bad := goNames(gw, "record"); len(bad) > 0 {
 		t.Errorf("the gateway's record has Go's names: %v", bad)
@@ -1363,9 +1370,32 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 		}
 		for _, name := range names {
 			r, _ := recordOf(t, name)
+			// A policy's hash has uids, so a part names its policy by the text instead. The record has the texts in order.
+			policies, _ := r["policies"].(map[string]any)
+			text := func(ref any) string {
+				s, _ := ref.(string)
+				j, _ := json.Marshal(policies[s])
+				return string(j)
+			}
 			parts, _ := r["parts"].(map[string]any)
 			for part, inner := range parts {
+				for _, state := range []string{"live", "deploying"} {
+					if rules, _ := field(inner, state).(map[string]any); rules != nil {
+						rules["policy"] = text(rules["policy"])
+					}
+				}
 				parts[part] = tidy(inner, has[part])
+			}
+			if r["newest"] != nil {
+				r["newest"] = text(r["newest"])
+			}
+			if policies != nil {
+				var texts []string
+				for _, ref := range slices.Sorted(maps.Keys(policies)) {
+					texts = append(texts, text(ref))
+				}
+				slices.Sort(texts)
+				r["policies"] = texts
 			}
 			j, _ := json.Marshal(r)
 			fmt.Fprintf(&b, "%s: %s\n", name, j)
@@ -1511,4 +1541,406 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 			}
 		})
 	}
+}
+
+// --- a provider that an Org or the Platform stops using ---
+
+// gates is a gateway driver whose providers are each a stand-in of its own: by `<provider>@<namespace>`, or else by the provider's name. Like
+// agentgateway's driver, it finds the gateway from `config.namespace`, and refuses settings without one.
+type gates map[string]gateDriver
+
+var _ drivers.Gateway = gates{}
+
+func (g gates) of(p drivers.Provider) (gateDriver, error) {
+	ns, _ := p.Config["namespace"].(string)
+	if ns == "" {
+		return gateDriver{}, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name + ": config.namespace is missing"}
+	}
+	if d, there := g[p.Name+"@"+ns]; there {
+		return d, nil
+	}
+	return g[p.Name], nil
+}
+
+func (gates) Hosts(drivers.Provider) []string { return nil }
+func (g gates) Check(ctx context.Context, p drivers.Provider) error {
+	d, err := g.of(p)
+	if err != nil {
+		return err
+	}
+	return d.Check(ctx, p)
+}
+func (g gates) Render(p drivers.Provider, in drivers.Accepted) (drivers.Rendered, error) {
+	d, err := g.of(p)
+	if err != nil {
+		return drivers.Rendered{}, err
+	}
+	return d.Render(p, in)
+}
+func (g gates) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rendered) error {
+	d, err := g.of(p)
+	if err != nil {
+		return err
+	}
+	return d.Deploy(ctx, p, r)
+}
+func (g gates) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
+	d, err := g.of(p)
+	if err != nil {
+		return drivers.Live{}, err
+	}
+	return d.Live(ctx, p, want)
+}
+
+// twoGateways is the drivers of gatewayDrivers, with the stand-in a for the provider gw and b for gw2.
+func twoGateways(a, b *gate) drivers.Set {
+	set := gatewayDrivers(a, nil)
+	set["agentgateway"] = gates{"gw": {a, nil}, "gw2": {b, nil}}
+	return set
+}
+
+// withGw2 adds the provider gw2, a second gateway.
+func withGw2(p *v1alpha1.Platform) {
+	p.Spec.Providers["gw2"] = v1alpha1.Provider{Driver: "agentgateway", URL: "https://gw2.example.net"}
+}
+
+func platformOf(t *testing.T, change func(*v1alpha1.Platform)) {
+	t.Helper()
+	edit(t, &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}}, change)
+}
+
+// isThere fails the test if a record isn't there.
+func isThere(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		recordOf(t, name)
+	}
+}
+
+// sentHasNoRights says whether the newest deploy of each part gives no Org a right.
+func sentHasNoRights(g *gate) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, part := range []string{"models", "tools"} {
+		if in := g.rendered[g.sent[part]]; len(in.Orgs) > 0 {
+			return fmt.Errorf("the newest deploy of the part %s has %v", part, allows(in))
+		}
+	}
+	return nil
+}
+
+// An Org that moves to another gateway gets its rights there. The first gateway gets a configuration without them, and the Org's record of
+// it goes only when that's live.
+func TestAnOrgThatMovesToAnotherGateway(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t, withGw2)
+	a, b := newGate(), newGate()
+	w := newWorld(t, "gw-move")
+	cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+	liveIs(t, a, map[string][]string{"gw-move": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	a.set(func(g *gate) { g.lag = true })
+	n := a.deployed("tools")
+	edit(t, w.org, func(o *v1alpha1.Org) { o.Spec.Use = &v1alpha1.OrgUse{Models: "gw2", Tools: "gw2"} })
+	liveIs(t, b, map[string][]string{"gw-move": {"helper:orders.get_order"}})
+	deploysAre(t, a, n+1)
+	testcluster.Eventually(t, func() error { return sentHasNoRights(a) })
+	// The copies of gw don't take it yet: the Org's rights are still there, and so is its record.
+	looksAgain(t, a, 5)
+	liveIs(t, a, map[string][]string{"gw-move": {"helper:orders.get_order"}})
+	isThere(t, "live-gw-move--gw", "live-gw-move--gw2")
+	gatewaysAre(t, "Unknown", "Deploying")
+
+	a.set(func(g *gate) { g.lag = false })
+	liveIs(t, a, map[string][]string{})
+	recordIsGone(t, "live-gw-move--gw")
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	isThere(t, "live-gw-move--gw2")
+}
+
+// A provider that the Platform stops using, and still names, gets a configuration without rights. When that's live, its records go. That's
+// so also when the provider's driver isn't a gateway's any more: the driver of the last deploy takes the rights away, with the settings
+// of the last deploy. The stand-in refuses the new settings, as agentgateway's driver does.
+func TestAProviderThatThePlatformStopsUsing(t *testing.T) {
+	for _, c := range []struct {
+		name, org, says string
+		change          func(p *v1alpha1.Platform)
+	}{
+		{"it's still a gateway", "gw-stop-a", "0 of 2 copies of the gateway", func(p *v1alpha1.Platform) { p.Spec.Use.Models, p.Spec.Use.Tools = "gw2", "gw2" }},
+		{"its driver isn't a gateway's", "gw-stop-b", "the driver agentgateway takes the rights away from the last configuration", func(p *v1alpha1.Platform) {
+			p.Spec.Use.Models, p.Spec.Use.Tools = "gw2", "gw2"
+			p.Spec.Providers["gw"] = v1alpha1.Provider{Driver: "openai-compatible", URL: "https://gw.example.net/v1", Credential: &v1alpha1.Secret{Name: "gw-stop"}}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			loops.QuickGateways(t, 0)
+			putSecret(t, "gw-stop", "gw.example.net,gw2.example.net", "api-key")
+			gatewayPlatform(t, withGw2)
+			a, b := newGate(), newGate()
+			newWorld(t, c.org)
+			cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+			liveIs(t, a, map[string][]string{c.org: {"helper:orders.get_order"}})
+			gatewaysAre(t, "True", "GatewaysDeployed")
+			gw, _ := recordOf(t, "live--gw")
+			if got := field(gw, "parts", "tools", "target", "driver"); got != "agentgateway" {
+				t.Errorf("the gateway's record doesn't name the driver: %v", gw)
+			}
+
+			a.set(func(g *gate) { g.lag = true })
+			n := a.deployed("tools")
+			platformOf(t, c.change)
+			liveIs(t, b, map[string][]string{c.org: {"helper:orders.get_order"}})
+			deploysAre(t, a, n+1)
+			testcluster.Eventually(t, func() error { return sentHasNoRights(a) })
+			looksAgain(t, a, 5)
+			liveIs(t, a, map[string][]string{c.org: {"helper:orders.get_order"}})
+			isThere(t, "live--gw", "live-"+c.org+"--gw")
+			gatewaysSay(t, "Unknown", "Deploying", c.says)
+
+			a.set(func(g *gate) { g.lag = false })
+			liveIs(t, a, map[string][]string{})
+			recordIsGone(t, "live-"+c.org+"--gw")
+			recordIsGone(t, "live--gw")
+			gatewaysAre(t, "True", "GatewaysDeployed")
+		})
+	}
+}
+
+// A provider that's taken out of the Platform keeps its last configuration, with its rights. GatewaysDeployed is False, and says to put the
+// provider back. With the provider back, the loop takes the rights away, and then forgets the provider.
+func TestAProviderThatIsTakenOutKeepsItsRights(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t, withGw2)
+	a, b := newGate(), newGate()
+	newWorld(t, "gw-taken-out")
+	cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+	liveIs(t, a, map[string][]string{"gw-taken-out": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	var was v1alpha1.Provider
+	n := a.deployed("tools")
+	platformOf(t, func(p *v1alpha1.Platform) {
+		was = p.Spec.Providers["gw"]
+		p.Spec.Use.Models, p.Spec.Use.Tools = "gw2", "gw2"
+		delete(p.Spec.Providers, "gw")
+	})
+	liveIs(t, b, map[string][]string{"gw-taken-out": {"helper:orders.get_order"}})
+	gatewaysSay(t, "False", "NotFound", "Its last configuration can still be live, with its rights. Put the provider back")
+	looksAgain(t, b, 5)
+	gatewaysAre(t, "False", "NotFound")
+	if got := a.deployed("tools"); got != n {
+		t.Errorf("%d deploys to a provider that isn't there", got-n)
+	}
+	liveIs(t, a, map[string][]string{"gw-taken-out": {"helper:orders.get_order"}})
+	isThere(t, "live--gw", "live-gw-taken-out--gw")
+
+	platformOf(t, func(p *v1alpha1.Platform) { p.Spec.Providers["gw"] = was })
+	liveIs(t, a, map[string][]string{})
+	recordIsGone(t, "live-gw-taken-out--gw")
+	recordIsGone(t, "live--gw")
+	gatewaysAre(t, "True", "GatewaysDeployed")
+}
+
+// A provider whose settings or gateway driver change keeps its configuration where the last deploy put it. The loop takes the rights away
+// there first, with the driver and settings of the last deploy. Only then does it deploy at the new place, and its Orgs get their rights there.
+func TestAProviderWhoseSettingsChange(t *testing.T) {
+	for _, c := range []struct {
+		name, org string
+		drivers   func(a, b *gate) drivers.Set
+		change    func(p *v1alpha1.Platform)
+		target    string // the driver of the new place
+	}{
+		{"another namespace", "gw-ns", func(a, b *gate) drivers.Set {
+			set := gatewayDrivers(a, nil)
+			set["agentgateway"] = gates{"gw@loopstrata-gateways": {a, nil}, "gw@ns2": {b, nil}}
+			return set
+		}, func(p *v1alpha1.Platform) {
+			gw := p.Spec.Providers["gw"]
+			gw.Config = map[string]any{"namespace": "ns2"}
+			p.Spec.Providers["gw"] = gw
+		}, "agentgateway"},
+		{"another gateway driver", "gw-driver", func(a, b *gate) drivers.Set {
+			set := gatewayDrivers(a, nil)
+			set["agentgateway"] = gates{"gw": {a, nil}}
+			set["akamai-ai-api-manager"] = gateDriver{b, nil}
+			return set
+		}, func(p *v1alpha1.Platform) {
+			p.Spec.Providers["gw"] = v1alpha1.Provider{Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gw-akamai"}, Config: map[string]any{"project": "acme"}}
+		}, "akamai-ai-api-manager"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			loops.QuickGateways(t, 0)
+			putSecret(t, "gw-akamai", "gw.example.net", "deploy-key")
+			gatewayPlatform(t)
+			a, b := newGate(), newGate()
+			newWorld(t, c.org)
+			cluster.Start(t, c.drivers(a, b), loops.Platform, loops.Gateways)
+			liveIs(t, a, map[string][]string{c.org: {"helper:orders.get_order"}})
+			gatewaysAre(t, "True", "GatewaysDeployed")
+
+			a.set(func(g *gate) { g.lag = true })
+			n := a.deployed("tools")
+			platformOf(t, c.change)
+			deploysAre(t, a, n+1)
+			testcluster.Eventually(t, func() error { return sentHasNoRights(a) })
+			looksAgain(t, a, 5)
+			// The old place keeps the rights until its copies take the configuration without them. The new place gets nothing meanwhile.
+			liveIs(t, a, map[string][]string{c.org: {"helper:orders.get_order"}})
+			isThere(t, "live--gw", "live-"+c.org+"--gw")
+			gatewaysSay(t, "Unknown", "Deploying", "the provider's driver or settings changed. Its Orgs get rights at the new place after the driver agentgateway takes the rights away")
+			if got := b.deployed("tools"); got != 0 {
+				t.Errorf("%d deploys at the new place before the old one had no rights", got)
+			}
+
+			a.set(func(g *gate) { g.lag = false })
+			liveIs(t, a, map[string][]string{})
+			liveIs(t, b, map[string][]string{c.org: {"helper:orders.get_order"}})
+			gatewaysAre(t, "True", "GatewaysDeployed")
+			gw, _ := recordOf(t, "live--gw")
+			if got := field(gw, "parts", "tools", "target", "driver"); got != c.target {
+				t.Errorf("the gateway's record names the driver %v, and not %s: %v", got, c.target, gw)
+			}
+		})
+	}
+}
+
+// A provider whose driver isn't a gateway's any more, while an Org still uses it: the driver of the last deploy takes the rights away, with
+// the settings of the last deploy. When that's live, the records go, and the Org gets no rights. The Platform's own check refuses that
+// driver for the part, so GatewaysDeployed waits for DriversFound. The loop's own verdict, WrongPart with "Meanwhile", isn't shown.
+func TestAProviderThatIsNoGatewayWhileAnOrgUsesIt(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	putSecret(t, "gw-no-gw-key", "gw.example.net", "api-key")
+	gatewayPlatform(t, withGw2)
+	a, b := newGate(), newGate()
+	newWorld(t, "gw-no-gateway")
+	cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+	liveIs(t, a, map[string][]string{"gw-no-gateway": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	a.set(func(g *gate) { g.lag = true })
+	n := a.deployed("tools")
+	platformOf(t, func(p *v1alpha1.Platform) {
+		p.Spec.Providers["gw"] = v1alpha1.Provider{Driver: "openai-compatible", URL: "https://gw.example.net/v1", Credential: &v1alpha1.Secret{Name: "gw-no-gw-key"}}
+	})
+	deploysAre(t, a, n+1)
+	testcluster.Eventually(t, func() error { return sentHasNoRights(a) })
+	gatewaysAre(t, "Unknown", "Waiting")
+	looksAgain(t, a, 5)
+	liveIs(t, a, map[string][]string{"gw-no-gateway": {"helper:orders.get_order"}})
+	isThere(t, "live--gw", "live-gw-no-gateway--gw")
+
+	a.set(func(g *gate) { g.lag = false })
+	liveIs(t, a, map[string][]string{})
+	recordIsGone(t, "live-gw-no-gateway--gw")
+	recordIsGone(t, "live--gw")
+	gatewaysAre(t, "Unknown", "Waiting")
+	if got := a.deployed("tools"); got != n+1 {
+		t.Errorf("%d deploys after the one without rights", got-n-1)
+	}
+}
+
+// If this program has no driver for the last deploy, the loop can't take the rights away. GatewaysDeployed is False, deploys nothing at
+// the new place, and keeps the records.
+func TestAGatewayWhoseLastDriverIsNotInTheProgram(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	putSecret(t, "gw-lost-driver", "gw.example.net", "deploy-key")
+	gatewayPlatform(t)
+	a, b := newGate(), newGate()
+	newWorld(t, "gw-lost-driver")
+	t.Run("first", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(a, nil), loops.Platform, loops.Gateways)
+		liveIs(t, a, map[string][]string{"gw-lost-driver": {"helper:orders.get_order"}})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+	})
+	t.Run("next", func(t *testing.T) {
+		platformOf(t, func(p *v1alpha1.Platform) {
+			p.Spec.Providers["gw"] = v1alpha1.Provider{Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gw-lost-driver"}, Config: map[string]any{"project": "acme"}}
+		})
+		set := gatewayDrivers(a, nil)
+		delete(set, "agentgateway")
+		set["akamai-ai-api-manager"] = gateDriver{b, nil}
+		cluster.Start(t, set, loops.Platform, loops.Gateways)
+		gatewaysSay(t, "False", "WrongPart", "this program has no gateway driver agentgateway, which made the last configuration. "+
+			"Its last configuration can still be live, with its rights. Correct this")
+		isThere(t, "live--gw", "live-gw-lost-driver--gw")
+		if got := b.deployed("tools"); got != 0 {
+			t.Errorf("%d deploys at the new place while the old one can still have rights", got)
+		}
+	})
+}
+
+// --- each policy once ---
+
+// An Org's record has each policy once, and two at most. While the part models deploys a policy, the part tools takes away what a newer one
+// takes away, and waits to give the rest.
+func TestARecordHasEachPolicyOnce(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	m := modelPlatform(t)
+	g := newGate()
+	w := newWorld(t, "gw-once")
+	roles := map[string]any{"orders.get_order": []string{"customer"}, "orders.issue_refund": []string{"customer"}}
+	grant := func(ops []string, models []string) {
+		t.Helper()
+		policy(t, w.org, w.tool, w.agents, map[string]any{"roles": roles, "agents": map[string]any{"helper": map[string]any{"tools": ops, "models": models}}}, nil)
+	}
+	held := func() (map[string]any, map[string]string) {
+		t.Helper()
+		r, _ := recordOf(t, "live-gw-once--gw")
+		policies, _ := r["policies"].(map[string]any)
+		refs := map[string]string{}
+		for _, part := range []string{"models", "tools"} {
+			for _, state := range []string{"live", "deploying"} {
+				if ref, ok := field(r, "parts", part, state, "policy").(string); ok {
+					refs[part+" "+state] = ref
+				}
+			}
+		}
+		return policies, refs
+	}
+	grant([]string{"orders.get_order"}, []string{})
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+	liveIs(t, g, map[string][]string{"gw-once": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	if policies, refs := held(); len(policies) != 1 || refs["models live"] != refs["tools live"] || policies[refs["tools live"]] == nil {
+		t.Errorf("the record has %d policies, and the parts name %v", len(policies), refs)
+	}
+
+	// The part models doesn't go live. The part tools does.
+	g.set(func(g *gate) { g.slow = "models" })
+	n := g.deployed("models")
+	grant([]string{"orders.get_order", "orders.issue_refund"}, []string{m.Name})
+	liveIs(t, g, map[string][]string{"gw-once": {"helper:orders.get_order,orders.issue_refund"}})
+	testcluster.Eventually(t, func() error {
+		if got := g.deployed("models"); got != n+1 {
+			return fmt.Errorf("%d deploys of the part models", got-n)
+		}
+		return nil
+	})
+	// A third policy. The part tools takes get_order away at once, but its record doesn't name the third policy yet.
+	grant([]string{"orders.issue_refund"}, []string{m.Name})
+	liveIs(t, g, map[string][]string{"gw-once": {"helper:orders.issue_refund"}})
+	looksAgain(t, g, 5)
+	policies, refs := held()
+	if len(policies) != 2 || refs["tools live"] != refs["models deploying"] || refs["models live"] == refs["models deploying"] {
+		t.Errorf("the record has %d policies, and the parts name %v", len(policies), refs)
+	}
+	for ref, p := range policies {
+		if ops := field(p, "spec", "agents", "helper", "tools"); fmt.Sprint(ops) == "[orders.issue_refund]" {
+			t.Errorf("the record has the third policy, %s, while the part models deploys the second", ref)
+		}
+	}
+
+	// The part models goes live. Then both parts name the third policy, and the record has only that.
+	g.set(func(g *gate) { g.slow = "" })
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	testcluster.Eventually(t, func() error {
+		policies, refs := held()
+		ref := refs["tools live"]
+		if len(policies) != 1 || len(refs) != 2 || refs["models live"] != ref || fmt.Sprint(field(policies[ref], "spec", "agents", "helper", "tools")) != "[orders.issue_refund]" {
+			return fmt.Errorf("the record has %d policies, and the parts name %v", len(policies), refs)
+		}
+		return nil
+	})
+	liveIs(t, g, map[string][]string{"gw-once": {"helper:orders.issue_refund"}})
 }
