@@ -14,3 +14,5 @@
 - An Org whose AccessPolicy needs a feature that its gateway lacks, such as `rate-limits`, gets no rights at that gateway. Other Orgs aren't affected.
 - The loop gives a gateway only Tools with an `openapi` backend. agentgateway's driver serves only `mcp` Tools. So no Tool reaches agentgateway until [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
 - `examples/acme` and the console's demo still use the earlier gateway driver. Issue 84 moves them to agentgateway. Until then, the controller gives the Platform of `examples/acme` `GatewaysDeployed` `False`, with `WrongPart`.
+- A run of a loop that the controller's stop ends isn't logged as an error any more.
+- The Go tests in CI may take 25 minutes instead of 15. The loops' tests alone take about 12.
