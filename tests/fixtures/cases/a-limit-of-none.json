@@ -57,6 +57,10 @@
    },
    "spec": {
     "displayName": "Acme Retail",
+    "use": {
+     "models": "ai-gateway",
+     "tools": "mcp-gateway"
+    },
     "roles": [
      "customer",
      "support_staff",

@@ -63,7 +63,7 @@ def test_acme_is_for_version_1():
         if d["kind"] == "Platform":
             assert set(s["use"]) <= {"identity", "models", "tools", "knowledge", "traces", "sandboxes", "audit"}, where
             assert {p["driver"] for p in s["providers"].values()} <= {
-                "casdoor", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate", "s3"}, where
+                "keycloak", "agentgateway", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate", "s3"}, where
         if d["kind"] == "Org":
             assert not {"code", "history", "memory", "state"} & set(s.get("use", {})), where
             assert not {"costPerMonth", "warnAt"} & set(s.get("limits", {})), where
@@ -265,13 +265,28 @@ def provider(docs, name):
     return spec(docs, "Platform", "default")["providers"][name]
 
 
+def one_issuer(docs):
+    """A Platform whose identity provider has one issuer for all Orgs, and whose gateways accept only one. acme has none of its own."""
+    platform = spec(docs, "Platform", "default")
+    platform["providers"]["login"]["driver"] = "casdoor"
+    platform["use"].update(models="ai-gateway", tools="mcp-gateway")
+    spec(docs, "Org", "acme").pop("use", None)
+
+
+def no_tool_gateway(docs):
+    spec(docs, "Platform", "default")["use"].pop("tools")
+    spec(docs, "Org", "acme")["use"].pop("tools")
+
+
 def own_identity(docs):
+    one_issuer(docs)
     spec(docs, "Platform", "default")["providers"]["acme-login"] = {"driver": "casdoor", "url": "https://login.acme.example.com"}
     spec(docs, "Org", "acme")["use"] = {"identity": "acme-login"}
 
 
 def issuer_per_org(docs, *own):
     """A Platform whose identity provider gives each Org an issuer, and a Tool that reaches a code sandbox directly. For each part in `own`, acme has a provider to itself."""
+    one_issuer(docs)
     platform = spec(docs, "Platform", "default")
     platform["providers"]["login"]["driver"] = "keycloak"
     for part in own:
@@ -342,6 +357,7 @@ def limit(docs, agents):
 
 def namesake(docs):
     """A second Org, whose Agent has the name of one of the first, and other mistakes."""
+    one_issuer(docs)
     second_org(docs)
     docs.append({**example("Agent", "service-agent"), "metadata": {"name": "service-agent", "namespace": "globex"}})
 
@@ -439,7 +455,7 @@ REFERENCES = [
     ("a bucket needs its keys", lambda ds: provider(ds, "conversations").pop("credential"), "a Secret with accessKeyId + secretAccessKey"),
     ("a prefix is a folder", lambda ds: provider(ds, "conversations")["config"].update(prefix="acme"), "config: prefix"),
     ("a Memory needs a store", lambda ds: spec(ds, "Platform", "default")["use"].pop("memory"), "Memory/preferences: the Platform uses no provider for memory"),
-    ("a Memory needs a gateway", lambda ds: spec(ds, "Platform", "default")["use"].pop("tools"), "Memory/preferences: the Platform uses no provider for tools"),
+    ("a Memory needs a gateway", no_tool_gateway, "Memory/preferences: the Platform uses no provider for tools"),
     ("a Memory's driver has a most", lambda ds: spec(ds, "Memory", "preferences").update(entries=1001), "keeps at most 1000 entries for a user"),
     ("a Memory's bucket needs its keys", lambda ds: provider(ds, "memories").pop("credential"), "provider memories: needs a credential, a Secret with accessKeyId"),
     ("a Memory needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["agents"]["session-agent"]["tools"].remove("memory-preferences.remember"),
@@ -478,7 +494,7 @@ REFERENCES = [
     ("a fallback needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["agents"]["session-agent"].update(models=["claude-sonnet-5-5"]),
      "Agent/session-agent: not Granted: qwen3-14b-awq"),
     ("a Model's provider serves models", lambda ds: spec(ds, "Model", "qwen3-14b-awq").update(provider="tracing"), "doesn't serve models"),
-    ("Tools need a gateway", lambda ds: spec(ds, "Platform", "default")["use"].pop("tools"), "Tool/orders: the Platform uses no provider for tools"),
+    ("Tools need a gateway", no_tool_gateway, "Tool/orders: the Platform uses no provider for tools"),
     ("Knowledge needs a knowledge base", lambda ds: spec(ds, "Platform", "default")["use"].pop("knowledge"), "no provider for knowledge"),
     ("a code sandbox needs a provider", lambda ds: spec(ds, "Platform", "default")["use"].pop("code"), "no provider for code"),
     ("code reached directly needs a provider too", lambda ds: (direct(spec(ds, "Tool", "code")), spec(ds, "Platform", "default")["use"].pop("code")),
@@ -738,6 +754,7 @@ def test_every_admission_policy_rule_has_a_case():
 
 def with_direct_code():
     docs = copy.deepcopy(EXAMPLES)
+    one_issuer(docs)      # the code sandbox accepts only one
     direct(spec(docs, "Tool", "code"))
     assert [e for d in docs for e in check_resource(d, "test")] == []
     return docs
@@ -745,6 +762,7 @@ def with_direct_code():
 
 def code_on_substrate(**config):
     docs = copy.deepcopy(EXAMPLES)
+    one_issuer(docs)
     platform = spec(docs, "Platform", "default")
     platform["providers"]["code-runner"] = {"driver": "substrate", **({"config": {"code": config}} if config else {})}
     assert [e for d in docs for e in check_resource(d, "test")] == []
@@ -830,6 +848,7 @@ def test_a_model_service_may_need_no_credential():
 
 def agentgateway(docs, issuer_per_org=False):
     """The Platform's gateways are one agentgateway, for models and tools. With `issuer_per_org`, each Org's tokens have an issuer of their own."""
+    one_issuer(docs)
     platform = spec(docs, "Platform", "default")
     platform["providers"]["gateway"] = {"driver": "agentgateway", "url": "http://gateway.loopstrata-gateways.svc.cluster.local"}
     platform["use"].update(models="gateway", tools="gateway")
@@ -916,7 +935,7 @@ def test_an_org_may_keep_its_history_in_a_bucket_of_its_own():
     platform = spec(docs, "Platform", "default")
     platform["providers"]["acme-conversations"] = {**platform["providers"]["conversations"], "url": "https://storage.acme.example.com/conversations"}
     platform["use"].pop("history")
-    spec(docs, "Org", "acme")["use"] = {"history": "acme-conversations"}
+    spec(docs, "Org", "acme")["use"]["history"] = "acme-conversations"
     assert [e for d in docs for e in check_resource(d, "test")] + check_references(docs) == []
 
 
@@ -925,7 +944,7 @@ def test_an_org_may_keep_its_memories_in_a_bucket_of_its_own():
     platform = spec(docs, "Platform", "default")
     platform["providers"]["acme-memories"] = {**platform["providers"]["memories"], "url": "https://storage.acme.example.com/memories"}
     platform["use"].pop("memory")
-    spec(docs, "Org", "acme")["use"] = {"memory": "acme-memories"}
+    spec(docs, "Org", "acme")["use"]["memory"] = "acme-memories"
     assert [e for d in docs for e in check_resource(d, "test")] + check_references(docs) == []
 
 
@@ -939,7 +958,7 @@ def test_an_org_may_go_without_an_audit_record():
 def test_an_org_may_keep_its_audit_record_in_a_bucket_of_its_own():
     docs = copy.deepcopy(EXAMPLES)
     spec(docs, "Platform", "default")["use"]["audit"] = "conversations"
-    spec(docs, "Org", "acme")["use"] = {"audit": "audit-records"}
+    spec(docs, "Org", "acme")["use"]["audit"] = "audit-records"
     spec(docs, "Org", "acme")["audit"] = {"record": "conversations", "readers": ["auditor"]}
     assert [e for d in docs for e in check_resource(d, "test")] == []
     assert check_references(docs) == []

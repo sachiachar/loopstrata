@@ -147,7 +147,8 @@ func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org
 func acmes() (*network, drivers.Set) {
 	n := &network{products: newProducts(), how: map[string]string{}, asked: map[string]int{}, got: map[string][]string{}}
 	return n, drivers.Set{
-		"casdoor":               identity{caller{network: n, key: "client-secret"}},
+		"keycloak":              identity{caller{network: n, key: "client-secret"}},
+		"agentgateway":          caller{network: n}, // it needs no credential
 		"akamai-ai-api-manager": caller{network: n, key: "deploy-key"},
 		"ragflow":               caller{network: n, key: "api-key"},
 		"langfuse":              caller{network: n, key: "secret-key"},
@@ -166,8 +167,8 @@ var acmeSecrets = map[string]struct {
 	"login":          {"auth.example.net", []string{"client-id", "client-secret"}},
 	"ai-gateway":     {"ai-gateway.example.net", []string{"deploy-key"}},
 	"mcp-gateway":    {"mcp-gateway.example.net", []string{"deploy-key"}},
-	"anthropic":      {"ai-gateway.example.net", []string{"api-key"}},
-	"in-house":       {"models.internal.example.net,login.internal.example.net,ai-gateway.example.net", []string{"client-id", "client-secret"}},
+	"anthropic":      {"ai-gateway.example.net,gateway.example.net", []string{"api-key"}},
+	"in-house":       {"models.internal.example.net,login.internal.example.net,ai-gateway.example.net,gateway.example.net", []string{"client-id", "client-secret"}},
 	"knowledge-base": {"ragflow.example.net", []string{"api-key"}},
 	"tracing":        {"langfuse.example.net", []string{"public-key", "secret-key"}},
 	"audit-records":  {"storage.example.net", []string{"accessKeyId", "secretAccessKey"}},
@@ -219,6 +220,9 @@ func acme(t *testing.T, change func(*v1alpha1.Platform)) *v1alpha1.Platform {
 	put(t, cluster.Git, p)
 	return p
 }
+
+// hosted makes the Platform use the gateways that Acme has for itself in examples/acme. They can do what agentgateway's driver can't yet, such as OAuth.
+func hosted(p *v1alpha1.Platform) { p.Spec.Use.Models, p.Spec.Use.Tools = "ai-gateway", "mcp-gateway" }
 
 // edit changes a resource's spec, as Argo CD does.
 func edit[T v1alpha1.Object](t *testing.T, o T, change func(T)) {

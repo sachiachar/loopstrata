@@ -3,6 +3,38 @@
  "put": [
   {
    "apiVersion": "loopstrata.org/v1alpha1",
+   "kind": "Org",
+   "metadata": {
+    "name": "acme"
+   },
+   "spec": {
+    "displayName": "Acme Retail",
+    "use": {
+     "models": "ai-gateway"
+    },
+    "roles": [
+     "customer",
+     "support_staff",
+     "auditor"
+    ],
+    "limits": {
+     "agents": 20,
+     "modelTokensPerDay": 50000000,
+     "perUser": {
+      "requestsPerMinute": 20
+     }
+    },
+    "audit": {
+     "record": "calls",
+     "retain": "8760h",
+     "readers": [
+      "auditor"
+     ]
+    }
+   }
+  },
+  {
+   "apiVersion": "loopstrata.org/v1alpha1",
    "kind": "Platform",
    "metadata": {
     "name": "default"
@@ -10,11 +42,15 @@
    "spec": {
     "providers": {
      "login": {
-      "driver": "casdoor",
+      "driver": "keycloak",
       "url": "https://auth.example.net",
       "credential": {
        "name": "login"
       }
+     },
+     "gateway": {
+      "driver": "agentgateway",
+      "url": "https://gateway.example.net"
      },
      "ai-gateway": {
       "driver": "akamai-ai-api-manager",
@@ -126,7 +162,7 @@
     },
     "use": {
      "identity": "login",
-     "models": "ai-gateway",
+     "models": "gateway",
      "knowledge": "knowledge-base",
      "traces": "tracing",
      "audit": "audit-records",
