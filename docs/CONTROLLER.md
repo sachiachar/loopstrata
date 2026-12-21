@@ -943,7 +943,7 @@ flowchart TD
 - Nothing stops the Platform from taking out a provider that still has rights. The loop says so in `GatewaysDeployed`, as above.
 - While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
 - Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend. agentgateway's driver serves only `mcp` Tools, so no Tool reaches agentgateway yet. [Issue 84](https://github.com/sachiachar/loopstrata/issues/84) adds OpenAPI Tools at the gateway.
-- [examples/acme](../examples/acme/) still uses the earlier gateway driver. So does the console's demo. That driver isn't a gateway's in this program, so the example's `GatewaysDeployed` is `False`, with `WrongPart`. Issue 84 moves them to agentgateway.
+- [examples/acme](../examples/acme/) still uses the earlier gateway driver. So does the console's demo. That driver isn't a gateway's in this program, so the example's `GatewaysDeployed` is `False`, with `WrongPart`. [Issue 118](https://github.com/sachiachar/loopstrata/issues/118) moves them to Keycloak and agentgateway, once agentgateway's driver can enforce what they need.
 - An AccessPolicy's and a Tool's `Published` and `DeployFailed`, and the Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - The audience in a token. Keycloak's `Token` gives `loopstrata-models` or `loopstrata-tools`, but the schema says the gateway provider's `audience`. The interface doesn't give the driver that provider. A maintainer must decide.
@@ -1552,22 +1552,22 @@ On 17 Dec 2026, on kind, with agentgateway 1.8.1 and rules made by hand ([the re
 | Question | If not |
 |---|---|
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
-| What else does Casdoor allow a client with that credential? | Limit it there. Only the broker has that credential, so this is a second line of defence |
-| Where can Casdoor, Langfuse and RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? | Part of the uid in the name |
+| What else does Keycloak allow a client with that credential? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), it was refused each admin call that we tried | Limit it there. Only the broker has that credential, so this is a second line of defence |
+| Where can Langfuse, RAGFlow and an agent's client at Keycloak keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? For a realm, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md) has the answer | Part of the uid in the name |
 | Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.0.1 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
 | Does a suspend end a sandbox's open connections? The code of 1.0.1 closes them | After 15 minutes, delete the old sandboxes, also if no new one serves |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |
-| Can Casdoor sign in a test user with a password, for one audience? | Another way to get test users' tokens |
+| Can Keycloak sign in a test user with a password, for one audience? | Another way to get test users' tokens |
 | Can a Langfuse project key read traces, or only write them? | The agents' traces go through [a collector of ours](#secrets) that accepts only new traces |
-| Can Casdoor limit the audiences for which a client may exchange a token? | Only the broker's own code limits them: say so, and test it |
-| Can Casdoor mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
+| Can Keycloak limit the audiences for which a client may exchange a token? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), yes. The driver doesn't build it yet | Only the broker's own code limits them: say so, and test it |
+| Can Keycloak mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
 | What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval. agentgateway's driver sends the token for the gateway's own audience. So it takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists |
 | When a tool acts as the agent, how does the gateway see which user asked, to check the role? | It can't check the role for those tools. Say so in API.md: the grant alone decides |
 | Can the gateway send an Eval's calls to a fallback model when asked? | A fallback model is untested: say so in API.md |
 | [The identity broker's](IDENTITY-BROKER.md#test-first) encryption, and its streams through the real gateways | Each has its own answer there |
-| [What `agent-proxy` needs to know](AGENT-PROXY.md#to-try-first) of Substrate's router and Casdoor's tokens | The same |
+| [What `agent-proxy` needs to know](AGENT-PROXY.md#to-try-first) of Substrate's router and Keycloak's tokens | The same |
 | Can the controller [renew a knowledge base's token](#a-knowledge-base-and-the-model-gateway) for the model gateway, until the identity broker can serve a knowledge base? | Refuse `embeddingModel` for all of version 1 |
 
 #### A knowledge base and the model gateway

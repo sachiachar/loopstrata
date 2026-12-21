@@ -88,8 +88,8 @@ kind: Platform
 metadata: { name: default }
 spec:
   providers:
-    login: { driver: casdoor, url: "https://login.example.com", credential: { name: casdoor } }
-    gateway: { driver: akamai-ai-api-manager, url: "https://ai.example.com", credential: { name: gateway }, config: { project: ai } }
+    login: { driver: keycloak, url: "https://login.example.com", credential: { name: keycloak } }
+    gateway: { driver: agentgateway, url: "https://ai.example.com" }
     anthropic: { driver: anthropic, credential: { name: anthropic } }
   use: { identity: login, models: gateway }
 ---

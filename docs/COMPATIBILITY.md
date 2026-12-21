@@ -21,8 +21,7 @@ The layer doesn't work without these.
 | Sandbox | **gVisor** | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | gVisor tested on LKE. MicroVMs: checked |
 | CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Tested: standard LKE has Calico, and it stops a call |
 | Snapshot storage | S3-compatible (Akamai Object Storage) | Suspend, resume and warm snapshots | Checked in docs. Suspend, resume and warm snapshots tested with storage inside the cluster, and not with Akamai's. Large multipart copies not tested |
-| Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Casdoor **4.34.0** | Users' tokens, and the [identity broker's](IDENTITY-BROKER.md) exchanges | Exchange tested in the demo |
-| or Keycloak | **26.8.3** | The same. Each Org gets a realm | [Tested](../tests/keycloak/README.md#results) for what an Org needs: its realm and roles. An exchange was tested by hand, and not built |
+| Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Keycloak **26.8.3** | Users' tokens, and the [identity broker's](IDENTITY-BROKER.md) exchanges. Each Org gets a realm | [Tested](../tests/keycloak/README.md#results) for what an Org needs: its realm and roles. An exchange was tested by hand, and not built. The demo's exchange ran with another product |
 | AI Gateway | OpenAI-compatible chat completions, accepting identity tokens | Every model call | Tested in the demo (Akamai AI and API Manager) |
 | Model services | Anthropic's API, or any with OpenAI's. No version is pinned | The gateway calls them for the agents. The controller asks only [whether they answer](CONTROLLER.md#model) | That check was tested on 18 Dec 2026, from a laptop and without a key: `api.anthropic.com` and `api.openai.com/v1` both answered, with a status below 500. The day before, with an earlier version of the check, it was 404. Nothing signed in or called a model. Not tested: a service inside a cluster |
 | MCP Gateway | MCP over streamable HTTP, accepting identity tokens | Every tool call, except to a code sandbox with `route: direct` | Tested in the demo |
@@ -216,7 +215,7 @@ The layer moves to 1.1 after its final release, once the checks below pass on it
 2. `uname -r` on a worker node is 6.7 or newer, or 6.6.23 and later.
 3. A `service` agent answers through `agent-proxy` on its own port.
 4. A suspended `session` actor wakes on a request and the agent starts.
-5. The egress gateway injects the Casdoor credential and the agent gets a token.
+5. The identity broker gets a token from Keycloak for an agent's call, and the sandbox never holds it.
 6. An irreversible call in an unattended run is refused without an approval, and with one for other
    arguments.
 7. A METIS Eval runs against a live agent; run it three times on one revision and compare the rates.
