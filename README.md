@@ -38,7 +38,7 @@ Choose *Explore the demo* to begin with a customer and its agents, or *Set up yo
 
 ## See the controller work
 
-The controller is the program that makes real what you describe. Its first part is written, in Go: it handles a Platform, its customers (Orgs), the models, and the hosts that agents may reach.
+The controller is the program that makes real what you describe. Its first part is written, in Go: it handles a Platform, its customers (Orgs), the models, the tools, and the hosts that agents may reach. It also deploys the gateways' configuration.
 
 A test starts it on a real Kubernetes API server, with the example customer "acme". Two products go down and come back, and you see in a table what each resource says. **The products are stand-ins there.** The first real drivers are begun: for sign-in, for the sandboxes, for the model services, and for the gateways. [How to run it](src/controller/README.md#see-it-work).
 
@@ -88,8 +88,8 @@ kind: Platform
 metadata: { name: default }
 spec:
   providers:
-    login: { driver: casdoor, url: "https://login.example.com", credential: { name: casdoor } }
-    gateway: { driver: akamai-ai-api-manager, url: "https://ai.example.com", credential: { name: gateway }, config: { project: ai } }
+    login: { driver: keycloak, url: "https://login.example.com", credential: { name: keycloak } }
+    gateway: { driver: agentgateway, url: "https://ai.example.com" }
     anthropic: { driver: anthropic, credential: { name: anthropic } }
   use: { identity: login, models: gateway }
 ---

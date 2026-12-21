@@ -5,7 +5,7 @@
 The products that work in each part of Loopstrata's design. **It's a map of the field, not a list of what Loopstrata supports:** no driver is
 built for any of them, but for a part of Keycloak's. [DRIVERS.md](DRIVERS.md) says how another product plugs in.
 
-Products that the design is already written against, such as Casdoor and RAGFlow, are left off, except METIS and Keycloak. Some on the map could use a
+Products that the design is already written against, such as RAGFlow, are left off, except METIS and Keycloak. Some on the map could use a
 driver that's already described, because they speak the same protocol: `s3`, `postgresql`, `openai-compatible` and `otlp`.
 Of these, only `openai-compatible` is begun: it says [whether the service answers](CONTROLLER.md#model).
 

@@ -8,6 +8,21 @@ controller from the same resources, so a new agent or customer needs no change a
 
 How the controller itself works, and what its first version refuses, is in [CONTROLLER.md](CONTROLLER.md).
 
+## What's built today
+
+**This document describes the whole design. Most of it isn't built, and no agent runs.** These parts exist:
+
+| Part | What it does today | Tested with |
+|---|---|---|
+| [The controller](../src/controller/README.md) | Its loops for Platform, Org, Model, EgressProfile and Tool, and [the gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now). No Org gets rights at a gateway yet, and no Tool is published | A real API server, and stand-ins for most products |
+| [The reader](CONTROLLER.md#reading-what-an-org-points-to) | Opens a Tool's OpenAPI document. It can't read a Knowledge's sources yet | Servers of the tests' own. Its NetworkPolicy, [on kind](../tests/reader/README.md#results) |
+| The driver for Keycloak | What an Org needs for sign-in | [A real Keycloak](../tests/keycloak/README.md#results) |
+| The driver for Substrate | What an Org needs for sandboxes | [A real cluster](../tests/cluster/README.md#the-driver) |
+| The drivers for model services | Say [whether a service answers](CONTROLLER.md#model) | Test servers, and one call without a key to Anthropic and to OpenAI |
+| The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall, budgets, usage or approvals yet | [agentgateway on kind](../tests/agentgateway/README.md#results), but not together with the gateways' loop |
+
+`agent-proxy`, the identity broker and the services for audit, memory and code aren't built. [The build order](CONTROLLER.md#the-order-to-build-it-in) says what comes next.
+
 ## The picture
 
 Two things happen: the controller sets everything up from git, and users' requests run through what it
@@ -19,9 +34,10 @@ set up.
 flowchart LR
     git[("git<br/>the resources")] --> argo["Argo CD"] --> ctl["controller"]
 
-    ctl -- "clients, roles" --> idp["identity provider<br/>(Casdoor)"]
-    ctl -- "models, limits" --> aigw["model gateway"]
-    ctl -- "tools, rights" --> mcpgw["tool gateway"]
+    ctl -- "clients, roles" --> idp["identity provider<br/>(Keycloak)"]
+    ctl -- "models, limits" --> aigw["model gateway<br/>(agentgateway)"]
+    ctl -- "tools, rights" --> mcpgw["tool gateway<br/>(agentgateway)"]
+    ctl -- "addresses that<br/>an Org's team wrote" --> reader["reader<br/>no rights, no credential of its own"]
     ctl -- "documents" --> kb["knowledge base<br/>(RAGFlow)"]
     ctl -- "projects" --> traces["trace store<br/>(Langfuse)"]
     ctl -- "templates, sandboxes,<br/>egress policies" --> api["Substrate's API<br/>(ateapi)"]
@@ -32,6 +48,9 @@ flowchart LR
 
 Substrate keeps the sandboxes' snapshots in Object Storage. `agent-proxy` also writes to three of these: it
 starts sessions and runs through `ateapi`, records their turns in `history`, and people's decisions in `state`.
+
+**The reader** opens the addresses that an Org's team wrote, such as a Tool's OpenAPI document. The controller never opens them itself, because it holds all the credentials.
+[Reading what an Org points to](CONTROLLER.md#reading-what-an-org-points-to) says what the reader refuses.
 
 ### Answering a request
 
@@ -74,9 +93,8 @@ flowchart TB
     mcpgw --> code
 ```
 
-The products in brackets under *Setting up* are the ones the design is written against. Each is reached through a driver, so
-another can take its place ([DRIVERS.md](DRIVERS.md)); "AI Gateway" and "MCP Gateway" below are the providers
-in `use.models` and `use.tools`.
+The products in brackets under *Setting up* are the ones the design uses first. agentgateway is both the model gateway and the tool gateway: the providers in `use.models` and `use.tools`.
+Each product is reached through a driver, so another can take its place ([DRIVERS.md](DRIVERS.md)).
 
 **The memory service** answers the calls to a [Memory](API.md#memory)'s Tool. The tool gateway has checked the user's role and the agent's grant, and
 passes on who's asking, as for any Tool that acts as the user. The service checks the token again, takes the Org and the user from it, and adds which
@@ -88,7 +106,7 @@ apart itself. It accepts connections from the gateway only.
 | Concern | Loopstrata | Substrate | Platform |
 |---|---|---|---|
 | What an agent is | The Agent: archetype, image, settings | — | — |
-| Customers, their tools and knowledge | Org, Tool, Knowledge: kept in the identity provider, the knowledge base and the gateways | — | Casdoor, RAGFlow |
+| Customers, their tools and knowledge | Org, Tool, Knowledge: kept in the identity provider, the knowledge base and the gateways | — | The identity provider, the knowledge base |
 | Gateway configuration | Rendered from Models, Tools and AccessPolicies; deployed | — | The gateways enforce it |
 | Business processes | The Loop: when a run starts, which stage is next, whether the goal is met, when to ask a person | Runs each stage's sandbox | The gateways check each call, and its approval |
 | Sandboxes | Which to create and when | Isolation (gVisor), limits, scheduling on workers | — |
@@ -97,8 +115,8 @@ apart itself. It accepts connections from the gateway only.
 | Memory across conversations | The Memory; the memory service, which reaches only the asking user's | — | The gateway checks the rights; the bucket in `use.memory` |
 | Getting a request to an agent | Which actor (`agent-proxy`) | Routing by `ate-target-actor`; waking a suspended actor | — |
 | Where an agent may connect | The platform's own addresses, and the egress profiles named | Enforcing it | — |
-| Acting as the user | The [identity broker](IDENTITY-BROKER.md), with the token requests the identity driver gives it | Proof of which sandbox calls | Casdoor issues the tokens |
-| Model and tool access | — | — | AI Gateway, Firewall for AI, masking, MCP Gateway, tool rights |
+| Acting as the user | The [identity broker](IDENTITY-BROKER.md), with the token requests the identity driver gives it | Proof of which sandbox calls | The identity provider issues the tokens |
+| Model and tool access | — | — | model gateway, Firewall for AI, masking, tool gateway, tool rights |
 | Bots and floods | — | — | What stands [in front of `agent-proxy`](#the-edge) |
 | Whose data it is | — | — | The business API |
 | Who may deploy | Review in git (CODEOWNERS on AccessPolicy, EgressProfile, [Platform and Org](#what-a-platform-admin-cant-do-alone)); Argo CD applies | `ateapi` admits only the controller, `agent-proxy` and, if there is one, the code service | — |
@@ -110,6 +128,7 @@ apart itself. It accepts connections from the gateway only.
 | Piece | Does |
 |---|---|
 | The controller | Reconciles every kind: the identity provider, the knowledge base, the gateways (renders and deploys their configuration), Substrate (templates, sandboxes, egress policies), releases once the Evals that block pass, suspends idle `session` and `task` sandboxes, and runs the Loops |
+| The reader | Opens the addresses that an Org's team wrote, for the controller. It has no rights and no credentials of its own ([how](CONTROLLER.md#reading-what-an-org-points-to)) |
 | `agent-proxy` | The only way in to agents ([AGENT-PROXY.md](AGENT-PROXY.md)). It checks the user's token, picks or starts the right sandbox (sessions, runs), and connects to it through Substrate's router. People's decisions on Loops and approvals come through it too |
 | Identity broker | Outside the sandboxes: the token exchange, and forwarding to the gateways ([IDENTITY-BROKER.md](IDENTITY-BROKER.md)) |
 | History | A bucket with each turn of a conversation and each run, so a crash doesn't lose them. Not needed for `service` agents |
@@ -122,8 +141,9 @@ apart itself. It accepts connections from the gateway only.
 | Console | Optional: defines agents through git, and shows their state. Agents run without it ([CONSOLE.md](CONSOLE.md)) |
 
 Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
-controller, `agent-proxy` (sessions and runs only) and the code service (its own sandboxes only) change the cluster, the last three through
-Substrate's API (`ateapi`).
+controller, `agent-proxy` (sessions and runs only) and the code service (its own sandboxes only) change the cluster.
+The last three change sandboxes through Substrate's API (`ateapi`). The controller also writes Kubernetes objects: an Org's namespace, [its own records](CONTROLLER.md#what-it-stores), and the configuration of a gateway
+that keeps it in Kubernetes, such as agentgateway. [Its rights](../policies/controller-agentgateway.yaml) there are for the Gateway's namespace only.
 
 ### Three admins
 
@@ -348,10 +368,10 @@ A credential is added for a whole host, since a rule has no path. [What that mea
 sequenceDiagram
     participant A as agent (sandbox)
     participant S as identity broker
-    participant M as MCP Gateway
+    participant M as tool gateway
     participant C as code sandbox
     A->>S: code.run(code, input) at MCP_URL
-    S->>M: the same call, with the user's token exchanged for the MCP Gateway
+    S->>M: the same call, with the user's token exchanged for the tool gateway
     M->>M: user, agent and role granted code.run? (AccessPolicy)
     M->>C: run, as this user and agent, in this session
     C->>C: own sandbox and allow-list
@@ -424,7 +444,7 @@ flowchart LR
 |---|---|---|
 | **The edge,** in front of `agent-proxy` | Bots, floods, web attacks | Its own product, at installation. It isn't a resource |
 | **`agent-proxy`** | Anyone without a valid token of the agent's own Org and a role, and agents on [Hold](API.md#hold) | AccessPolicy, Hold |
-| **The gateways** | Prompt injection and harmful answers; personal data and secrets on their way to a model or back | The gateway driver's [`firewall` and `masking`](REFERENCE.md#gateways-akamai-ai-api-manager) |
+| **The gateways** | Prompt injection and harmful answers; personal data and secrets on their way to a model or back | The gateway driver's [`firewall` and `masking`](REFERENCE.md#gateways-akamai-ai-api-manager). agentgateway's driver has neither yet |
 
 None of this is built.
 
@@ -572,7 +592,7 @@ sequenceDiagram
     participant P as agent-proxy
     participant A as agent revision tested
     participant L as Langfuse
-    participant G as AI Gateway
+    participant G as model gateway
     C->>E: start, with the specification and the revision to test
     loop each task and trial
         E->>G: persona model: what does this person say next? (as eval-runner)
@@ -586,7 +606,7 @@ sequenceDiagram
     C->>C: minPass, mustPass, nothing errored? then the Agent's status
 ```
 
-- **No model key.** METIS, the first eval driver, wants an OpenAI-compatible address and a fixed key, and the AI Gateway takes
+- **No model key.** METIS, the first eval driver, wants an OpenAI-compatible address and a fixed key, and the model gateway takes
   only identity tokens. The [identity broker](IDENTITY-BROKER.md#as-whom-a-call-is-made) closes the gap: METIS calls
   its address with a placeholder key, and the broker adds `eval-runner`'s token.
 - **Real users.** METIS's own HTTP runner sends one credential for a whole run. The layer's runner
@@ -611,7 +631,7 @@ None of this has run: the demo's specification and runner were checked offline o
 sequenceDiagram
     participant C as controller
     participant D as state
-    participant M as MCP Gateway
+    participant M as tool gateway
     participant A as ateapi
     participant P as agent-proxy
     participant H as person in escalate.to
@@ -637,7 +657,7 @@ before taking it, so after a restart it continues from the last one.
 
 When a run nobody asked for calls an operation listed in the AccessPolicy's `approvals`:
 
-1. The MCP Gateway refuses the call: an approval is needed.
+1. The tool gateway refuses the call: an approval is needed.
 2. The identity broker sends the operation and its exact arguments to `agent-proxy`, which records the request
    in `state`. The controller suspends the sandbox while it waits.
 3. Someone with a role in `approvals.<operation>.by` sees the operation, arguments and run, and

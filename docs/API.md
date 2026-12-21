@@ -131,14 +131,13 @@ metadata: { name: default }
 spec:
   providers:                              # every product the platform uses, by a name you choose
     login:
-      driver: casdoor                     # which driver speaks to it
+      driver: keycloak                    # which driver speaks to it
       url: https://auth.example.net
       credential: { name: login }         # a Secret in the controller's namespace
     ai-gateway:
-      driver: akamai-ai-api-manager
+      driver: agentgateway                # it needs no credential
       url: https://ai-gateway.example.net
-      credential: { name: ai-gateway }
-      config: { project: demoagent-ai-gateway }   # the driver's own settings
+      config: { namespace: loopstrata-gateways }   # the driver's own settings
     anthropic: { driver: anthropic, credential: { name: anthropic } }
     tracing: { driver: langfuse, url: https://langfuse.example.net, credential: { name: tracing } }
   use:                                    # which one is used for what
@@ -1070,7 +1069,7 @@ of them: they reach models and tools only with identity tokens, through the gate
 ## Built with
 
 The controller: Go and [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime), with its drivers
-compiled in ([why](CONTROLLER.md#why-go)). The demo's Python code for Casdoor (`identity.py`), RAGFlow and the gateways' configuration
+compiled in ([why](CONTROLLER.md#why-go)). The demo's Python code for sign-in (`identity.py`), RAGFlow and the gateways' configuration
 (`generate.py`) is a pattern to follow, not code to reuse. The CRDs are written as OpenAPI schemas with
 CEL rules, so the archetype checks need no webhook. The schema, its checks for CI and the console are Python.
 
