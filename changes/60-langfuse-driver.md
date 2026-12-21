@@ -1,6 +1,6 @@
 ### Added
 
-- The driver `langfuse`, for traces: [its skill](.claude/skills/driver-langfuse/SKILL.md) says how to set it up. It checks that a project is the Org's, and that its key can't read traces. It makes neither, since only a licence gives Langfuse an API for that. What it depends on was tried by hand with Langfuse 4.101.0. [A test](tests/langfuse/README.md) for the controller with a real Langfuse is there, and hasn't passed yet.
+- The driver `langfuse`, for traces: [its skill](.claude/skills/driver-langfuse/SKILL.md) says how to set it up. It checks that a project is the Org's, and that its key can't read traces. It makes neither, since only a licence gives Langfuse an API for that. What it depends on was tried by hand with Langfuse 4.101.0. [A test](tests/langfuse/README.md) runs the controller with a real Langfuse. Langfuse runs on your computer or in the test cluster. The test passed with Langfuse in the cluster.
 - The controller judges an Org's `TracesReady`, and puts [the key for traces](docs/CONTROLLER.md#the-key-for-traces) in the Secret `traces` in the Org's namespace. A key that can read traces goes to no Org, with the new reason `KeyCanRead`.
 
 ### Changed

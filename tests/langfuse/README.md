@@ -2,7 +2,7 @@
 
 # The controller with a real Langfuse
 
-This runs the controller's loops with [the driver for Langfuse](../../src/controller/drivers/traces/langfuse/langfuse.go) against a real Langfuse, in containers on your computer.
+This runs the controller's loops with [the driver for Langfuse](../../src/controller/drivers/traces/langfuse/langfuse.go) against a real Langfuse. Langfuse runs in containers on your computer, or in [the throwaway test cluster](../cluster/README.md).
 
 | Real | Stand-in |
 |---|---|
@@ -10,19 +10,36 @@ This runs the controller's loops with [the driver for Langfuse](../../src/contro
 | The API server, with the admission policies and the controller's own rights | The gateways |
 | The controller's loops and the driver | The sandboxes |
 
-You need Docker with Compose, Go, and `KUBEBUILDER_ASSETS` ([what that is](../../src/controller/README.md#run-the-tests)). The images need about 4 GB of disk. Run:
+You need Go and `KUBEBUILDER_ASSETS` ([what that is](../../src/controller/README.md#run-the-tests)). The API server and the controller always run on your computer. For Langfuse, choose one:
 
-```sh
-tests/langfuse/run.sh            # PORT=13001 tests/langfuse/run.sh, if 13000 is taken
-```
+| Where Langfuse runs | You also need | Run |
+|---|---|---|
+| Containers on your computer | Docker with Compose, and about 4 GB of disk for the images | `tests/langfuse/run.sh` |
+| A namespace of the test cluster | A cluster that [up.sh](../cluster/up.sh) made, and `kubectl` in its version. The script uses the kubeconfig that up.sh keeps, never `KUBECONFIG` | `tests/langfuse/run.sh --cluster` |
 
-[run.sh](run.sh) opens `127.0.0.1` only, with passwords made for this run. It starts [the test](../../src/controller/drivers/traces/langfuse/try/try_test.go). The test makes an Org first, and then starts Langfuse with the Org's uid in the project's id. It makes the keys as a person does, with the calls of Langfuse's pages. An https server in the test stands in front of Langfuse. At the end, the script removes the containers and their data. It leaves the images. Without the script, `go test` skips this test.
+If port 13000 is taken, set another one, such as `PORT=13001`.
+
+[run.sh](run.sh) opens `127.0.0.1` only, with passwords made for this run. In the cluster, [cluster.yaml](cluster.yaml) has the same containers as [compose.yml](compose.yml), without volumes, and a `kubectl port-forward` stands in for the port. run.sh then starts [the test](../../src/controller/drivers/traces/langfuse/try/try_test.go). The test makes an Org first, and then starts Langfuse with the Org's uid in the project's id. It makes the keys as a person does, with the calls of Langfuse's pages. [control.sh](control.sh) starts and stops Langfuse for the test. An https server in the test stands in front of Langfuse. At the end, the script removes the containers and their data, or the namespace. It leaves the images. It doesn't delete the cluster: [destroy.sh](../cluster/destroy.sh) does. Without the script, `go test` skips this test.
 
 ## Results
 
-**This test hasn't passed yet.** On 21 Dec 2026 it stopped before its first check, because the computer's disk was full.
+**It passed on 22 Dec 2026, with `run.sh --cluster`,** in 4 to 7 minutes. Langfuse 4.101.0 ran in a namespace of the test cluster: LKE 1.37, one node. Of three runs, two passed. In the other, the test looked for the Org's Secret too early, before the controller put the right key back. The test now waits for it, and the third run passed. The run on this computer, with Docker, hasn't passed: on 21 Dec 2026 it stopped before its first check, because the disk was full.
 
-What Langfuse itself does was tried by hand on the same day, with the same version and without the controller. The driver's own tests use a stand-in that answers as Langfuse did then:
+| Tried | The controller's answer |
+|---|---|
+| The Org's project, with an `Application` key | `TracesReady`, and the Secret `traces`. With it, a trace goes in. It can't read the trace back: 403. A key with all rights reads it 2 seconds later |
+| A key with all rights, then a `Viewer` key | `KeyCanRead`, and no Secret. `TracesReady` again with the `Application` key |
+| An `Application` key of another project | `NotOurs`, and no Secret. The message names the id that the project needs |
+| A wrong secret key | The Platform's `Reachable` is `False`, with `Refused` |
+| A Secret that names another host | `ConfigValid` is `False`, with `HostNotAllowed`. Nothing goes to Langfuse |
+| A second Org: Langfuse starts again with its id | Langfuse adds that project, without a licence. Each Org has its own project and key |
+| The two Orgs, each with the other's key | `NotOurs` for both, and neither has a Secret |
+| Langfuse stopped, then started | `NoAnswer`, and the Secret and the project's id stay. Then `TracesReady` |
+| The Org without a trace store | `TracesReady`, and the Secret and the project's id go |
+
+Not tried in this run: Langfuse's Helm chart, and a real proxy in front of Langfuse. The test's own https server stands in for one.
+
+What Langfuse itself does was tried by hand on 21 Dec 2026, with the same version and without the controller. The driver's own tests use a stand-in that answers as Langfuse did then:
 
 | Tried | Result |
 |---|---|

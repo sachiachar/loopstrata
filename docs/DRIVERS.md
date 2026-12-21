@@ -9,7 +9,7 @@ CRDs and everyone's resources stay as they are.
 **Status: design.** These drivers are built in part:
 - [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. Keycloak's also tells a gateway how to know an Org's tokens, which wasn't tried with a real Keycloak;
 - [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers;
-- [Langfuse's](../src/controller/drivers/traces/langfuse/langfuse.go): it checks an Org's project and its key, and makes neither. It [hasn't run with a real Langfuse yet](../tests/langfuse/README.md#results);
+- [Langfuse's](../src/controller/drivers/traces/langfuse/langfuse.go): it checks an Org's project and its key, and makes neither. It [ran with a real Langfuse](../tests/langfuse/README.md#results);
 - [agentgateway's](../src/controller/drivers/gateways/agentgateway/agentgateway.go), for both gateways: render, deploy and live. It was [run against agentgateway 1.8.1](../tests/agentgateway/README.md#results) on kind, with a stand-in issuer. [The gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now) calls it. The two haven't run together: the loop was tested with a stand-in for the driver. It has no decision log yet, which the contract requires.
 
 So this contract will change. It's fixed only once two

@@ -43,13 +43,13 @@ import (
 var (
 	cluster *testcluster.Cluster
 
-	compose = os.Getenv("LANGFUSE_COMPOSE")
+	control = os.Getenv("LANGFUSE_CONTROL")
 	address = "http://127.0.0.1:" + os.Getenv("PORT")
 )
 
 func TestMain(m *testing.M) {
-	if compose == "" {
-		fmt.Println("LANGFUSE_COMPOSE isn't set, so nothing is tested with a real Langfuse: run tests/langfuse/run.sh")
+	if control == "" {
+		fmt.Println("LANGFUSE_CONTROL isn't set, so nothing is tested with a real Langfuse: run tests/langfuse/run.sh")
 		os.Exit(0)
 	}
 	testcluster.Main(m, &cluster)
@@ -71,12 +71,11 @@ func (standIn) LetRead(context.Context, drivers.Provider, string, string) error 
 
 // --- Langfuse ---
 
-func docker(t *testing.T, project string, args ...string) {
+// langfuseDoes starts or stops Langfuse, with tests/langfuse/control.sh: up, stop or start.
+func langfuseDoes(t *testing.T, action, project string) {
 	t.Helper()
-	c := exec.Command("docker", append([]string{"compose", "-f", compose}, args...)...)
-	c.Env = append(os.Environ(), "PROJECT_ID="+project)
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("docker compose %v: %v %s", args, err, out)
+	if out, err := exec.Command(control, action, project).CombinedOutput(); err != nil {
+		t.Fatalf("control.sh %s: %v %s", action, err, out)
 	}
 }
 
@@ -251,6 +250,19 @@ func secretOf(t *testing.T, org string) *corev1.Secret {
 	return s
 }
 
+// keyOf waits until the Org's Secret has the key, and gives the Secret. After the Platform's key changes, the condition of the Org's last
+// run can still show for a moment, while the controller has already taken the old Secret away.
+func keyOf(t *testing.T, org string, want key) *corev1.Secret {
+	t.Helper()
+	for began := time.Now(); time.Since(began) < 100*time.Second; time.Sleep(100 * time.Millisecond) {
+		if s := secretOf(t, org); s != nil && string(s.Data["Authorization"]) == want.header() {
+			return s
+		}
+	}
+	t.Fatalf("%s has no Secret with the key", org)
+	return nil
+}
+
 // --- the test ---
 
 func TestWithARealLangfuse(t *testing.T) {
@@ -283,8 +295,7 @@ func TestWithARealLangfuse(t *testing.T) {
 
 	// What a person does: Langfuse with the Org's uid in the project's id, and a key made in its pages.
 	project := langfuse.ProjectID(drivers.Org{Name: acme.Name, UID: acme.UID})
-	docker(t, project, "up", "-d", "--wait", "--wait-timeout", "240", "clickhouse", "postgres")
-	docker(t, project, "up", "-d")
+	langfuseDoes(t, "up", project)
 	started(t)
 	person := admin(t)
 	application, all := newKey(t, person, project, "APPLICATION"), newKey(t, person, project, "")
@@ -367,9 +378,7 @@ func TestWithARealLangfuse(t *testing.T) {
 	t.Run("the right key again", func(t *testing.T) {
 		use("application")
 		is(t, acme, "TracesReady", "True", "TracesReady")
-		if s := secretOf(t, acme.Name); s == nil || string(s.Data["Authorization"]) != application.header() {
-			t.Error("it has no Secret, or a wrong one")
-		}
+		keyOf(t, acme.Name, application)
 	})
 
 	// Langfuse makes the project of its settings at each start, if it isn't there. So it can have one for each Org.
@@ -377,7 +386,7 @@ func TestWithARealLangfuse(t *testing.T) {
 		globex := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "globex"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Traces: "tracing-globex"}}}
 		create(t, cluster.Git, globex)
 		second := langfuse.ProjectID(drivers.Org{Name: globex.Name, UID: globex.UID})
-		docker(t, second, "up", "-d")
+		langfuseDoes(t, "up", second)
 		started(t)
 		putCredential(t, "globex", host, newKey(t, admin(t), second, "APPLICATION"))
 		change(t, platform, func(p *v1alpha1.Platform) { p.Spec.Providers["tracing-globex"] = tracing("globex") })
@@ -404,13 +413,13 @@ func TestWithARealLangfuse(t *testing.T) {
 	})
 
 	t.Run("Langfuse stops, and comes back", func(t *testing.T) {
-		docker(t, project, "stop", "web")
+		langfuseDoes(t, "stop", project)
 		is(t, platform, "Reachable", "False", "NoAnswer")
 		is(t, acme, "TracesReady", "False", "NoAnswer")
 		if secretOf(t, acme.Name) == nil || acme.Status.Scopes["traces"] != project {
 			t.Error("the key or the project's name is gone")
 		}
-		docker(t, project, "start", "web")
+		langfuseDoes(t, "start", project)
 		is(t, acme, "TracesReady", "True", "TracesReady")
 	})
 
