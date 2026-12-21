@@ -19,7 +19,7 @@ How the controller itself works, and what its first version refuses, is in [CONT
 | The driver for Keycloak | What an Org needs for sign-in | [A real Keycloak](../tests/keycloak/README.md#results) |
 | The driver for Substrate | What an Org needs for sandboxes | [A real cluster](../tests/cluster/README.md#the-driver) |
 | The drivers for model services | Say [whether a service answers](CONTROLLER.md#model) | Test servers, and one call without a key to Anthropic and to OpenAI |
-| The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall or budgets | [agentgateway on kind](../tests/agentgateway/README.md#results), but not together with the gateways' loop |
+| The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall, budgets, usage or approvals yet | [agentgateway on kind](../tests/agentgateway/README.md#results), but not together with the gateways' loop |
 
 `agent-proxy`, the identity broker and the services for audit, memory and code aren't built. [The build order](CONTROLLER.md#the-order-to-build-it-in) says what comes next.
 
@@ -34,9 +34,9 @@ set up.
 flowchart LR
     git[("git<br/>the resources")] --> argo["Argo CD"] --> ctl["controller"]
 
-    ctl -- "clients, roles" --> idp["identity provider<br/>(Casdoor, Keycloak)"]
-    ctl -- "models, limits" --> aigw["model gateway"]
-    ctl -- "tools, rights" --> mcpgw["tool gateway"]
+    ctl -- "clients, roles" --> idp["identity provider<br/>(Keycloak)"]
+    ctl -- "models, limits" --> aigw["model gateway<br/>(agentgateway)"]
+    ctl -- "tools, rights" --> mcpgw["tool gateway<br/>(agentgateway)"]
     ctl -- "addresses that<br/>an Org's team wrote" --> reader["reader<br/>no rights, no credential of its own"]
     ctl -- "documents" --> kb["knowledge base<br/>(RAGFlow)"]
     ctl -- "projects" --> traces["trace store<br/>(Langfuse)"]
@@ -93,9 +93,8 @@ flowchart TB
     mcpgw --> code
 ```
 
-The products in brackets under *Setting up* are examples. The first gateway driver in the controller is for agentgateway. Each product is reached through a driver, so
-another can take its place ([DRIVERS.md](DRIVERS.md)); "AI Gateway" and "MCP Gateway" below are the providers
-in `use.models` and `use.tools`.
+The products in brackets under *Setting up* are the ones the design uses first. agentgateway is both the model gateway and the tool gateway: the providers in `use.models` and `use.tools`.
+Each product is reached through a driver, so another can take its place ([DRIVERS.md](DRIVERS.md)).
 
 **The memory service** answers the calls to a [Memory](API.md#memory)'s Tool. The tool gateway has checked the user's role and the agent's grant, and
 passes on who's asking, as for any Tool that acts as the user. The service checks the token again, takes the Org and the user from it, and adds which
@@ -117,7 +116,7 @@ apart itself. It accepts connections from the gateway only.
 | Getting a request to an agent | Which actor (`agent-proxy`) | Routing by `ate-target-actor`; waking a suspended actor | — |
 | Where an agent may connect | The platform's own addresses, and the egress profiles named | Enforcing it | — |
 | Acting as the user | The [identity broker](IDENTITY-BROKER.md), with the token requests the identity driver gives it | Proof of which sandbox calls | The identity provider issues the tokens |
-| Model and tool access | — | — | AI Gateway, Firewall for AI, masking, MCP Gateway, tool rights |
+| Model and tool access | — | — | model gateway, Firewall for AI, masking, tool gateway, tool rights |
 | Bots and floods | — | — | What stands [in front of `agent-proxy`](#the-edge) |
 | Whose data it is | — | — | The business API |
 | Who may deploy | Review in git (CODEOWNERS on AccessPolicy, EgressProfile, [Platform and Org](#what-a-platform-admin-cant-do-alone)); Argo CD applies | `ateapi` admits only the controller, `agent-proxy` and, if there is one, the code service | — |
@@ -369,10 +368,10 @@ A credential is added for a whole host, since a rule has no path. [What that mea
 sequenceDiagram
     participant A as agent (sandbox)
     participant S as identity broker
-    participant M as MCP Gateway
+    participant M as tool gateway
     participant C as code sandbox
     A->>S: code.run(code, input) at MCP_URL
-    S->>M: the same call, with the user's token exchanged for the MCP Gateway
+    S->>M: the same call, with the user's token exchanged for the tool gateway
     M->>M: user, agent and role granted code.run? (AccessPolicy)
     M->>C: run, as this user and agent, in this session
     C->>C: own sandbox and allow-list
@@ -593,7 +592,7 @@ sequenceDiagram
     participant P as agent-proxy
     participant A as agent revision tested
     participant L as Langfuse
-    participant G as AI Gateway
+    participant G as model gateway
     C->>E: start, with the specification and the revision to test
     loop each task and trial
         E->>G: persona model: what does this person say next? (as eval-runner)
@@ -607,7 +606,7 @@ sequenceDiagram
     C->>C: minPass, mustPass, nothing errored? then the Agent's status
 ```
 
-- **No model key.** METIS, the first eval driver, wants an OpenAI-compatible address and a fixed key, and the AI Gateway takes
+- **No model key.** METIS, the first eval driver, wants an OpenAI-compatible address and a fixed key, and the model gateway takes
   only identity tokens. The [identity broker](IDENTITY-BROKER.md#as-whom-a-call-is-made) closes the gap: METIS calls
   its address with a placeholder key, and the broker adds `eval-runner`'s token.
 - **Real users.** METIS's own HTTP runner sends one credential for a whole run. The layer's runner
@@ -632,7 +631,7 @@ None of this has run: the demo's specification and runner were checked offline o
 sequenceDiagram
     participant C as controller
     participant D as state
-    participant M as MCP Gateway
+    participant M as tool gateway
     participant A as ateapi
     participant P as agent-proxy
     participant H as person in escalate.to
@@ -658,7 +657,7 @@ before taking it, so after a restart it continues from the last one.
 
 When a run nobody asked for calls an operation listed in the AccessPolicy's `approvals`:
 
-1. The MCP Gateway refuses the call: an approval is needed.
+1. The tool gateway refuses the call: an approval is needed.
 2. The identity broker sends the operation and its exact arguments to `agent-proxy`, which records the request
    in `state`. The controller suspends the sandbox while it waits.
 3. Someone with a role in `approvals.<operation>.by` sees the operation, arguments and run, and
