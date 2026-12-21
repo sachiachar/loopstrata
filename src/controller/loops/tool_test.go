@@ -134,7 +134,7 @@ func TestAToolFindsItsOperations(t *testing.T) {
 	put(t, cluster.Git, tool)
 	becomes(t, tool, "OperationsFound", "True", "OperationsFound")
 	foundIs(t, tool, "get_order", "issue_refund")
-	// No gateway carries it yet, and nobody can approve its host.
+	// No policy was accepted, so nobody approved its host.
 	becomes(t, tool, "Published", "False", "NotApproved")
 	becomes(t, tool, "Ready", "False", "NotApproved")
 

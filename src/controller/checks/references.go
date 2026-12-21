@@ -156,8 +156,8 @@ func RightsOf(policy map[string]any, agent string, effectOf func(operation strin
 	return r
 }
 
-// withheld is what an AccessPolicy's sets name and don't grant: each set, and the operation that's irreversible.
-func withheld(policy map[string]any, effectOf func(operation string) string) [][2]string {
+// Withheld is what an AccessPolicy's sets name and don't grant: each set, and the operation that's irreversible.
+func Withheld(policy map[string]any, effectOf func(operation string) string) [][2]string {
 	var found [][2]string
 	for name, held := range inOrder(dict(policy["sets"])) {
 		for _, op := range texts(at(held, "tools")) {
@@ -633,7 +633,7 @@ func checkPolicies(g *given) {
 			}
 			checkRoles(names, "%s names", op)
 		}
-		for _, w := range withheld(sp, effectOf) {
+		for _, w := range Withheld(sp, effectOf) {
 			say("", "Withheld", "sets.%s withholds %s: it's irreversible, so list it under each agent that needs it", w[0], w[1])
 		}
 		for _, section := range []string{"agents", "services", "sets"} {

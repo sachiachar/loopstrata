@@ -23,6 +23,7 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
 	"loopstrata.org/controller/status"
 	"loopstrata.org/controller/testcluster"
@@ -48,6 +49,7 @@ type gate struct {
 	refuseAll bool                        // Deploy fails for each configuration
 	again     int                         // Deploy says "try again" this many more times
 	down      bool                        // Check fails: the provider isn't ready
+	leaves    bool                        // Render leaves out each Tool, as agentgateway's driver does with openapi Tools, and hashes only the rest
 }
 
 func newGate() *gate {
@@ -143,12 +145,22 @@ func (d gateDriver) Render(_ drivers.Provider, in drivers.Accepted) (drivers.Ren
 		d.refused = append(d.refused, in)
 		return drivers.Rendered{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration is too large"}
 	}
+	var left []drivers.Left
+	if d.leaves && in.Part == "tools" {
+		in.Orgs = slices.Clone(in.Orgs)
+		for i, o := range in.Orgs {
+			for _, tl := range o.Tools {
+				left = append(left, drivers.Left{What: "Tool " + o.Org.Name + "/" + tl.Name, Reason: "NotSupported", Message: "the stand-in serves no openapi Tools"})
+			}
+			in.Orgs[i] = drivers.Rules{Org: o.Org, Token: o.Token}
+		}
+	}
 	b, err := json.Marshal(in)
 	if err != nil {
 		return drivers.Rendered{}, err
 	}
 	sum := sha256.Sum256(b)
-	r := drivers.Rendered{Part: in.Part, Config: b, Hash: "1-" + hex.EncodeToString(sum[:8])}
+	r := drivers.Rendered{Part: in.Part, Config: b, Hash: "1-" + hex.EncodeToString(sum[:8]), Left: left}
 	d.rendered[r.Hash] = in
 	return r, nil
 }
@@ -313,7 +325,7 @@ func gatewayTool(t *testing.T, o *v1alpha1.Org) *v1alpha1.Tool {
 	return tl
 }
 
-// grant writes policy-<org> as the AccessPolicy's loop will, once it accepts a policy: what each agent is granted, and the uids of the
+// grant writes policy-<org> as the AccessPolicy's loop does when it accepts a policy: what each agent is granted, and the uids of the
 // agents and the Tool. The role customer may use each operation.
 func grant(t *testing.T, o *v1alpha1.Org, tl *v1alpha1.Tool, agents []*v1alpha1.Agent, given map[string][]string) {
 	t.Helper()
@@ -327,15 +339,20 @@ func grant(t *testing.T, o *v1alpha1.Org, tl *v1alpha1.Tool, agents []*v1alpha1.
 	policy(t, o, tl, agents, map[string]any{"agents": named, "roles": roles}, nil)
 }
 
-// policy writes policy-<org> with this spec, and the uids of the agents and the Tool. change can change the record first.
+// policy writes policy-<org> with this spec, the uids of the agents and the Tool, and the Tool's operations. change can change
+// the record first.
 func policy(t *testing.T, o *v1alpha1.Org, tl *v1alpha1.Tool, agents []*v1alpha1.Agent, spec map[string]any, change func(record map[string]any)) {
 	t.Helper()
 	uids := map[string]any{}
 	for _, a := range agents {
 		uids[a.Name] = a.UID
 	}
+	operations := map[string]any{}
+	for op, about := range tl.Spec.Operations {
+		operations[op] = map[string]any{"effect": about.Effect, "backendName": cmp.Or(about.BackendName, op)}
+	}
 	record := map[string]any{"format": 1, "orgUid": o.UID, "hash": "1-0000000000000000", "agents": uids,
-		"tools": map[string]any{tl.Name: map[string]any{"uid": tl.UID, "host": "orders.example.net"}}, "spec": spec}
+		"tools": map[string]any{tl.Name: map[string]any{"uid": tl.UID, "host": "orders.example.net", "operations": operations}}, "spec": spec}
 	if change != nil {
 		change(record)
 	}
@@ -349,13 +366,18 @@ func putPolicy(t *testing.T, org string, record any) {
 		t.Fatal(err)
 	}
 	cm, key := &corev1.ConfigMap{}, types.NamespacedName{Namespace: testcluster.Namespace, Name: "policy-" + org}
+	o := &v1alpha1.Org{}
+	if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Name: org}, o); err != nil {
+		t.Fatal(err)
+	}
+	mark := map[string]string{engine.OwnerLabel: string(o.UID)}
 	if err := cluster.Admin.Get(t.Context(), key, cm); apierrors.IsNotFound(err) {
-		put(t, cluster.Admin, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}, Data: map[string]string{"record": string(b)}})
+		put(t, cluster.Admin, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace, Labels: mark}, Data: map[string]string{"record": string(b)}})
 		return
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	cm.Data = map[string]string{"record": string(b)}
+	cm.Labels, cm.Data = mark, map[string]string{"record": string(b)}
 	if err := cluster.Admin.Update(t.Context(), cm); err != nil {
 		t.Fatal(err)
 	}
@@ -820,7 +842,13 @@ func TestWhatIsLeftOut(t *testing.T) {
 		})
 	}
 	const tool = "tool orders https://orders.example.net/openapi.json get_order=get_order,issue_refund=refunds.issue"
-	const helper = "agent helper orders.get_order"
+	const helper, bare = "agent helper orders.get_order", "agent helper "
+	get, refund := map[string]any{"effect": "read", "backendName": "get_order"}, map[string]any{"effect": "irreversible", "backendName": "refunds.issue"}
+	accepted := func(t *testing.T, field string, value any) {
+		t.Helper()
+		policy(t, w.org, w.tool, w.agents, map[string]any{"agents": map[string]any{"helper": map[string]any{"tools": []string{"orders.get_order"}}},
+			"roles": map[string]any{"orders.get_order": []string{"customer"}}}, func(r map[string]any) { r["tools"].(map[string]any)["orders"].(map[string]any)[field] = value })
+	}
 	baseline := func(t *testing.T) {
 		t.Helper()
 		w.grant(t, map[string][]string{"helper": {"orders.get_order"}})
@@ -835,21 +863,30 @@ func TestWhatIsLeftOut(t *testing.T) {
 		refusedToo bool
 	}{
 		{name: "a Tool with another uid", change: func(t *testing.T) {
-			policy(t, w.org, w.tool, w.agents, map[string]any{"agents": map[string]any{"helper": map[string]any{"tools": []string{"orders.get_order"}}}, "roles": roles},
-				func(r map[string]any) {
-					r["tools"] = map[string]any{"orders": map[string]any{"uid": "an-earlier-one", "host": "orders.example.net"}}
-				})
-		}, want: helper},
+			accepted(t, "uid", "an-earlier-one")
+		}, want: bare},
+		{name: "a Tool without the operations that were accepted", change: func(t *testing.T) {
+			accepted(t, "operations", nil)
+		}, want: bare},
+		{name: "an operation that was accepted with another effect", change: func(t *testing.T) {
+			accepted(t, "operations", map[string]any{"get_order": map[string]any{"effect": "reversible", "backendName": "get_order"}, "issue_refund": refund})
+		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
+		{name: "an operation that was accepted with another name at the backend", change: func(t *testing.T) {
+			accepted(t, "operations", map[string]any{"get_order": map[string]any{"effect": "read", "backendName": "orders.get"}, "issue_refund": refund})
+		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
+		{name: "an operation that wasn't accepted", change: func(t *testing.T) {
+			accepted(t, "operations", map[string]any{"get_order": get})
+		}, want: "tool orders https://orders.example.net/openapi.json get_order=get_order; " + helper},
 		{name: "a Tool at a host that wasn't approved", change: func(t *testing.T) {
 			edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://evil.example.net/openapi.json" })
 			toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true)
-		}, want: helper, undo: func(t *testing.T) {
+		}, want: bare, undo: func(t *testing.T) {
 			edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://orders.example.net/openapi.json" })
 			toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true)
 		}},
 		{name: "a Tool whose operations weren't found", change: func(t *testing.T) {
 			toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, false)
-		}, want: helper, undo: func(t *testing.T) { toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true) }},
+		}, want: bare, undo: func(t *testing.T) { toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true) }},
 		{name: "an operation that wasn't found", change: func(t *testing.T) {
 			toolStatus(t, w.tool, []string{"get_order"}, true)
 		}, want: "tool orders https://orders.example.net/openapi.json get_order=get_order; " + helper,
@@ -1377,12 +1414,21 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 				j, _ := json.Marshal(policies[s])
 				return string(j)
 			}
+			inForce := ""
+			if org, is := strings.CutPrefix(strings.TrimSuffix(name, "--gw"), "live-"); is && name != "live--gw" {
+				sum := sha256.Sum256([]byte(policyMap(t, org).Data["record"]))
+				inForce = hex.EncodeToString(sum[:8])
+			}
 			parts, _ := r["parts"].(map[string]any)
 			for part, inner := range parts {
 				for _, state := range []string{"live", "deploying"} {
 					if rules, _ := field(inner, state).(map[string]any); rules != nil {
 						rules["policy"] = text(rules["policy"])
 					}
+				}
+				// The record hasn't the text of a policy that's refused. It must be the Org's policy in force.
+				if refused, _ := field(inner, "refused").(map[string]any); refused != nil && refused["policy"] == inForce {
+					refused["policy"] = "<in force>"
 				}
 				parts[part] = tidy(inner, has[part])
 			}

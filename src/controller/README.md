@@ -1,18 +1,19 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loop for Tools and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, but the two haven't run together. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
+the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, but the two haven't run together. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
 
 So in a cluster, the program would do only this today:
 
 | Kind | It |
 |---|---|
-| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the gateway driver that [examples/acme/](../../examples/acme/) names is missing. With agentgateway, the gateways' loop deploys its configuration and judges `GatewaysDeployed`. That configuration gives no Org a right: no loop writes `policy-<org>` yet |
+| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the gateway driver that [examples/acme/](../../examples/acme/) names is missing. With agentgateway, the gateways' loop deploys its configuration and judges `GatewaysDeployed`. It takes the rights from `policy-<org>` |
 | Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Casdoor, `IdentityReady` is `False`, with the same reason |
 | Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
-| Tool | Asks the reader which of its operations the OpenAPI document has, and says so in `OperationsFound`. It's never `Published`: one with an `openapi` backend is `NotApproved`, since nothing records an approved host yet |
-| The other seven | Reads them, and writes nothing |
+| Tool | Asks the reader which of its operations the OpenAPI document has, and says so in `OperationsFound`. With an `openapi` backend, it's `Published` when the Org's tool gateway has it live, as [the policy in force](../../docs/CONTROLLER.md#accesspolicy) approved it. With agentgateway it never is: that driver serves no `openapi` backend yet |
+| AccessPolicy | Accepts a version that the gateways can enforce, and keeps it in `policy-<org>`. [The record](../../docs/AGENT-PROXY.md#who-may-use-an-agent) has the uid of each Agent and Tool. It also has each Tool's host, and each operation's effect and name at the backend. The version is `Published` when each gateway of the Org has it live. A version that's refused leaves the one before in force |
+| The other six | Reads them, and writes nothing |
 
 | Here | What |
 |---|---|
@@ -37,7 +38,7 @@ So in a cluster, the program would do only this today:
 - The loops of the other kinds, the other drivers and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
-- What only a running controller can check, such as `NewOwner` ([the reasons](../../docs/CONTROLLER.md#the-reasons)). `NotApproved` is given, but nothing can approve a Tool's host yet.
+- What only a running controller can check of an Agent, such as `NewOwner` ([the reasons](../../docs/CONTROLLER.md#the-reasons)). A Tool has it. An Agent that was made again gets no right, but only its AccessPolicy says so.
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
 
 ## See it work
@@ -53,6 +54,9 @@ It starts two replicas with the loops of the program, on a real API server, with
 what each resource says. Then two providers go down and come back, and the leader loses its connection while it sets up a second Org. This is the table while the two providers are down:
 
 ```
+AccessPolicy default      Enforceable       True
+                          Published         False    WrongPart
+                          Ready             False    WrongPart
 EgressProfile git-github  Valid             True
                           Ready             True
 Model claude-haiku-4-5    Available         True
@@ -73,20 +77,22 @@ Platform default          DriversFound      True
                           GatewaysDeployed  Unknown  Waiting
                           Ready             False    NoAnswer
 Tool orders               OperationsFound   True
-                          Published         False  NotApproved
-                          Ready             False  NotApproved
+                          Published         False    WrongPart
+                          Ready             False    WrongPart
 Tool refunds              OperationsFound   True
-                          Published         False  NotApproved
-                          Ready             False  NotApproved
+                          Published         False    NotApproved
+                          Ready             False    NotApproved
 ```
 
 When all is well, the Platform and the Org are still not `Ready`:
-- The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can.
+- The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can. So the AccessPolicy and the Tool that it names are `Published` `False`, with the same reason.
 - The Org's `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
 
-The Tools are never `Published`: no step that's built records an approved host, or judges `Published`.
+The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 
 To see the gateways' loop alone, run `go test -count=1 -run '^Test(AGateway|GatewaysDeployed|OneDeploy|OneOrgs|ARefused|AConfiguration|OnlyWhat|ARestart|ADeployThat|TheGateways)' -v ./loops` in this folder. Its tests move the loop's clock, so they don't wait 15 minutes.
+
+To see the AccessPolicies' loop alone, run `go test -count=1 -run '(Policy|MadeAgainGets|AppearsLater|LostRecord|RecordThat|RulesDoNotFit|AToolIsPublished|AnEffect)' -v ./loops`. It works with the gateways' loop there, and the same stand-in.
 
 ## Write a loop
 
@@ -154,12 +160,12 @@ You need the Go version in [go.mod](go.mod) or a newer one, and [uv](https://doc
 cd src/controller
 gofmt -l .            # prints nothing
 go vet ./...
-go test -count=1 -race ./...
+go test -count=1 -race -timeout 25m ./...
 go test ./checks -run '^$' -fuzz FuzzAddressError -fuzztime 1m     # and FuzzCanonical
 go test -count=1 ./checks -run ReferencesAsPython -v -changes 5000 -seed 1  # 300 changes without the flags
 ```
 
-The tests of `loops/` take about 6 minutes on a laptop, because they wait for real retries and for a Lease to expire.
+The tests of `loops/` take about 9 minutes with `-race` on 3 CPUs, because they wait for real retries and for a Lease to expire. Go stops a package after 10 minutes, so keep `-timeout`.
 
 **No test notices a mistake in these:**
 - the looks after 10 minutes;

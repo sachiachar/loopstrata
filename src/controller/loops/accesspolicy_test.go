@@ -1,0 +1,1185 @@
+package loops_test
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/catalogue"
+	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/loops"
+	readerpkg "loopstrata.org/controller/reader"
+	"loopstrata.org/controller/status"
+	"loopstrata.org/controller/testcluster"
+)
+
+// --- what these tests use ---
+
+// policyWorld is an Org with the agents helper and rogue and the Tool orders, and no policy. What the loop writes for it goes when the test
+// ends. Call it before the test starts a controller.
+func policyWorld(t *testing.T, name string, use *v1alpha1.OrgUse) world {
+	t.Helper()
+	t.Cleanup(func() {
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "policy-" + name, Namespace: testcluster.Namespace}}
+		if err := client.IgnoreNotFound(cluster.Admin.Delete(context.Background(), cm)); err != nil {
+			t.Error(err)
+		}
+	})
+	o := gatewayOrg(t, name, use)
+	return world{org: o, tool: gatewayTool(t, o), agents: []*v1alpha1.Agent{gatewayAgent(t, o, "helper"), gatewayAgent(t, o, "rogue")}}
+}
+
+// granting is a policy that gives each agent these operations. The role customer may use each.
+func granting(given map[string][]string) v1alpha1.AccessPolicySpec {
+	s := v1alpha1.AccessPolicySpec{Agents: map[string]v1alpha1.AgentGrant{}, Roles: map[string][]string{}}
+	for agent, ops := range given {
+		s.Agents[agent] = v1alpha1.AgentGrant{Tools: ops}
+		for _, op := range ops {
+			s.Roles[op] = []string{"customer"}
+		}
+	}
+	return s
+}
+
+var (
+	getOnly = map[string][]string{"helper": {"orders.get_order"}}
+	both    = map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}}
+)
+
+// newPolicy is the Org's AccessPolicy, until the test ends.
+func newPolicy(t *testing.T, w world, spec v1alpha1.AccessPolicySpec) *v1alpha1.AccessPolicy {
+	t.Helper()
+	p := &v1alpha1.AccessPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: w.org.Name}, Spec: spec}
+	put(t, cluster.Git, p)
+	return p
+}
+
+func changePolicy(t *testing.T, p *v1alpha1.AccessPolicy, spec v1alpha1.AccessPolicySpec) {
+	t.Helper()
+	edit(t, p, func(p *v1alpha1.AccessPolicy) { p.Spec = spec })
+}
+
+func isPublished(t *testing.T, p *v1alpha1.AccessPolicy) {
+	t.Helper()
+	becomes(t, p, "Published", "True", "Published")
+	if c := conditionOf(p, "Ready"); c.Status != status.True {
+		t.Errorf("it's Published, and Ready is %+v", c)
+	}
+}
+
+// policyMap is policy-<org> as it's stored.
+func policyMap(t *testing.T, org string) *corev1.ConfigMap {
+	t.Helper()
+	cm := &corev1.ConfigMap{}
+	if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: "policy-" + org}, cm); err != nil {
+		t.Fatal(err)
+	}
+	return cm
+}
+
+// unchanged fails the test if policy-<org> was written since.
+func unchanged(t *testing.T, before *corev1.ConfigMap) {
+	t.Helper()
+	now := &corev1.ConfigMap{}
+	if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(before), now); err != nil {
+		t.Fatal(err)
+	}
+	if now.ResourceVersion != before.ResourceVersion || now.UID != before.UID {
+		t.Errorf("%s was written: it's\n%s\nand it was\n%s", before.Name, now.Data["record"], before.Data["record"])
+	}
+}
+
+func remove(t *testing.T, o client.Object) {
+	t.Helper()
+	if err := cluster.Git.Delete(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withOpenAPI gives agentgateway's driver the feature `openapi` until the test ends, as issue 84 will: without it no Tool can be Published. Call
+// it before the test starts a controller.
+func withOpenAPI(t *testing.T) {
+	t.Helper()
+	all := catalogue.Drivers().Drivers
+	was := all["agentgateway"]
+	more := was
+	more.Features = append(slices.Clone(was.Features), "openapi")
+	all["agentgateway"] = more
+	t.Cleanup(func() { all["agentgateway"] = was })
+}
+
+// --- the tests ---
+
+func TestAPolicyIsAcceptedAndPublished(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	g.lag = true
+	w := policyWorld(t, "ap-new", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	spec := granting(getOnly)
+	spec.Sets = map[string]v1alpha1.RightsSet{"shared": {Tools: []string{"orders.get_order", "orders.issue_refund"}, Egress: []string{"nowhere"}}}
+	spec.Agents["rogue"] = v1alpha1.AgentGrant{Sets: []string{"shared"}}
+	p := newPolicy(t, w, spec)
+
+	// It's in force at once, and Published only when each copy has it.
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	becomes(t, p, "Published", "Unknown", "Deploying")
+	g.set(func(g *gate) { g.lag = false })
+	isPublished(t, p)
+	liveIs(t, g, map[string][]string{"ap-new": {"helper:orders.get_order", "rogue:orders.get_order"}})
+
+	// The record is as docs/AGENT-PROXY.md has it.
+	r, labels := recordOf(t, "policy-ap-new")
+	keysAre(t, "the record", r, "format", "orgUid", "hash", "agents", "tools", "spec")
+	if fmt.Sprint(r["format"]) != "1" || r["orgUid"] != string(w.org.UID) || labels[engine.OwnerLabel] != string(w.org.UID) {
+		t.Errorf("whose record is it? %v %v", r, labels)
+	}
+	if want := map[string]any{"helper": string(w.agents[0].UID), "rogue": string(w.agents[1].UID)}; !maps.Equal(r["agents"].(map[string]any), want) {
+		t.Errorf("its agents: %v", r["agents"])
+	}
+	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible"}},"uid":%q}}`, w.tool.UID) {
+		t.Errorf("its tools: %s", got)
+	}
+	kept, _ := json.Marshal(r["spec"])
+	var asked any
+	b, _ := json.Marshal(p.Spec)
+	_ = json.Unmarshal(b, &asked)
+	if want, _ := json.Marshal(asked); string(kept) != string(want) {
+		t.Errorf("its spec is\n%s\nand not\n%s", kept, want)
+	}
+
+	// The status has the rights in full. A set gives nothing that can't be undone.
+	if p.Status.Hash == "" || p.Status.Hash != r["hash"] {
+		t.Errorf("the status has the hash %q, and the record %v", p.Status.Hash, r["hash"])
+	}
+	if got := p.Status.Agents["rogue"]; !slices.Equal(got.Tools, []string{"orders.get_order"}) || !slices.Equal(got.Egress, []string{"nowhere"}) || len(p.Status.Agents) != 2 {
+		t.Errorf("the rights: %+v", p.Status.Agents)
+	}
+	if !slices.Equal(p.Status.Withheld, []string{"shared: orders.issue_refund"}) {
+		t.Errorf("withheld: %v", p.Status.Withheld)
+	}
+	if len(p.Status.Unknown) != 1 || !strings.Contains(p.Status.Unknown[0], "nowhere") || len(p.Status.Unenforceable) > 0 {
+		t.Errorf("unknown: %v, unenforceable: %v", p.Status.Unknown, p.Status.Unenforceable)
+	}
+
+	// To look again writes nothing.
+	before, version := policyMap(t, "ap-new"), p.ResourceVersion
+	wakeThroughOrg(t, "ap-new")
+	looksAgain(t, g, 10)
+	unchanged(t, before)
+	if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil || p.ResourceVersion != version {
+		t.Errorf("the policy's status was written again: %v", err)
+	}
+}
+
+// An Agent or a Tool that's deleted and made again gets no right of the first one: neither in the record nor at the gateway. The security owner
+// grants it by changing the policy.
+func TestAnAgentOrAToolMadeAgainGetsNothing(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-again", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(getOnly))
+	isPublished(t, p)
+	liveIs(t, g, map[string][]string{"ap-again": {"helper:orders.get_order"}})
+	tools := func(want ...types.UID) {
+		t.Helper()
+		testcluster.Eventually(t, func() error {
+			r, _ := g.rulesOf("tools", "ap-again")
+			var got []types.UID
+			for _, tl := range r.Tools {
+				got = append(got, tl.UID)
+			}
+			if !slices.Equal(got, want) {
+				return fmt.Errorf("the gateway has the Tools %v, and not %v", got, want)
+			}
+			return nil
+		})
+	}
+	tools(w.tool.UID)
+	before := policyMap(t, "ap-again")
+
+	remove(t, w.agents[0])
+	liveIs(t, g, map[string][]string{"ap-again": nil})
+	again := gatewayAgent(t, w.org, "helper")
+	if again.UID == w.agents[0].UID {
+		t.Fatal("it has the same uid")
+	}
+	// The status says so, and doesn't list rights that the new one doesn't have.
+	testcluster.Eventually(t, func() error {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+			return err
+		}
+		if m := conditionOf(p, "Enforceable").Message; !strings.Contains(m, "get nothing until it changes: helper") || len(p.Status.Agents) > 0 {
+			return fmt.Errorf("the status says %q, and has %v", m, p.Status.Agents)
+		}
+		return nil
+	})
+	looksAgain(t, g, 10)
+	liveIs(t, g, map[string][]string{"ap-again": nil})
+	unchanged(t, before)
+
+	remove(t, w.tool)
+	tools()
+	tool := gatewayTool(t, w.org)
+	looksAgain(t, g, 10)
+	tools()
+	unchanged(t, before)
+
+	// A change of the policy grants both.
+	changePolicy(t, p, granting(both))
+	liveIs(t, g, map[string][]string{"ap-again": {"helper:orders.get_order,orders.issue_refund"}})
+	tools(tool.UID)
+	isPublished(t, p)
+	r, _ := recordOf(t, "policy-ap-again")
+	if field(r, "agents", "helper") != string(again.UID) || field(r, "tools", "orders", "uid") != string(tool.UID) {
+		t.Errorf("the record has other uids: %v", r)
+	}
+	if m := conditionOf(p, "Enforceable").Message; m != "" {
+		t.Errorf("it still says %q", m)
+	}
+}
+
+// A name that leads nowhere when the policy is accepted gets nothing when somebody uses it later.
+func TestANameThatAppearsLaterGetsNothing(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-later", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(map[string][]string{"late": {"orders.get_order", "refunds.list"}}))
+	isPublished(t, p)
+	if u := strings.Join(p.Status.Unknown, "; "); !strings.Contains(u, "agents.late is not an Agent") || !strings.Contains(u, "refunds.list") {
+		t.Errorf("unknown: %v", p.Status.Unknown)
+	}
+	const missing = "these Agents weren't there when the policy was accepted, and get nothing until it changes: late; " +
+		"these Tools weren't there when the policy was accepted, and nobody gets them until it changes: refunds; " +
+		"these operations weren't there when the policy was accepted, and nobody gets them until it changes: refunds.list"
+	if m := conditionOf(p, "Enforceable").Message; m != missing {
+		t.Errorf("it says %q", m)
+	}
+	before := policyMap(t, "ap-later")
+	late := gatewayAgent(t, w.org, "late")
+	refunds := newTool("ap-later", "refunds", "https://refunds.example.net/openapi.json")
+	refunds.Spec.Operations = map[string]v1alpha1.ToolOperation{"list": {Effect: "read"}}
+	put(t, cluster.Git, refunds)
+	toolStatus(t, refunds, []string{"list"}, true)
+	testcluster.Eventually(t, func() error { // it saw both
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil || len(p.Status.Unknown) > 0 {
+			return fmt.Errorf("unknown: %v, %v", p.Status.Unknown, err)
+		}
+		return nil
+	})
+	looksAgain(t, g, 10)
+	unchanged(t, before)
+	if m := becomes(t, p, "Enforceable", "True", "Enforceable"); m != missing {
+		t.Errorf("they're there now, and it doesn't say that they get nothing: %q", m)
+	}
+	liveIs(t, g, map[string][]string{"ap-later": nil})
+	if r, _ := g.rulesOf("tools", "ap-later"); len(r.Tools) != 1 || r.Tools[0].Name != "orders" {
+		t.Errorf("the gateway has the Tools %+v", r.Tools)
+	}
+
+	changePolicy(t, p, granting(map[string][]string{"late": {"refunds.list"}}))
+	liveIs(t, g, map[string][]string{"ap-later": {"late:refunds.list"}})
+	r, _ := recordOf(t, "policy-ap-later")
+	if field(r, "agents", "late") != string(late.UID) || field(r, "tools", "refunds", "uid") != string(refunds.UID) || field(r, "tools", "orders") != nil {
+		t.Errorf("the record: %v", r)
+	}
+}
+
+// effect gives a Tool's operation this effect, and makes the operation if there's none.
+func effect(tl *v1alpha1.Tool, op, is string) {
+	about := tl.Spec.Operations[op]
+	about.Effect = is
+	tl.Spec.Operations[op] = about
+}
+
+// A Tool's owner writes the effect of each operation, and a set grants by it. So a grant holds only for the effect that was accepted: a change
+// of it, or a new operation, gives nobody anything until the security owner changes the policy.
+func TestAnEffectIsAsThePolicyAcceptedIt(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-effect", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	spec := func(shared ...string) v1alpha1.AccessPolicySpec {
+		s := granting(both)
+		s.Sets = map[string]v1alpha1.RightsSet{"shared": {Tools: shared}}
+		s.Agents["rogue"] = v1alpha1.AgentGrant{Sets: []string{"shared"}}
+		return s
+	}
+	p := newPolicy(t, w, spec("orders.get_order", "orders.issue_refund", "orders.list_orders"))
+	isPublished(t, p)
+	before := policyMap(t, "ap-effect")
+
+	// is waits until the gateway and the status say the same: what each agent has, what the sets withhold, and the last words of Enforceable.
+	is := func(t *testing.T, helper, rogue []string, withheld []string, says string) {
+		t.Helper()
+		looksAgain(t, g, 3)
+		liveIs(t, g, map[string][]string{"ap-effect": {"helper:" + strings.Join(helper, ","), "rogue:" + strings.Join(rogue, ",")}})
+		testcluster.Eventually(t, func() error {
+			fresh := &v1alpha1.AccessPolicy{}
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), fresh); err != nil {
+				return err
+			}
+			*p = *fresh
+			sorted := func(agent string) []string { return slices.Sorted(slices.Values(p.Status.Agents[agent].Tools)) }
+			a, m := p.Status.Agents, conditionOf(p, "Enforceable").Message
+			if !slices.Equal(sorted("helper"), helper) || !slices.Equal(sorted("rogue"), rogue) || !slices.Equal(p.Status.Withheld, withheld) || !strings.HasSuffix(m, says) || (says == "" && m != "") {
+				return fmt.Errorf("the status has %+v, withholds %v, and says %q", a, p.Status.Withheld, m)
+			}
+			return nil
+		})
+	}
+	change := func(found []string, change func(*v1alpha1.Tool)) {
+		t.Helper()
+		edit(t, w.tool, change)
+		toolStatus(t, w.tool, found, true)
+	}
+	const get, refund, list = "orders.get_order", "orders.issue_refund", "orders.list_orders"
+	const missing = "these operations weren't there when the policy was accepted, and nobody gets them until it changes: " + list
+	const other = missing + "; these operations have another effect than the policy was accepted with, and nobody gets them until it changes: "
+	found := []string{"get_order", "issue_refund"}
+	is(t, []string{get, refund}, []string{get}, []string{"shared: " + refund}, missing)
+
+	t.Run("irreversible to read", func(t *testing.T) {
+		change(found, func(tl *v1alpha1.Tool) { effect(tl, "issue_refund", "read") })
+		is(t, []string{get}, []string{get}, []string{"shared: " + refund}, other+refund+" (was irreversible, is read)")
+		if r, _ := g.rulesOf("tools", "ap-effect"); len(r.Tools) != 1 || len(r.Tools[0].Operations) != 1 {
+			t.Errorf("the gateway has the Tools %+v", r.Tools)
+		}
+		unchanged(t, before)
+	})
+	t.Run("read to irreversible", func(t *testing.T) {
+		change(found, func(tl *v1alpha1.Tool) {
+			effect(tl, "issue_refund", "irreversible")
+			effect(tl, "get_order", "irreversible")
+		})
+		is(t, []string{refund}, nil, []string{"shared: " + get, "shared: " + refund}, other+get+" (was read, is irreversible)")
+		unchanged(t, before)
+	})
+	t.Run("a new operation", func(t *testing.T) {
+		found = append(found, "list_orders")
+		change(found, func(tl *v1alpha1.Tool) { effect(tl, "get_order", "read"); effect(tl, "list_orders", "read") })
+		is(t, []string{get, refund}, []string{get}, []string{"shared: " + refund}, missing)
+		if len(p.Status.Unknown) > 0 {
+			t.Errorf("it's there now, and unknown has %v", p.Status.Unknown)
+		}
+		unchanged(t, before)
+	})
+	t.Run("another name at the backend", func(t *testing.T) {
+		// The effect stays `read`, and the operation would refund.
+		renamed := func(to string) {
+			t.Helper()
+			change(found, func(tl *v1alpha1.Tool) {
+				about := tl.Spec.Operations["get_order"]
+				about.BackendName = to
+				tl.Spec.Operations["get_order"] = about
+			})
+		}
+		renamed("refunds.issue")
+		is(t, []string{refund}, nil, []string{"shared: " + refund},
+			missing+"; these operations have another name at the backend than the policy was accepted with, and nobody gets them until it changes: "+get+" (was get_order, is refunds.issue)")
+		if r, _ := g.rulesOf("tools", "ap-effect"); len(r.Tools) != 1 || len(r.Tools[0].Operations) != 1 || r.Tools[0].Operations["issue_refund"] != "refunds.issue" {
+			t.Errorf("the gateway has the Tools %+v", r.Tools)
+		}
+		unchanged(t, before)
+		renamed("get_order") // the name that it has anyway, written out
+		is(t, []string{get, refund}, []string{get}, []string{"shared: " + refund}, missing)
+	})
+	t.Run("the policy changes", func(t *testing.T) {
+		change(found, func(tl *v1alpha1.Tool) { effect(tl, "issue_refund", "read"); effect(tl, "get_order", "irreversible") })
+		is(t, nil, nil, []string{"shared: " + get, "shared: " + refund}, other+get+" (was read, is irreversible), "+refund+" (was irreversible, is read)")
+		changePolicy(t, p, spec(list, refund, get)) // the same names in another order
+		is(t, []string{get, refund}, []string{refund, list}, []string{"shared: " + get}, "")
+		r, _ := recordOf(t, "policy-ap-effect")
+		if got, _ := json.Marshal(field(r, "tools", "orders", "operations")); string(got) != `{"get_order":{"backendName":"get_order","effect":"irreversible"},"issue_refund":{"backendName":"refunds.issue","effect":"read"},"list_orders":{"backendName":"list_orders","effect":"read"}}` {
+			t.Errorf("the record has the operations %s", got)
+		}
+	})
+	t.Run("a record without operations", func(t *testing.T) {
+		cm := policyMap(t, "ap-effect")
+		r, _ := recordOf(t, cm.Name)
+		delete(field(r, "tools", "orders").(map[string]any), "operations")
+		b, _ := json.Marshal(r)
+		cm.Data["record"] = string(b)
+		if err := cluster.Admin.Update(t.Context(), cm); err != nil {
+			t.Fatal(err)
+		}
+		wakeThroughOrg(t, "ap-effect")
+		is(t, nil, nil, []string{"shared: " + get}, "nobody gets them until it changes: "+get+", "+refund+", "+list)
+		if r, _ := g.rulesOf("tools", "ap-effect"); len(r.Tools) > 0 {
+			t.Errorf("the gateway has the Tools %+v", r.Tools)
+		}
+		unchanged(t, cm)
+	})
+}
+
+// The gateway's driver has no limits for each user. So a policy that asks for one is refused, all of it, and the one before stays in force.
+func TestARefusedPolicyLeavesTheOneBeforeInForce(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-refused", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	limited := granting(map[string][]string{"rogue": {"orders.get_order"}})
+	limited.Agents["rogue"] = v1alpha1.AgentGrant{Tools: []string{"orders.get_order"}, PerUser: &v1alpha1.Rate{RequestsPerMinute: 10}}
+
+	// Without one before, nothing is granted.
+	p := newPolicy(t, w, limited)
+	if m := becomes(t, p, "Enforceable", "False", "NotSupported"); !strings.Contains(m, "nothing is granted") {
+		t.Errorf("it says %q", m)
+	}
+	recordIsGone(t, "policy-ap-refused")
+
+	changePolicy(t, p, granting(getOnly))
+	isPublished(t, p)
+	liveIs(t, g, map[string][]string{"ap-refused": {"helper:orders.get_order"}})
+	before, hash := policyMap(t, "ap-refused"), p.Status.Hash
+
+	changePolicy(t, p, limited)
+	if m := becomes(t, p, "Enforceable", "False", "NotSupported"); !strings.Contains(m, "accepted before stays in force: its hash is "+hash) {
+		t.Errorf("it doesn't say what's in force: %q", m)
+	}
+	if c := conditionOf(p, "Published"); c.Status != status.Unknown || c.Reason != "Waiting" {
+		t.Errorf("Published is %+v", c)
+	}
+	if !slices.Equal(p.Status.Unenforceable, []string{"`perUser` and `rate` limits: agentgateway"}) {
+		t.Errorf("unenforceable: %q", p.Status.Unenforceable)
+	}
+	if p.Status.Hash != hash || len(p.Status.Agents) != 1 || !slices.Equal(p.Status.Agents["helper"].Tools, []string{"orders.get_order"}) {
+		t.Errorf("the status doesn't describe what's in force: %+v", p.Status)
+	}
+	looksAgain(t, g, 10)
+	unchanged(t, before)
+	liveIs(t, g, map[string][]string{"ap-refused": {"helper:orders.get_order"}})
+
+	// A policy in force that can't be enforced any more, here for a limit of the Org, stays too.
+	changePolicy(t, p, granting(getOnly))
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	edit(t, w.org, func(o *v1alpha1.Org) {
+		o.Spec.Limits = &v1alpha1.OrgLimits{PerUser: &v1alpha1.Rate{RequestsPerMinute: 10}}
+	})
+	if m := becomes(t, p, "Enforceable", "False", "NotSupported"); !strings.Contains(m, "this version was accepted before, and stays in force") {
+		t.Errorf("it says %q", m)
+	}
+	unchanged(t, before)
+}
+
+func TestAPolicyThatIsTooLarge(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	w := policyWorld(t, "ap-large", nil)
+	cluster.Start(t, nil, loops.AccessPolicy)
+	p := newPolicy(t, w, granting(getOnly))
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	before := policyMap(t, "ap-large")
+	large := func(sets int) v1alpha1.AccessPolicySpec {
+		s := granting(getOnly)
+		s.Sets = map[string]v1alpha1.RightsSet{}
+		for i := range sets {
+			var ops []string
+			for j := range 256 {
+				ops = append(ops, fmt.Sprintf("orders.op_%0100d", 1000*i+j))
+			}
+			s.Sets[fmt.Sprintf("s%d", i)] = v1alpha1.RightsSet{Tools: ops}
+		}
+		return s
+	}
+	changePolicy(t, p, large(15))
+	if m := becomes(t, p, "Enforceable", "False", "TooLarge"); !strings.Contains(m, "may have 400 KiB") {
+		t.Errorf("it says %q", m)
+	}
+	// The list in the status has a limit too. Without it, the API server would refuse the status.
+	if u := p.Status.Unknown; len(u) != 256 || !slices.ContainsFunc(u, func(s string) bool { return strings.HasPrefix(s, "and ") }) {
+		t.Errorf("%d names in unknown", len(u))
+	}
+	unchanged(t, before)
+
+	// A small policy whose sets, written out for each agent, wouldn't fit in a gateway's record.
+	written := granting(getOnly)
+	written.Sets = map[string]v1alpha1.RightsSet{}
+	for i := range 4 {
+		tool, set := newTool("ap-large", fmt.Sprintf("t%d", i), "https://orders.example.net/openapi.json"), v1alpha1.RightsSet{}
+		tool.Spec.Operations = map[string]v1alpha1.ToolOperation{}
+		for j := range 256 {
+			op := fmt.Sprintf("op_%055d", j)
+			tool.Spec.Operations[op] = v1alpha1.ToolOperation{Effect: "read"}
+			set.Tools = append(set.Tools, tool.Name+"."+op)
+		}
+		put(t, cluster.Git, tool)
+		written.Sets[fmt.Sprintf("s%d", i)] = set
+	}
+	for i := range 8 {
+		name := fmt.Sprintf("many-%d", i)
+		gatewayAgent(t, w.org, name)
+		written.Agents[name] = v1alpha1.AgentGrant{Sets: []string{"s0", "s1", "s2", "s3"}}
+	}
+	changePolicy(t, p, written)
+	testcluster.Eventually(t, func() error {
+		if m := becomes(t, p, "Enforceable", "False", "TooLarge"); !strings.Contains(m, "written out for each agent") {
+			return fmt.Errorf("it says %q", m)
+		}
+		return nil
+	})
+	unchanged(t, before)
+}
+
+// A record that isn't the Org's stays as it is. A name can be used again, and an earlier Org's record isn't the new one's.
+func TestARecordThatIsNotTheOrgs(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	const other = "11111111-2222-3333-4444-555555555555"
+	for name, c := range map[string]struct {
+		mark, uid func(world) string
+	}{
+		"another-mark": {func(world) string { return other }, func(world) string { return other }},
+		"no-mark":      {func(world) string { return "" }, func(w world) string { return string(w.org.UID) }},
+		"another-uid":  {func(w world) string { return string(w.org.UID) }, func(world) string { return other }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := policyWorld(t, "ap-"+name, nil)
+			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "policy-" + w.org.Name, Namespace: testcluster.Namespace}, Data: map[string]string{
+				"record": fmt.Sprintf(`{"format":1,"orgUid":%q,"hash":"x","agents":{"rogue":%q},"tools":{"orders":{"uid":%q,"host":"orders.example.net","operations":{"get_order":{"effect":"read","backendName":"get_order"}}}},"spec":{"agents":{"rogue":{"tools":["orders.get_order"]}}}}`,
+					c.uid(w), w.agents[1].UID, w.tool.UID)}}
+			if mark := c.mark(w); mark != "" {
+				cm.Labels = map[string]string{engine.OwnerLabel: mark}
+			}
+			put(t, cluster.Admin, cm)
+			cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+			p := newPolicy(t, w, granting(getOnly))
+			if m := becomes(t, p, "Enforceable", "False", "NotOurs"); !strings.Contains(m, string(w.org.UID)) || strings.Contains(m, other) {
+				t.Errorf("it says %q", m)
+			}
+			if p.Status.Hash != "" || len(p.Status.Agents) > 0 {
+				t.Errorf("the status has rights: %+v", p.Status)
+			}
+			unchanged(t, cm)
+			gatewaysAre(t, "True", "GatewaysDeployed")
+			liveIs(t, g, map[string][]string{w.org.Name: nil}) // nobody uses it either
+		})
+	}
+}
+
+// policy-<org> is lost while no controller runs. The next one makes it again from the gateway's record, byte for byte, and only then judges the
+// present policy. So an agent that was made again meanwhile still gets nothing.
+func TestALostRecordIsRestored(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*v1alpha1.AccessPolicySpec)
+		is     string
+	}{
+		"same": {nil, "True"},
+		"other": {func(s *v1alpha1.AccessPolicySpec) {
+			s.Approvals = map[string]v1alpha1.AccessPolicyApproval{"orders.issue_refund": {By: []string{"customer"}}}
+		}, "False"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			loops.QuickGateways(t, 0)
+			gatewayPlatform(t)
+			g := newGate()
+			w := policyWorld(t, "ap-lost-"+name, nil)
+			p := newPolicy(t, w, granting(both))
+			t.Run("first", func(t *testing.T) {
+				cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+				isPublished(t, p)
+			})
+			before := policyMap(t, w.org.Name)
+			if err := cluster.Admin.Delete(t.Context(), before.DeepCopy()); err != nil {
+				t.Fatal(err)
+			}
+			remove(t, w.agents[0])
+			gatewayAgent(t, w.org, "helper")
+			edit(t, w.tool, func(tl *v1alpha1.Tool) { effect(tl, "issue_refund", "read") })
+			if c.change != nil {
+				edit(t, p, func(p *v1alpha1.AccessPolicy) { c.change(&p.Spec) })
+			}
+			t.Run("next", func(t *testing.T) {
+				cluster.Start(t, gatewayDrivers(g, nil), loops.AccessPolicy)
+				testcluster.Eventually(t, func() error {
+					cm := &corev1.ConfigMap{}
+					if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(before), cm); err != nil {
+						return err
+					}
+					if cm.Data["record"] != before.Data["record"] || cm.Labels[engine.OwnerLabel] != string(w.org.UID) {
+						return fmt.Errorf("it isn't the record that was lost: %v %s", cm.Labels, cm.Data["record"])
+					}
+					return cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p)
+				})
+				// The status can still be the first controller's for a moment.
+				testcluster.Eventually(t, func() error {
+					m := becomes(t, p, "Enforceable", c.is, map[string]string{"True": "Enforceable", "False": "NotSupported"}[c.is])
+					if !strings.Contains(m, "orders.issue_refund (was irreversible, is read)") {
+						return fmt.Errorf("it doesn't say which effect was accepted: %q", m)
+					}
+					return nil
+				})
+				r, _ := recordOf(t, before.Name)
+				if p.Status.Hash != r["hash"] {
+					t.Errorf("the status has the hash %q, and the record %v", p.Status.Hash, r["hash"])
+				}
+				if field(r, "tools", "orders", "operations", "issue_refund", "effect") != "irreversible" {
+					t.Errorf("the effects that were accepted are lost: %v", r["tools"])
+				}
+			})
+		})
+	}
+}
+
+// heldRecord puts live-<org>--<provider> there, as if a deploy of a policy went live: the text of that policy, by its hash. owner is the mark on
+// it, and uid the one in it.
+func heldRecord(t *testing.T, org, provider, owner, uid, ref, policy string) {
+	t.Helper()
+	put(t, cluster.Admin, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "live-" + org + "--" + provider, Namespace: testcluster.Namespace, Labels: map[string]string{engine.OwnerLabel: owner, "loopstrata.org/gateway": provider}},
+		Data: map[string]string{"record": fmt.Sprintf(`{"format":1,"orgUid":%q,"provider":%q,"policies":{%q:%s},"newest":%q,"parts":{"tools":{"live":{"hash":"1-0","policy":%q,"rules":{"org":{"name":%q,"uid":%q},"token":{}}}}}}`,
+			uid, provider, ref, policy, ref, ref, org, uid)},
+	})
+}
+
+// A lost record is made again only from a record that's the Org's own, in its label, in it and in the policy that it holds. An earlier Org of
+// the same name could else give the new one its rights. If two gateways went live with different policies last, nobody knows which is newer.
+func TestALostRecordComesOnlyFromTheOrgsOwn(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	const other = "11111111-2222-3333-4444-555555555555"
+	for name, c := range map[string]struct {
+		owner, uid, inner string // empty for the Org's own
+		second            string // what another gateway has: the same policy or another one
+		restored          bool
+	}{
+		"its-own":         {restored: true},
+		"another-mark":    {owner: other},
+		"another-uid":     {uid: other},
+		"another-policy":  {inner: other},
+		"all-another":     {owner: other, uid: other, inner: other},
+		"two-the-same":    {second: "same", restored: true},
+		"two-that-differ": {second: "another"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := policyWorld(t, "ap-own-"+name, nil)
+			own := string(w.org.UID)
+			held := func(hash, op string) string {
+				return fmt.Sprintf(`{"format":1,"orgUid":%q,"hash":%q,"agents":{"helper":%q},"tools":{},"spec":{"agents":{"helper":{"tools":[%q]}}}}`,
+					cmp.Or(c.inner, own), hash, w.agents[0].UID, op)
+			}
+			heldRecord(t, w.org.Name, "gw", cmp.Or(c.owner, own), cmp.Or(c.uid, own), "p1", held("one", "orders.get_order"))
+			switch c.second {
+			case "same":
+				heldRecord(t, w.org.Name, "gw-two", own, own, "p1", held("one", "orders.get_order"))
+			case "another":
+				heldRecord(t, w.org.Name, "gw-two", own, own, "p2", held("two", "orders.issue_refund"))
+			}
+			cluster.Start(t, nil, loops.AccessPolicy)
+			// The present version can't be enforced, so only the restore can write a record.
+			spec := granting(both)
+			spec.Approvals = map[string]v1alpha1.AccessPolicyApproval{"orders.issue_refund": {By: []string{"customer"}}}
+			p := newPolicy(t, w, spec)
+			m := becomes(t, p, "Enforceable", "False", "NotSupported")
+			if c.restored {
+				if r, labels := recordOf(t, "policy-"+w.org.Name); r["hash"] != "one" || labels[engine.OwnerLabel] != own || p.Status.Hash != "one" {
+					t.Errorf("it isn't restored: %v %v, and the status has %q", r, labels, p.Status.Hash)
+				}
+				return
+			}
+			if !strings.Contains(m, "nothing is granted") || p.Status.Hash != "" || len(p.Status.Agents) > 0 {
+				t.Errorf("it says %q, and the status is %+v", m, p.Status)
+			}
+			recordIsGone(t, "policy-"+w.org.Name)
+		})
+	}
+}
+
+// The controller is killed after it made a lost record again, and before it accepts the policy that's there now.
+func TestALostRecordAndANewPolicy(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-lost-new", nil)
+	p := newPolicy(t, w, granting(getOnly))
+	t.Run("first", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+		isPublished(t, p)
+	})
+	before := policyMap(t, w.org.Name)
+	if err := cluster.Admin.Delete(t.Context(), before.DeepCopy()); err != nil {
+		t.Fatal(err)
+	}
+	changePolicy(t, p, granting(both))
+	t.Run("killed", func(t *testing.T) {
+		f := newFuse(1)
+		via(f.through).Start(t, gatewayDrivers(g, nil), loops.AccessPolicy)
+		testcluster.Eventually(t, func() error {
+			if !f.isBurnt() {
+				return errors.New("it wrote nothing")
+			}
+			return nil
+		})
+	})
+	if now := policyMap(t, w.org.Name); now.Data["record"] != before.Data["record"] {
+		t.Errorf("its first write isn't the record that was lost: %s", now.Data["record"])
+	}
+	t.Run("next", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+		isPublished(t, p)
+		liveIs(t, g, map[string][]string{w.org.Name: {"helper:orders.get_order,orders.issue_refund"}})
+	})
+}
+
+// The gateway's driver leaves out what it can't enforce, and the configuration stays the same. So nothing is deployed, and neither the policy nor
+// the Tool is Published. An Org whose policy has nothing of that kind is, and learns nothing of the other.
+func TestAPolicyThatTheDriverLeavesOut(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	withOpenAPI(t)
+	gatewayPlatform(t)
+	startReader(t).says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	g := newGate()
+	g.leaves = true
+	w, other := policyWorld(t, "ap-left", nil), policyWorld(t, "ap-left-b", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	liveIs(t, g, map[string][]string{"ap-left": nil, "ap-left-b": nil})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	n := g.deployed("tools")
+
+	p := newPolicy(t, w, granting(getOnly))
+	if m := becomes(t, p, "Published", "False", "NotSupported"); !strings.Contains(m, "part tools: ") || !strings.Contains(m, "left out Tool ap-left/orders (NotSupported)") || strings.Contains(m, "stand-in") {
+		t.Errorf("it says %q", m)
+	}
+	if m := becomes(t, w.tool, "Published", "False", "NotSupported"); !strings.Contains(m, "left out Tool ap-left/orders") {
+		t.Errorf("the Tool says %q", m)
+	}
+	q := newPolicy(t, other, v1alpha1.AccessPolicySpec{Agents: map[string]v1alpha1.AgentGrant{"helper": {}}})
+	isPublished(t, q)
+	if got := g.deployed("tools") - n; got != 0 {
+		t.Errorf("%d deploys of the same configuration", got)
+	}
+	for org, want := range map[string]string{"ap-left": `[{"reason":"NotSupported","what":"Tool ap-left/orders"}]`, "ap-left-b": "null"} {
+		r, _ := recordOf(t, "live-"+org+"--gw")
+		if got, _ := json.Marshal(field(r, "parts", "tools", "live", "left")); string(got) != want {
+			t.Errorf("the record of %s has left %s", org, got)
+		}
+	}
+
+	g.set(func(g *gate) { g.leaves = false })
+	isPublished(t, p)
+	becomes(t, w.tool, "Published", "True", "Published")
+}
+
+// What an Org's team writes can grow after the policy was accepted, here a Tool's address. The record at the gateway then has no room for the
+// rules. Only that Org waits: another Org's change and removal go live.
+func TestAPolicyWhoseRulesGrowTooLarge(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w, other := policyWorld(t, "ap-grows", nil), policyWorld(t, "ap-grows-b", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p, q := newPolicy(t, w, granting(getOnly)), newPolicy(t, other, granting(both))
+	isPublished(t, p)
+	isPublished(t, q)
+
+	address := func(url string) {
+		t.Helper()
+		edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = url })
+		toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true)
+	}
+	address("https://orders.example.net/" + strings.Repeat("a", 600<<10))
+	if m := becomes(t, p, "Published", "False", "TooLarge"); !strings.Contains(m, "part tools: the Org's rules need up to") {
+		t.Errorf("it says %q", m)
+	}
+	changePolicy(t, q, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.issue_refund"}}))
+	isPublished(t, q)
+	if got := g.live()["ap-grows-b"]; !slices.Equal(got, []string{"helper:orders.get_order", "rogue:orders.issue_refund"}) {
+		t.Errorf("the other Org has %v", got)
+	}
+	if r, _ := g.rulesOf("tools", "ap-grows"); len(r.Tools) > 0 {
+		t.Error("the gateway still has the Tool at its first address")
+	}
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	address("https://orders.example.net/openapi.json")
+	isPublished(t, p)
+	if r, _ := g.rulesOf("tools", "ap-grows"); len(r.Tools) != 1 {
+		t.Errorf("the gateway has the Tools %+v", r.Tools)
+	}
+}
+
+// publishedSays waits until Published is so, with these words in its message.
+func publishedSays(t *testing.T, p *v1alpha1.AccessPolicy, is, reason, words string) {
+	t.Helper()
+	testcluster.Eventually(t, func() error {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+			return err
+		}
+		if c := conditionOf(p, "Published"); c.Status != is || c.Reason != reason || c.ObservedGeneration != p.Generation || !strings.Contains(c.Message, words) {
+			return fmt.Errorf("Published is %+v", c)
+		}
+		return nil
+	})
+}
+
+// The other verdicts of Published, each from what the gateways' records and the Org say.
+func TestWhyAPolicyIsNotPublished(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	platform := gatewayPlatform(t)
+	g := newGate()
+	w, again := policyWorld(t, "ap-why", nil), policyWorld(t, "ap-why-b", nil)
+	// The record of an earlier Org of this name. The loop can't read it, so it stays.
+	put(t, cluster.Admin, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "live-ap-why-b--gw", Namespace: testcluster.Namespace,
+		Labels: map[string]string{engine.OwnerLabel: "an-earlier-one", "loopstrata.org/gateway": "gw"}}, Data: map[string]string{"record": "{}"}})
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p, q := newPolicy(t, w, granting(getOnly)), newPolicy(t, again, granting(getOnly))
+	isPublished(t, p)
+
+	t.Run("an earlier Org's record", func(t *testing.T) {
+		publishedSays(t, q, "Unknown", "Deploying", "nothing of an earlier Org of this name is live")
+	})
+	t.Run("no place at the identity provider", func(t *testing.T) {
+		place := func(scopes map[string]string) {
+			t.Helper()
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.org), w.org); err != nil {
+				t.Fatal(err)
+			}
+			w.org.Status.Scopes = scopes
+			writeStatus(t, w.org)
+		}
+		place(nil)
+		publishedSays(t, p, "Unknown", "Deploying", "no place at its identity provider")
+		place(map[string]string{"identity": "org/ap-why"})
+		isPublished(t, p)
+	})
+	t.Run("a guess", func(t *testing.T) {
+		g.set(func(g *gate) { g.unknown = 1 }) // a nanosecond
+		changePolicy(t, p, granting(both))
+		publishedSays(t, p, "True", "Published", "this is a guess")
+		g.set(func(g *gate) { g.unknown = 0 })
+		changePolicy(t, p, granting(getOnly))
+		isPublished(t, p)
+		publishedSays(t, p, "True", "Published", "")
+	})
+	t.Run("another address of the provider", func(t *testing.T) {
+		g.set(func(g *gate) { g.lag = true })
+		edit(t, platform, onProvider("gw", func(p *v1alpha1.Provider) { p.URL = "https://gw-two.example.net" }))
+		publishedSays(t, p, "Unknown", "Deploying", "the provider's driver or settings changed")
+		g.set(func(g *gate) { g.lag = false })
+		isPublished(t, p)
+	})
+	t.Run("not live in time", func(t *testing.T) {
+		g.set(func(g *gate) { g.lag = true })
+		n := g.deployed("tools")
+		changePolicy(t, p, granting(both))
+		deploysAre(t, g, n+1)
+		publishedSays(t, p, "Unknown", "Deploying", "")
+		forward(16 * time.Minute)
+		publishedSays(t, p, "False", "NotLive", "The Platform's GatewaysDeployed says why")
+		g.set(func(g *gate) { g.lag = false })
+		isPublished(t, p)
+	})
+}
+
+// A Platform needs no gateway for tools. A Tool then can't be Published.
+func TestAToolIsPublishedOnlyWithAProvider(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	withOpenAPI(t)
+	gatewayPlatform(t, func(p *v1alpha1.Platform) { p.Spec.Use.Tools = "" })
+	startReader(t).says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	w := policyWorld(t, "ap-no-tools", nil)
+	cluster.Start(t, gatewayDrivers(newGate(), nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	newPolicy(t, w, granting(getOnly))
+	becomes(t, w.tool, "Published", "False", "NoProvider")
+}
+
+// The gateway refuses the configuration with this version. The Org's owner sees that, and not what the gateway said of the whole.
+func TestAPolicyThatTheGatewayRefuses(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	g.refuses = "rogue"
+	w := policyWorld(t, "ap-fails", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(getOnly))
+	isPublished(t, p)
+	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
+	m := becomes(t, p, "Published", "False", "DeployFailed")
+	if !strings.Contains(m, "provider gw, part tools: the gateway refused this Org's change: Refused") || strings.Contains(m, "refuses the configuration") {
+		t.Errorf("it says %q", m)
+	}
+	liveIs(t, g, map[string][]string{"ap-fails": {"helper:orders.get_order"}})
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	changePolicy(t, p, granting(both))
+	isPublished(t, p)
+	liveIs(t, g, map[string][]string{"ap-fails": {"helper:orders.get_order,orders.issue_refund"}})
+
+	// It's refused again. What stays live is the version before without what this one takes away, and not that version: to go back to it is
+	// Published only once the rest is live again.
+	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
+	becomes(t, p, "Published", "False", "DeployFailed")
+	liveIs(t, g, map[string][]string{"ap-fails": {"helper:orders.get_order"}})
+	g.set(func(g *gate) { g.lag = true })
+	changePolicy(t, p, granting(both))
+	becomes(t, p, "Published", "Unknown", "Deploying")
+	g.set(func(g *gate) { g.lag = false })
+	isPublished(t, p)
+	liveIs(t, g, map[string][]string{"ap-fails": {"helper:orders.get_order,orders.issue_refund"}})
+}
+
+// No record will come for these, so Published says why.
+func TestAPolicyThatNoGatewayTakes(t *testing.T) {
+	for name, c := range map[string]struct {
+		use    *v1alpha1.OrgUse
+		change func(drivers.Set)
+		reason string
+		says   string
+	}{
+		"no-driver": {nil, func(s drivers.Set) { delete(s, "agentgateway") }, "DriverNotFound", "provider gw, part models: this program has no driver agentgateway"},
+		"no-deploy": {nil, func(s drivers.Set) { s["agentgateway"] = service{} }, "WrongPart", "provider gw, part tools: this program's driver agentgateway can't deploy a gateway"},
+		"no-tokens": {&v1alpha1.OrgUse{Identity: "other-login"}, func(drivers.Set) {}, "NotSupported", "the identity provider other-login"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			loops.QuickGateways(t, 0)
+			gatewayPlatform(t, func(p *v1alpha1.Platform) {
+				p.Spec.Providers["other-login"] = v1alpha1.Provider{Driver: "keycloak", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}}
+			})
+			w := policyWorld(t, "ap-"+name, c.use)
+			set := gatewayDrivers(newGate(), nil)
+			c.change(set)
+			cluster.Start(t, set, loops.Platform, loops.AccessPolicy, loops.Gateways)
+			p := newPolicy(t, w, granting(getOnly))
+			if m := becomes(t, p, "Published", "False", c.reason); !strings.Contains(m, c.says) {
+				t.Errorf("it says %q", m)
+			}
+		})
+	}
+}
+
+// A Tool is Published only as the security owner approved it, and as each copy of the gateway has it.
+func TestAToolIsPublished(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	withOpenAPI(t)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	g := newGate()
+	w := policyWorld(t, "ap-tool", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "no AccessPolicy in force") {
+		t.Errorf("it says %q", m)
+	}
+
+	p := newPolicy(t, w, granting(map[string][]string{"helper": {"refunds.list"}}))
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	testcluster.Eventually(t, func() error {
+		if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "doesn't have this Tool") {
+			return fmt.Errorf("it says %q", m)
+		}
+		return nil
+	})
+	changePolicy(t, p, granting(getOnly))
+	becomes(t, w.tool, "Published", "True", "Published")
+	becomes(t, w.tool, "Ready", "True", "Ready")
+
+	// While a copy has it as it was, it isn't Published as it is now.
+	g.set(func(g *gate) { g.lag = true })
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "agent" })
+	becomes(t, w.tool, "Published", "Unknown", "Deploying")
+	g.set(func(g *gate) { g.lag = false })
+	becomes(t, w.tool, "Published", "True", "Published")
+
+	// Its owner writes another host. No call goes there until the security owner has seen it.
+	before := policyMap(t, "ap-tool")
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://new.example.net/openapi.json" })
+	if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, `"orders.example.net"`) {
+		t.Errorf("it doesn't name the host that was approved: %q", m)
+	}
+	unchanged(t, before)
+	testcluster.Eventually(t, func() error {
+		if rules, _ := g.rulesOf("tools", "ap-tool"); len(rules.Tools) > 0 {
+			return fmt.Errorf("the gateway still has %+v", rules.Tools)
+		}
+		return nil
+	})
+	changePolicy(t, p, granting(both))
+	becomes(t, w.tool, "Published", "True", "Published")
+	if record, _ := recordOf(t, "policy-ap-tool"); field(record, "tools", "orders", "host") != "new.example.net" {
+		t.Errorf("the record: %v", record)
+	}
+
+	// Its owner changes an effect, and then adds an operation. Neither is what the security owner approved.
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { effect(tl, "issue_refund", "read") })
+	if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "issue_refund (its effect was irreversible, and is read)") || strings.Contains(m, "get_order") {
+		t.Errorf("it doesn't name the operation: %q", m)
+	}
+	changePolicy(t, p, granting(getOnly))
+	becomes(t, w.tool, "Published", "True", "Published")
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue", "list_orders"}})
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { effect(tl, "list_orders", "read") })
+	if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "list_orders (it wasn't there)") || strings.Contains(m, "issue_refund") {
+		t.Errorf("it doesn't name the operation: %q", m)
+	}
+	changePolicy(t, p, granting(both))
+	becomes(t, w.tool, "Published", "True", "Published")
+
+	// Its owner makes an operation call another one of the backend.
+	renamed := func(to string) {
+		t.Helper()
+		edit(t, w.tool, func(tl *v1alpha1.Tool) {
+			about := tl.Spec.Operations["get_order"]
+			about.BackendName = to
+			tl.Spec.Operations["get_order"] = about
+		})
+	}
+	renamed("refunds.issue")
+	if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "get_order (its name at the backend was get_order, and is refunds.issue)") {
+		t.Errorf("it doesn't name the operation: %q", m)
+	}
+	renamed("")
+	becomes(t, w.tool, "Published", "True", "Published")
+
+	// The gateway refuses the Org's change, and the Tool is in it.
+	g.set(func(g *gate) { g.refuses = "rogue" })
+	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
+	becomes(t, p, "Published", "False", "DeployFailed")
+	becomes(t, w.tool, "Published", "True", "Published") // as it is, it's live
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "user" })
+	becomes(t, w.tool, "Published", "False", "DeployFailed")
+	g.set(func(g *gate) { g.refuses = "" })
+	changePolicy(t, p, granting(getOnly))
+	becomes(t, w.tool, "Published", "True", "Published")
+
+	// Another Tool of the same name.
+	remove(t, w.tool)
+	again := newTool("ap-tool", "orders", "https://new.example.net/openapi.json")
+	put(t, cluster.Git, again)
+	becomes(t, again, "Published", "False", "NewOwner")
+	changePolicy(t, p, granting(both))
+	becomes(t, again, "Published", "True", "Published")
+}
+
+// The controller is killed after each single write. The next one goes on, and the end is the same as for one that nobody killed. That's tried
+// for an Org's first policy, and for one that replaces the policy in force.
+func TestThePolicysLoopCanBeKilledAnywhere(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	for what, replaces := range map[string]bool{"new": false, "changed": true} {
+		t.Run(what, func(t *testing.T) {
+			run := func(name string, writes int) (killed bool, is string) {
+				t.Run(name, func(t *testing.T) {
+					gatewayPlatform(t)
+					g, f := newGate(), newFuse(writes)
+					if replaces {
+						f = newFuse(1 << 30) // until the first policy is live
+					}
+					w := policyWorld(t, "ak-"+what+"-"+name, nil)
+					p := newPolicy(t, w, granting(getOnly))
+					settled := func(allows string) error {
+						if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+							return err
+						}
+						if c := conditionOf(p, "Ready"); c.Status != status.True || c.ObservedGeneration != p.Generation {
+							return fmt.Errorf("Ready is %+v", c)
+						}
+						if got := g.live()[w.org.Name]; !slices.Equal(got, []string{allows}) {
+							return fmt.Errorf("the copies allow %v", got)
+						}
+						platform := &v1alpha1.Platform{}
+						if err := cluster.Admin.Get(t.Context(), client.ObjectKey{Name: "default"}, platform); err != nil {
+							return err
+						}
+						if c := conditionOf(platform, "GatewaysDeployed"); c.Status != status.True {
+							return fmt.Errorf("GatewaysDeployed is %+v", c)
+						}
+						return nil
+					}
+					all := []engine.Loop{loops.Platform, loops.AccessPolicy, loops.Gateways}
+					end := "helper:orders.get_order"
+					t.Run("first", func(t *testing.T) {
+						via(f.through).Start(t, gatewayDrivers(g, f), all...)
+						if replaces {
+							testcluster.Eventually(t, func() error { return settled(end) })
+							f.mu.Lock()
+							f.left = writes
+							f.mu.Unlock()
+							changePolicy(t, p, granting(both))
+							end = "helper:orders.get_order,orders.issue_refund"
+						}
+						testcluster.Eventually(t, func() error {
+							if killed = f.isBurnt(); killed {
+								return nil
+							}
+							if err := settled(end); err != nil {
+								return fmt.Errorf("neither killed nor at the end: %w", err)
+							}
+							f.mu.Lock() // that write can be the one that kills it. It has the lock until it's over
+							defer f.mu.Unlock()
+							killed = f.isBurnt()
+							return nil
+						})
+					})
+					if killed {
+						t.Run("next", func(t *testing.T) {
+							cluster.Start(t, gatewayDrivers(g, nil), all...)
+							testcluster.Eventually(t, func() error { return settled(end) })
+						})
+					}
+					if err := settled(end); err != nil {
+						t.Fatal(err)
+					}
+					r, labels := recordOf(t, "policy-"+w.org.Name)
+					if r["hash"] != p.Status.Hash {
+						t.Errorf("the status has the hash %q, and the record %v", p.Status.Hash, r["hash"])
+					}
+					delete(r, "hash") // it's of the uids too
+					b, err := json.Marshal([]any{r, labels, p.Status.Agents})
+					if err != nil {
+						t.Fatal(err)
+					}
+					is = strings.NewReplacer(string(w.org.UID), "<org>", string(w.agents[0].UID), "<helper>", string(w.tool.UID), "<orders>").Replace(string(b))
+				})
+				return killed, is
+			}
+			_, want := run("never", 1000)
+			n := 1
+			for ; n < 60; n++ {
+				killed, got := run(fmt.Sprintf("after-%d", n), n)
+				if got != want {
+					t.Errorf("killed after write %d, the end is\n%s\nand not\n%s", n, got, want)
+				}
+				if !killed {
+					break
+				}
+			}
+			t.Logf("killed after each of %d writes", n-1)
+			if n-1 < 10 {
+				t.Error("that's fewer than 10, so it left some out")
+			}
+		})
+	}
+}
+
+// Without an Org there's nothing to accept, and the first condition says so.
+func TestAPolicyOutsideAnOrg(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	put(t, cluster.Admin, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ap-no-org"}})
+	cluster.Start(t, nil, loops.AccessPolicy)
+	p := newPolicy(t, world{org: &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "ap-no-org"}}}, granting(getOnly))
+	becomes(t, p, "Enforceable", "False", "NotAnOrg")
+	if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: "policy-ap-no-org"}, &corev1.ConfigMap{}); client.IgnoreNotFound(err) != nil || err == nil {
+		t.Error(errors.Join(errors.New("it has a record"), err))
+	}
+}

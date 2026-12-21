@@ -3,7 +3,7 @@
 # The controller, version 1
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
-Of step 3, [the reader](#reading-what-an-org-points-to) and the loop for [Tools](#tool) are built. No Tool is `Published` yet.
+Of step 3, [the reader](#reading-what-an-org-points-to), the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), and [the gateways' loop](#what-the-gateways-loop-does-now) are built. These were tested with a stand-in for the gateway.
 **The program has these drivers:** for Keycloak and Substrate, only [what an Org needs of them](#org), and for [model services](#model), whether they answer. There's none for a gateway, so no agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
@@ -194,9 +194,9 @@ flowchart LR
 | Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share every trace store) | 10 min |
 | EgressProfile | Platform, Agents, Orgs | 10 min |
 | Model | Platform and its status, Orgs | 10 min |
-| Tool | Platform, Org; its gateway going live | 10 min: has the OpenAPI document changed? |
+| Tool | Platform, Org, AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
 | Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
-| AccessPolicy | Org, Platform, Tools, Models, Agents; its gateways going live | 10 min |
+| AccessPolicy | Org, Platform, Tools, Models, Agents, EgressProfiles | 30 s, and 10 s until it's `Published`: its gateways going live wakes no loop |
 | Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents |
 | Eval | Its ConfigMap, Org, Agents | 10 min |
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
@@ -244,7 +244,7 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and six loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`.
+**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -316,7 +316,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile and a Tool only: what the shared checks find for these kinds, and `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed` also gives `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed` and `TooLarge`. A Tool gives `NewOwner`, and `Enforceable` of an AccessPolicy `TooLarge`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -362,7 +362,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `NoAnswer` | A provider is down, slow or busy. The controller tries again | Controller |
 | `NewOwner` | The grant was for [an earlier Agent or Tool](#accesspolicy) of that name | Controller |
 | `NoSearch` | The [search service](#knowledge) isn't there | Controller |
-| `NotApproved` | The security owner hasn't approved [the Tool's host or uid](#tool) | Controller |
+| `NotApproved` | The security owner hasn't approved [the Tool, its host or one of its operations](#tool) | Controller |
 | `NotATestUser` | An Eval's user doesn't have [the mark of a test user](#eval) | Controller |
 | `NotInThisVersion` | [Version 1](#what-version-1-covers) doesn't have it | Controller |
 | `NotLive` | A gateway's [deploy](#gateways) isn't live on every copy 15 minutes after it was sent. The controller sends it again, later and later | Controller |
@@ -370,7 +370,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `Refused` | A provider, or the API server, said no. An example is a credential that isn't accepted. A person must act | Controller |
 | `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
 | `StartFailed` | The candidate's sandbox [doesn't start](#sandboxes-of-a-service) | Controller |
-| `TooLarge` | The AccessPolicy is [more than 400 KiB](#what-it-stores) | Controller |
+| `TooLarge` | The AccessPolicy, or the rules that come from it, don't fit in [the records](#what-it-stores) | Controller |
 | `NotChecked` | No loop has judged this condition yet, so it's `Unknown` | Controller |
 | `Waiting` | A condition before this one isn't `True` ([Status](#status)) | Controller |
 
@@ -404,7 +404,7 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | Substrate | Templates and sandboxes |
 | The Secret `traces`, in the Org's namespace | The trace store's key, added outside the sandbox |
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
-| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy) |
+| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host, and the effect and the backend's name of each of its operations. [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
 | ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
 | ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
@@ -418,7 +418,11 @@ That leaves room for two policy records in `live-<org>--<provider>`. The record 
 - the newest that went live. The parts' live rules can come from two policies while a third is deployed. Then the older live one keeps only its hash.
 
 The rules aren't in that budget. A record holds the rules up to four times: live and being deployed, in each part. They can be larger than the policy, since each agent's rules list the operations of its sets.
-**Not built:** nothing checks this size yet. Until the AccessPolicy's loop does ([issue 65](https://github.com/sachiachar/loopstrata/issues/65)), a larger record makes its write fail. Then that gateway deploys nothing, for any Org.
+So the AccessPolicy's loop estimates the size of an Org's record at a gateway before it accepts a version. More than 960 KiB is `TooLarge` too. So a policy of less than 400 KiB can be refused, if its sets are long and many agents have them.
+**It's an estimate, at that time.** What an Org's team writes can grow later, such as a Tool's address. So the gateways' loop measures the record before each deploy, and 992 KiB is the most. If an Org's new rules don't fit:
+- The Org gets only its live rules, less what the new ones take away. If those don't fit either, it gets no rights at that gateway.
+- The AccessPolicy is `Published` `False`, with `TooLarge`.
+- The other Orgs' changes go live.
 
 The name of `live-…` has the Org first, with `--` after it. An Org's name can't contain `--`, so two pairs of Org and provider never share a record.
 An Org's name can't be empty either, so no Org's record is called `live--<provider>`.
@@ -452,7 +456,8 @@ parts:
         agents: [{ name: helper, uid: <uid>, client: <identity client>, models: [], operations: [orders.get_order] }]
         roles: { orders.get_order: [customer] }
         tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order } }]
-    refused: { inputs: <hash of the Org's rules in full>, message: <the driver's words> }
+      left: [{ what: Tool acme/orders, reason: NotSupported }]   # which of these rules the driver left out
+    refused: { inputs: <hash of the Org's rules in full>, policy: <the hash of their policy record>, reason: TooLarge, message: <text with the driver's reason> }   # reason: only if the loop refused them itself
     suspect: true
 ---
 # live--<provider>
@@ -475,7 +480,7 @@ They hold no secret. Whoever can write in the controller's namespace can change 
 | If this is lost | Then |
 |---|---|
 | An Agent's status | **The agent doesn't answer until its Evals pass again,** since nothing says which revision may serve. The controller finds the revisions in Substrate's templates: the names have the number, the environment has the hash. It takes a running sandbox of the wanted revision as the candidate, so there's no cold start. To prevent this, include status when you [back up](#backup-and-restore) |
-| `policy-<org>` | `agent-proxy` refuses that Org's requests until it's back. The controller makes it again from the policy that's live in `live-…`, and then judges the present AccessPolicy. Other Orgs' deploys go on |
+| `policy-<org>` | `agent-proxy` refuses that Org's requests until it's back. The AccessPolicy's loop [makes it again](#a-lost-record) from `live-<org>--<provider>`, and then judges the present AccessPolicy. Other Orgs' deploys go on |
 | `signin-<org>` | `agent-proxy` refuses that Org's requests until it's back. The controller makes it again from the Platform and the identity driver |
 | `live-<org>--<provider>` | Agents aren't `GatewaysReady` until the next deploy confirms. Those serving go on |
 | `live--<provider>` | The controller deploys what's accepted again, after [the batch window](#gateways). Those serving go on |
@@ -640,13 +645,35 @@ later, the Tool is removed from the next deploy.
 | An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
 | A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
 
-**`Published` is never `True` yet.** [The gateways' loop](#gateways) deploys a Tool only if `policy-<org>` has its uid and host. No loop writes that record yet. No loop judges `Published` from the `live-…` records yet. So a Tool with an `openapi` backend is `Published` `False`, with the reason `NotApproved`.
+**`Published` has a loop of its own,** so the reader is still asked only every 10 minutes. The loop reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` backend:
+
+| `Published` | When |
+|---|---|
+| `True` | The live configuration has the Tool as it is now: its uid, its address and the operations found. The driver left nothing of it out |
+| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another host than the one approved. Or an operation has another effect or another name at the backend, or wasn't there: the message names it |
+| `False`, `NewOwner` | The policy in force has an earlier Tool of this name |
+| `Unknown`, `Deploying` | It's approved, and the live configuration doesn't have it yet |
+| `False`, `DeployFailed` | The gateway refused the Org's change, with the policy in force |
+| `False`, the driver's reason | The driver [left the Tool out](#what-the-gateways-loop-does-now) |
+| `False`, another reason | The gateway can't take it, for the same reasons as for [an AccessPolicy](#accesspolicy) |
+
+**With agentgateway, no Tool is `Published` yet:** its driver has no `openapi` backend until [issue 84](https://github.com/sachiachar/loopstrata/issues/84). The tests for `True` use a stand-in that has it.
+
 The reader accepts OpenAPI 3 only. A document of Swagger 2.0 can't be read.
 
 **The security owner approves a Tool's backend host.** A Tool's owner writes its `url`, and the gateway sends users' calls there. So the accepted policy
-records each Tool's [uid](#the-owner-mark) and backend host, in `policy-<org>`. A Tool whose host or uid has changed isn't `Published`, with the reason
-`NotApproved`. Its live route stays as it was, to the host that was approved. The security owner approves the new host by changing the AccessPolicy,
-and the next accepted version records it. A Tool that a Knowledge publishes is the controller's own, and needs no approval.
+records each Tool's [uid](#the-owner-mark) and backend host, in `policy-<org>`. A Tool with another host isn't `Published`, with the reason
+`NotApproved`. One with another uid has `NewOwner`. In both cases, the gateways' loop takes the Tool out in its next deploy. The security owner approves the Tool as it is now by changing the AccessPolicy,
+and the next accepted version records it.
+
+**The security owner approves what each operation does too.** A Tool's owner writes `effect`, and [a set never grants what's `irreversible`](API.md#sets). So the owner could widen a grant with a change from `irreversible` to `read`.
+The owner writes `backendName` too. So a `read` operation could be made to call a refund at the backend.
+To prevent both, the accepted policy records each operation's effect and its name at the backend. If one of these changes, nobody gets that operation until the AccessPolicy changes. The same holds for an operation that's added later. The gateway keeps the Tool's other operations.
+
+**A Tool's owner can change the rest without approval:** the address on the same host, `actsAs` and the backend's `credential`. So the owner can change a Tool from `actsAs: user` to `agent`, with one key for all users.
+Each user of a granted agent then reaches what that key reaches. The grant stays, and no status names the change. A maintainer must decide whether the policy records `actsAs` too. What an operation does at the backend can also change, and nothing here sees that.
+
+A Tool that a Knowledge publishes is the controller's own, and needs no approval.
 
 ### Knowledge
 
@@ -676,13 +703,74 @@ and the next accepted version records it. A Tool that a Knowledge publishes is t
 What it names but isn't found goes in `status.unknown`, and the rest is published.
 
 **A grant is for one owner, not one name.** When a version becomes `Enforceable`, `policy-<org>` records the [uid](#the-owner-mark) of each Agent and
-Tool it names. Then:
+Tool it names, and the [effect and the backend's name](#tool) of each operation of those Tools. Then:
 - **An Agent or a Tool with that name and another uid gets nothing.** It's not `Granted`, or not `Published`, with the reason `NewOwner`.
 - **A name in `status.unknown` gets nothing** when an object of that name appears later.
-- **In both cases, the security owner grants it by changing the AccessPolicy.** The next accepted version records the new uid. So write the Agent
+- **Nobody gets an operation whose effect or backend's name isn't the recorded one,** through a set or listed under an agent. The same holds for one that isn't in the record.
+- **In all these cases, the security owner grants it by changing the AccessPolicy.** The next accepted version records what's there then. So write the Agent
   first, and its grant after.
 
 Without this, any team in the Org could take another's rights, by using its name after it's deleted, or before it's made.
+
+**What the loop does now.** It was tested on an API server, with a stand-in for the gateway.
+
+```mermaid
+flowchart TD
+    A[AccessPolicy changes] --> B{can the gateways enforce all of it,<br/>and does it fit?}
+    B -- no --> C[Enforceable False.<br/>policy-org stays as it is]
+    B -- yes --> D{is its spec the one in policy-org?}
+    D -- yes --> F[nothing is written there]
+    D -- no --> E[write policy-org: the spec,<br/>the uids, the Tools' hosts and operations]
+    E --> P{do its gateways have it live?}
+    F --> P
+    P -- yes --> T[Published True]
+    P -- no --> U[Published Unknown or False]
+```
+
+- **Only a new `spec` makes a new version.** The loop never changes `policy-<org>` because an Agent or a Tool changed. To approve the same names again, the security owner changes something in the spec, such as the order of a list. A proper way will get an issue of its own.
+- **With `kubectl`, apply the Agents and Tools first, and then the policy.** The loop doesn't wait for names that are missing. They get nothing until the policy changes. [With Argo CD](#with-argo-cd), this isn't settled.
+- **The uids come from the API server,** and not from the controller's copy in memory. So a uid is never that of an object that's gone.
+- **A record without a Tool's `operations` grants none of them.** A Memory's and a Knowledge's operations need no record: they're fixed.
+- **An Agent is recorded even without an identity client.** It gets rights at a gateway only when it has one.
+- **A Tool without an address is recorded with an empty host.** An example is a Tool that a Knowledge publishes.
+- **A record with another Org's uid or mark, or with none, stays as it is.** `Enforceable` is then `False`, with `NotOurs`.
+- **Deleting an AccessPolicy takes no right away yet.** `policy-<org>` stays until [deleting](#deleting-and-cleaning-up) is built. Until then, apply a policy that grants nothing.
+
+`Enforceable` is `False` with the reason of [the shared checks](#one-set-of-rules-in-two-languages), or with `TooLarge`, `NotAnOrg` or `NotOurs`. The message says whether a version stays in force, and gives its hash.
+
+**The message also names what the version in force names and doesn't grant:**
+- each Agent, Tool and operation that wasn't there when the version was accepted. It stays in the message after it appears, when `status.unknown` doesn't have it any more;
+- each Agent and Tool that was made again, and each Tool with another host;
+- each operation whose effect or name at the backend changed, with both values.
+
+A message has 32 KiB at most, and a longer one is cut.
+
+| Status field | Describes |
+|---|---|
+| `hash`, `agents`, `withheld` | The version in force. `agents` has only those with the uid that was recorded, and only operations that are as they were recorded. `withheld` has what was `irreversible` then, and what is now |
+| `unenforceable`, `unknown` | The present spec. `unenforceable` has only what a driver can't do. Other causes are in the message |
+
+A list in the status has 256 entries at most. The message or the last entry says when more were left out.
+
+| `Published` | When |
+|---|---|
+| `True` | Each gateway of the Org has the record live and in full, for both parts, and its driver left nothing out. If a driver can't tell what's live, the message says that it's a guess |
+| `Unknown`, `Deploying` | A gateway doesn't have it yet. Or the Org has no place at its identity provider |
+| `Unknown`, `Waiting` | This version isn't `Enforceable`. The version in force can still be live |
+| `False`, `DeployFailed` | A gateway refused the change. The message has only the driver's reason, since its words can name another Org |
+| `False`, `TooLarge` | The rules grew since the policy was accepted, and [don't fit in the gateway's record](#what-it-stores) |
+| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. The message names it |
+| `False`, `NotLive` | A deploy isn't live after 15 minutes |
+| `False`, `WrongPart`, `DriverNotFound`, `NotFound` or `NotSupported` | No deploy can come: the provider isn't there, its driver isn't a gateway's, or the identity driver gives no `Token` |
+| `False`, another reason | The provider doesn't answer, or the gateway takes no configuration. The Platform's `GatewaysDeployed` says why |
+
+#### A lost record
+
+If `policy-<org>` is gone, the loop makes it again before it judges the present AccessPolicy. It takes the policy record from `live-<org>--<provider>`, byte for byte with its uids, hosts and operations, and only from a record with the Org's mark:
+1. One with the present spec, also if it's still being deployed. Its uids then stay.
+2. Otherwise, the one that went live last. If the Org uses two gateways, and different policies went live last there, the loop can't tell which is newer. It then takes none, since the older one could give back a right that was taken away.
+
+If there's none, the present AccessPolicy is judged as if new. **Tested only while the gateways' loop was stopped.** If that loop runs, it can deploy the Org without rights before the record is back.
 
 ### Agent
 
@@ -892,9 +980,9 @@ A new controller starts the batch window again, and the 15 minutes for copies th
 | Piece | Comes from | If it's missing or wrong |
 |---|---|---|
 | How the gateway knows its tokens | The Org's identity driver, with the Org's `status.scopes.identity` as the place. The driver needs `Token` ([DRIVERS.md](DRIVERS.md#adding-one)) | No rights. While the driver says "try again", the live token stays. Without `Token`, the message of `GatewaysDeployed` names the identity provider, with `NotSupported` |
-| The policy | `policy-<org>`, with format 1 and the Org's uid | No rights. Until [issue 65](https://github.com/sachiachar/loopstrata/issues/65), no loop writes it, so no Org gets rights yet |
+| The policy | `policy-<org>`, with format 1, the Org's uid and its [owner mark](#the-owner-mark). [The AccessPolicy's loop](#accesspolicy) writes it | No rights |
 | Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
-| Tools | Those with an `openapi` backend, the uid and host that the record has, and `OperationsFound` `True`. Only the operations in `status.found` | The Tool is left out |
+| Tools | Those with an `openapi` backend, the uid and host that the record has, and `OperationsFound` `True`. Only the operations in `status.found`, with [the effect and the backend's name](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
 | Models | Each Model granted to an agent, if it's `Available`. The version of its service's Secret is in the hash | The Model is left out |
 | Roles, and the features that the policy needs | The policy, and the Org's limits | — |
 
@@ -919,7 +1007,10 @@ flowchart TD
 - Only an Org whose rules add something can be blamed. A change that only takes rights away is never left out.
 - A change of the Org's token, such as to another realm, takes the live token's trust away. Until that change is deployed, the Org gets no rights.
 - A refused Org's change is recorded in its `live-…` record. The record has only the driver's reason. The driver's words are about the whole configuration, and can name another Org's objects. The Platform's condition and the controller's log have them.
-- The wait after a failure grows only while the input is the same. Another input is tried at once. Its AccessPolicy or Tool isn't `DeployFailed` yet: those loops will read it ([issue 65](https://github.com/sachiachar/loopstrata/issues/65)).
+- The wait after a failure grows only while the input is the same. Another input is tried at once.
+- **What the driver leaves out is recorded.** It can take a configuration and still leave out what it can't enforce, such as a Tool with a backend that it doesn't serve. The Org's record has the name and the reason of each piece of its own. The driver's words go to the log only. So neither the AccessPolicy nor that Tool is `Published`.
+- New rules can give the configuration that's live already. The record then names the new rules, and nothing is deployed.
+- An Org's rules that [don't fit in its record](#what-it-stores) are refused as if the gateway did, with `TooLarge`. The loop judges that again at each look.
 - Live can say `unknown`. The loop then takes the deploy as live after the driver's wait, and the message says it's a guess.
 - When a deploy is under way after a restart, the loop waits for it. It doesn't send a second one.
 - A deploy that was sent is waited for, even when what's accepted changed meanwhile. But the loop never sends a configuration that its records don't name. If the deploy is late, and the input changed, the loop deploys what's accepted now.
@@ -944,7 +1035,7 @@ flowchart TD
 - While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
 - Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend. agentgateway's driver serves only `mcp` Tools, so no Tool reaches agentgateway yet. [Issue 84](https://github.com/sachiachar/loopstrata/issues/84) adds OpenAPI Tools at the gateway.
 - [examples/acme](../examples/acme/) still uses the earlier gateway driver. So does the console's demo. That driver isn't a gateway's in this program, so the example's `GatewaysDeployed` is `False`, with `WrongPart`. Issue 84 moves them to agentgateway.
-- An AccessPolicy's and a Tool's `Published` and `DeployFailed`, and the Platform's `status.providers[].deployedHash`.
+- The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - The audience in a token. Keycloak's `Token` gives `loopstrata-models` or `loopstrata-tools`, but the schema says the gateway provider's `audience`. The interface doesn't give the driver that provider. A maintainer must decide.
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
@@ -1377,6 +1468,7 @@ These are goals, and not measurements. Test them before version 1 is called stab
 
 - **An Org comes first.** Its namespace doesn't exist until the controller makes it, so what's inside can't be applied before. Put the Platform, Models and EgressProfiles in sync wave
   -2, the Org in -1 and the rest in 0.
+  **Not settled:** an AccessPolicy in the same wave can be accepted before its Agents and Tools are there. They then [get nothing](#accesspolicy) until it changes. A later wave doesn't solve it with the health check below: a Tool is healthy only after the policy approves it, so that wave would never start. A maintainer must decide. One way is a health check that takes a Tool with `OperationsFound` `True` and the reason `NotApproved` as healthy.
 - **Waves wait for health,** so Argo CD needs a health check for our kinds. `Ready` true is healthy, `Unknown` is progressing, `False` is degraded, and a status for an older
   generation is progressing. It's installed with the controller.
 - **An Agent may be degraded while it serves,** when its newest revision failed.
@@ -1431,7 +1523,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only six loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only seven loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1513,7 +1605,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
-| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, `OperationsFound` of a Tool, [the gateways' loop](#what-the-gateways-loop-does-now) with a stand-in for the gateway, and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
+| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), all with a stand-in for the gateway, and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |

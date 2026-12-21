@@ -641,6 +641,7 @@ listing rights directly is clearer.
 - **No wildcards:** a new operation isn't granted until someone lists it.
 - **Nothing irreversible:** an agent is granted an `irreversible` operation by name. A set that lists one
   doesn't grant it, and `status.withheld` says so. That holds too if a Tool's owner marks it irreversible later.
+  If its effect or its `backendName` changes in any way, [nobody gets it](CONTROLLER.md#tool) until this policy changes.
 - **No limits or [budgets](#budgets):** those are each agent's own.
 - **`status.agents`** lists each agent's rights in full, its sets included.
 

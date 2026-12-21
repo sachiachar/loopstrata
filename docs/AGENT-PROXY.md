@@ -143,10 +143,21 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
   "orgUid": "3f9c21ab-...",
   "hash": "9b1d07...",
   "agents": { "my-agent": "77aa01c2-..." },
-  "tools": { "orders": { "uid": "c1d2e3f4-...", "host": "orders.acme.svc" } },
+  "tools": {
+    "orders": {
+      "uid": "c1d2e3f4-...",
+      "host": "orders.acme.svc",
+      "operations": {
+        "get_order": { "effect": "read", "backendName": "get_order" },
+        "issue_refund": { "effect": "irreversible", "backendName": "refunds.issue" }
+      }
+    }
+  },
   "spec": {}
 }
 ```
+
+`operations` has [each operation's effect, and its name at the backend](CONTROLLER.md#tool), as they were when the policy was accepted.
 
 | The policy in force has | Who may use it |
 |---|---|

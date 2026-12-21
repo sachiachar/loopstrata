@@ -10,4 +10,7 @@ import (
 // deletes what it made, and no two run at the same time.
 var cluster *testcluster.Cluster
 
-func TestMain(m *testing.M) { testcluster.Main(m, &cluster) }
+func TestMain(m *testing.M) {
+	testcluster.Requests = 500
+	testcluster.Main(m, &cluster)
+}
