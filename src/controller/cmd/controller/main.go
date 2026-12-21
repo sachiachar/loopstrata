@@ -16,6 +16,7 @@ import (
 	"loopstrata.org/controller/drivers/identity/keycloak"
 	"loopstrata.org/controller/drivers/modelservices"
 	"loopstrata.org/controller/drivers/sandboxes/substrate"
+	"loopstrata.org/controller/drivers/traces/langfuse"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
 )
@@ -26,6 +27,7 @@ func compiledIn(kube client.Client) drivers.Set {
 		"agentgateway":      agentgateway.New(kube),
 		"anthropic":         modelservices.Anthropic(),
 		"keycloak":          keycloak.New(),
+		"langfuse":          langfuse.New(),
 		"openai-compatible": modelservices.OpenAICompatible(),
 		"substrate":         substrate.New(kube),
 	}

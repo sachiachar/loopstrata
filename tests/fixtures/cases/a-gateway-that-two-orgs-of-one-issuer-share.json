@@ -168,6 +168,13 @@
       "config": {
        "project": "demoagent-mcp-gateway"
       }
+     },
+     "globex-tracing": {
+      "driver": "langfuse",
+      "url": "https://langfuse.example.net",
+      "credential": {
+       "name": "tracing"
+      }
      }
     },
     "use": {
@@ -195,6 +202,7 @@
      "user"
     ],
     "use": {
+     "traces": "globex-tracing",
      "tools": "second"
     }
    },

@@ -713,7 +713,10 @@ def test_a_persons_warnings_are_of_the_orgs_they_see(p):
     base = p.console.repo.tree()
     two = type(base)(base.files)
     agent = p.spec("service-agent")
-    two.put({"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
+    platform = next(d for d in base.docs() if d["kind"] == "Platform")
+    platform["spec"]["providers"]["globex-tracing"] = platform["spec"]["providers"]["tracing"]     # Orgs can't share a Langfuse
+    two.put(platform)
+    two.put({"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], "use": {"traces": "globex-tracing"}}})
     two.put({**agent, "metadata": {"name": "service-agent", "namespace": "globex"}})
     said = {who: p.console.warnings(p.console.people[who], base, two) for who in ("priya", "omar")}
     assert any(w.startswith("Agent/service-agent: not Granted: ") for w in said["priya"])

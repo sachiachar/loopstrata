@@ -229,9 +229,7 @@
         "properties": {},
         "type": "object"
       },
-      "features": [
-        "org-projects"
-      ],
+      "features": [],
       "keys": [
         [
           "public-key",

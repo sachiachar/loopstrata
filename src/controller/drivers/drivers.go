@@ -1,12 +1,14 @@
 // Package drivers is what loops know of the products: the parts' interfaces, and nothing of any product. docs/DRIVERS.md has the contract.
-// It has what is needed so far: to reach a provider, what an Org needs of identity and sandboxes, and the three steps of a gateway.
+// It has what is needed so far: to reach a provider, what an Org needs of identity, sandboxes and traces, and the three steps of a gateway.
 //
-// A driver for a product is in a folder of its own here, <module>/<provider>/. Keycloak's, Substrate's and agentgateway's are begun. Those for model services share modelservices/.
+// A driver for a product is in a folder of its own here, <module>/<provider>/. Keycloak's, Substrate's, agentgateway's and Langfuse's are begun. Those for model services share modelservices/.
 // gateway.go has the interface of the gateways.
 package drivers
 
 import (
 	"context"
+	"fmt"
+	"io"
 
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -25,6 +27,8 @@ func (s Set) Has(name, part string) bool {
 		_, ok = d.(Identity)
 	case "sandboxes":
 		_, ok = d.(Sandboxes)
+	case "traces":
+		_, ok = d.(Traces)
 	}
 	return ok
 }
@@ -71,6 +75,32 @@ type Sandboxes interface {
 	// due: a new controller mustn't forget it. Without a change, nothing restarts. If another space may read that namespace, it's NotOurs.
 	LetRead(ctx context.Context, p Provider, space, namespace string) error
 }
+
+// Traces is the part `traces`.
+type Traces interface {
+	Driver
+
+	// KeepProject gives an Org its place in the trace store, and what its agents' traces are sent with. A place with another mark, or none,
+	// stays as it is: NotOurs. A product that has no API for it needs a person to make the place, and the driver then only checks it.
+	KeepProject(ctx context.Context, p Provider, o Org) (Project, error)
+}
+
+// Project is an Org's place in a trace store.
+type Project struct {
+	ID      string        // for `status.scopes.traces`
+	Host    string        // the only host that the headers may go to
+	Headers SecretHeaders // what the egress gateway adds to the traces that an agent sends
+	// WriteOnly says that the driver tried to read with the headers, and the store refused. If it can't tell, it's false: an agent that can
+	// read could see the traces of all the Org's users.
+	WriteOnly bool
+}
+
+// SecretHeaders is headers with a key in them, by their names. Printed, logged or in JSON, it shows no value.
+type SecretHeaders map[string]string
+
+func (SecretHeaders) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "(secret headers)") }
+
+func (SecretHeaders) MarshalJSON() ([]byte, error) { return []byte(`"(secret headers)"`), nil }
 
 // Org is whose place it is. The uid is the owner mark: a name can be used again, and a uid can't.
 type Org struct {

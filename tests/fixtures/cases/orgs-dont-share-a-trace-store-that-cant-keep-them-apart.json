@@ -151,7 +151,10 @@
    "spec": {
     "roles": [
      "user"
-    ]
+    ],
+    "use": {
+     "traces": "tracing"
+    }
    },
    "apiVersion": "loopstrata.org/v1alpha1"
   }

@@ -200,6 +200,13 @@
       "credential": {
        "name": "code-runner"
       }
+     },
+     "globex-tracing": {
+      "driver": "langfuse",
+      "url": "https://langfuse.example.net",
+      "credential": {
+       "name": "tracing"
+      }
      }
     },
     "use": {
@@ -253,6 +260,7 @@
      "user"
     ],
     "use": {
+     "traces": "globex-tracing",
      "models": "acme-models",
      "tools": "acme-tools"
     }

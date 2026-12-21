@@ -63,15 +63,19 @@ func (f *fuse) through(r *http.Request, next http.RoundTripper) (*http.Response,
 // The controller is killed after each single write, at the API server and at the products. The next one goes on, and the end is the same as
 // for a controller that nobody killed.
 func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
-	orgPlatform(t, nil)
+	putSecret(t, "tracing", "traces.example.net", "public-key", "secret-key")
+	orgPlatform(t, func(p *v1alpha1.Platform) {
+		p.Spec.Providers["tracing"] = v1alpha1.Provider{Driver: "langfuse", URL: "https://traces.example.net", Credential: &v1alpha1.Secret{Name: "tracing"}}
+		p.Spec.Use.Traces = "tracing"
+	})
 	for what, c := range map[string]struct {
 		least   int // writes, so that the test notices if it kills nothing
 		prepare func(products, *v1alpha1.Org)
 	}{
-		// Namespace, RoleBinding, place, two roles, space, the list, the status while it waits, the restart, the status.
-		"new": {10, func(products, *v1alpha1.Org) {}},
+		// Namespace, RoleBinding, place, two roles, space, the list, the status while it waits, the restart, the key for traces, the status.
+		"new": {11, func(products, *v1alpha1.Org) {}},
 		// It has a place already, with one role too many and one too few. So it needs one write less.
-		"known": {9, func(p products, o *v1alpha1.Org) { p.login.put(o.Name, place{o.UID, []string{"old", "b"}}) }},
+		"known": {10, func(p products, o *v1alpha1.Org) { p.login.put(o.Name, place{o.UID, []string{"old", "b"}}) }},
 	} {
 		t.Run(what, func(t *testing.T) {
 			// end is all that's there in the end, without what differs between two Orgs.
@@ -83,7 +87,11 @@ func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
 				for i := range o.Status.Conditions {
 					o.Status.Conditions[i].LastTransitionTime = ""
 				}
-				all := fmt.Sprintf("%v\n%v %v\n%v\n%v %v %v %v\n%+v", ns.Labels, b.RoleRef, b.Subjects, p.login.get(o.Name), p.ate.spaces, p.ate.readers, p.ate.inForce, p.ate.changed.IsZero(), o.Status)
+				key := tracesSecretOf(t, o.Name)
+				if key == nil {
+					t.Fatal("it has no key for its traces")
+				}
+				all := fmt.Sprintf("%v\n%v %v\n%v %v %s\n%v\n%v %v %v %v\n%+v", ns.Labels, b.RoleRef, b.Subjects, key.Labels, key.Annotations, key.Data, p.login.get(o.Name), p.ate.spaces, p.ate.readers, p.ate.inForce, p.ate.changed.IsZero(), o.Status)
 				return strings.NewReplacer(string(o.UID), "<uid>", string(o.UID[:8]), "<uid8>", o.Name, "<org>").Replace(all)
 			}
 			// A run is a test of its own, so that its Org is gone before the next: a new controller would do the work for that one too.
@@ -196,6 +204,13 @@ func TestNothingIsMadeForAnOrgThatIsGoneOrChanged(t *testing.T) {
 	}
 }
 
+// refused is an answer of the API server that says no, in words that nobody may see.
+func refused(r *http.Request, code int) *http.Response {
+	body := fmt.Sprintf(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":%q,"code":%d,"message":"a webhook says %s"}`,
+		map[int]string{403: "Forbidden", 500: "InternalError"}[code], code, password)
+	return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+}
+
 // The API server says no, in words that can be another program's. Nobody but the log gets those.
 func TestWhatTheAPIServerRefuses(t *testing.T) {
 	orgPlatform(t, nil)
@@ -214,9 +229,7 @@ func TestWhatTheAPIServerRefuses(t *testing.T) {
 				if r.Method != c.method || !strings.HasSuffix(r.URL.Path, c.path) {
 					return next.RoundTrip(r)
 				}
-				body := fmt.Sprintf(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":%q,"code":%d,"message":"a webhook says %s"}`,
-					map[int]string{403: "Forbidden", 500: "InternalError"}[c.code], c.code, password)
-				return &http.Response{StatusCode: c.code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+				return refused(r, c.code), nil
 			}).Start(t, newProducts().drivers(nil), loops.Org)
 			if m := orgIs(t, newOrg(t, "org-refused-"+what, "a"), c.condition, "False", c.reason); !strings.Contains(m, c.says) { // it looks for the password too
 				t.Error(m)

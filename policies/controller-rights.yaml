@@ -29,6 +29,8 @@ rules:
   # An Org's namespace, and the controller's own rights in it. policies/controller.yaml refuses every other namespace and role.
   - { apiGroups: [""], resources: [namespaces], verbs: [get, create] }
   - { apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings], verbs: [get, create] }
+  # Kubernetes lets nobody give a right that they don't have. `bind` is the exception, for this one role. The controller can't change the role.
+  - { apiGroups: [rbac.authorization.k8s.io], resources: [clusterroles], resourceNames: [loopstrata-org], verbs: [bind] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -36,12 +38,14 @@ metadata: { name: loopstrata-controller }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: loopstrata-controller }
 subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
 ---
-# What the controller may do in an Org's namespace, where it binds this role to itself. Nothing yet: no step that's built reads or writes there.
-# The step that adds the first rule must also give the controller the verb `bind` on this role. Without it, Kubernetes refuses the RoleBinding.
+# What the controller may do in an Org's namespace, where it binds this role to itself: keep the key that the Org's traces are sent with.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: loopstrata-org }
-rules: []
+rules:
+  # `create` can't name a Secret: Kubernetes doesn't know the name yet when it checks this.
+  - { apiGroups: [""], resources: [secrets], verbs: [create] }
+  - { apiGroups: [""], resources: [secrets], resourceNames: [traces], verbs: [get, update, delete] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

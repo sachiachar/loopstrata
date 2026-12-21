@@ -48,6 +48,11 @@ Nothing is installed: the result is the same files in git that you'd write by ha
 7. Open *Traces* while it's down: see which step failed, and which agent fell back to another model.
 8. Open `service-agent`. Stop it, let it run again, then go back to v1 under *Releases*.
 
+## Add a second Org
+
+*Add an Org* doesn't ask for a trace store yet. The demo's Platform has one Langfuse for all Orgs, and Orgs can't share it. So with a second Org, both say
+`SharedProvider`, and neither is `Ready`. Add a provider to the Platform for the new Org, and name it in the Org's `use.traces`.
+
 ## Read traces from Langfuse
 
 Needs a Langfuse server, version 4 or newer. Write a file with each Org's project, and keep it out of git:
@@ -60,6 +65,9 @@ acme: { url: "https://langfuse.example.net", public-key: pk-lf-…, secret-key: 
 uv run src/console/serve.py --langfuse keys.yaml               # only reads
 uv run src/console/serve.py --langfuse keys.yaml --send-demo   # also sends the demo's made-up traces there
 ```
+
+The console needs a key that can read, such as one with Langfuse's permissions *Viewer*. **Never give it the driver's key,** which
+[can only send](../../docs/CONTROLLER.md#the-key-for-traces). `--send-demo` also needs one that can send.
 
 Use `--send-demo` only with a project made for it. The keys stay in the server: the browser never gets them, and they're sent only
 over https, or to this machine.

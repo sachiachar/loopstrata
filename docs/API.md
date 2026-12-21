@@ -216,7 +216,7 @@ Agents send their traces as OpenTelemetry, with its GenAI conventions, so any st
 | What | Works with |
 |---|---|
 | **Sending traces** | Any store that takes OpenTelemetry over HTTP. The `otlp` driver needs only its address and headers |
-| **Several Orgs in one store** | A driver that keeps a project for each Org, as `langfuse` does. With `otlp`, give each Org a store or project of its own, in its `use.traces` |
+| **Several Orgs in one store** | A driver that keeps a project for each Org (`org-projects`). None does yet. With `langfuse` and `otlp`, give each Org a store of its own, in its `use.traces` |
 | **Evals with `cases`** | Any store, or none |
 | **Evals with `conversations`** | A store the eval framework can read. METIS reads only Langfuse v4 |
 
@@ -286,8 +286,8 @@ The controller keeps:
 - its place in the identity provider (an organization, a realm or a tenant, as the driver does it) and
   its roles there. **Users and their roles are managed in the identity provider, never here**;
 - its own space in the sandboxes' provider, whose agents may use only its Secrets;
-- its project in the traces' provider, if its driver keeps projects, and the key its agents' traces are sent
-  with, which is added outside the sandbox.
+- the key that its agents' traces are sent with, which is added outside the sandbox. The key must
+  [only write](CONTROLLER.md#the-key-for-traces).
 
 **`use`** gives an Org its own identity provider, so its users sign in with the accounts they have, or a
 gateway to itself. With its own identity provider behind a shared gateway, the gateway must accept several
@@ -1052,9 +1052,9 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | Each Org's `eval-runner` client, after version 1 | Made by the controller, and used by the identity broker for [an Eval's framework](ARCHITECTURE.md#running-an-eval) | That Org's grants for `eval-runner`. In the broker's namespace |
 | An Org's test users' passwords, its sources' git tokens and bucket keys | Running Evals; reading sources | Read from the Org's namespace when needed. A source's goes to [the reader](CONTROLLER.md#reading-what-an-org-points-to), for that one read |
 | Agents' client credentials | Made by the controller, and used by [the identity broker](IDENTITY-BROKER.md) | One agent. In the broker's namespace |
-| The traces' keys | Made by the controller, and added outside the sandbox | One Org. In the Org's namespace |
+| The traces' keys | Made by a person, copied by the controller, and added outside the sandbox | One Org. In the Org's namespace |
 | Knowledge-base API key | Datasets and documents | The platform's tenant |
-| The traces' provider's administrator | Projects and their keys | That instance |
+| The traces' provider's key, one for each Org | Send traces. It can't read them | One project |
 | Its service account at `ateapi` | Atespaces, templates, actors, egress policies | Global atespace creation |
 | The `history` bucket's keys | Recording turns and runs, and deleting them in time | That bucket; `agent-proxy` holds them too |
 | How long each Org's audit records are kept | It tells the audit service. That service holds the `audit` bucket's keys, and the controller can't use them | – |

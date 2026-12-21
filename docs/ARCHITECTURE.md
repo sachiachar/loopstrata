@@ -20,6 +20,7 @@ How the controller itself works, and what its first version refuses, is in [CONT
 | The driver for Substrate | What an Org needs for sandboxes | [A real cluster](../tests/cluster/README.md#the-driver) |
 | The drivers for model services | Say [whether a service answers](CONTROLLER.md#model) | Test servers, and one call without a key to Anthropic and to OpenAI |
 | The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall, budgets, usage or approvals yet | [agentgateway on kind](../tests/agentgateway/README.md#results), but not together with the gateways' loop |
+| The driver for Langfuse | Checks [an Org's project and its key](CONTROLLER.md#the-key-for-traces). The controller then keeps the key for the Org's agents | A stand-in that answers as Langfuse did [when it was tried by hand](../tests/langfuse/README.md#results). Not with a real Langfuse yet |
 
 `agent-proxy`, the identity broker and the services for audit, memory and code aren't built. [The build order](CONTROLLER.md#the-order-to-build-it-in) says what comes next.
 
@@ -39,7 +40,7 @@ flowchart LR
     ctl -- "tools, rights" --> mcpgw["tool gateway<br/>(agentgateway)"]
     ctl -- "addresses that<br/>an Org's team wrote" --> reader["reader<br/>no rights, no credential of its own"]
     ctl -- "documents" --> kb["knowledge base<br/>(RAGFlow)"]
-    ctl -- "projects" --> traces["trace store<br/>(Langfuse)"]
+    ctl -- "checks projects<br/>and keys" --> traces["trace store<br/>(Langfuse)"]
     ctl -- "templates, sandboxes,<br/>egress policies" --> api["Substrate's API<br/>(ateapi)"]
     ctl -- "runs of Loops" --> state[("state<br/>(PostgreSQL)")]
     ctl -- "runs, and deletion" --> history[("history<br/>(a bucket)")]

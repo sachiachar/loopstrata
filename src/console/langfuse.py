@@ -95,7 +95,7 @@ def plain(raw, last=None):
 
 
 class Langfuse:
-    """One project of one Langfuse. `keys` are those of the driver's Secret."""
+    """One project of one Langfuse. `keys` has a `public-key` and a `secret-key` that can read, so not those of the driver's Secret."""
 
     def __init__(self, url, keys):
         at = urllib.parse.urlsplit(url)

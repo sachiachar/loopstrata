@@ -317,7 +317,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed` and `TooLarge`. A Tool gives `NewOwner`, and `Enforceable` of an AccessPolicy `TooLarge`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed` and `TooLarge`. A Tool gives `NewOwner`, and `Enforceable` of an AccessPolicy `TooLarge`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -359,6 +359,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `EgressNotApplied` | A running sandbox has an [older egress policy](#when-a-right-is-taken-away) | Controller |
 | `GateFailed` | A blocking Eval failed on the revision that serves, after [a new right](#agent) | Controller |
 | `Held` | [A Hold](#hold) stops it. Only `Ready` has this reason | Controller |
+| `KeyCanRead` | The trace store's key [can read traces](#the-key-for-traces), or the store doesn't show that it can't | Controller |
 | `NamespaceInUse` | The Org is being deleted, and [its namespace](#deleting-and-cleaning-up) has a customer's own objects | Controller |
 | `NoAnswer` | A provider is down, slow or busy. The controller tries again | Controller |
 | `NewOwner` | The grant was for [an earlier Agent or Tool](#accesspolicy) of that name | Controller |
@@ -403,7 +404,7 @@ There's no database. What's wanted is in git, and the rest is in these places:
 |---|---|
 | Each resource's status | Conditions, revisions, Evals' results, ids given by providers |
 | Substrate | Templates and sandboxes |
-| The Secret `traces`, in the Org's namespace | The trace store's key, added outside the sandbox |
+| The Secret `traces`, in the Org's namespace | [The trace store's key](#the-key-for-traces), added outside the sandbox |
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
 | ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host and `actsAs`, and the effect and the backend's name of each of its operations. [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
@@ -567,7 +568,7 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 | `NamespaceReady` | The namespace exists, is labelled `loopstrata.org/org: <org>`, has the Org's [mark](#the-owner-mark) and has the controller's RoleBinding |
 | `IdentityReady` | The identity provider has its organization, with its mark, and its roles |
 | `SandboxesReady` | It has an atespace, and that may read the namespace's labelled Secrets |
-| `TracesReady` | It has a project if the driver keeps projects, and the key is in the Secret `traces`. True at once without a trace store |
+| `TracesReady` | The trace store has [the Org's project](#the-key-for-traces), its key only writes, and that key is in the Secret `traces`. True at once without a trace store |
 | `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. True at once without an `audit`. While it's `False`, `agent-proxy` refuses the Org's requests |
 
 - **The security owner approves each change to an Org's `use`, `defaultEgress` and `audit`,** as for the Platform. `use` decides where the Org's data goes.
@@ -578,7 +579,7 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 - **No person of an Org may have the right to change the mark at the identity provider.** [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md) says which rights those are there, and who can take them over.
 - **The RoleBinding's name is `loopstrata`.** If one with that name gives other rights, or gives them to others, the controller leaves it as it is. `NamespaceReady` is then `False` with the reason `NotOurs`.
 - **`status.scopes` keeps a name while a provider is down,** since the Org's sandboxes must be found to stop them. So a name there doesn't show that all is well: its condition does.
-  The controller removes a name only if the place isn't the Org's any more.
+  The controller removes a name only if the place isn't the Org's any more. A trace store's name also goes with its key.
 - **The atespace is `<org>-<first 8 characters of the Org's uid>`,** and `status.scopes.sandboxes` has it. Substrate warns
   [never to use an atespace's name again](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/authorization.md#known-limitations): a call allowed for the old one
   could reach the new one. An Org that's deleted and made again gets another.
@@ -590,6 +591,29 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
   The controller can't see a change that was also taken back before it looked.
 - **Only the Org's own atespace may be on that list for its namespace.** An entry of an earlier Org with that name would let the old sandboxes read the new Org's Secrets.
   The new Org then gets `NotOurs`, until a person removes the entry.
+
+#### The key for traces
+
+```mermaid
+flowchart LR
+    person(["Platform admin"]) -- "makes the project<br/>and its key" --> store["trace store"]
+    person -- "puts the key in place" --> provider["the provider's Secret"]
+    provider --> ctl["controller"]
+    ctl -- "whose project? can the key read?" --> store
+    ctl -- "only if all is right" --> traces["Secret traces,<br/>in the Org's namespace"]
+```
+
+- **The driver says whose project it is, and whether the key can read.** It tries to read, as [issue 37](https://github.com/sachiachar/loopstrata/issues/37) agreed. If it can't tell, the key counts as one that can.
+- **A key that can read goes to no Org.** `TracesReady` is `False` with the reason `KeyCanRead`. Issue 37 sends such traces through a collector of ours, which isn't built.
+- **The Secret has a key for each header,** with the header's whole value. It has the Org's mark, and the label that lets the Org's sandboxes use it. The annotation `loopstrata.org/hosts` has the store's host. `loopstrata.org/source` has the provider, its Secret and its host.
+- **A key that's taken away goes first.** An Org's loop removes the Secret before its other steps, if the Org uses no store, or another one than `source` says. So this waits for no other provider.
+- **The Secret stays only while its store gives no answer.** With any other fault, such as a credential that's gone, `KeyCanRead` or `NotOurs`, the controller removes it.
+- **If another Org names the same provider,** both are `SharedProvider`. The first keeps its key, since its project was found to be its own. The other gets none.
+- **A Secret `traces` that an Org's team made stays as it is.** `TracesReady` is then `False` with the reason `NotOurs`, if the Org uses a trace store.
+- **To replace the key,** make a Secret with a new name, and change the provider's `credential`. The controller writes the new key in the Secret `traces` at its next run.
+- **The controller can't delete the project,** with the driver `langfuse`. Once the Org is gone, a person deletes its project.
+
+**For the step that builds agents:** a running sandbox can still have the rule for an earlier store. The rule names the Secret, and the Secret then has the new store's key. So that key could go to the earlier store's host. Either the old rule goes first, or each store's Secret has a name of its own. Nothing does this yet, and no agent runs.
 
 ### EgressProfile
 
@@ -1240,8 +1264,8 @@ The controller has more rights than any other part of the platform. [API.md](API
 |---|---|
 | Our kinds, everywhere | Read them, write their status and finalizers; create, change and delete Tools; delete Holds |
 | Namespaces | Read, create, label and delete |
-| RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only |
-| An Org's namespace, through that role | Get, create, change and delete Secrets; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
+| RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only. For that it has the right `bind` on this one role, and can't change it |
+| An Org's namespace, through that role | Create Secrets; get, change and delete [the Secret `traces`](#the-key-for-traces) and those of later steps; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
 | Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease; create Events, which the election of a leader writes |
 | The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps |
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
@@ -1294,9 +1318,8 @@ A cluster admin can change these policies. Nothing here protects against that pe
 
 **Substrate adds a credential for a whole host.** Its rules match a name and a port, never a path. It adds the credential to each request that carries the header. Thus an agent can use the trace store's key at
 each endpoint of that store. So the key must
-only write. **If it can read,** an agent can read every trace of its Org, with other users' conversations. A Langfuse project key may be able to,
-which isn't checked ([to try first](#to-try-first)). The traces driver then says that its key reads, and the agents' traces go through a collector of
-ours instead. It accepts only new traces, and holds the key. No agent gets it.
+only write. **If it can read,** an agent can read every trace of its Org, with other users' conversations. So [the driver tries to read with it](#the-key-for-traces), and such a key goes to no Org.
+Later, those traces can go through a collector of ours, which accepts only new traces and holds the key. It isn't built.
 
 #### Where a Secret may be sent
 
@@ -1637,7 +1660,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
+| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer. [Langfuse's](#the-key-for-traces) checks the Org's project and its key. It [hasn't run with a real Langfuse yet](../tests/langfuse/README.md#results) | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), all with a stand-in for the gateway, and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
 | 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
@@ -1672,20 +1695,27 @@ On 17 Dec 2026, on kind, with agentgateway 1.8.1 and rules made by hand ([the re
 | How does the gateway show that each of its nodes has a configuration? | Each copy answers at its own address. Kubernetes' status showed no fault while one copy had old rules for 14 minutes | The driver asks each copy, and never the status |
 | What does a gateway do with an open stream when a deploy takes its right away? | It goes on to its end. New calls are refused. How long a stream can last wasn't tried | The identity broker ends each call when its id expires |
 
+On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the results](../tests/langfuse/README.md#results)):
+
+| Question | Answer | So |
+|---|---|---|
+| Can a Langfuse project key read traces, or only write them? | It can read, unless it's made with the permissions `Application` | The driver tries it, and [refuses one that reads](#the-key-for-traces) |
+| Where can Langfuse keep an owner mark? | In the project's id, which is chosen when the project is made. In the code of 4.101.0, nothing changes it: read, not tried | The id must have the Org's uid |
+| Can Langfuse make projects by API? | Only with a licence | A person makes the project, and [each Org has a provider of its own](../.claude/skills/driver-langfuse/SKILL.md) |
+
 #### Still open
 
 | Question | If not |
 |---|---|
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
 | What else does Keycloak allow a client with that credential? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), it was refused each admin call that we tried | Limit it there. Only the broker has that credential, so this is a second line of defence |
-| Where can Langfuse, RAGFlow and an agent's client at Keycloak keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? For a realm, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md) has the answer | Part of the uid in the name |
+| Where can RAGFlow and an agent's client at Keycloak keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? For a realm, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md) has the answer | Part of the uid in the name |
 | Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.0.1 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
 | Does a suspend end a sandbox's open connections? The code of 1.0.1 closes them | After 15 minutes, delete the old sandboxes, also if no new one serves |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |
 | Can Keycloak sign in a test user with a password, for one audience? | Another way to get test users' tokens |
-| Can a Langfuse project key read traces, or only write them? | The agents' traces go through [a collector of ours](#secrets) that accepts only new traces |
 | Can Keycloak limit the audiences for which a client may exchange a token? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), yes. The driver doesn't build it yet | Only the broker's own code limits them: say so, and test it |
 | Can Keycloak mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
 | What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval. agentgateway's driver sends the token for the gateway's own audience. So it takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists |
@@ -1751,5 +1781,4 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | `port` and `sandboxes` in the current revision and the candidate, in an Agent's status | While a release changes the port, [the proxy can't know](AGENT-PROXY.md#to-decide) where the one that serves listens. And it must not ask a sandbox that isn't started, since that starts it |
 | `replacing` in the current revision, in an Agent's status: the sandboxes that must go after something was taken away, and since when | Once the new policy is applied, nothing else shows [which sandboxes can have old connections](#connections-that-stay-open). Without it, a restart of the controller forgets them |
 | Streaming to users: `/message:stream` in the contract, and a field in `card` | The contract has only `/message:send`, so [version 1 doesn't stream](AGENT-PROXY.md#streaming-and-time) to users |
-| **traces** says whether its key can read | If it can, the agents' traces go through a collector |
 | A field for the Evals that the security owner requires of an agent, which its team can't remove | Today the team that the gate checks can remove the gate |

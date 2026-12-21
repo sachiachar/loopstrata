@@ -88,7 +88,7 @@ The layer runs without them, with less.
 
 | Dependency | Version | For |
 |---|---|---|
-| A trace store that takes OpenTelemetry over HTTP | Langfuse server 4.x (4.38 tested, with its Python SDK 4.16.0); others through `otlp`, not tested | Seeing what agents did |
+| A trace store that takes OpenTelemetry over HTTP | Langfuse server 4.x, one for each Org. The driver needs keys with the permissions `Application`: 4.85.0 has them, 4.80.0 doesn't, and [4.101.0 was tried by hand](../tests/langfuse/README.md#results), without the driver. The demo uses 4.38, with the Python SDK 4.16.0. Others through `otlp`, not tested | Seeing what agents did |
 | An A2A client | Anything that sends the user's token for the agent's `status.audience` | Users reaching `service` and `session` agents |
 
 ## Evals
