@@ -26,7 +26,7 @@ providers:
 use: { identity: login, models: gateway, tools: gateway }
 ```
 
-Drivers in this repository have plain names (`casdoor`). One made elsewhere starts with a domain its
+Drivers in this repository have plain names (`keycloak`). One made elsewhere starts with a domain its
 author controls, so two can't clash.
 
 ## What a driver says about itself

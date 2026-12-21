@@ -92,17 +92,17 @@ One lock covers this look and the writing of the first byte, which may take 1 se
 {
   "format": 1,
   "orgUid": "3f9c21ab-...",
-  "issuer": "https://login.example.net",
-  "keys": "https://login.example.net/.well-known/jwks",
+  "issuer": "https://login.example.net/realms/acme",
+  "keys": "https://login.example.net/realms/acme/protocol/openid-connect/certs",
   "algorithms": ["RS256"],
-  "org": { "from": "claims.owner", "is": "acme" },
+  "org": { "from": "claims.iss", "is": "https://login.example.net/realms/acme" },
   "user": "claims.sub",
-  "roles": "claims.roles.map(r, r.name)",
-  "person": "claims.type == 'user'"
+  "roles": "claims.realm_access.roles",
+  "person": "!claims.preferred_username.startsWith('service-account-')"
 }
 ```
 
-The expressions are CEL, as drivers' rules are. **The ones here are made up:** what Casdoor puts in a token isn't checked ([to try first](#to-try-first)).
+The expressions are CEL, as drivers' rules are. **The ones here are for Keycloak, as [issue 54](https://github.com/sachiachar/loopstrata/issues/54) proposed them.** No driver writes this record yet, and the addresses are made up. What is still open is in [to try first](#to-try-first).
 
 **A missing record refuses the Org. So does one with another Org's uid, or with a `format` that the proxy doesn't know.** This holds for `policy-<org>` too.
 
@@ -617,7 +617,7 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 | Can the router wake a sandbox that was just suspended? Close a `/healthz` while `ateapi` doesn't answer, then suspend | If not, one look would do. If it's later than 15 seconds, the controller must wait longer |
 | How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | Another time than 2 seconds |
 | Does a request survive the router's replacement, with a longer `--drain-timeout`? | Say in [CONTROLLER.md](CONTROLLER.md#when-something-is-down) that a Substrate upgrade cuts requests |
-| What is in Casdoor's token for an agent's audience: the Org, the roles, and what tells a person from a client? How large is it, and how long does it live? | If it's too large, ask Casdoor for a smaller one. If nothing tells a person from a client, agents could call each other. That must be solved before version 1 |
+| What is in Keycloak's token for an agent's audience? The issuer gives the Org. In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), the name of an agent's account told it from a person. Can a person get such a name? How large is the token, and how long does it live? | If it's too large, ask Keycloak for a smaller one. If nothing tells a person from a client, agents could call each other. That must be solved before version 1 |
 | Do common web servers accept a header of 11.5 KiB? | A smaller limit for the token |
 
 ## To decide
@@ -627,7 +627,7 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 | # | Question | Recommendation | Because |
 |---|---|---|---|
 | 1 | **Which port does the current revision listen on, and which of its sandboxes are started?** `status.revisions` has neither. `spec.port` is already the new one while a release runs, and `spec.replicas` counts sandboxes that aren't started | Add `port` and `sandboxes`, a list of names, to the current revision and the candidate in the status. It's a change of the API, so it starts as an issue | Without `port`, a release that changes it stops the agent that serves. Without `sandboxes`, a health check starts one out of turn. **Step 4 can't be finished before this** |
-| 2 | How does the proxy learn to check a token? | The identity driver gives it as data, in `signin-<org>`. It's a [change of the driver contract](CONTROLLER.md#proposals-to-settle) | Otherwise the proxy knows Casdoor |
+| 2 | How does the proxy learn to check a token? | The identity driver gives it as data, in `signin-<org>`. It's a [change of the driver contract](CONTROLLER.md#proposals-to-settle) | Otherwise the proxy knows one identity product |
 | 3 | Is the id signed? | Yes, from the first format | Anyone with the public key could make one. It costs one more key |
 | 4 | Is there streaming to users in version 1? | No. Propose it for the contract, with a field in `card` | An agent isn't asked for it, and can't say that it has it |
 | 5 | May anyone use an agent that the policy doesn't name? | No | "Every role if none" is about an entry without `roles`. An agent without an entry has no model either |
