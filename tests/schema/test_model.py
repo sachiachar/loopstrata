@@ -542,7 +542,7 @@ REFERENCES = [
      "Agent/session-agent: not Granted: code.run"),
     ("METIS reads only some trace stores", otlp, "Eval/metis-eval: its driver, metis, can't read traces from tracing"),
     ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds, traces="tracing")), "Org/globex: shares tracing with another Org"),
-    ("Orgs don't share a Langfuse", lambda ds: second_org(ds, traces="tracing"), "Org/globex: shares tracing with another Org, and its driver can't keep their traces apart"),
+    ("Orgs don't share a Langfuse", lambda ds: (one_issuer(ds), second_org(ds, traces="tracing")), "Org/globex: shares tracing with another Org, and its driver can't keep their traces apart"),
     ("conversations need traces", lambda ds: spec(ds, "Platform", "default")["use"].pop("traces"), "no provider for traces"),
     ("a code driver has a longest run", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="60s"), "stops a run at 30s"),
     ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "needs one of"),
@@ -1030,8 +1030,9 @@ def test_a_budget_may_fall_back_to_a_sets_model():
 
 
 def test_orgs_can_share_a_trace_store_that_keeps_them_apart(monkeypatch):
-    """No driver has org-projects yet."""
+    """No driver has org-projects yet. One issuer, so that the second Org can use the Platform's gateways."""
     docs = copy.deepcopy(EXAMPLES)
+    one_issuer(docs)
     second_org(docs, traces="tracing")
     monkeypatch.setitem(drivers.DRIVERS, "langfuse", {**drivers.DRIVERS["langfuse"], "features": ["org-projects"]})
     assert check_references(docs) == []
