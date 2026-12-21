@@ -239,10 +239,14 @@ def bare(s, only=None):
     return out
 
 
+def for_controller(d):
+    """A driver's description as the controller reads it: without what's for people."""
+    return {k: bare(v) if k in ("config", "resource_config") and v else v for k, v in d.items() if k not in ("title", "about", "keys_note")}
+
+
 def controller_files():
     """What the controller's checks and status need, in Go: the drivers, and what it takes from the model."""
-    for_people = ("title", "about", "keys_note")
-    found = {n: {k: bare(v) if k in ("config", "resource_config") and v else v for k, v in d.items() if k not in for_people} for n, d in drivers.DRIVERS.items()}
+    found = {n: for_controller(d) for n, d in drivers.DRIVERS.items()}
     features = {f: {"parts": [p.strip() for p in parts.split(",")], "asks": asks} for f, (parts, asks) in drivers.FEATURES.items()}
     # The revision's hash covers these four fields with their defaults: revision_hash in checks.py.
     agent = next(k["spec"] for k in model.KINDS if k["kind"] == "Agent")

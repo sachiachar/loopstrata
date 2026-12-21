@@ -32,8 +32,8 @@ func orgPlatform(t *testing.T, change func(*v1alpha1.Platform)) {
 	p := &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
 		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gateway"},
 		Providers: map[string]v1alpha1.Provider{
-			"login":   {Driver: "casdoor", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
-			"gateway": {Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gateway"}, Config: map[string]any{"project": "p"}},
+			"login":   {Driver: "keycloak", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
+			"gateway": {Driver: "agentgateway", URL: "https://gw.example.net"},
 		}}}
 	if change != nil {
 		change(p)
@@ -520,11 +520,11 @@ func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 func TestWhichProviderAnOrgUses(t *testing.T) {
 	orgPlatform(t, func(p *v1alpha1.Platform) {
 		p.Spec.Providers["own"] = p.Spec.Providers["login"]
-		for _, name := range []string{"for-own", "for-wrong", "for-lost", "for-host"} { // two issuers can't share one
-			p.Spec.Providers[name] = p.Spec.Providers["gateway"]
+		for _, name := range []string{"for-own", "for-wrong", "for-lost", "for-host", "for-two"} { // it accepts only one issuer
+			p.Spec.Providers[name] = v1alpha1.Provider{Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gateway"}, Config: map[string]any{"project": "p"}}
 		}
 		p.Spec.Providers["ate"] = v1alpha1.Provider{Driver: "substrate"}
-		p.Spec.Providers["stranger"] = v1alpha1.Provider{Driver: "casdoor", URL: "https://elsewhere.example.net", Credential: &v1alpha1.Secret{Name: "login"}}
+		p.Spec.Providers["stranger"] = v1alpha1.Provider{Driver: "keycloak", URL: "https://elsewhere.example.net", Credential: &v1alpha1.Secret{Name: "login"}}
 		p.Spec.Use.Sandboxes = "ate"
 	})
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -534,8 +534,8 @@ func TestWhichProviderAnOrgUses(t *testing.T) {
 	}{
 		"org-use-none":  {nil, "Ready", "True", "Ready"},
 		"org-use-own":   {&v1alpha1.OrgUse{Identity: "own", Models: "for-own"}, "Ready", "True", "Ready"},
-		"org-use-share": {&v1alpha1.OrgUse{Identity: "own"}, "IdentityReady", "False", "TokensNotAccepted"},
-		"org-use-named": {&v1alpha1.OrgUse{Identity: "own", Models: "gateway"}, "IdentityReady", "False", "TokensNotAccepted"},
+		"org-use-share": {&v1alpha1.OrgUse{Identity: "own"}, "Ready", "True", "Ready"}, // the Platform's gateway accepts every Org's issuer
+		"org-use-named": {&v1alpha1.OrgUse{Identity: "own", Models: "gateway"}, "Ready", "True", "Ready"},
 		"org-use-wrong": {&v1alpha1.OrgUse{Identity: "ate", Models: "for-wrong"}, "IdentityReady", "False", "WrongPart"},
 		"org-use-lost":  {&v1alpha1.OrgUse{Identity: "nobody", Models: "for-lost"}, "IdentityReady", "False", "NotFound"},
 		"org-use-host":  {&v1alpha1.OrgUse{Identity: "stranger", Models: "for-host"}, "IdentityReady", "False", "HostNotAllowed"},
@@ -544,6 +544,15 @@ func TestWhichProviderAnOrgUses(t *testing.T) {
 		o := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: c.use}}
 		put(t, cluster.Git, o)
 		orgIs(t, o, c.condition, c.is, c.why)
+	}
+	// Each Org has an issuer of its own, so two can't share a gateway that accepts only one.
+	var two []*v1alpha1.Org
+	for _, name := range []string{"org-use-two", "org-use-two-too"} {
+		two = append(two, &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Models: "for-two"}}})
+		put(t, cluster.Git, two[len(two)-1])
+	}
+	for _, o := range two {
+		orgIs(t, o, "IdentityReady", "False", "TokensNotAccepted")
 	}
 }
 

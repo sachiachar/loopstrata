@@ -39,7 +39,7 @@
    "spec": {
     "providers": {
      "login": {
-      "driver": "casdoor",
+      "driver": "one-issuer",
       "url": "https://auth.example.net",
       "credential": {
        "name": "login"

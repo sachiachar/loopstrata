@@ -306,5 +306,5 @@ func newProducts() products {
 
 // drivers is what one controller gets. Its fuse is nil if nothing stops it.
 func (p products) drivers(f *fuse) drivers.Set {
-	return drivers.Set{"casdoor": loginDriver{p.login, f}, "substrate": ateDriver{p.ate, f}}
+	return drivers.Set{"keycloak": loginDriver{p.login, f}, "substrate": ateDriver{p.ate, f}}
 }
