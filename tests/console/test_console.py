@@ -716,7 +716,9 @@ def test_a_persons_warnings_are_of_the_orgs_they_see(p):
     two.put({"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}})
     two.put({**agent, "metadata": {"name": "service-agent", "namespace": "globex"}})
     said = {who: p.console.warnings(p.console.people[who], base, two) for who in ("priya", "omar")}
-    assert any(w.startswith("Agent/service-agent: not Granted: ") for w in said["priya"]) and said["omar"] == []
+    assert any(w.startswith("Agent/service-agent: not Granted: ") for w in said["priya"])
+    # Everyone sees a Model. The new Org uses the Platform's gateway, whose driver can't sign in to in-house yet: that's said without the Org's name.
+    assert said["omar"] and all(w.startswith("Model/") and "of 1 Org can't sign in to in-house" in w and "globex" not in w for w in said["omar"])
     # A mistake in one Org doesn't hide the same one in another.
     wrong = {**agent["spec"], "egress": ["nothing"]}
     two.put({**agent, "metadata": {"name": "service-agent", "namespace": "globex"}, "spec": wrong})

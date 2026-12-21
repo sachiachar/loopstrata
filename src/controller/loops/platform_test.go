@@ -56,7 +56,7 @@ func TestAPlatformIsJudgedAsFarAsThisStepCan(t *testing.T) {
 func TestAProgramWithoutDriversSaysSo(t *testing.T) {
 	p := acme(t, nil)
 	cluster.Start(t, drivers.Set{}, loops.Platform)
-	if m := becomes(t, p, "DriversFound", "False", "DriverNotFound"); !strings.Contains(m, "this program has no driver casdoor") {
+	if m := becomes(t, p, "DriversFound", "False", "DriverNotFound"); !strings.Contains(m, "this program has no driver keycloak") {
 		t.Error(m)
 	}
 	if got := conditionOf(p, "Reachable"); got.Reason != "Waiting" {
@@ -70,7 +70,7 @@ func TestAProgramWithoutDriversSaysSo(t *testing.T) {
 func TestADriverMustDoThePartItIsUsedFor(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
-	set["casdoor"] = caller{network: n, key: "client-secret"} // it has no KeepOrg
+	set["keycloak"] = caller{network: n, key: "client-secret"} // it has no KeepOrg
 	cluster.Start(t, set, loops.Platform)
 	if m := becomes(t, p, "DriversFound", "False", "WrongPart"); !strings.Contains(m, "use.identity") {
 		t.Error(m)
@@ -157,7 +157,7 @@ func TestAWrongSettingAndAProviderThatIsDown(t *testing.T) {
 
 // Whoever can change an address must not get a credential with it.
 func TestACredentialGoesOnlyWhereItsSecretSays(t *testing.T) {
-	p := acme(t, nil)
+	p := acme(t, hosted)
 	n, set := acmes()
 	m := newModel("goes-where", "in-house")
 	put(t, cluster.Git, m)

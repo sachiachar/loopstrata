@@ -6,7 +6,9 @@ kind: Platform
 metadata: { name: default }
 spec:
   providers:
-    login: { driver: casdoor, url: "https://auth.example.net", credential: { name: login } }
+    login: { driver: keycloak, url: "https://auth.example.net", credential: { name: login } }
+    gateway: { driver: agentgateway, url: "https://gateway.example.net" }      # for models and tools
+    # Acme's own gateways (org.yaml): agentgateway's driver can't enforce acme's limits and budgets yet.
     ai-gateway:
       driver: akamai-ai-api-manager
       url: https://ai-gateway.example.net
@@ -31,8 +33,8 @@ spec:
     audit-records: { driver: s3, url: "https://storage.example.net/demoagent-audit", credential: { name: audit-records }, config: { region: us-ord-1 } }
   use:
     identity: login
-    models: ai-gateway
-    tools: mcp-gateway
+    models: gateway
+    tools: gateway
     knowledge: knowledge-base
     traces: tracing
     audit: audit-records                        # what agents did, for an audit

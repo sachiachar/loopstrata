@@ -124,7 +124,7 @@ func wakeThroughOrg(t *testing.T, org string) {
 }
 
 func TestAToolFindsItsOperations(t *testing.T) {
-	acme(t, nil)
+	acme(t, hosted)
 	toolOrg(t, "tools-found")
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
