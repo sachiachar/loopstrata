@@ -17,15 +17,22 @@ updates:
     directories: [/src/controller, /tests/broker]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
-    # These need the same minor version, or the code doesn't build. Dependabot moves them one by one, and takes pre-releases.
-    # An ignore for minor updates didn't stop a pre-release (#102), so they're ignored for every update. A person moves them
-    # together, with ENVTEST in checks.yaml, after controller-runtime has a release for that version.
+    # Substrate's module brings its own versions of the Kubernetes libraries: 1.1.0 needs a pre-release that controller-runtime doesn't
+    # build with (#106). A person moves it, together with the installed Substrate.
+    # The five others need the same minor version. A person moves them together, with ENVTEST in checks.yaml, after controller-runtime has
+    # a release for that version. Their patch updates still come.
     ignore:
+      - dependency-name: go.ate.dev/substrate
       - dependency-name: k8s.io/api
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: k8s.io/apiextensions-apiserver
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: k8s.io/apimachinery
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: k8s.io/client-go
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: sigs.k8s.io/controller-runtime
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       go:
         update-types: [minor, patch]
