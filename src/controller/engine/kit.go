@@ -84,24 +84,34 @@ func (j Judged) Judge(condition string, answer error) error {
 // Check is where a loop begins: what the shared checks say of a resource. A condition without a finding isn't in it: the loop must judge that, or
 // it stays NotChecked. What has no condition is left out.
 func (k *Kit) Check(ctx context.Context, of v1alpha1.Object) (Judged, error) {
-	kind, err := kindOf(of)
-	if err != nil {
-		return nil, err
-	}
 	world, err := k.World(ctx)
 	if err != nil {
 		return nil, err
 	}
-	j := Judged{}
+	j, _, err := CheckIn(world, of)
+	return j, err
+}
+
+// CheckIn is Check for a World that the loop has read already. It also gives the findings about the resource that make no condition False:
+// they're for the other fields of its status.
+func CheckIn(world []checks.Resource, of v1alpha1.Object) (Judged, []checks.Finding, error) {
+	kind, err := kindOf(of)
+	if err != nil {
+		return nil, nil, err
+	}
+	j, others := Judged{}, []checks.Finding(nil)
 	for _, f := range checks.References(world, catalogue.Drivers()) {
 		switch {
 		case f.Reason == "NoPlatform": // nothing was checked, so nothing goes on
 			j.False(catalogue.TheModel().Conditions[kind][0], f.Reason, f.Message)
-		case f.Condition != "" && f.Kind == kind && f.Org == of.GetNamespace() && f.Name == of.GetName():
+		case f.Kind != kind || f.Org != of.GetNamespace() || f.Name != of.GetName():
+		case f.Condition != "":
 			j.False(f.Condition, f.Reason, f.Message)
+		default:
+			others = append(others, f)
 		}
 	}
-	return j, nil
+	return j, others, nil
 }
 
 // Ask calls a driver, for a time at most. One that takes longer, or crashes, gave no answer: a mistake in one driver must not stop the others.

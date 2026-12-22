@@ -94,6 +94,10 @@ func Root() string {
 	return filepath.Join(filepath.Dir(here), "..", "..", "..")
 }
 
+// Requests is how many requests a second the controller may make in tests, and twice as many at once. A package changes it before Main. 5 is
+// client-go's own default. Loops that look every 100 ms would mostly wait for that.
+var Requests float32 = 5
+
 func prepare(admin *rest.Config) (*Cluster, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -150,7 +154,7 @@ func prepare(admin *rest.Config) (*Cluster, error) {
 	if err := c.Admin.SubResource("token").Create(ctx, account, token); err != nil {
 		return nil, err
 	}
-	c.Config = &rest.Config{Host: admin.Host, BearerToken: token.Status.Token, TLSClientConfig: rest.TLSClientConfig{CAData: admin.CAData}}
+	c.Config = &rest.Config{Host: admin.Host, BearerToken: token.Status.Token, TLSClientConfig: rest.TLSClientConfig{CAData: admin.CAData}, QPS: Requests, Burst: int(2 * Requests)}
 	if c.Controller, err = client.New(c.Config, client.Options{Scheme: scheme}); err != nil {
 		return nil, err
 	}

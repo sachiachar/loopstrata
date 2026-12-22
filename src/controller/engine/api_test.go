@@ -78,6 +78,9 @@ func TestTheControllersRights(t *testing.T) {
 		{"list", "loopstrata.org", "agents", "", "", true},
 		{"update", "loopstrata.org", "orgs/status", "", "acme", true},
 		{"get", "", "secrets", testcluster.Namespace, "login", true},
+		{"update", "loopstrata.org", "tools/status", "acme", "orders", true},
+		{"update", "loopstrata.org", "accesspolicies/status", "acme", "default", true},
+		{"list", "loopstrata.org", "accesspolicies", "acme", "", true}, // it reads the policy again before it writes the record
 		{"create", "", "namespaces", "", "", true},
 		{"get", "loopstrata.org", "orgs", "", "acme", true},
 		{"create", "", "events", testcluster.Namespace, "", true},
@@ -89,6 +92,9 @@ func TestTheControllersRights(t *testing.T) {
 		{"delete", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
 
 		{"get", "loopstrata.org", "agents", "acme", "x", false},
+		{"get", "loopstrata.org", "accesspolicies", "acme", "default", false},
+		{"update", "loopstrata.org", "accesspolicies", "acme", "default", false},
+		{"patch", "loopstrata.org", "accesspolicies/status", "acme", "default", false},
 		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false}, // nothing needs it while that role is empty
 		{"list", "", "secrets", testcluster.Namespace, "", false},
 		{"watch", "", "secrets", testcluster.Namespace, "", false},
@@ -106,7 +112,6 @@ func TestTheControllersRights(t *testing.T) {
 		{"update", "loopstrata.org", "platforms", "", "default", false},
 		{"delete", "loopstrata.org", "holds", "acme", "x", false},
 		{"update", "loopstrata.org", "agents/status", "acme", "x", false},
-		{"update", "loopstrata.org", "accesspolicies/status", "acme", "default", false},
 		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "cluster-admin", false},
 		{"escalate", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false},
 		{"update", "rbac.authorization.k8s.io", "rolebindings", "acme", "x", false},

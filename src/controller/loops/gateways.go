@@ -38,8 +38,8 @@ import (
 //
 // If a deploy fails, the loop finds the Org whose change makes it fail, and deploys again without that change. It still takes away what the
 // change takes away. The records live-… in the controller's namespace say what's live and what's being deployed: they're written before
-// each deploy, so a new controller knows. The loop writes no other status than GatewaysDeployed. An AccessPolicy's or a Tool's DeployFailed
-// is for their own loops (issue 65), from the records.
+// each deploy, so a new controller knows. The loop writes no other status than GatewaysDeployed. The loops of AccessPolicies and
+// Tools judge Published from these records (atGateway).
 //
 // The statuses of Tools and Agents and the policies in policy-<org> wake no loop. So it looks again every 30 s, and every 10 s during a deploy.
 var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
@@ -71,6 +71,9 @@ const (
 	recordKey = "record"
 	// GatewaysDeployed is the Platform's condition that the loop judges.
 	gatewaysDeployed = "GatewaysDeployed"
+	// mostLive is the largest record of an Org at a gateway, in bytes. A ConfigMap holds 1 MiB. It's more than mostRecord, so that a policy that
+	// was accepted fits.
+	mostLive = 1<<20 - 32<<10
 )
 
 var gatewayParts = []string{"models", "tools"}
@@ -115,7 +118,8 @@ type orgRecord struct {
 type orgPart struct {
 	Live      *orgRules `json:"live,omitempty"`
 	Deploying *orgRules `json:"deploying,omitempty"`
-	// Refused is a change of the Org's that makes a deploy fail. While its rules are the same, only what they take away is deployed.
+	// Refused is a change of the Org's that makes a deploy fail, or that doesn't fit in this record. While its rules are the same, only what
+	// they take away is deployed.
 	Refused *refusal `json:"refused,omitempty"`
 	// Suspect is a change that was in a deploy that failed, with others. The loop tries them one at a time.
 	Suspect bool `json:"suspect,omitempty"`
@@ -127,16 +131,76 @@ func (p *orgPart) empty() bool {
 
 // orgRules is the Org's rules in one configuration, and the hash of the policy record that they come from.
 type orgRules struct {
-	Hash   string        `json:"hash"`             // the configuration's
-	Policy string        `json:"policy,omitempty"` // a key of the record's policies
-	Rules  drivers.Rules `json:"rules"`
+	Hash   string `json:"hash"`             // the configuration's
+	Policy string `json:"policy,omitempty"` // a key of the record's policies
+	// Rules is what the driver was given. Left is what it left out of them.
+	Rules drivers.Rules `json:"rules"`
+	Left  []left        `json:"left,omitempty"`
 	// Full is true if these are the Org's accepted rules, and not only what they take away.
 	Full bool `json:"full,omitempty"`
 }
 
+// left is something that the driver left out, and why, as one of docs/CONTROLLER.md#the-reasons.
+type left struct {
+	What   string `json:"what"`
+	Reason string `json:"reason"`
+}
+
+// leftOut is what the driver left out of an Org's own rules in a configuration. The driver's words can name what isn't the Org's, so only the
+// log has them, once.
+func (r *round) leftOut(p *orgPart, from drivers.Rendered, rules drivers.Rules) []left {
+	org, own := rules.Org.Name, map[string]bool{"Org " + rules.Org.Name: true}
+	for _, a := range rules.Agents {
+		own["Agent "+org+"/"+a.Name] = true
+		for _, m := range a.Models {
+			own["Model "+m] = true
+		}
+	}
+	for _, t := range rules.Tools {
+		own["Tool "+org+"/"+t.Name] = true
+	}
+	var out []left
+	for _, l := range from.Left {
+		if own[l.What] {
+			out = append(out, left{l.What, l.Reason})
+		}
+	}
+	slices.SortFunc(out, func(a, b left) int {
+		return cmp.Or(strings.Compare(a.What, b.What), strings.Compare(a.Reason, b.Reason))
+	})
+	out = slices.Compact(out)
+	if p.Live == nil || !slices.Equal(p.Live.Left, out) {
+		for _, l := range from.Left {
+			if own[l.What] {
+				ctrl.LoggerFrom(r.ctx).Info("the gateway's driver left something out", "provider", r.provider, "part", r.part, "org", org,
+					"what", l.What, "reason", l.Reason, "message", l.Message)
+			}
+		}
+	}
+	return out
+}
+
+// leftRoom is the most that an Org's `left` can need in its record, for these rules: an entry for each thing that can be left out.
+func leftRoom(rules drivers.Rules) int {
+	const entry = 200 // two names of 63 characters, a reason and the JSON around them
+	models := map[string]bool{}
+	for _, a := range rules.Agents {
+		for _, m := range a.Models {
+			models[m] = true
+		}
+	}
+	return entry * (1 + len(rules.Agents) + len(rules.Tools) + len(models))
+}
+
 type refusal struct {
-	Inputs  string `json:"inputs"` // the hash of the Org's rules that were refused
+	Inputs  string `json:"inputs"`           // the hash of the Org's rules that were refused
+	Policy  string `json:"policy,omitempty"` // the hash of the policy record that they come from, for the AccessPolicy's Published
+	Reason  string `json:"reason,omitempty"` // TooLarge if the loop refused them itself. Empty if the gateway did
 	Message string `json:"message"`
+}
+
+func (f *refusal) verdict() verdict {
+	return verdict{status.False, cmp.Or(f.Reason, "DeployFailed"), f.Message}
 }
 
 // gatewayRecord is `live--<provider>`. An Org's name can't be empty, so no Org's record has this name.
@@ -341,6 +405,16 @@ type gateway struct {
 	target *target
 }
 
+// gatewayFor is the provider that an Org uses for a gateway's part: its own, or else the Platform's. Empty if there's none. Without an Org,
+// it's the Platform's.
+func gatewayFor(p *v1alpha1.Platform, o *v1alpha1.Org, part string) string {
+	var own v1alpha1.OrgUse
+	if o != nil {
+		own = or(o.Spec.Use)
+	}
+	return map[string]string{"models": cmp.Or(own.Models, p.Spec.Use.Models), "tools": cmp.Or(own.Tools, p.Spec.Use.Tools)}[part]
+}
+
 // gatewaysOf is each gateway: the Platform's for each part, each that an Org uses instead, and each that still has a configuration from before.
 func gatewaysOf(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform, orgs []v1alpha1.Org) ([]gateway, error) {
 	found := map[[2]string]*gateway{}
@@ -352,14 +426,12 @@ func gatewaysOf(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform, orgs [
 		return found[key]
 	}
 	for _, part := range gatewayParts {
-		base := map[string]string{"models": p.Spec.Use.Models, "tools": p.Spec.Use.Tools}[part]
-		if base != "" {
+		if base := gatewayFor(p, nil, part); base != "" {
 			add(base, part)
 		}
 		for i := range orgs {
 			o := &orgs[i]
-			own := map[string]string{"models": or(o.Spec.Use).Models, "tools": or(o.Spec.Use).Tools}[part]
-			if name := cmp.Or(own, base); name != "" && o.DeletionTimestamp.IsZero() {
+			if name := gatewayFor(p, o, part); name != "" && o.DeletionTimestamp.IsZero() {
 				g := add(name, part)
 				g.orgs = append(g.orgs, o)
 			}
@@ -669,22 +741,6 @@ func (r *round) load(orgs []*v1alpha1.Org) error {
 
 // --- what was accepted ---
 
-// policyRecord is policy-<org>, as docs/AGENT-PROXY.md#who-may-use-an-agent has it.
-type policyRecord struct {
-	Format int                         `json:"format"`
-	OrgUID types.UID                   `json:"orgUid"`
-	Hash   string                      `json:"hash"`
-	Agents map[string]types.UID        `json:"agents"`
-	Tools  map[string]acceptedToolHost `json:"tools"`
-	Spec   map[string]any              `json:"spec"`
-}
-
-// acceptedToolHost is a Tool, and the backend host that the security owner approved for it.
-type acceptedToolHost struct {
-	UID  types.UID `json:"uid"`
-	Host string    `json:"host"`
-}
-
 // accept finds the Org's accepted rules. Whatever is missing or not its own gives no rights: never more than was accepted.
 func (r *round) accept(m *member) error {
 	o := m.org
@@ -695,38 +751,30 @@ func (r *round) accept(m *member) error {
 	}
 	m.full.Token = token
 
-	cm := &corev1.ConfigMap{}
-	if err := r.k.Live.Get(r.ctx, types.NamespacedName{Namespace: r.k.Namespace, Name: "policy-" + o.Name}, cm); apierrors.IsNotFound(err) {
-		return nil
-	} else if err != nil {
+	cm, accepted, err := policyOf(r.ctx, r.k, o)
+	if _, notOurs := errors.AsType[*drivers.Error](err); err != nil && !notOurs {
 		return err
 	}
-	var accepted policyRecord
-	raw := cm.Data[recordKey]
-	if json.Unmarshal([]byte(raw), &accepted) != nil || accepted.Format != 1 || accepted.OrgUID != o.UID || !json.Valid([]byte(raw)) {
+	if accepted == nil {
 		return nil
 	}
-	m.policy, m.policyHash = json.RawMessage(raw), hashOf(json.RawMessage(raw))
+	m.policy, m.policyHash = json.RawMessage(cm.Data[recordKey]), policyRef(cm)
 
 	agents, tools := &v1alpha1.AgentList{}, &v1alpha1.ToolList{}
 	if err := errors.Join(r.k.List(r.ctx, agents, client.InNamespace(o.Name)), r.k.List(r.ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return err
 	}
-	effect := map[string]string{}
+	// An operation counts only if it was found, and is as it was accepted. Nobody gets another, and the Tool goes without it.
+	counts, effects := accepted.effects(tools.Items, nil), map[string]string{}
 	for _, t := range tools.Items {
-		want, named := accepted.Tools[t.Name]
-		b := t.Spec.Backend.OpenAPI
-		if !named || want.UID != t.UID || b == nil || !strings.EqualFold(hostOf(b.URL), want.Host) || !holds(&t, "OperationsFound") {
+		if t.Spec.Backend.OpenAPI == nil || !holds(&t, "OperationsFound") {
 			continue
 		}
-		found := drivers.Tool{Name: t.Name, UID: t.UID, Backend: "openapi", URL: b.URL, ActsAs: t.Spec.ActsAs, Credential: b.Credential != nil, Operations: map[string]string{}}
-		for _, op := range t.Status.Found {
-			if spec, there := t.Spec.Operations[op]; there {
-				found.Operations[op] = cmp.Or(spec.BackendName, op)
-				effect[t.Name+"."+op] = spec.Effect
-			}
+		found := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }))
+		for op := range found.Operations {
+			effects[t.Name+"."+op] = counts[t.Name+"."+op]
 		}
-		if r.part == "tools" {
+		if r.part == "tools" && len(found.Operations) > 0 {
 			m.full.Tools = append(m.full.Tools, found)
 		}
 	}
@@ -737,7 +785,7 @@ func (r *round) accept(m *member) error {
 			continue
 		}
 		a := agents.Items[i]
-		rights := checks.RightsOf(accepted.Spec, name, func(op string) string { return effect[op] })
+		rights := accepted.rightsOf(name, effects)
 		given := drivers.Rights{Name: name, UID: a.UID, Client: a.Status.IdentityClient}
 		if r.part == "models" {
 			given.Models = rights.Models
@@ -757,16 +805,32 @@ func (r *round) accept(m *member) error {
 			}
 		}
 	}
-	// The Org's limits, as their JSON has them: a field that's set is a key.
+	m.full.Needs = checks.Needs(accepted.Spec, limitsOf(o))
+	m.full = normal(m.full)
+	return nil
+}
+
+// limitsOf is the Org's limits, as their JSON has them: a field that's set is a key.
+func limitsOf(o *v1alpha1.Org) map[string]any {
 	limits, l := map[string]any{}, or(o.Spec.Limits)
 	for field, set := range map[string]bool{"perUser": l.PerUser != nil, "modelTokensPerDay": l.ModelTokensPerDay != 0, "costPerMonth": l.CostPerMonth != 0, "warnAt": l.WarnAt != 0} {
 		if set {
 			limits[field] = true
 		}
 	}
-	m.full.Needs = checks.Needs(accepted.Spec, limits)
-	m.full = normal(m.full)
-	return nil
+	return limits
+}
+
+// asRendered is a Tool with an openapi backend as a gateway's configuration has it, with those of its operations that were found.
+func asRendered(t *v1alpha1.Tool, operations []string) drivers.Tool {
+	b := t.Spec.Backend.OpenAPI
+	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: "openapi", URL: b.URL, ActsAs: actsAsOf(t), Credential: b.Credential != nil, Operations: map[string]string{}}
+	for _, op := range operations {
+		if spec, there := t.Spec.Operations[op]; there {
+			out.Operations[op] = cmp.Or(spec.BackendName, op)
+		}
+	}
+	return out
 }
 
 // token is how the gateway knows the Org's tokens, from its identity driver. While that gives no answer, the token that's live stays. Without
@@ -923,10 +987,15 @@ func retryAfter(tries int) time.Duration {
 
 // --- the steps ---
 
-// plan chooses what each Org gets in the next deploy: its accepted rules, or only what they take away. That's for an Org whose change was
-// refused, and, while some changes are suspects, for every Org but the one that's tried.
+// plan chooses what each Org gets in the next deploy: its accepted rules, or only what they take away. The second is for an Org whose change was
+// refused or is too large, and, while some changes are suspects, for every Org but the one that's tried.
 func (r *round) plan() (drivers.Accepted, error) {
 	r.trying = ""
+	for _, m := range r.members {
+		if !m.blocked {
+			r.tooLarge(m)
+		}
+	}
 	for _, m := range r.members {
 		if !m.blocked && m.part(r.part).Suspect {
 			r.trying = m.org.Name
@@ -939,8 +1008,14 @@ func (r *round) plan() (drivers.Accepted, error) {
 			continue
 		}
 		state, full := m.part(r.part), hashOf(m.full)
+		if state.Refused != nil && state.Refused.Inputs == full {
+			state.Refused.Policy = m.policyHash // a newer policy can give this part the same rules, and they stay refused
+		}
 		if (r.trying != "" && m.org.Name != r.trying) || (state.Refused != nil && state.Refused.Inputs == full) || r.waits(m) {
 			given := removals(state.Live, m.full)
+			if m.sizeWith(r.part, &orgRules{Rules: given}, false) > mostLive {
+				given = drivers.Rules{Org: m.full.Org} // then the Org gets nothing here, and the other Orgs don't wait for it
+			}
 			m.chosen = &orgRules{Rules: given, Full: hashOf(given) == full}
 			if state.Live != nil {
 				m.chosen.Policy = state.Live.Policy
@@ -950,6 +1025,64 @@ func (r *round) plan() (drivers.Accepted, error) {
 		}
 	}
 	return r.accepted()
+}
+
+// sizeWith is how large the Org's record can be while this part deploys these rules. With `alone`, it's once they're live, and are deployed
+// again in full or in part, without the other part's.
+func (m *member) sizeWith(part string, given *orgRules, alone bool) int {
+	rec := *m.rec
+	rec.Policies, rec.Parts = maps.Clone(rec.Policies), map[string]*orgPart{}
+	p := orgPart{}
+	for name, was := range m.rec.Parts {
+		if name == part {
+			p = *was
+		} else if !alone {
+			rec.Parts[name] = was
+		}
+	}
+	p.Deploying = given
+	if alone {
+		p.Live = given
+	}
+	rec.Parts[part] = &p
+	if given.Policy != "" && given.Policy == m.policyHash {
+		if rec.Policies == nil {
+			rec.Policies = map[string]json.RawMessage{}
+		}
+		rec.Policies[given.Policy] = m.policy
+	}
+	(&held{rec: &rec}).tidy()
+	b, err := json.Marshal(rec)
+	if err != nil {
+		panic(err) // a bug: these types are JSON
+	}
+	room := leftRoom(given.Rules)
+	if alone {
+		room *= 2
+	}
+	return len(b) + room
+}
+
+// tooLarge refuses an Org's rules that don't fit in its record. The AccessPolicy's loop estimated that when it accepted the policy, but what an
+// Org's team writes can grow since, such as a Tool's address. The API server would refuse the record, and the loop would stop for every Org.
+func (r *round) tooLarge(m *member) {
+	p, full := m.part(r.part), hashOf(m.full)
+	was := p.Refused
+	if was != nil && was.Reason == "TooLarge" {
+		p.Refused = nil // it's judged again: the other part's rules count too
+	}
+	given := &orgRules{Rules: m.full, Policy: m.policyHash, Full: true}
+	size := max(m.sizeWith(r.part, given, false), m.sizeWith(r.part, given, true))
+	if size <= mostLive {
+		return
+	}
+	p.Suspect = false
+	p.Refused = &refusal{Inputs: full, Policy: m.policyHash, Reason: "TooLarge", Message: fmt.Sprintf(
+		"the Org's rules need up to %d KiB in the gateway's record, and may need %d KiB. Only what they take away is deployed", (size+1023)>>10, mostLive>>10)}
+	if was == nil || was.Inputs != full {
+		ctrl.LoggerFrom(r.ctx).Info("an Org's rules are too large for its record, so its change is left out", "provider", r.provider, "part", r.part,
+			"org", m.org.Name, "bytes", size)
+	}
 }
 
 // waits says whether an Org's new policy waits in this part, because the other part deploys another of its policies. Then the record never
@@ -1060,7 +1193,7 @@ func (r *round) idle() (verdict, time.Duration, error) {
 	}
 	if state.Live != nil && rendered.Hash == state.Live.Hash {
 		r.g.forget(r.key())
-		if err := r.samePolicy(rendered.Hash); err != nil {
+		if err := r.samePolicy(rendered); err != nil {
 			return verdict{}, 0, err
 		}
 		return r.check(rendered)
@@ -1073,17 +1206,28 @@ func (r *round) idle() (verdict, time.Duration, error) {
 	return r.deploy(rendered, "")
 }
 
-// samePolicy is for an Org whose new policy gives the rules that are live: the record then names that policy, with no deploy.
-func (r *round) samePolicy(live string) error {
+// samePolicy is for new rules, or a new policy, whose configuration is live already: the record then names them, with no deploy. An example is
+// a role that no agent's operation has: the driver has nothing to write for it.
+func (r *round) samePolicy(live drivers.Rendered) error {
 	for _, m := range r.members {
-		p := m.part(r.part)
-		if m.blocked || p.Live == nil || p.Live.Hash != live || !p.Live.Full || !m.chosen.Full || m.chosen.Policy != m.policyHash ||
-			p.Live.Policy == m.chosen.Policy || hashOf(p.Live.Rules) != hashOf(m.chosen.Rules) {
+		if m.blocked {
 			continue
 		}
-		m.keepPolicy()
-		p.Live.Policy = m.chosen.Policy
-		m.wentLive(p)
+		p := m.part(r.part)
+		p.Deploying = nil // nothing is deployed: a stop before the gateway's record was written left it
+		if m.chosen.Full && m.chosen.Policy == m.policyHash && (p.Live != nil || !nothing(m.chosen.Rules)) {
+			given := *m.chosen
+			given.Hash, given.Left = live.Hash, r.leftOut(p, live, given.Rules)
+			another := p.Live == nil || p.Live.Policy != given.Policy
+			p.Live, p.Refused = &given, nil
+			if another {
+				m.keepPolicy()
+				m.wentLive(p)
+			}
+		}
+		if m.chosen.Full || m.org.Name == r.trying {
+			p.Suspect = false
+		}
 	}
 	return r.writeMembers()
 }
@@ -1182,7 +1326,7 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 			continue // it needs no record
 		}
 		given := *m.chosen
-		given.Hash = rendered.Hash
+		given.Hash, given.Left = rendered.Hash, r.leftOut(state, rendered, given.Rules)
 		state.Deploying = &given
 		if given.Policy != "" && given.Policy == m.policyHash {
 			m.keepPolicy()
@@ -1255,7 +1399,7 @@ func (r *round) failed(err error) (verdict, time.Duration, error) {
 		// The driver's words are about the whole configuration, and can name what's another Org's. So the Org's record has only the reason.
 		// The Platform's condition and the log have the words: only a Platform admin reads them.
 		m := changed[0].part(r.part)
-		m.Refused, m.Suspect = &refusal{Inputs: hashOf(changed[0].chosen.Rules), Message: "the gateway refused this Org's change: " + e.Reason}, false
+		m.Refused, m.Suspect = &refusal{Inputs: hashOf(changed[0].chosen.Rules), Policy: changed[0].chosen.Policy, Message: "the gateway refused this Org's change: " + e.Reason}, false
 		state.Attempts, state.Next, state.Failed = 0, time.Time{}, nil
 		ctrl.LoggerFrom(r.ctx).Info("the gateway refused one Org's change, so it's left out", "provider", r.provider, "part", r.part,
 			"org", changed[0].org.Name, "reason", e.Reason, "message", e.Message)

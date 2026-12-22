@@ -14,7 +14,7 @@ How the controller itself works, and what its first version refuses, is in [CONT
 
 | Part | What it does today | Tested with |
 |---|---|---|
-| [The controller](../src/controller/README.md) | Its loops for Platform, Org, Model, EgressProfile and Tool, and [the gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now). No Org gets rights at a gateway yet, and no Tool is published | A real API server, and stand-ins for most products |
+| [The controller](../src/controller/README.md) | Its loops for Platform, Org, Model, EgressProfile, Tool and [AccessPolicy](CONTROLLER.md#accesspolicy), and [the gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now). No Org gets rights at a real gateway yet, and no Tool is published there | A real API server, and stand-ins for most products |
 | [The reader](CONTROLLER.md#reading-what-an-org-points-to) | Opens a Tool's OpenAPI document. It can't read a Knowledge's sources yet | Servers of the tests' own. Its NetworkPolicy, [on kind](../tests/reader/README.md#results) |
 | The driver for Keycloak | What an Org needs for sign-in | [A real Keycloak](../tests/keycloak/README.md#results) |
 | The driver for Substrate | What an Org needs for sandboxes | [A real cluster](../tests/cluster/README.md#the-driver) |

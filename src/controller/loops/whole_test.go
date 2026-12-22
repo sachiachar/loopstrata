@@ -191,7 +191,18 @@ func TestTheWhole(t *testing.T) {
 		all = append(all, docs...)
 	}
 	// As Argo CD does it: what's in the Org's namespace must wait until the controller has made that.
-	slices.SortStableFunc(all, func(a, b *unstructured.Unstructured) int { return len(a.GetNamespace()) - len(b.GetNamespace()) })
+	// The AccessPolicy goes in a later wave than its Agents and Tools, as docs/CONTROLLER.md#with-argo-cd has it. Argo CD has no health check for
+	// those two kinds, so that wave doesn't wait for them. A name that isn't there when the policy is accepted gets nothing until the policy changes.
+	wave := func(o *unstructured.Unstructured) int {
+		switch {
+		case o.GetNamespace() == "":
+			return 0
+		case o.GetKind() != "AccessPolicy":
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(all, func(a, b *unstructured.Unstructured) int { return wave(a) - wave(b) })
 	for _, o := range all {
 		testcluster.Eventually(t, func() error { return cluster.Git.Create(t.Context(), o) })
 		t.Cleanup(func() { _ = cluster.Git.Delete(context.Background(), o) })
@@ -207,9 +218,10 @@ func TestTheWhole(t *testing.T) {
 		"Model claude-sonnet-5-5":  ready,
 		"Model qwen3-14b-awq":      ready,
 		"EgressProfile git-github": {"Valid True", "Ready True"},
-		// No gateway carries a Tool yet, and nothing can approve its host.
-		"Tool orders":  {"OperationsFound True", "Published False NotApproved", "Ready False NotApproved"},
-		"Tool refunds": {"OperationsFound True", "Published False NotApproved", "Ready False NotApproved"},
+		// The policy is accepted, and approves the Tool that it names. No gateway takes either. It names no operation of refunds.
+		"AccessPolicy default": {"Enforceable True", "Published False WrongPart", "Ready False WrongPart"},
+		"Tool orders":          {"OperationsFound True", "Published False WrongPart", "Ready False WrongPart"},
+		"Tool refunds":         {"OperationsFound True", "Published False NotApproved", "Ready False NotApproved"},
 	}
 
 	// quiet checks that nobody writes while nothing changes, and gives what's there.

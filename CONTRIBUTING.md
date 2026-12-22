@@ -3,7 +3,7 @@
 # Contributing
 
 Loopstrata is at the design stage: the schema, its checks and a [console](src/console/README.md) over a simulated platform
-exist. Of the controller, [its checks and its first six loops](src/controller/README.md) exist, and the reader. It has parts of its first drivers, for Keycloak, Substrate and for model services. No agent runs. So comments on the design help as much as code does.
+exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, and the reader. It has parts of its first drivers, for Keycloak, Substrate and for model services. No agent runs. So comments on the design help as much as code does.
 
 ## Where help counts most
 
@@ -74,7 +74,7 @@ Only a change to the controller needs more: Go, in the version of [go.mod](src/c
 | Write the cases that Python and Go share, after a change to the checks | `uv run python tests/schema/cases.py` |
 | Run the schema's tests | `uv run pytest tests/schema tests/drivers` |
 | Run the console's tests | `uv run pytest tests/console` |
-| Run the controller's tests, in `src/controller/` | `go test -count=1 -race ./...` |
+| Run the controller's tests, in `src/controller/` | `go test -count=1 -race -timeout 25m ./...` |
 | Run all the tests in Python | `uv run pytest` |
 | Run the console | `uv run src/console/serve.py` |
 | Show and check the [changelog entries](#the-changelog) of the next release | `python3 src/release/changelog.py`, and with `--check` |

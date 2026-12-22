@@ -129,8 +129,11 @@ type Rendered struct {
 }
 
 // Left is something left out of a configuration. Reason is one of docs/CONTROLLER.md#the-reasons.
+//
+// What is `Org <org>`, `Agent <org>/<agent>`, `Tool <org>/<tool>` or `Model <model>`. The gateways' loop finds by it whose it is, and an Org's
+// record has What and Reason only. Message goes only to the controller's log.
 type Left struct {
-	What    string // such as `Tool acme/orders`
+	What    string
 	Reason  string
 	Message string
 }

@@ -9,20 +9,28 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/status"
 )
 
-// Tool finds the operations that a Tool names in its OpenAPI document. docs/CONTROLLER.md#tool.
+// Tool finds the operations that a Tool names in its OpenAPI document, and says whether the Org's tool gateway has it live.
+// docs/CONTROLLER.md#tool.
 //
-// An Org's team wrote the document's address, so the reader opens it, and not the controller. The loop sends the reader no credential.
+// These are two loops, and each writes its own condition of the status. `OperationsFound` needs the document: an Org's team wrote its address,
+// so the reader opens it, and not the controller. The loop sends the reader no credential, and asks it only every 10 minutes. `Published`
+// needs the policy in force and the gateways' records. Those wake no loop, so that one looks every 30 s, and every 10 s during a deploy.
 //
-// `Published` needs the live configuration of the Org's tool gateway, and no loop deploys one yet. So a Tool is never Published. One with an
-// `openapi` backend is NotApproved: the security owner approves its host in the accepted AccessPolicy, and no loop accepts one yet. A Tool that a
-// Knowledge publishes needs no approval, and nobody judges it yet.
-var Tool = engine.For(tool, &v1alpha1.Platform{}, &v1alpha1.Org{})
+// Only a Tool with an `openapi` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
+var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
+	return errors.Join(
+		engine.For(tool, &v1alpha1.Platform{}, &v1alpha1.Org{})(mgr, k),
+		engine.For(publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k))
+}
 
 const (
 	// toolLooks is how often the document is read again: it can change at any time.
@@ -66,9 +74,13 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 	case c.Status == status.False && c.Reason != "NotFound":
 		after.Status.Found = nil // refused: the Tool is removed from the next deploy
 	}
-	if b.OpenAPI != nil {
-		// Only the controller knows this, and nothing can approve a host yet.
-		judged.False("Published", "NotApproved", "the security owner approves a Tool's host in the Org's AccessPolicy, and the controller doesn't accept AccessPolicies yet")
+	// The other loop judges Published. What it said stays, but only of this spec with these operations.
+	if _, wrong := judged["Published"]; !wrong && b.OpenAPI != nil && slices.Equal(after.Status.Found, t.Status.Found) {
+		for _, c := range t.Status.Conditions {
+			if c.Type == "Published" && c.ObservedGeneration == t.Generation && c.Reason != "Waiting" && c.Reason != "NotChecked" {
+				judged["Published"] = status.Judged{Status: c.Status, Reason: c.Reason, Message: c.Message}
+			}
+		}
 	}
 	judged.True(status.Ready)
 	return toolLooks, errors.Join(k.WriteStatus(ctx, t, after, judged), again)
@@ -105,4 +117,80 @@ func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string,
 		return found, &drivers.Error{Reason: "NotFound", Message: "the OpenAPI document has no operation for " + strings.Join(missing, ", ")}
 	}
 	return found, nil
+}
+
+// publishedTool judges `Published`, and writes only that. `OperationsFound` is the other loop's, and stays as it is.
+func publishedTool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, error) {
+	if t.Spec.Backend.OpenAPI == nil {
+		return 0, nil
+	}
+	found := slices.IndexFunc(t.Status.Conditions, func(c status.Condition) bool { return c.Type == "OperationsFound" })
+	if t.Status.ObservedGeneration != t.Generation || found < 0 {
+		return time.Second, nil // the other loop goes first
+	}
+	judged, err := k.Check(ctx, t)
+	if err != nil {
+		return 0, err
+	}
+	c := t.Status.Conditions[found]
+	judged["OperationsFound"] = status.Judged{Status: c.Status, Reason: c.Reason, Message: c.Message}
+	if _, wrong := judged["Published"]; !wrong && c.Status == status.True {
+		if judged["Published"], err = toolPublished(ctx, k, t); err != nil {
+			return 0, err
+		}
+	}
+	judged.True(status.Ready)
+	again := idleLooks
+	if p := judged["Published"].Status; p != status.True && p != status.False {
+		again = deployLooks
+	}
+	return again, k.WriteStatus(ctx, t, t, judged)
+}
+
+// toolPublished says whether the policy in force approved the Tool as it is now, and whether the live configuration has it so.
+func toolPublished(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (status.Judged, error) {
+	none := status.Judged{}
+	o, platform := &v1alpha1.Org{}, &v1alpha1.Platform{}
+	if err := errors.Join(k.Get(ctx, types.NamespacedName{Name: t.Namespace}, o), k.Get(ctx, types.NamespacedName{Name: "default"}, platform)); err != nil {
+		return none, err
+	}
+	cm, inForce, err := policyOf(ctx, k, o)
+	if _, notOurs := errors.AsType[*drivers.Error](err); err != nil && !notOurs {
+		return none, err
+	}
+	if inForce == nil {
+		return status.Judged{Status: status.False, Reason: "NotApproved", Message: "the Org has no AccessPolicy in force. The security owner approves a Tool and its host there"}, nil
+	}
+	if reason, message := inForce.approves(t); reason != "" {
+		return status.Judged{Status: status.False, Reason: reason, Message: message}, nil
+	}
+	if not := inForce.unaccepted(t); len(not) > 0 {
+		return status.Judged{Status: status.False, Reason: "NotApproved", Message: "nobody gets these operations, since the AccessPolicy in force was accepted without them as they are now: " +
+			strings.Join(not, ", ") + ". The others stay as they were approved. The security owner approves these by changing the AccessPolicy"}, nil
+	}
+	at, err := atGateway(ctx, k, platform, o, "tools")
+	if err != nil {
+		return none, err
+	}
+	if at == nil {
+		return status.Judged{Status: status.False, Reason: "NoProvider", Message: "neither the Platform nor the Org uses a provider for tools"}, nil
+	}
+	org, v, want := at.org, at.waiting(platform), hashOf(asRendered(t, t.Status.Found))
+	switch {
+	case at.wrong != nil:
+		v = *at.wrong
+	case org.Live != nil && slices.ContainsFunc(org.Live.Rules.Tools, func(live drivers.Tool) bool { return hashOf(live) == want }):
+		// The record has what the driver was given. What it left out isn't at the gateway.
+		v = at.isLive()
+		for _, l := range org.Live.Left {
+			if l.What == "Org "+o.Name || l.What == "Tool "+o.Name+"/"+t.Name {
+				v = verdict{status.False, l.Reason, "the gateway's driver can't enforce it, and left out " + l.What}
+				break
+			}
+		}
+	case org.Refused != nil && org.Refused.Policy == policyRef(cm) && (org.Deploying == nil || !org.Deploying.Full):
+		v = org.Refused.verdict()
+	}
+	v = at.about(v)
+	return status.Judged{Status: v.status, Reason: cmp.Or(v.reason, "Published"), Message: v.message}, nil
 }
