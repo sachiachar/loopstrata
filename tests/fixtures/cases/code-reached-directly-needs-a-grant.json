@@ -204,6 +204,14 @@
    "condition": "Granted",
    "reason": "NotGranted",
    "message": "code.run"
+  },
+  {
+   "kind": "Tool",
+   "org": "acme",
+   "name": "code",
+   "condition": "Published",
+   "reason": "TokensNotAccepted",
+   "message": "the tokens of Org acme have an issuer of their own, and the shared code sandbox accepts only one: give the Org its own in use.code"
   }
  ]
 }

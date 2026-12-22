@@ -286,7 +286,8 @@ func TestTheWhole(t *testing.T) {
 			return nil
 		})
 		second.leads(t)
-		says(t, well.with(said{"Org birch": org}))
+		// It uses the Platform's gateway, whose driver can't sign in with OAuth yet. Acme has its own.
+		says(t, well.with(said{"Org birch": org, "Model qwen3-14b-awq": {"Available False CannotSignIn", "Ready False CannotSignIn"}}))
 		select {
 		case err := <-first.ended:
 			first.ended <- err
@@ -300,6 +301,8 @@ func TestTheWhole(t *testing.T) {
 		// The new leader looked at everything again, and left alone what was right.
 		after := quiet(t)
 		delete(after, "Org birch")
+		delete(before, "Model qwen3-14b-awq") // the new Org changed it
+		delete(after, "Model qwen3-14b-awq")
 		if !maps.Equal(before, after) {
 			t.Errorf("wrote what hadn't changed:\n%v\n%v", before, after)
 		}

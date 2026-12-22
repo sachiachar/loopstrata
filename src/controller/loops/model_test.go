@@ -53,6 +53,7 @@ func TestAModelWaitsForThePlatformsLoop(t *testing.T) {
 // An Org's own model gateway gets the credential too, so the Secret must name it.
 func TestEachOrgsModelGatewayMustBeNamed(t *testing.T) {
 	acme(t, func(p *v1alpha1.Platform) {
+		hosted(p)
 		own := p.Spec.Providers["ai-gateway"]
 		own.URL = "https://birch-gateway.example.net"
 		own.Credential = &v1alpha1.Secret{Name: "birch-gateway"}

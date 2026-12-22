@@ -9,6 +9,9 @@
    },
    "spec": {
     "displayName": "Acme Retail",
+    "use": {
+     "tools": "own"
+    },
     "roles": [
      "customer",
      "support_staff",
@@ -27,15 +30,52 @@
      "readers": [
       "auditor"
      ]
-    },
-    "use": {
-     "tools": "own"
     }
    }
   }
  ],
  "remove": [],
  "findings": [
+  {
+   "kind": "Model",
+   "org": null,
+   "name": "qwen3-14b-awq",
+   "condition": "Available",
+   "reason": "CannotSignIn",
+   "message": "the model gateway's driver of 1 Org can't sign in to in-house (oauth)"
+  },
+  {
+   "kind": "Model",
+   "org": null,
+   "name": "qwen3-embedding-0-6b",
+   "condition": "Available",
+   "reason": "CannotSignIn",
+   "message": "the model gateway's driver of 1 Org can't sign in to in-house (oauth)"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "`perUser` and `rate` limits, which the gateway's driver can't enforce"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce"
+  },
+  {
+   "kind": "Agent",
+   "org": "acme",
+   "name": "session-agent",
+   "condition": "GatewaysReady",
+   "reason": "NotSupported",
+   "message": "the model gateway's driver can't fall back to another Model"
+  },
   {
    "kind": "Org",
    "org": null,

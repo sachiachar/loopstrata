@@ -34,3 +34,30 @@ def test_links_to_the_repository_lead_to_files(name):
     paths = re.findall(re.escape(BLOB) + r'([^#")\s]+)', site(name))
     assert paths
     assert [p for p in paths if not os.path.exists(os.path.join(ROOT, p))] == []
+
+
+def test_the_page_lists_every_driver_and_says_which_are_begun():
+    """Begun are those that the controller starts with. A driver that runs generated code is another one, with the same product."""
+    listed = dict(re.findall(r'data-driver="([^"]+)">[^<]+<small>([^<]+)</small>', site("index.html")))
+    drivers = os.path.join(ROOT, "src", "drivers")
+    known = {f"{module}/{f[:-3]}" for module in os.listdir(drivers) if os.path.isdir(os.path.join(drivers, module))
+             for f in os.listdir(os.path.join(drivers, module)) if f.endswith(".py")}
+    assert set(listed) == known
+    with open(os.path.join(ROOT, "src", "controller", "cmd", "controller", "main.go"), encoding="utf-8") as f:
+        begun = {name.replace("-", "_") for name in re.findall(r'^\t\t"([a-z-]+)":\s+\w+\.\w+\(', f.read(), re.M)}
+    assert begun
+    assert {d for d, state in listed.items() if state == "Driver begun"} == {d for d in known if d.split("/")[1] in begun and not d.startswith("code/")}
+
+
+def test_the_page_shows_the_releases_of_the_roadmap():
+    with open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8") as f:
+        planned = re.findall(r"^\| \[(\d+\.\d+\.\d+)\]\(#\d+\) \| .* \| (Released|Open|Planned)", f.read(), re.M)
+    assert planned
+    shown = re.findall(r"<li[^>]*><b>([\d.]+)</b>.*?<em>(Released|Open|Planned)", site("index.html"))
+    assert shown == planned
+
+
+def test_the_pages_own_files_exist():
+    names = re.findall(r'(?:src|href)="([^"#/:]+)"', site("index.html"))
+    assert "console-overview.jpg" in names
+    assert [n for n in names if not os.path.exists(os.path.join(ROOT, "site", n))] == []

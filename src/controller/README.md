@@ -7,7 +7,7 @@ So in a cluster, the program would do only this today:
 
 | Kind | It |
 |---|---|
-| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the gateway driver that [examples/acme/](../../examples/acme/) names is missing. With agentgateway, the gateways' loop deploys its configuration and judges `GatewaysDeployed`. It takes the rights from `policy-<org>` |
+| Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the driver of Acme's own gateways in [examples/acme/](../../examples/acme/) is missing. With agentgateway, the gateways' loop deploys its configuration and judges `GatewaysDeployed`. It takes the rights from `policy-<org>` |
 | Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Casdoor, `IdentityReady` is `False`, with the same reason |
 | Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |

@@ -48,6 +48,10 @@
        "name": "login"
       }
      },
+     "gateway": {
+      "driver": "agentgateway",
+      "url": "https://gateway.example.net"
+     },
      "ai-gateway": {
       "driver": "akamai-ai-api-manager",
       "url": "https://ai-gateway.example.net",
