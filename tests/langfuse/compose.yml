@@ -1,0 +1,62 @@
+# Langfuse and its stores, for run.sh. On 127.0.0.1 only, with values that run.sh makes up for each run. Not for anything else.
+x-env: &env
+  NEXTAUTH_URL: http://127.0.0.1:${PORT}
+  DATABASE_URL: postgresql://postgres:${STORES}@postgres:5432/postgres
+  SALT: ${STORES}
+  ENCRYPTION_KEY: ${ENCRYPTION}
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${STORES}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${STORES}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${STORES}
+services:
+  web:
+    image: docker.io/langfuse/langfuse:4.101.0
+    ports: ["127.0.0.1:${PORT}:3000"]
+    depends_on: &stores
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_started }
+      minio: { condition: service_started }
+    environment:
+      <<: *env
+      HOSTNAME: 0.0.0.0
+      NEXTAUTH_SECRET: ${STORES}
+      LANGFUSE_INIT_ORG_ID: ${PROJECT_ID}
+      LANGFUSE_INIT_ORG_NAME: acme
+      LANGFUSE_INIT_PROJECT_ID: ${PROJECT_ID}
+      LANGFUSE_INIT_PROJECT_NAME: acme
+      LANGFUSE_INIT_USER_EMAIL: admin@example.net
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${ADMIN}
+  worker:
+    image: docker.io/langfuse/langfuse-worker:4.101.0
+    depends_on: *stores
+    environment: *env
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    user: "101:101"
+    environment: { CLICKHOUSE_DB: default, CLICKHOUSE_USER: clickhouse, CLICKHOUSE_PASSWORD: "${STORES}" }
+    healthcheck: { test: "wget -q --spider http://localhost:8123/ping || exit 1", interval: 2s, retries: 45 }
+  minio:
+    image: cgr.dev/chainguard/minio:latest # it publishes no other tag for free
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" /data'
+    environment: { MINIO_ROOT_USER: minio, MINIO_ROOT_PASSWORD: "${STORES}" }
+  redis:
+    image: docker.io/library/redis:7
+    command: --requirepass ${STORES} --maxmemory-policy noeviction
+  postgres:
+    image: docker.io/library/postgres:17
+    environment: { POSTGRES_PASSWORD: "${STORES}", TZ: UTC, PGTZ: UTC }
+    healthcheck: { test: "pg_isready -U postgres", interval: 2s, retries: 30 }

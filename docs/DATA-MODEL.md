@@ -372,7 +372,7 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 
 | Deleting | Held while | Undoes |
 |---|---|---|
-| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider. Its [audit records](ARCHITECTURE.md#the-audit-record) stay until their time is over |
+| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider, but not [its project in Langfuse](CONTROLLER.md#the-key-for-traces). Its [audit records](ARCHITECTURE.md#the-audit-record) stay until their time is over |
 | A provider, from the Platform | An Org or a Model names it (it stays in `status.providers`, with why) | Nothing: a deployed gateway stays, unmanaged |
 | EgressProfile | An Agent uses it | Nothing |
 | Model, Tool | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |

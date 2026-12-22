@@ -22,7 +22,8 @@ import (
 	"loopstrata.org/controller/status"
 )
 
-// Org gives each customer its namespace, its place at the identity provider and its space for sandboxes. docs/CONTROLLER.md#org.
+// Org gives each customer its namespace, its place at the identity provider, its space for sandboxes, and the key for its agents' traces.
+// docs/CONTROLLER.md#org.
 //
 // An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share every trace store.
 var Org = engine.For(org, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
@@ -92,6 +93,9 @@ func or[T any](p *T) T {
 // setUp takes the steps in the order of the conditions, and stops at the first that fails. Each looks first at what's there, so a controller
 // that was stopped anywhere goes on from there. `again` says that trying again soon helps, and `err` that nothing was found out.
 func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Judged) (again, err error) {
+	if err := takeTracesAway(ctx, k, o); err != nil {
+		return nil, err
+	}
 	if _, wrong := judged["NamespaceReady"]; wrong { // no Platform, or refused: nothing is made
 		return nil, nil
 	}
@@ -137,6 +141,9 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 			}
 			return space, d.LetRead(ctx, p, space, o.Name) // the space is the Org's, also if this fails
 		}},
+		{"TracesReady", "traces", func(ctx context.Context) (string, error) {
+			return traces(ctx, k, platform, storeOf(platform, o), whose)
+		}},
 	} {
 		if _, wrong := judged[step.condition]; wrong { // the checks found something
 			return nil, nil
@@ -159,10 +166,7 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 		}
 	}
 
-	// Without a trace store or an audit there's nothing to do. With one, nobody can judge it yet, so it stays NotChecked.
-	if cmp.Or(own.Traces, platform.Spec.Use.Traces) == "" {
-		judged.True("TracesReady")
-	}
+	// Without an audit there's nothing to do. With one, nobody can judge it yet, so it stays NotChecked.
 	if o.Spec.Audit == nil {
 		judged.True("AuditReady")
 	}

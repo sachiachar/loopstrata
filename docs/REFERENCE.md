@@ -759,7 +759,7 @@ module asks of a driver and how to add one.
 | sandboxes | `sandboxes` | [substrate](../src/drivers/sandboxes/substrate.py) | Substrate. Agents in gVisor sandboxes that can be suspended and woken. | `suspend` | none |
 | history | `history`, `audit` | [s3](../src/drivers/history/s3.py) | Any S3-compatible bucket. Each turn, run and audit record is an object in a bucket. | — | `accessKeyId` and `secretAccessKey` |
 | state | `state` | [postgresql](../src/drivers/state/postgresql.py) | PostgreSQL. A database of your own. | — | `url`, the connection string |
-| traces | `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store, with a project for each Org. | `org-projects` | `public-key` and `secret-key` |
+| traces | `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store. Each Org needs one of its own. | — | `public-key` and `secret-key`, a key of the Org's project with the permissions `Application`, which can't read traces |
 | traces | `traces` | [otlp](../src/drivers/traces/otlp.py) | Any OpenTelemetry store. Traces are sent over HTTP, and not read back. | — | any: each key is a header, and its value that header's |
 | evals | — | [metis](../src/drivers/evals/metis.py) | METIS. Plays customers and grades the conversations from their traces. | — | none |
 

@@ -1,0 +1,169 @@
+# Langfuse and its stores, for run.sh --cluster: the same as compose.yml, in a namespace of a throwaway test cluster.
+# The Secret "values" comes from run.sh, with values that it makes up for each run. No volume: the data goes with the namespace.
+# Reached through kubectl port-forward on 127.0.0.1 only. Not for anything else.
+apiVersion: v1
+kind: Service
+metadata: { name: web }
+spec: { selector: { app: web }, ports: [{ port: 3000 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: clickhouse }
+spec: { selector: { app: clickhouse }, ports: [{ name: http, port: 8123 }, { name: native, port: 9000 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis }
+spec: { selector: { app: redis }, ports: [{ port: 6379 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: minio }
+spec: { selector: { app: minio }, ports: [{ port: 9000 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:17
+          env:
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: values, key: STORES } } }
+            - { name: TZ, value: UTC }
+            - { name: PGTZ, value: UTC }
+          readinessProbe: { exec: { command: [pg_isready, -U, postgres] }, periodSeconds: 2 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: clickhouse }
+spec:
+  selector: { matchLabels: { app: clickhouse } }
+  template:
+    metadata: { labels: { app: clickhouse } }
+    spec:
+      securityContext: { runAsUser: 101, runAsGroup: 101, fsGroup: 101 }
+      containers:
+        - name: clickhouse
+          image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+          env:
+            - { name: CLICKHOUSE_DB, value: default }
+            - { name: CLICKHOUSE_USER, value: clickhouse }
+            - { name: CLICKHOUSE_PASSWORD, valueFrom: { secretKeyRef: { name: values, key: STORES } } }
+          readinessProbe: { httpGet: { path: /ping, port: 8123 }, periodSeconds: 2 }
+          volumeMounts: [{ name: data, mountPath: /var/lib/clickhouse }]
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis }
+spec:
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: docker.io/library/redis:7
+          env: [{ name: STORES, valueFrom: { secretKeyRef: { name: values, key: STORES } } }]
+          args: [--requirepass, $(STORES), --maxmemory-policy, noeviction]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: minio }
+spec:
+  selector: { matchLabels: { app: minio } }
+  template:
+    metadata: { labels: { app: minio } }
+    spec:
+      containers:
+        - name: minio
+          image: cgr.dev/chainguard/minio:latest # it publishes no other tag for free
+          command: [sh, -c, 'mkdir -p /data/langfuse && minio server --address ":9000" /data']
+          env:
+            - { name: MINIO_ROOT_USER, value: minio }
+            - { name: MINIO_ROOT_PASSWORD, valueFrom: { secretKeyRef: { name: values, key: STORES } } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker }
+spec:
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata: { labels: { app: worker } }
+    spec:
+      containers:
+        - name: worker
+          image: docker.io/langfuse/langfuse-worker:4.101.0
+          envFrom: [{ configMapRef: { name: langfuse } }]
+          env:
+            - { name: STORES, valueFrom: { secretKeyRef: { name: values, key: STORES } } }
+            - { name: NEXTAUTH_URL, valueFrom: { secretKeyRef: { name: values, key: NEXTAUTH_URL } } }
+            - { name: ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: values, key: ENCRYPTION } } }
+            - { name: DATABASE_URL, value: postgresql://postgres:$(STORES)@postgres:5432/postgres }
+            - { name: SALT, value: $(STORES) }
+            - { name: CLICKHOUSE_PASSWORD, value: $(STORES) }
+            - { name: LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY, value: $(STORES) }
+            - { name: REDIS_AUTH, value: $(STORES) }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web }
+spec:
+  replicas: 0 # control.sh starts it, with the project's id
+  selector: { matchLabels: { app: web } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      containers:
+        - name: web
+          image: docker.io/langfuse/langfuse:4.101.0
+          readinessProbe: { httpGet: { path: /api/public/ready, port: 3000 }, periodSeconds: 2 }
+          envFrom: [{ configMapRef: { name: langfuse } }]
+          env:
+            - { name: STORES, valueFrom: { secretKeyRef: { name: values, key: STORES } } }
+            - { name: NEXTAUTH_URL, valueFrom: { secretKeyRef: { name: values, key: NEXTAUTH_URL } } }
+            - { name: ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: values, key: ENCRYPTION } } }
+            - { name: DATABASE_URL, value: postgresql://postgres:$(STORES)@postgres:5432/postgres }
+            - { name: SALT, value: $(STORES) }
+            - { name: CLICKHOUSE_PASSWORD, value: $(STORES) }
+            - { name: LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY, value: $(STORES) }
+            - { name: REDIS_AUTH, value: $(STORES) }
+            - { name: NEXTAUTH_SECRET, value: $(STORES) }
+            - { name: HOSTNAME, value: 0.0.0.0 }
+            - { name: LANGFUSE_INIT_USER_PASSWORD, valueFrom: { secretKeyRef: { name: values, key: ADMIN } } }
+            - { name: LANGFUSE_INIT_ORG_ID, value: x }     # control.sh sets the project's id
+            - { name: LANGFUSE_INIT_PROJECT_ID, value: x }
+            - { name: LANGFUSE_INIT_ORG_NAME, value: acme }
+            - { name: LANGFUSE_INIT_PROJECT_NAME, value: acme }
+            - { name: LANGFUSE_INIT_USER_EMAIL, value: admin@example.net }
+            - { name: LANGFUSE_INIT_USER_NAME, value: admin }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: langfuse }
+data:
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"

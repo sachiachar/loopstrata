@@ -126,6 +126,13 @@
       "credential": {
        "name": "database"
       }
+     },
+     "globex-tracing": {
+      "driver": "langfuse",
+      "url": "https://langfuse.example.net",
+      "credential": {
+       "name": "tracing"
+      }
      }
     },
     "use": {
@@ -151,7 +158,10 @@
    "spec": {
     "roles": [
      "user"
-    ]
+    ],
+    "use": {
+     "traces": "globex-tracing"
+    }
    },
    "apiVersion": "loopstrata.org/v1alpha1"
   }

@@ -359,7 +359,10 @@ def otlp(docs):
 
 
 def second_org(docs, **use):
-    docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], **({"use": use} if use else {})}})
+    """Another Org, with a trace store of its own unless `use` names one."""
+    if "traces" not in use:
+        spec(docs, "Platform", "default")["providers"]["globex-tracing"] = copy.deepcopy(provider(docs, "tracing"))
+    docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], "use": {"traces": "globex-tracing", **use}}})
 
 
 def internal_egress(docs, host, scheme="http"):
@@ -538,7 +541,8 @@ REFERENCES = [
     ("code reached directly needs a grant", lambda ds: (direct(spec(ds, "Tool", "code")), spec(ds, "AccessPolicy", "default")["agents"]["session-agent"]["tools"].remove("code.run")),
      "Agent/session-agent: not Granted: code.run"),
     ("METIS reads only some trace stores", otlp, "Eval/metis-eval: its driver, metis, can't read traces from tracing"),
-    ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds)), "Org/globex: shares tracing with another Org"),
+    ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds, traces="tracing")), "Org/globex: shares tracing with another Org"),
+    ("Orgs don't share a Langfuse", lambda ds: (one_issuer(ds), second_org(ds, traces="tracing")), "Org/globex: shares tracing with another Org, and its driver can't keep their traces apart"),
     ("conversations need traces", lambda ds: spec(ds, "Platform", "default")["use"].pop("traces"), "no provider for traces"),
     ("a code driver has a longest run", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="60s"), "stops a run at 30s"),
     ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "needs one of"),
@@ -1023,6 +1027,15 @@ def test_a_budget_may_fall_back_to_a_sets_model():
     docs = copy.deepcopy(EXAMPLES)
     spec(docs, "AccessPolicy", "default")["agents"]["first-stage"]["budget"] = {"modelTokensPerDay": 1, "then": "claude-sonnet-5-5"}
     assert [e for d in docs for e in check_resource(d, "test")] + check_references(docs) == []
+
+
+def test_orgs_can_share_a_trace_store_that_keeps_them_apart(monkeypatch):
+    """No driver has org-projects yet. One issuer, so that the second Org can use the Platform's gateways."""
+    docs = copy.deepcopy(EXAMPLES)
+    one_issuer(docs)
+    second_org(docs, traces="tracing")
+    monkeypatch.setitem(drivers.DRIVERS, "langfuse", {**drivers.DRIVERS["langfuse"], "features": ["org-projects"]})
+    assert check_references(docs) == []
 
 
 def test_every_part_has_a_driver_and_every_driver_a_place(catalogue_only):

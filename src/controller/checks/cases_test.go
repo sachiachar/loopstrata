@@ -145,6 +145,19 @@ func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
 	}
 }
 
+// No driver has org-projects yet. With one that has it, Orgs can share a trace store.
+func TestATraceStoreThatKeepsOrgsApartCanBeShared(t *testing.T) {
+	var c sharedCase
+	readCase(t, "orgs-dont-share-a-langfuse.json", &c)
+	cat := *drivers(t)
+	store := cat.Drivers["langfuse"]
+	store.Features = append(slices.Clone(store.Features), "org-projects")
+	cat.Drivers["langfuse"] = store
+	if found := References(c.in(readBase(t)), &cat); len(found) > 0 || len(c.Findings) == 0 {
+		t.Errorf("%+v", found)
+	}
+}
+
 func TestSharedCases(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(casesFolder, "*.json"))
 	if err != nil || len(files) < 100 {

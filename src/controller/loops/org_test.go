@@ -451,40 +451,39 @@ func TestWithoutAPlatformNothingIsMade(t *testing.T) {
 	orgReady(t, o) // the Platform wakes it
 }
 
-// What this step can't judge is never True, and neither is Ready.
-func TestTracesAndAuditAreNotJudgedYet(t *testing.T) {
+// What no step judges yet is never True, and neither is Ready.
+func TestAnAuditIsNotJudgedYet(t *testing.T) {
 	orgPlatform(t, func(p *v1alpha1.Platform) {
-		p.Spec.Providers["tracing"] = v1alpha1.Provider{Driver: "langfuse", URL: "https://langfuse.example.net", Credential: &v1alpha1.Secret{Name: "tracing"}}
 		p.Spec.Providers["records"] = v1alpha1.Provider{Driver: "s3", URL: "https://storage.example.net/x", Credential: &v1alpha1.Secret{Name: "records"}, Config: map[string]any{"region": "r"}}
 		p.Spec.Use.Audit = "records"
 	})
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
-	traced := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "org-traced"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Traces: "tracing"}}}
 	audited := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "org-audited"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Audit: &v1alpha1.OrgAudit{Record: "calls", Retain: "24h", Readers: []string{"a"}}}}
-	put(t, cluster.Git, traced)
 	put(t, cluster.Git, audited)
-	orgIs(t, traced, "TracesReady", "Unknown", "NotChecked")
-	orgIs(t, traced, "Ready", "Unknown", "NotChecked")
 	orgIs(t, audited, "TracesReady", "True", "TracesReady")
 	orgIs(t, audited, "AuditReady", "Unknown", "NotChecked")
 	orgIs(t, audited, "Ready", "Unknown", "NotChecked")
 }
 
 func TestOrgsThatCantShareATraceStore(t *testing.T) {
+	putSecret(t, "tracing", "traces.example.net", "public-key", "secret-key")
 	orgPlatform(t, func(p *v1alpha1.Platform) {
-		p.Spec.Providers["tracing"] = v1alpha1.Provider{Driver: "otlp", URL: "https://traces.example.net"}
+		p.Spec.Providers["tracing"] = v1alpha1.Provider{Driver: "langfuse", URL: "https://traces.example.net", Credential: &v1alpha1.Secret{Name: "tracing"}}
 		p.Spec.Use.Traces = "tracing"
 	})
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
 	first := newOrg(t, "org-share-first", "a")
-	orgIs(t, first, "TracesReady", "Unknown", "NotChecked")
+	orgIs(t, first, "TracesReady", "True", "TracesReady")
 	second := newOrg(t, "org-share-second", "a")
 	orgIs(t, second, "TracesReady", "False", "SharedProvider")
 	orgIs(t, first, "TracesReady", "False", "SharedProvider") // the second wakes it
+	if tracesSecretOf(t, second.Name) != nil {
+		t.Error("the second has the first's key")
+	}
 	if err := cluster.Git.Delete(t.Context(), second); err != nil {
 		t.Fatal(err)
 	}
-	orgIs(t, first, "TracesReady", "Unknown", "NotChecked")
+	orgIs(t, first, "TracesReady", "True", "TracesReady")
 }
 
 // More Orgs use it than the loop can run at once, so they'd hold up the one that doesn't.
@@ -512,6 +511,12 @@ func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 		orgIs(t, o, "IdentityReady", "False", "NoAnswer")
 	}
 	n.set("auth.example.net", "")
+	// The Platform's next look is about as far away as the provider was down, and a look that has begun takes 10 seconds to fail.
+	for end := time.Now().Add(time.Minute); time.Now().Before(end) && conditionOf(p, "Reachable").Status != "True"; time.Sleep(100 * time.Millisecond) {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, o := range waiting {
 		orgIs(t, o, "IdentityReady", "True", "IdentityReady") // the Platform's status wakes them
 	}

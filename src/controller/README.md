@@ -1,14 +1,14 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, but the two haven't run together. No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have, and [with a real Keycloak](../../tests/keycloak/README.md).
+the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, but the two haven't run together. Langfuse's checks [an Org's project and its key](../../docs/CONTROLLER.md#the-key-for-traces). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have. They also ran [with a real Keycloak](../../tests/keycloak/README.md). They also ran on a computer [with a real Langfuse](../../tests/langfuse/README.md#results), which ran in a test cluster.
 
 So in a cluster, the program would do only this today:
 
 | Kind | It |
 |---|---|
 | Platform | Says `DriversFound` is `False`, with the reason `DriverNotFound`: the driver of Acme's own gateways in [examples/acme/](../../examples/acme/) is missing. With agentgateway, the gateways' loop deploys its configuration and judges `GatewaysDeployed`. It takes the rights from `policy-<org>` |
-| Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). |
+| Org | Makes the Org's namespace and a RoleBinding in it. With Keycloak for sign-in, it then makes a realm, and after that the space for sandboxes, but only if the Org has [gateways of its own](../../docs/DRIVERS.md#an-issuer-for-each-org). With Langfuse for traces, it then checks the project and the key. If both are right, it puts the key in the Secret `traces` |
 | Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | Tool | Asks the reader which of its operations the OpenAPI document has, and says so in `OperationsFound`. With an `openapi` backend, it's `Published` when the Org's tool gateway has it live, as [the policy in force](../../docs/CONTROLLER.md#accesspolicy) approved it. With agentgateway it never is: that driver serves no `openapi` backend yet |
@@ -25,6 +25,7 @@ So in a cluster, the program would do only this today:
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
 | [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, and a test that [tries it with a real one](../../tests/keycloak/README.md) |
+| [drivers/traces/langfuse/](drivers/traces/langfuse/) | The driver for Langfuse, and a test that [tries it with a real one](../../tests/langfuse/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |
 | [drivers/gateways/agentgateway/](drivers/gateways/agentgateway/) | The driver for agentgateway: render, deploy, and which rules each copy uses. Its tests in `cluster/` run on an API server with the controller's rights in [controller-agentgateway.yaml](../../policies/controller-agentgateway.yaml) |
@@ -86,7 +87,7 @@ Tool refunds              OperationsFound   True
 
 When all is well, the Platform and the Org are still not `Ready`:
 - The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can. So the AccessPolicy and the Tool that it names are `Published` `False`, with the same reason.
-- The Org's `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
+- The Org's `AuditReady` is `Unknown`, with `NotChecked`. A later step judges that.
 
 The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last, as [Argo CD's waves](../../docs/CONTROLLER.md#with-argo-cd) do. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 
@@ -197,12 +198,12 @@ except where a row says otherwise.
 
 | Case | Simulator | Controller | Right |
 |---|---|---|---|
-| All is well | `GatewaysDeployed`, `TracesReady`, `AuditReady` and `Ready` are `True` | `Unknown`. The gateways' loop, added after this comparison, judges `GatewaysDeployed` | Both: the simulator shows the finished product. The controller can't judge the others yet |
+| All is well | `GatewaysDeployed`, `TracesReady`, `AuditReady` and `Ready` are `True` | `Unknown`. After this comparison, the gateways' loop came to judge `GatewaysDeployed`, and the Org's loop `TracesReady` | Both: the simulator shows the finished product. The controller can't judge the others yet |
 | A provider is down | `NotAnswering` (Platform), `Failed` (Org), `ProviderDown` (Model) | `NoAnswer` | The controller. [The reasons](../../docs/CONTROLLER.md#the-reasons) don't have the others |
 | There's no Platform | All is `True` | `False`, `NoPlatform` | The controller |
 | The identity provider lacks a credential, or has the wrong driver | The Org's `IdentityReady` is `True` | `False`, with the Platform's reason | The controller |
 | An Org's `defaultEgress` names a profile | `usedBy` doesn't count its Agents | Counts them | The controller |
-| An Org's `defaultEgress` names a profile that isn't there | `Ready` is `False`, `NotFound` | `Unknown`, `NotChecked`, if the Org has a trace store or an audit | The simulator, for a reader. The controller follows the rule that the first condition that isn't `True` decides, and says `NotFound` once later steps judge the others |
+| An Org's `defaultEgress` names a profile that isn't there | `Ready` is `False`, `NotFound` | `Unknown`, `NotChecked`, if the Org has an audit | The simulator, for a reader. The controller follows the rule that the first condition that isn't `True` decides, and says `NotFound` once later steps judge the others |
 | A part that comes after version 1 | Works, or has another reason | `False`, `NotInThisVersion` | Both: the demo shows those parts |
 | A Tool with an `openapi` backend, all well. Read in the simulator's code, and not compared on variants | `Published` and `Ready` are `True` | `Published` and `Ready` are `False`, `NotApproved` | Both: the simulator shows the finished product. The controller can't approve a host yet |
 

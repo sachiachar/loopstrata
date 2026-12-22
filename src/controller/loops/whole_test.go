@@ -15,6 +15,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -204,12 +205,19 @@ func TestTheWhole(t *testing.T) {
 	}
 	slices.SortStableFunc(all, func(a, b *unstructured.Unstructured) int { return wave(a) - wave(b) })
 	for _, o := range all {
+		if o.GetKind() == "Platform" { // a second Org needs a trace store of its own
+			providers, _, _ := unstructured.NestedMap(o.Object, "spec", "providers")
+			providers["tracing-birch"] = providers["tracing"]
+			if err := unstructured.SetNestedMap(o.Object, providers, "spec", "providers"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		testcluster.Eventually(t, func() error { return cluster.Git.Create(t.Context(), o) })
 		t.Cleanup(func() { _ = cluster.Git.Delete(context.Background(), o) })
 	}
 
 	ready := []string{"Available True", "Ready True"}
-	org := []string{"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady Unknown NotChecked", "AuditReady Unknown Waiting", "Ready Unknown NotChecked"}
+	org := []string{"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady True", "AuditReady Unknown NotChecked", "Ready Unknown NotChecked"}
 	well := said{
 		// The stand-in for the gateways of examples/acme isn't a drivers.Gateway, so nothing is deployed.
 		"Platform default":         {"DriversFound True", "ConfigValid True", "Reachable True", "GatewaysDeployed False WrongPart", "Ready False WrongPart"},
@@ -251,6 +259,9 @@ func TestTheWhole(t *testing.T) {
 		if got := n.ate.readersOf("acme"); !slices.Equal(got, []string{marked(acme)}) {
 			t.Errorf("who reads its Secrets: %v", got)
 		}
+		if s := tracesSecretOf(t, "acme"); s == nil || s.Labels[engine.OwnerLabel] != string(acme.UID) {
+			t.Error("it has no key for its traces")
+		}
 		if second.writes.Load() > 0 {
 			t.Error("the replica that waits wrote something")
 		}
@@ -278,7 +289,8 @@ func TestTheWhole(t *testing.T) {
 		restarts := n.ate.restartsNow()
 		// It makes the new Org's namespace, and never knows that it did.
 		first.cutAt.Store("/api/v1/namespaces")
-		birch := newOrg(t, "birch", "a", "b")
+		birch := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "birch"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a", "b"}, Use: &v1alpha1.OrgUse{Traces: "tracing-birch"}}}
+		put(t, cluster.Git, birch)
 		testcluster.Eventually(t, func() error {
 			if !first.cut.Load() {
 				return errors.New("the leader makes no namespace")
@@ -286,8 +298,9 @@ func TestTheWhole(t *testing.T) {
 			return nil
 		})
 		second.leads(t)
-		// It uses the Platform's gateway, whose driver can't sign in with OAuth yet. Acme has its own.
-		says(t, well.with(said{"Org birch": org, "Model qwen3-14b-awq": {"Available False CannotSignIn", "Ready False CannotSignIn"}}))
+		// It has no audit, so nothing is left to judge. Its Model uses the Platform's gateway, whose driver can't sign in with OAuth yet. Acme has its own.
+		says(t, well.with(said{"Org birch": {"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady True", "AuditReady True", "Ready True"},
+			"Model qwen3-14b-awq": {"Available False CannotSignIn", "Ready False CannotSignIn"}}))
 		select {
 		case err := <-first.ended:
 			first.ended <- err

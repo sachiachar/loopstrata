@@ -3,6 +3,7 @@ package loops_test
 import (
 	"context"
 	"maps"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -12,7 +13,7 @@ import (
 	"loopstrata.org/controller/drivers"
 )
 
-// The stand-ins for an identity provider and for what runs sandboxes. They're in test files only, so no program can have them.
+// The stand-ins for an identity provider, for what runs sandboxes and for a trace store. They're in test files only, so no program can have them.
 //
 // Each has a product, which keeps what was written, and a driver, which keeps nothing: a new controller gets a new driver for the same product.
 // The drivers do what docs/CONTROLLER.md asks of the real ones, one write at a time.
@@ -58,7 +59,7 @@ func (f *fuse) write(do func()) bool {
 	return true
 }
 
-// product is what both products have.
+// product is what all products have.
 type product struct {
 	mu      sync.Mutex
 	down    bool
@@ -294,17 +295,62 @@ func (d ateDriver) LetRead(ctx context.Context, _ drivers.Provider, space, names
 	return d.write(ctx, d.fuse, func() { d.inForce, d.changed, d.restarts = maps.Clone(d.readers), time.Time{}, d.restarts+1 })
 }
 
+// --- traces ---
+
+// tracing is a trace store without an API for projects: a person makes them. By the provider's name, it has whose each project is, and which
+// keys can read. A provider that isn't there has a project for whoever asks, and a key that only writes.
+type tracing struct {
+	product
+	owners map[string]types.UID
+	reads  map[string]bool
+}
+
+type tracingDriver struct {
+	*tracing
+	fuse *fuse
+}
+
+func (tracingDriver) Hosts(drivers.Provider) []string { return nil }
+
+func (d tracingDriver) Check(ctx context.Context, _ drivers.Provider) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ask(ctx, d.fuse)
+}
+
+func (d tracingDriver) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Org) (drivers.Project, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return drivers.Project{}, err
+	}
+	if owner, ok := d.owners[p.Name]; ok && owner != o.UID {
+		return drivers.Project{}, drivers.NotOurs("the project of "+p.Name, o.UID)
+	}
+	to, err := url.Parse(p.URL)
+	if err != nil {
+		return drivers.Project{}, drivers.Refused("its url can't be read")
+	}
+	key, err := p.Credential.Value("secret-key", to)
+	if err != nil {
+		return drivers.Project{}, err
+	}
+	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Headers: drivers.SecretHeaders{"Authorization": p.Name + " " + key}, WriteOnly: !d.reads[p.Name]}, nil
+}
+
 // products is one of each. They outlive a controller.
 type products struct {
-	login *login
-	ate   *ate
+	login   *login
+	ate     *ate
+	tracing *tracing
 }
 
 func newProducts() products {
-	return products{&login{places: map[string]place{}}, &ate{spaces: map[string]bool{}, readers: map[reader]bool{}, inForce: map[reader]bool{}, share: 1500 * time.Millisecond}}
+	return products{&login{places: map[string]place{}}, &ate{spaces: map[string]bool{}, readers: map[reader]bool{}, inForce: map[reader]bool{}, share: 1500 * time.Millisecond},
+		&tracing{owners: map[string]types.UID{}, reads: map[string]bool{}}}
 }
 
 // drivers is what one controller gets. Its fuse is nil if nothing stops it.
 func (p products) drivers(f *fuse) drivers.Set {
-	return drivers.Set{"keycloak": loginDriver{p.login, f}, "substrate": ateDriver{p.ate, f}}
+	return drivers.Set{"keycloak": loginDriver{p.login, f}, "substrate": ateDriver{p.ate, f}, "langfuse": tracingDriver{p.tracing, f}}
 }

@@ -143,6 +143,16 @@ func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org
 	return loginDriver{login: i.login}.KeepOrg(ctx, p, o, roles)
 }
 
+// store is a caller that keeps Orgs' projects too.
+type store struct{ caller }
+
+func (s store) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Org) (drivers.Project, error) {
+	if err := s.Check(ctx, p); err != nil {
+		return drivers.Project{}, err
+	}
+	return tracingDriver{tracing: s.tracing}.KeepProject(ctx, p, o)
+}
+
 // acmes is a network, and all the drivers that examples/acme needs.
 func acmes() (*network, drivers.Set) {
 	n := &network{products: newProducts(), how: map[string]string{}, asked: map[string]int{}, got: map[string][]string{}}
@@ -151,7 +161,7 @@ func acmes() (*network, drivers.Set) {
 		"agentgateway":          caller{network: n}, // it needs no credential
 		"akamai-ai-api-manager": caller{network: n, key: "deploy-key"},
 		"ragflow":               caller{network: n, key: "api-key"},
-		"langfuse":              caller{network: n, key: "secret-key"},
+		"langfuse":              store{caller{network: n, key: "secret-key"}},
 		"s3":                    caller{network: n, key: "secretAccessKey"},
 		"anthropic":             caller{network: n},
 		"openai-compatible":     caller{network: n},

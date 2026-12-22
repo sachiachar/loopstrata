@@ -91,11 +91,14 @@ func TestTheControllersRights(t *testing.T) {
 		{"update", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
 		{"delete", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
 
+		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", true},
+
 		{"get", "loopstrata.org", "agents", "acme", "x", false},
 		{"get", "loopstrata.org", "accesspolicies", "acme", "default", false},
 		{"update", "loopstrata.org", "accesspolicies", "acme", "default", false},
 		{"patch", "loopstrata.org", "accesspolicies/status", "acme", "default", false},
-		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false}, // nothing needs it while that role is empty
+		{"update", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", false},
+		{"create", "", "secrets", "acme", "", false}, // it has rights there only once it has bound its role
 		{"list", "", "secrets", testcluster.Namespace, "", false},
 		{"watch", "", "secrets", testcluster.Namespace, "", false},
 		{"create", "", "secrets", testcluster.Namespace, "", false},
