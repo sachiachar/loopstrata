@@ -247,7 +247,7 @@ src/audit/                 the audit service: another
 **What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
-- **Drivers are compiled in.** Version 1 has `casdoor`, `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
+- **Drivers are compiled in.** Version 1 has `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
   The audit service has `s3`, which the controller doesn't use itself. A driver that's described but in neither list isn't `DriversFound`.
 - **No driver is imported by a loop.** Loops know the parts' interfaces only, so nothing about a product gets into them.
 
@@ -278,7 +278,7 @@ CI and the console show a finding as a sentence. The sentence does not name the 
 
 | File | Holds |
 |---|---|
-| `base.json` | Complete resources, with their defaults |
+| `base.json` | Complete resources, with their defaults. Also the drivers that only the tests have (`drivers`) |
 | `hashes.json` | Agents' specs, and [the hash](#the-revisions-hash) of each |
 | Each other file | One case: what it adds, replaces (`put`) and removes in `base.json`, and the findings. Some take a feature from a driver (`withoutFeature`) |
 
@@ -289,6 +289,7 @@ CI and the console show a finding as a sentence. The sentence does not name the 
 - **The order of the resources doesn't matter.** A cache has no fixed order. Both languages' tests run each case in two orders.
 - **The message of a `ConfigInvalid` names the field, and never its value.** A person could have put a secret there by mistake.
 - **A new rule needs a case for what it refuses.** A test fails without one.
+- **A stand-in driver tests what no driver of the catalogue does.** `one-issuer` gives all Orgs one issuer, as a driver made elsewhere can. [test_model.py](../tests/schema/test_model.py) describes it, and the controller's loops don't know it.
 
 These checks came last, or are in one language only:
 

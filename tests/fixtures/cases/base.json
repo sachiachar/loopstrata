@@ -916,5 +916,25 @@
     "until": "2026-12-14T08:00:00Z"
    }
   }
- ]
+ ],
+ "drivers": {
+  "one-issuer": {
+   "parts": [
+    "identity"
+   ],
+   "url": true,
+   "config": {
+    "type": "object",
+    "properties": {}
+   },
+   "features": [],
+   "keys": [
+    [
+     "client-id",
+     "client-secret"
+    ]
+   ],
+   "issuer_per_org": false
+  }
+ }
 }

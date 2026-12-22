@@ -206,28 +206,6 @@
       ],
       "url": false
     },
-    "casdoor": {
-      "config": {
-        "properties": {},
-        "type": "object"
-      },
-      "features": [],
-      "keys": [
-        [
-          "client-id",
-          "client-secret"
-        ],
-        [
-          "client-id",
-          "username",
-          "password"
-        ]
-      ],
-      "parts": [
-        "identity"
-      ],
-      "url": true
-    },
     "keycloak": {
       "config": {
         "properties": {},

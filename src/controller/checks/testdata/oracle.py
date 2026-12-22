@@ -25,7 +25,9 @@ def key(d):
     return d["kind"], d["metadata"].get("namespace"), d["metadata"]["name"]
 
 
-BASE = [(key(d), d) for d in json.loads((CASES / "base.json").read_text(encoding="utf-8"))["resources"]]
+SHARED = json.loads((CASES / "base.json").read_text(encoding="utf-8"))
+BASE = [(key(d), d) for d in SHARED["resources"]]
+drivers.DRIVERS.update(SHARED["drivers"])   # the drivers that only tests have
 
 
 def references_of(case):
