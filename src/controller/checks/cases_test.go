@@ -149,8 +149,7 @@ func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
 func TestATraceStoreThatKeepsOrgsApartCanBeShared(t *testing.T) {
 	var c sharedCase
 	readCase(t, "orgs-dont-share-a-langfuse.json", &c)
-	cat := *catalogue.Drivers()
-	cat.Drivers = maps.Clone(cat.Drivers)
+	cat := *drivers(t)
 	store := cat.Drivers["langfuse"]
 	store.Features = append(slices.Clone(store.Features), "org-projects")
 	cat.Drivers["langfuse"] = store
