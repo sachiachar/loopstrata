@@ -38,7 +38,7 @@ Choose *Explore the demo* to begin with a customer and its agents, or *Set up yo
 
 ## See the controller work
 
-The controller is the program that makes real what you describe. Its first part is written, in Go: it handles a Platform, its customers (Orgs), the models, the tools, and the hosts that agents may reach. It also deploys the gateways' configuration.
+The controller is the program that makes real what you describe. Its first part is written, in Go: it handles a Platform, its customers (Orgs), the models, the tools, the hosts that agents may reach, and the access policies. It also deploys the gateways' configuration.
 
 A test starts it on a real Kubernetes API server, with the example customer "acme". Two products go down and come back, and you see in a table what each resource says. **The products are stand-ins there.** The first real drivers are begun: for sign-in, for the sandboxes, for the model services, and for the gateways. [How to run it](src/controller/README.md#see-it-work).
 

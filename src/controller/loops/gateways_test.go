@@ -352,7 +352,7 @@ func policy(t *testing.T, o *v1alpha1.Org, tl *v1alpha1.Tool, agents []*v1alpha1
 		operations[op] = map[string]any{"effect": about.Effect, "backendName": cmp.Or(about.BackendName, op)}
 	}
 	record := map[string]any{"format": 1, "orgUid": o.UID, "hash": "1-0000000000000000", "agents": uids,
-		"tools": map[string]any{tl.Name: map[string]any{"uid": tl.UID, "host": "orders.example.net", "operations": operations}}, "spec": spec}
+		"tools": map[string]any{tl.Name: map[string]any{"uid": tl.UID, "host": "orders.example.net", "actsAs": cmp.Or(tl.Spec.ActsAs, "user"), "operations": operations}}, "spec": spec}
 	if change != nil {
 		change(record)
 	}

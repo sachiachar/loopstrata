@@ -191,8 +191,8 @@ func TestTheWhole(t *testing.T) {
 		all = append(all, docs...)
 	}
 	// As Argo CD does it: what's in the Org's namespace must wait until the controller has made that.
-	// The AccessPolicy last is this test's own order, and not Argo CD's: a Tool is healthy only after the policy approves it, so a later wave would
-	// never start. A name that isn't there when the policy is accepted gets nothing until the policy changes.
+	// The AccessPolicy goes in a later wave than its Agents and Tools, as docs/CONTROLLER.md#with-argo-cd has it. Argo CD has no health check for
+	// those two kinds, so that wave doesn't wait for them. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 	wave := func(o *unstructured.Unstructured) int {
 		switch {
 		case o.GetNamespace() == "":

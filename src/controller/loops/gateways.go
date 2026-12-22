@@ -824,7 +824,7 @@ func limitsOf(o *v1alpha1.Org) map[string]any {
 // asRendered is a Tool with an openapi backend as a gateway's configuration has it, with those of its operations that were found.
 func asRendered(t *v1alpha1.Tool, operations []string) drivers.Tool {
 	b := t.Spec.Backend.OpenAPI
-	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: "openapi", URL: b.URL, ActsAs: t.Spec.ActsAs, Credential: b.Credential != nil, Operations: map[string]string{}}
+	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: "openapi", URL: b.URL, ActsAs: actsAsOf(t), Credential: b.Credential != nil, Operations: map[string]string{}}
 	for _, op := range operations {
 		if spec, there := t.Spec.Operations[op]; there {
 			out.Operations[op] = cmp.Or(spec.BackendName, op)

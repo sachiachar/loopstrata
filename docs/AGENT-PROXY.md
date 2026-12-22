@@ -147,6 +147,7 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
     "orders": {
       "uid": "c1d2e3f4-...",
       "host": "orders.acme.svc",
+      "actsAs": "user",
       "operations": {
         "get_order": { "effect": "read", "backendName": "get_order" },
         "issue_refund": { "effect": "irreversible", "backendName": "refunds.issue" }
@@ -157,7 +158,7 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 }
 ```
 
-`operations` has [each operation's effect, and its name at the backend](CONTROLLER.md#tool), as they were when the policy was accepted.
+`actsAs` and `operations` are [whose identity the Tool's backend sees, and each operation's effect and name at the backend](CONTROLLER.md#tool). Each is as it was when the policy was accepted.
 
 | The policy in force has | Who may use it |
 |---|---|

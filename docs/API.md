@@ -391,7 +391,7 @@ spec:
 ([why](CONTROLLER.md#reading-what-an-org-points-to)). The same holds for a git repository and a bucket.
 
 **A new backend host needs the security owner.** The gateway sends users' calls there, so a Tool with another host isn't published until a new version of the
-AccessPolicy is accepted ([how](CONTROLLER.md#tool)).
+AccessPolicy is accepted ([how](CONTROLLER.md#tool)). **So does a new `actsAs`,** since it decides whose data a call reaches. A new `credential` doesn't.
 
 Operations have the backend's own names, such as `getOrderById` or `search-docs`. One with a dot or
 another character gets a name here, and its own in `backendName`.

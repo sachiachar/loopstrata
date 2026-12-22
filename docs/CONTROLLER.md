@@ -404,7 +404,7 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | Substrate | Templates and sandboxes |
 | The Secret `traces`, in the Org's namespace | The trace store's key, added outside the sandbox |
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
-| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host, and the effect and the backend's name of each of its operations. [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
+| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host and `actsAs`, and the effect and the backend's name of each of its operations. [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
 | ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
 | ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
@@ -608,7 +608,7 @@ refused. The Agent is then not `Granted`, with the reason `HostNotAllowed`.
 
 `Available` when its provider is in the Platform, serves models, answers, and can be signed in to by the model gateway of each Org granted it.
 
-- **For now, the model gateway of every Org counts,** with a grant or without. The AccessPolicies come in step 3.
+- **For now, the model gateway of every Org counts,** with a grant or without. The Model's loop doesn't read the policy in force yet.
 - **The provider's Secret must name the host of each of these gateways.** The message says how many aren't named, and not whose: everyone can see a Model.
 - **The Platform's loop asks the provider, and the Model's loop reads the answer** in the Platform's `status.providers`. So many Models don't ask one provider many times, and a slow provider holds up no other Model.
   If that status is about an older version of the Platform, `Available` is `Unknown`.
@@ -650,7 +650,7 @@ later, the Tool is removed from the next deploy.
 | `Published` | When |
 |---|---|
 | `True` | The live configuration has the Tool as it is now: its uid, its address and the operations found. The driver left nothing of it out |
-| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another host than the one approved. Or an operation has another effect or another name at the backend, or wasn't there: the message names it |
+| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another host or `actsAs` than the one approved. Or an operation has another effect or another name at the backend, or wasn't there: the message names it |
 | `False`, `NewOwner` | The policy in force has an earlier Tool of this name |
 | `Unknown`, `Deploying` | It's approved, and the live configuration doesn't have it yet |
 | `False`, `DeployFailed` | The gateway refused the Org's change, with the policy in force |
@@ -665,13 +665,19 @@ The reader accepts OpenAPI 3 only. A document of Swagger 2.0 can't be read.
 records each Tool's [uid](#the-owner-mark) and backend host, in `policy-<org>`. A Tool with another host isn't `Published`, with the reason
 `NotApproved`. One with another uid has `NewOwner`. In both cases, the gateways' loop takes the Tool out in its next deploy. The security owner approves the Tool as it is now by changing the AccessPolicy,
 and the next accepted version records it.
+The host of an `mcp` backend is held to the record too. So is a backend that gets an address, or loses one.
+A change of the backend's kind on the same host isn't seen, such as from `openapi` to `mcp`. No gateway takes an `mcp` backend in version 1.
 
 **The security owner approves what each operation does too.** A Tool's owner writes `effect`, and [a set never grants what's `irreversible`](API.md#sets). So the owner could widen a grant with a change from `irreversible` to `read`.
 The owner writes `backendName` too. So a `read` operation could be made to call a refund at the backend.
 To prevent both, the accepted policy records each operation's effect and its name at the backend. If one of these changes, nobody gets that operation until the AccessPolicy changes. The same holds for an operation that's added later. The gateway keeps the Tool's other operations.
 
-**A Tool's owner can change the rest without approval:** the address on the same host, `actsAs` and the backend's `credential`. So the owner can change a Tool from `actsAs: user` to `agent`, with one key for all users.
-Each user of a granted agent then reaches what that key reaches. The grant stays, and no status names the change. A maintainer must decide whether the policy records `actsAs` too. What an operation does at the backend can also change, and nothing here sees that.
+**The security owner approves `actsAs` too.** It decides whose data a call reaches: the user's, or what one key reaches for all users. So the accepted policy records each Tool's `actsAs`.
+If the owner changes it, nobody gets any of the Tool's operations until the AccessPolicy changes. The Tool isn't `Published`, with `NotApproved`, and the message names both values. If the host changed too, the message names that as well. The gateways' loop takes the Tool out in its next deploy.
+A record without a Tool's `actsAs` grants none of its operations.
+
+**A Tool's owner can change the rest without approval:** the address on the same host, and the backend's `credential`. So the owner can change the Secret, and with it the key that the gateway sends. No status names that change. A test shows that a new `credential` needs no approval.
+What an operation does at the backend can also change, and nothing here sees that.
 
 A Tool that a Knowledge publishes is the controller's own, and needs no approval.
 
@@ -703,10 +709,12 @@ A Tool that a Knowledge publishes is the controller's own, and needs no approval
 What it names but isn't found goes in `status.unknown`, and the rest is published.
 
 **A grant is for one owner, not one name.** When a version becomes `Enforceable`, `policy-<org>` records the [uid](#the-owner-mark) of each Agent and
-Tool it names, and the [effect and the backend's name](#tool) of each operation of those Tools. Then:
+Tool it names, each Tool's host and [`actsAs`](#tool), and the [effect and the backend's name](#tool) of each operation of those Tools. Then:
 - **An Agent or a Tool with that name and another uid gets nothing.** It's not `Granted`, or not `Published`, with the reason `NewOwner`.
-- **A name in `status.unknown` gets nothing** when an object of that name appears later.
+- **A name in `status.unknown` gets nothing** when an object of that name appears later. But `status.unknown` comes from the controller's copy in memory.
+  For a moment, it can name an Agent or a Tool that the record has. The record, and the message of `Enforceable`, say what's granted.
 - **Nobody gets an operation whose effect or backend's name isn't the recorded one,** through a set or listed under an agent. The same holds for one that isn't in the record.
+- **Nobody gets any operation of a Tool whose host or `actsAs` isn't the recorded one.**
 - **In all these cases, the security owner grants it by changing the AccessPolicy.** The next accepted version records what's there then. So write the Agent
   first, and its grant after.
 
@@ -720,7 +728,7 @@ flowchart TD
     B -- no --> C[Enforceable False.<br/>policy-org stays as it is]
     B -- yes --> D{is its spec the one in policy-org?}
     D -- yes --> F[nothing is written there]
-    D -- no --> E[write policy-org: the spec,<br/>the uids, the Tools' hosts and operations]
+    D -- no --> E[write policy-org: the spec, the uids,<br/>the Tools' hosts, actsAs and operations]
     E --> P{do its gateways have it live?}
     F --> P
     P -- yes --> T[Published True]
@@ -728,8 +736,8 @@ flowchart TD
 ```
 
 - **Only a new `spec` makes a new version.** The loop never changes `policy-<org>` because an Agent or a Tool changed. To approve the same names again, the security owner changes something in the spec, such as the order of a list. A proper way will get an issue of its own.
-- **With `kubectl`, apply the Agents and Tools first, and then the policy.** The loop doesn't wait for names that are missing. They get nothing until the policy changes. [With Argo CD](#with-argo-cd), this isn't settled.
-- **The uids come from the API server,** and not from the controller's copy in memory. So a uid is never that of an object that's gone.
+- **With `kubectl`, apply the Agents and Tools first, and then the policy.** The loop doesn't wait for names that are missing. They get nothing until the policy changes. [With Argo CD](#with-argo-cd), put the policy in a later sync wave than its Agents and Tools.
+- **The uids come from the API server,** and not from the controller's copy in memory. So a uid is never that of an object that's gone. And a name that only that copy lacks, since it's a moment old, is still recorded. A test holds back the copy's news of Agents and Tools, and shows this.
 - **A record without a Tool's `operations` grants none of them.** A Memory's and a Knowledge's operations need no record: they're fixed.
 - **An Agent is recorded even without an identity client.** It gets rights at a gateway only when it has one.
 - **A Tool without an address is recorded with an empty host.** An example is a Tool that a Knowledge publishes.
@@ -740,14 +748,14 @@ flowchart TD
 
 **The message also names what the version in force names and doesn't grant:**
 - each Agent, Tool and operation that wasn't there when the version was accepted. It stays in the message after it appears, when `status.unknown` doesn't have it any more;
-- each Agent and Tool that was made again, and each Tool with another host;
+- each Agent and Tool that was made again, and each Tool with another host or `actsAs`, with both values of `actsAs`;
 - each operation whose effect or name at the backend changed, with both values.
 
 A message has 32 KiB at most, and a longer one is cut.
 
 | Status field | Describes |
 |---|---|
-| `hash`, `agents`, `withheld` | The version in force. `agents` has only those with the uid that was recorded, and only operations that are as they were recorded. `withheld` has what was `irreversible` then, and what is now |
+| `hash`, `agents`, `withheld` | The version in force. `agents` has only those with the uid that was recorded, and only operations whose Tool and operation are as they were recorded. `withheld` has what was `irreversible` then, and what is now |
 | `unenforceable`, `unknown` | The present spec. `unenforceable` has only what a driver can't do. Other causes are in the message |
 
 A list in the status has 256 entries at most. The message or the last entry says when more were left out.
@@ -766,8 +774,9 @@ A list in the status has 256 entries at most. The message or the last entry says
 
 #### A lost record
 
-If `policy-<org>` is gone, the loop makes it again before it judges the present AccessPolicy. It takes the policy record from `live-<org>--<provider>`, byte for byte with its uids, hosts and operations, and only from a record with the Org's mark:
-1. One with the present spec, also if it's still being deployed. Its uids then stay.
+If `policy-<org>` is gone, the loop makes it again before it judges the present AccessPolicy. It takes the policy record from `live-<org>--<provider>`, byte for byte with its uids, hosts, `actsAs` and operations, and only from a record with the Org's mark:
+1. One with the present spec, also if it's still being deployed. Its uids then stay. The same spec can have been accepted twice, with other uids, hosts, `actsAs` or operations.
+   If the records with the present spec differ, the loop can't tell which was accepted last. It then takes none, since the older one could give back a right.
 2. Otherwise, the one that went live last. If the Org uses two gateways, and different policies went live last there, the loop can't tell which is newer. It then takes none, since the older one could give back a right that was taken away.
 
 If there's none, the present AccessPolicy is judged as if new. **Tested only while the gateways' loop was stopped.** If that loop runs, it can deploy the Org without rights before the record is back.
@@ -1466,12 +1475,35 @@ These are goals, and not measurements. Test them before version 1 is called stab
 
 ## With Argo CD
 
-- **An Org comes first.** Its namespace doesn't exist until the controller makes it, so what's inside can't be applied before. Put the Platform, Models and EgressProfiles in sync wave
-  -2, the Org in -1 and the rest in 0.
-  **Not settled:** an AccessPolicy in the same wave can be accepted before its Agents and Tools are there. They then [get nothing](#accesspolicy) until it changes. A later wave doesn't solve it with the health check below: a Tool is healthy only after the policy approves it, so that wave would never start. A maintainer must decide. One way is a health check that takes a Tool with `OperationsFound` `True` and the reason `NotApproved` as healthy.
-- **Waves wait for health,** so Argo CD needs a health check for our kinds. `Ready` true is healthy, `Unknown` is progressing, `False` is degraded, and a status for an older
-  generation is progressing. It's installed with the controller.
-- **An Agent may be degraded while it serves,** when its newest revision failed.
+- **An Org comes first.** Its namespace doesn't exist until the controller makes it, so what's inside can't be applied before.
+- **An AccessPolicy comes after its Agents and Tools.** A name that's missing when a version is accepted [gets nothing](#accesspolicy) until the policy changes. Use these sync waves:
+
+  | Wave | Kinds |
+  |---|---|
+  | -2 | Platform, Models, EgressProfiles |
+  | -1 | Orgs |
+  | 0 | Agents and Tools |
+  | 1 | AccessPolicies |
+
+  The loop asks the API server for the names, and not its copy in memory. So an Agent or a Tool that a wave before applied is recorded, also while that copy is a moment old.
+  A new or changed name still needs a change of the policy's spec, also with Argo CD.
+- **Knowledges, Memories, Evals and Loops have no wave yet.** A Knowledge's, an Eval's and a Loop's `Ready` depend on what the policy grants. Nobody checked whether a Memory's does too.
+  So in wave 0 with a health check, one that the same commit grants would stop wave 1 for good. They could go in a wave after the policy, or get no health check.
+  **This isn't settled: a maintainer must decide.** Their loops aren't built yet.
+- **Waves wait for health,** so Argo CD needs a health check for each kind of ours, except Agent and Tool. `Ready` true is healthy, `Unknown` is progressing, `False` is degraded, and a status for an older
+  generation is progressing. It's installed with the controller. **It isn't written yet.**
+- **An Org's health can't come from its `Ready` yet.** Today an Org's `Ready` stays `Unknown`, since `TracesReady` and `AuditReady` aren't judged yet.
+  A health check that waits for it keeps wave -1 progressing for ever, and the later waves never start. Until then, it could use `NamespaceReady`. This isn't settled.
+- **Agents and Tools get no health check,** so a wave never waits for them. A Tool is `Ready` only once the policy approves it, and an Agent only once it's granted. With a health check, wave 1 would never start.
+  A default sync applies the objects that are in sync too. So a broken Tool would also stop each later change of the policy, also one that takes a right away.
+- **So Argo CD shows no health for Agents and Tools.** People see their `Ready` condition, the console and the alerts instead.
+  An Agent can fail while it serves, such as when its newest revision failed. Its `Ready` says so, and Argo CD doesn't.
+- **For each other kind, a wave waits.** An object that's degraded fails the sync, and one that's progressing makes it wait. By default, Argo CD has no limit on that wait.
+- **So an earlier wave can stop a change of the policy too.** A degraded Platform, Org, Model or EgressProfile fails each sync before wave 1. An example is a Model whose service answers with 500.
+  That also stops a change that takes a right away. The gateways and `agent-proxy` read only `policy-<org>`, so the old rights stay.
+  One that's progressing delays the change, such as the Platform while a gateway deploys. **This isn't settled: a maintainer must decide.**
+- **What this says of Argo CD was read in its code, v3.6.7,** and not tried on a cluster. A wave waits until each object applied in it is healthy, or has no health check. Waves order the objects of one Application only.
+  The demo uses 3.5.3 ([compatibility](COMPATIBILITY.md)). Nobody read that version's code for this.
 - **The Tools that Knowledges publish** and Holds aren't in git. Argo CD leaves them alone, since it didn't create them.
 
 ## Several clusters

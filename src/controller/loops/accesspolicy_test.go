@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -152,7 +155,7 @@ func TestAPolicyIsAcceptedAndPublished(t *testing.T) {
 	if want := map[string]any{"helper": string(w.agents[0].UID), "rogue": string(w.agents[1].UID)}; !maps.Equal(r["agents"].(map[string]any), want) {
 		t.Errorf("its agents: %v", r["agents"])
 	}
-	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible"}},"uid":%q}}`, w.tool.UID) {
+	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"actsAs":"user","host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible"}},"uid":%q}}`, w.tool.UID) {
 		t.Errorf("its tools: %s", got)
 	}
 	kept, _ := json.Marshal(r["spec"])
@@ -304,6 +307,113 @@ func TestANameThatAppearsLaterGetsNothing(t *testing.T) {
 	}
 }
 
+// freezer holds back what the API server tells the controller's copy in memory about Agents and Tools, while it's frozen. A name that's
+// missing there is only a moment old: an Agent or a Tool can be at the API server already.
+type freezer struct {
+	mu     sync.Mutex
+	frozen bool
+	thaw   chan struct{}
+}
+
+func (f *freezer) freeze() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.frozen, f.thaw = true, make(chan struct{})
+}
+
+func (f *freezer) unfreeze() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frozen {
+		f.frozen = false
+		close(f.thaw)
+	}
+}
+
+// through gives each watch of Agents and Tools a body that keeps what it reads while frozen.
+func (f *freezer) through(r *http.Request, next http.RoundTripper) (*http.Response, error) {
+	answer, err := next.RoundTrip(r)
+	if err != nil || !(strings.HasSuffix(r.URL.Path, "/agents") || strings.HasSuffix(r.URL.Path, "/tools")) || r.URL.Query().Get("watch") != "true" {
+		return answer, err
+	}
+	answer.Body = &heldBody{ReadCloser: answer.Body, f: f, ctx: r.Context()}
+	return answer, nil
+}
+
+type heldBody struct {
+	io.ReadCloser
+	f   *freezer
+	ctx context.Context
+}
+
+func (b *heldBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.f.mu.Lock()
+	frozen, thaw := b.f.frozen, b.f.thaw
+	b.f.mu.Unlock()
+	if frozen {
+		select {
+		case <-thaw:
+		case <-b.ctx.Done():
+		}
+	}
+	return n, err
+}
+
+// The copy in memory can be a moment old. A version that names an Agent or a Tool which is at the API server, and not yet in that copy, still
+// records it: the loop asks the API server. Otherwise it would get nothing until the policy changes, as Argo CD's waves have it.
+func TestANameThatTheCopyInMemoryLacksIsRecorded(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-stale", nil)
+	f := &freezer{}
+	via(f.through).Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	t.Cleanup(f.unfreeze) // before the controller stops
+	p := newPolicy(t, w, granting(getOnly))
+	isPublished(t, p)
+	if _, there := p.Status.Agents["helper"]; !there { // the copy in memory has the Agents that were there first
+		t.Fatalf("the status has %+v", p.Status.Agents)
+	}
+
+	f.freeze()
+	late := gatewayAgent(t, w.org, "late")
+	shipping := newTool(w.org.Name, "shipping", "https://shipping.example.net/openapi.json")
+	shipping.Spec.Operations = map[string]v1alpha1.ToolOperation{"track": {Effect: "read"}}
+	put(t, cluster.Git, shipping)
+	toolStatus(t, shipping, []string{"track"}, true)
+	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "late": {"orders.get_order", "shipping.track"}}))
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	if u := strings.Join(p.Status.Unknown, "; "); !strings.Contains(u, "agents.late is not an Agent") || !strings.Contains(u, "shipping.track") {
+		t.Fatalf("the copy in memory has the Agent or the Tool already, so this tests nothing: unknown is %q", u)
+	}
+	r, _ := recordOf(t, "policy-ap-stale")
+	if field(r, "agents", "late") != string(late.UID) {
+		t.Errorf("the record doesn't have the Agent that the API server has: %v", r["agents"])
+	}
+	if field(r, "tools", "shipping", "uid") != string(shipping.UID) || field(r, "tools", "shipping", "actsAs") != "user" ||
+		field(r, "tools", "shipping", "operations", "track", "effect") != "read" {
+		t.Errorf("the record doesn't have the Tool that the API server has: %v", r["tools"])
+	}
+	if m := conditionOf(p, "Enforceable").Message; m != "" {
+		t.Errorf("it says %q", m)
+	}
+	before := policyMap(t, "ap-stale")
+
+	f.unfreeze()
+	liveIs(t, g, map[string][]string{"ap-stale": {"helper:orders.get_order", "late:orders.get_order,shipping.track"}})
+	testcluster.Eventually(t, func() error {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+			return err
+		}
+		if _, there := p.Status.Agents["late"]; !there || len(p.Status.Unknown) > 0 {
+			return fmt.Errorf("the status has %+v, and unknown %v", p.Status.Agents, p.Status.Unknown)
+		}
+		return nil
+	})
+	unchanged(t, before)
+}
+
 // effect gives a Tool's operation this effect, and makes the operation if there's none.
 func effect(tl *v1alpha1.Tool, op, is string) {
 	about := tl.Spec.Operations[op]
@@ -428,6 +538,124 @@ func TestAnEffectIsAsThePolicyAcceptedIt(t *testing.T) {
 		if r, _ := g.rulesOf("tools", "ap-effect"); len(r.Tools) > 0 {
 			t.Errorf("the gateway has the Tools %+v", r.Tools)
 		}
+		unchanged(t, cm)
+	})
+}
+
+// A Tool's actsAs decides whose data a call reaches: the user's, or what one key reaches for every user. So a grant holds only for the actsAs
+// that was accepted. If its owner changes it, nobody gets any of the Tool's operations until the security owner changes the policy.
+func TestAToolActsAsThePolicyAcceptedIt(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	withOpenAPI(t)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	g := newGate()
+	w := policyWorld(t, "ap-acts", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(both))
+	isPublished(t, p)
+	becomes(t, w.tool, "Published", "True", "Published")
+	liveIs(t, g, map[string][]string{"ap-acts": {"helper:orders.get_order,orders.issue_refund"}})
+	if record, _ := recordOf(t, "policy-ap-acts"); field(record, "tools", "orders", "actsAs") != "user" {
+		t.Errorf("the record: %v", record)
+	}
+	before := policyMap(t, "ap-acts")
+
+	// is waits until the gateway has the Tool or not, the policy's status has these rights, and its message ends so.
+	is := func(t *testing.T, tool bool, helper []string, says string) {
+		t.Helper()
+		looksAgain(t, g, 3)
+		liveIs(t, g, map[string][]string{"ap-acts": {"helper:" + strings.Join(helper, ",")}})
+		testcluster.Eventually(t, func() error {
+			if rules, _ := g.rulesOf("tools", "ap-acts"); (len(rules.Tools) > 0) != tool {
+				return fmt.Errorf("the gateway has the Tools %+v", rules.Tools)
+			}
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+				return err
+			}
+			got, m := slices.Sorted(slices.Values(p.Status.Agents["helper"].Tools)), conditionOf(p, "Enforceable").Message
+			if !slices.Equal(got, helper) || !strings.HasSuffix(m, says) || (says == "" && m != "") {
+				return fmt.Errorf("the status has %v, and says %q", got, m)
+			}
+			return nil
+		})
+	}
+
+	t.Run("user to agent", func(t *testing.T) {
+		edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "agent" })
+		if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "actsAs user, and it has actsAs agent") {
+			t.Errorf("it doesn't name both: %q", m)
+		}
+		is(t, false, nil, "these Tools have another actsAs than the policy was accepted with, and nobody gets them until it changes: orders (was user, is agent)")
+		unchanged(t, before)
+	})
+	t.Run("back to user", func(t *testing.T) {
+		edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "user" })
+		becomes(t, w.tool, "Published", "True", "Published")
+		is(t, true, []string{"orders.get_order", "orders.issue_refund"}, "")
+		unchanged(t, before)
+	})
+	t.Run("another host and actsAs", func(t *testing.T) {
+		const moved = "these Tools have another host than the policy was accepted with, and nobody gets them until it changes: orders"
+		edit(t, w.tool, func(tl *v1alpha1.Tool) {
+			tl.Spec.ActsAs = "agent"
+			tl.Spec.Backend.OpenAPI.URL = "https://new.example.net/openapi.json"
+		})
+		if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, `approved the host "orders.example.net"`) || !strings.Contains(m, "actsAs user, and it has actsAs agent") {
+			t.Errorf("it doesn't name both causes: %q", m)
+		}
+		is(t, false, nil, moved+"; these Tools have another actsAs than the policy was accepted with, and nobody gets them until it changes: orders (was user, is agent)")
+		// A backend of another kind is held to the host too. No gateway takes an mcp backend yet, so only the policy's status shows it.
+		edit(t, w.tool, func(tl *v1alpha1.Tool) {
+			tl.Spec.ActsAs = "user"
+			tl.Spec.Backend = v1alpha1.ToolBackend{MCP: &v1alpha1.ToolBackendMCP{URL: "https://new.example.net/mcp"}}
+		})
+		is(t, false, nil, moved)
+		edit(t, w.tool, func(tl *v1alpha1.Tool) {
+			tl.Spec.Backend = v1alpha1.ToolBackend{OpenAPI: &v1alpha1.ToolBackendOpenAPI{URL: "https://orders.example.net/openapi.json"}}
+		})
+		becomes(t, w.tool, "Published", "True", "Published")
+		is(t, true, []string{"orders.get_order", "orders.issue_refund"}, "")
+		unchanged(t, before)
+	})
+	t.Run("the policy changes", func(t *testing.T) {
+		edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "agent" })
+		becomes(t, w.tool, "Published", "False", "NotApproved")
+		changePolicy(t, p, granting(getOnly))
+		becomes(t, w.tool, "Published", "True", "Published")
+		is(t, true, []string{"orders.get_order"}, "")
+		if record, _ := recordOf(t, "policy-ap-acts"); field(record, "tools", "orders", "actsAs") != "agent" {
+			t.Errorf("the record: %v", record)
+		}
+	})
+	t.Run("a new credential", func(t *testing.T) {
+		// Only the key that the gateway sends changes, and that needs no approval: docs/CONTROLLER.md#tool.
+		before := policyMap(t, "ap-acts")
+		edit(t, w.tool, func(tl *v1alpha1.Tool) {
+			tl.Spec.Backend.OpenAPI.Credential = &v1alpha1.BackendCredential{Header: "Authorization", Secret: v1alpha1.SecretKey{Name: "orders-key", Key: "key"}}
+		})
+		becomes(t, w.tool, "Published", "True", "Published")
+		is(t, true, []string{"orders.get_order"}, "")
+		if rules, _ := g.rulesOf("tools", "ap-acts"); len(rules.Tools) != 1 || !rules.Tools[0].Credential || len(rules.Tools[0].Operations) != 2 {
+			t.Errorf("the gateway has the Tools %+v", rules.Tools)
+		}
+		unchanged(t, before)
+	})
+	t.Run("a record without actsAs", func(t *testing.T) {
+		cm := policyMap(t, "ap-acts")
+		record, _ := recordOf(t, cm.Name)
+		delete(field(record, "tools", "orders").(map[string]any), "actsAs")
+		b, _ := json.Marshal(record)
+		cm.Data["record"] = string(b)
+		if err := cluster.Admin.Update(t.Context(), cm); err != nil {
+			t.Fatal(err)
+		}
+		wakeThroughOrg(t, "ap-acts")
+		if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, "accepted without whose identity") {
+			t.Errorf("it says %q", m)
+		}
+		is(t, false, nil, "orders (was not recorded, is agent)")
 		unchanged(t, cm)
 	})
 }
@@ -558,7 +786,7 @@ func TestARecordThatIsNotTheOrgs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := policyWorld(t, "ap-"+name, nil)
 			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "policy-" + w.org.Name, Namespace: testcluster.Namespace}, Data: map[string]string{
-				"record": fmt.Sprintf(`{"format":1,"orgUid":%q,"hash":"x","agents":{"rogue":%q},"tools":{"orders":{"uid":%q,"host":"orders.example.net","operations":{"get_order":{"effect":"read","backendName":"get_order"}}}},"spec":{"agents":{"rogue":{"tools":["orders.get_order"]}}}}`,
+				"record": fmt.Sprintf(`{"format":1,"orgUid":%q,"hash":"x","agents":{"rogue":%q},"tools":{"orders":{"uid":%q,"host":"orders.example.net","actsAs":"user","operations":{"get_order":{"effect":"read","backendName":"get_order"}}}},"spec":{"agents":{"rogue":{"tools":["orders.get_order"]}}}}`,
 					c.uid(w), w.agents[1].UID, w.tool.UID)}}
 			if mark := c.mark(w); mark != "" {
 				cm.Labels = map[string]string{engine.OwnerLabel: mark}
@@ -695,6 +923,78 @@ func TestALostRecordComesOnlyFromTheOrgsOwn(t *testing.T) {
 			m := becomes(t, p, "Enforceable", "False", "NotSupported")
 			if c.restored {
 				if r, labels := recordOf(t, "policy-"+w.org.Name); r["hash"] != "one" || labels[engine.OwnerLabel] != own || p.Status.Hash != "one" {
+					t.Errorf("it isn't restored: %v %v, and the status has %q", r, labels, p.Status.Hash)
+				}
+				return
+			}
+			if !strings.Contains(m, "nothing is granted") || p.Status.Hash != "" || len(p.Status.Agents) > 0 {
+				t.Errorf("it says %q, and the status is %+v", m, p.Status)
+			}
+			recordIsGone(t, "policy-"+w.org.Name)
+		})
+	}
+}
+
+// The same spec can be accepted twice, with other uids or another actsAs: a record went live, and a later one with the same spec is still being
+// deployed. Nobody knows which was accepted last, so a lost record is made again from those with the present spec only if they're the same.
+// Otherwise the older one could give back what the later one took away.
+func TestALostRecordWithThePresentSpec(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	for name, c := range map[string]struct {
+		live, deploying, other string // which record a gateway has live, the one that it deploys, and the one that a second gateway has live
+		restored               bool
+	}{
+		"one":            {live: "user", restored: true},
+		"deploying":      {live: "agent", deploying: "user"},
+		"two":            {live: "agent", other: "user"},
+		"two-same":       {live: "user", other: "user", restored: true},
+		"deploying-same": {live: "user", deploying: "user", restored: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := policyWorld(t, "ap-twice-"+name, nil)
+			own := string(w.org.UID)
+			// The present version can't be enforced, so only the restore can write a record.
+			spec := granting(both)
+			spec.Approvals = map[string]v1alpha1.AccessPolicyApproval{"orders.issue_refund": {By: []string{"customer"}}}
+			p := newPolicy(t, w, spec)
+			given, err := json.Marshal(p.Spec) // as the API server has it
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := func(actsAs string) (ref, policy string) {
+				return "p-" + actsAs, fmt.Sprintf(`{"format":1,"orgUid":%q,"hash":%q,"agents":{"helper":%q},"tools":{"orders":{"uid":%q,"host":"orders.example.net","actsAs":%q,"operations":{}}},"spec":%s}`,
+					own, "h-"+actsAs, w.agents[0].UID, w.tool.UID, actsAs, given)
+			}
+			record := func(provider string, live, deploying string) {
+				policies, parts := map[string]json.RawMessage{}, map[string]any{}
+				ref, policy := held(live)
+				policies[ref] = json.RawMessage(policy)
+				tools := map[string]any{"live": map[string]any{"hash": "1-0", "policy": ref, "rules": map[string]any{"org": map[string]any{"name": w.org.Name, "uid": own}, "token": map[string]any{}}}}
+				if deploying != "" {
+					ref, policy := held(deploying)
+					policies[ref] = json.RawMessage(policy)
+					tools["deploying"] = map[string]any{"hash": "1-1", "policy": ref, "full": true, "rules": map[string]any{"org": map[string]any{"name": w.org.Name, "uid": own}, "token": map[string]any{}}}
+				}
+				parts["tools"] = tools
+				newest, _ := held(live)
+				b, err := json.Marshal(map[string]any{"format": 1, "orgUid": own, "provider": provider, "policies": policies, "newest": newest, "parts": parts})
+				if err != nil {
+					t.Fatal(err)
+				}
+				put(t, cluster.Admin, &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{Name: "live-" + w.org.Name + "--" + provider, Namespace: testcluster.Namespace, Labels: map[string]string{engine.OwnerLabel: own, "loopstrata.org/gateway": provider}},
+					Data:       map[string]string{"record": string(b)},
+				})
+			}
+			record("gw", c.live, c.deploying)
+			if c.other != "" {
+				record("gw-two", c.other, "")
+			}
+			cluster.Start(t, nil, loops.AccessPolicy)
+			m := becomes(t, p, "Enforceable", "False", "NotSupported")
+			if c.restored {
+				if r, labels := recordOf(t, "policy-"+w.org.Name); r["hash"] != "h-user" || field(r, "tools", "orders", "actsAs") != "user" || labels[engine.OwnerLabel] != own || p.Status.Hash != "h-user" {
 					t.Errorf("it isn't restored: %v %v, and the status has %q", r, labels, p.Status.Hash)
 				}
 				return
@@ -994,9 +1294,9 @@ func TestAToolIsPublished(t *testing.T) {
 	becomes(t, w.tool, "Published", "True", "Published")
 	becomes(t, w.tool, "Ready", "True", "Ready")
 
-	// While a copy has it as it was, it isn't Published as it is now.
+	// While a copy has it as it was, it isn't Published as it is now. Another address on the same host needs no approval.
 	g.set(func(g *gate) { g.lag = true })
-	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "agent" })
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://orders.example.net/v2/openapi.json" })
 	becomes(t, w.tool, "Published", "Unknown", "Deploying")
 	g.set(func(g *gate) { g.lag = false })
 	becomes(t, w.tool, "Published", "True", "Published")
@@ -1056,7 +1356,7 @@ func TestAToolIsPublished(t *testing.T) {
 	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
 	becomes(t, p, "Published", "False", "DeployFailed")
 	becomes(t, w.tool, "Published", "True", "Published") // as it is, it's live
-	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.ActsAs = "user" })
+	edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://new.example.net/v2/openapi.json" })
 	becomes(t, w.tool, "Published", "False", "DeployFailed")
 	g.set(func(g *gate) { g.refuses = "" })
 	changePolicy(t, p, granting(getOnly))

@@ -12,7 +12,7 @@ So in a cluster, the program would do only this today:
 | Model | Says in `Available` whether its service answers, for the drivers `anthropic` and `openai-compatible` |
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | Tool | Asks the reader which of its operations the OpenAPI document has, and says so in `OperationsFound`. With an `openapi` backend, it's `Published` when the Org's tool gateway has it live, as [the policy in force](../../docs/CONTROLLER.md#accesspolicy) approved it. With agentgateway it never is: that driver serves no `openapi` backend yet |
-| AccessPolicy | Accepts a version that the gateways can enforce, and keeps it in `policy-<org>`. [The record](../../docs/AGENT-PROXY.md#who-may-use-an-agent) has the uid of each Agent and Tool. It also has each Tool's host, and each operation's effect and name at the backend. The version is `Published` when each gateway of the Org has it live. A version that's refused leaves the one before in force |
+| AccessPolicy | Accepts a version that the gateways can enforce, and keeps it in `policy-<org>`. [The record](../../docs/AGENT-PROXY.md#who-may-use-an-agent) has the uid of each Agent and Tool. It also has each Tool's host and `actsAs`, and each operation's effect and name at the backend. The version is `Published` when each gateway of the Org has it live. A version that's refused leaves the one before in force |
 | The other six | Reads them, and writes nothing |
 
 | Here | What |
@@ -88,11 +88,11 @@ When all is well, the Platform and the Org are still not `Ready`:
 - The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can. So the AccessPolicy and the Tool that it names are `Published` `False`, with the same reason.
 - The Org's `TracesReady` and `AuditReady` are `Unknown`, with `NotChecked` or `Waiting`. Later steps judge those.
 
-The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last. A name that isn't there when the policy is accepted gets nothing until the policy changes.
+The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last, as [Argo CD's waves](../../docs/CONTROLLER.md#with-argo-cd) do. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 
 To see the gateways' loop alone, run `go test -count=1 -run '^Test(AGateway|GatewaysDeployed|OneDeploy|OneOrgs|ARefused|AConfiguration|OnlyWhat|ARestart|ADeployThat|TheGateways)' -v ./loops` in this folder. Its tests move the loop's clock, so they don't wait 15 minutes.
 
-To see the AccessPolicies' loop alone, run `go test -count=1 -run '(Policy|MadeAgainGets|AppearsLater|LostRecord|RecordThat|RulesDoNotFit|AToolIsPublished|AnEffect)' -v ./loops`. It works with the gateways' loop there, and the same stand-in.
+To see the AccessPolicies' loop alone, run `go test -count=1 -run '(Policy|MadeAgainGets|AppearsLater|LostRecord|RecordThat|RulesDoNotFit|AToolIsPublished|AnEffect|CopyInMemory)' -v ./loops`. It works with the gateways' loop there, and the same stand-in.
 
 ## Write a loop
 
