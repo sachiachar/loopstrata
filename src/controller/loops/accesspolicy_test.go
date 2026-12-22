@@ -1249,7 +1249,7 @@ func TestAPolicyThatNoGatewayTakes(t *testing.T) {
 	}{
 		"no-driver": {nil, func(s drivers.Set) { delete(s, "agentgateway") }, "DriverNotFound", "provider gw, part models: this program has no driver agentgateway"},
 		"no-deploy": {nil, func(s drivers.Set) { s["agentgateway"] = service{} }, "WrongPart", "provider gw, part tools: this program's driver agentgateway can't deploy a gateway"},
-		"no-tokens": {&v1alpha1.OrgUse{Identity: "other-login"}, func(drivers.Set) {}, "NotSupported", "the identity provider other-login"},
+		"no-tokens": {&v1alpha1.OrgUse{Identity: "other-login"}, func(s drivers.Set) { s["keycloak"] = noTokens{s["keycloak"].(drivers.Identity)} }, "NotSupported", "the identity provider other-login"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			loops.QuickGateways(t, 0)
