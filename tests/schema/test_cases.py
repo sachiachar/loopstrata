@@ -127,7 +127,7 @@ def found_with(*changes):
     docs = copy.deepcopy(EXAMPLES)
     for change in changes:
         change(docs)
-    return references.check_references(docs)
+    return cases.findings(docs)
 
 
 def test_a_finding_says_which_org():

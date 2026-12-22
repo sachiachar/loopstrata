@@ -42,7 +42,7 @@
    "spec": {
     "providers": {
      "login": {
-      "driver": "casdoor",
+      "driver": "one-issuer",
       "url": "https://auth.example.net",
       "credential": {
        "name": "login"
@@ -160,7 +160,7 @@
       }
      },
      "acme-login": {
-      "driver": "casdoor",
+      "driver": "one-issuer",
       "url": "https://login.acme.example.com"
      }
     },
@@ -200,7 +200,7 @@
    "name": "default",
    "condition": "ConfigValid",
    "reason": "CredentialMissing",
-   "message": "provider acme-login: needs a credential, a Secret with client-id + client-secret or client-id + username + password"
+   "message": "provider acme-login: needs a credential, a Secret with client-id + client-secret"
   },
   {
    "kind": "Org",

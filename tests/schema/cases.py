@@ -4,7 +4,7 @@
 
 They come from REFERENCES and FEATURES in test_model.py, so a new rule's case is shared too. Don't edit the files.
 
-  base.json     the examples and the fixtures, complete and with their defaults
+  base.json     the examples and the fixtures, complete and with their defaults, and the drivers that only tests have
   hashes.json   Agents' specs, and the hash that each gives
   any other     one case: what it changes in base.json, and the findings. Go may say a ConfigInvalid in other words
 """
@@ -21,8 +21,8 @@ if __name__ == "__main__":
 import drivers
 import references
 from checks import API_VERSION, KINDS, apply_defaults, revision_hash
-from generate import ROOT
-from test_model import EXAMPLES, FEATURES, MAY_NOT_READ, MAY_READ, REFERENCES, agents_made, example, grant_tool, internal_egress, issuer_per_org, key, limit, own_identity, policy, provider, second_org, spec, tool_named
+from generate import ROOT, for_controller
+from test_model import EXAMPLES, FEATURES, MAY_NOT_READ, MAY_READ, REFERENCES, STAND_INS, agents_made, example, grant_tool, internal_egress, issuer_per_org, key, limit, own_identity, policy, provider, second_org, spec, stand_ins, tool_named
 
 FOLDER = os.path.join(ROOT, "tests", "fixtures", "cases")
 
@@ -73,14 +73,15 @@ HASHED = [
 
 
 def findings(docs, without=None):
-    if not without:
-        return references.check_references(docs)
-    d = drivers.DRIVERS[without["driver"]]
-    drivers.DRIVERS[without["driver"]] = {**d, "features": [f for f in d["features"] if f != without["feature"]]}
-    try:
-        return references.check_references(docs)
-    finally:
-        drivers.DRIVERS[without["driver"]] = d
+    with stand_ins():
+        if not without:
+            return references.check_references(docs)
+        d = drivers.DRIVERS[without["driver"]]
+        drivers.DRIVERS[without["driver"]] = {**d, "features": [f for f in d["features"] if f != without["feature"]]}
+        try:
+            return references.check_references(docs)
+        finally:
+            drivers.DRIVERS[without["driver"]] = d
 
 
 def complete(docs):
@@ -112,7 +113,7 @@ def files():
     shared = cases()
     made = {re.sub(r"[^a-z0-9]+", "-", c["name"].lower().replace("'", "")).strip("-"): c for c in shared}
     assert len(made) == len(shared), "two cases have the same file"
-    made |= {"base": {"resources": complete(copy.deepcopy(EXAMPLES))}, "hashes": [{"spec": s, "hash": revision_hash(s)} for s in HASHED]}
+    made |= {"base": {"resources": complete(copy.deepcopy(EXAMPLES)), "drivers": {n: for_controller(d) for n, d in STAND_INS.items()}}, "hashes": [{"spec": s, "hash": revision_hash(s)} for s in HASHED]}
     return {f"{n}.json": json.dumps(x, indent=1, ensure_ascii=False) + "\n" for n, x in made.items()}
 
 

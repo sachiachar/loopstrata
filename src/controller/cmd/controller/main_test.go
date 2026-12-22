@@ -134,7 +134,7 @@ func TestTheProgramHasItsDrivers(t *testing.T) {
 }
 
 // Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver
-// for Casdoor, and says so.
+// for Akamai's gateway, and says so. Each Org has an issuer of its own, so no Org can share that gateway.
 func TestTheSecondReplicaTakesOver(t *testing.T) {
 	dir := t.TempDir()
 	program, kubeconfig := filepath.Join(dir, "controller"), filepath.Join(dir, "kubeconfig")
@@ -172,7 +172,7 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 	platform := &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
 		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gateway"},
 		Providers: map[string]v1alpha1.Provider{
-			"login":   {Driver: "casdoor", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
+			"login":   {Driver: "keycloak", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
 			"gateway": {Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gateway"}, Config: map[string]any{"project": "p"}},
 		}}}
 	before := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "before"}, Spec: v1alpha1.OrgSpec{Roles: []string{"customer"}}}
@@ -192,7 +192,7 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 		}
 	}
 	says(platform, "DriversFound False DriverNotFound, ConfigValid Unknown Waiting")
-	says(before, "NamespaceReady True NamespaceReady, IdentityReady False DriverNotFound")
+	says(before, "NamespaceReady True NamespaceReady, IdentityReady False TokensNotAccepted")
 
 	stopped := time.Now()
 	if err := one.Process.Signal(syscall.SIGTERM); err != nil {
@@ -221,7 +221,7 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 	if err := cluster.Git.Create(t.Context(), after); err != nil {
 		t.Fatal(err)
 	}
-	says(after, "NamespaceReady True NamespaceReady, IdentityReady False DriverNotFound")
+	says(after, "NamespaceReady True NamespaceReady, IdentityReady False TokensNotAccepted")
 	if err := two.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

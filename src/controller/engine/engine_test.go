@@ -55,7 +55,7 @@ func platform() *v1alpha1.Platform {
 	return &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
 		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gateway"},
 		Providers: map[string]v1alpha1.Provider{
-			"login":    {Driver: "casdoor", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
+			"login":    {Driver: "keycloak", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
 			"gateway":  {Driver: "akamai-ai-api-manager", URL: "https://gw.example.net", Credential: &v1alpha1.Secret{Name: "gateway"}, Config: map[string]any{"project": "p"}},
 			"in-house": {Driver: "openai-compatible", URL: "https://models.example.net", Config: map[string]any{"auth": "none"}},
 		}}}
@@ -419,21 +419,21 @@ func TestAProviderIsGivenOnlyIfAllOfItIsRight(t *testing.T) {
 	secret("one-host", "auth.example.net", "client-id", "client-secret")
 	secret("other-host", "token.example.net", "client-id", "client-secret")
 
-	set := drivers.Set{"casdoor": answers{[]string{"token.example.net"}}, "openai-compatible": answers{}}
+	set := drivers.Set{"keycloak": answers{[]string{"token.example.net"}}, "openai-compatible": answers{}}
 	withKit(t, set, func(ctx context.Context, k *engine.Kit) {
 		for _, c := range []struct {
 			name, secret, driver string
 			config               map[string]any
 			reason, says         string
 		}{
-			{"right", "right", "casdoor", nil, "", ""},
-			{"no secret named", "", "casdoor", nil, "CredentialMissing", "needs a credential"},
-			{"no secret there", "nowhere", "casdoor", nil, "CredentialMissing", "there's no Secret nowhere"},
-			{"a key is missing", "no-key", "casdoor", nil, "CredentialMissing", "client-id + client-secret or client-id + username + password"},
-			{"no host is named", "no-hosts", "casdoor", nil, "HostNotAllowed", "token.example.net"},
-			{"the url's only", "one-host", "casdoor", nil, "HostNotAllowed", "token.example.net"},
-			{"the driver's only", "other-host", "casdoor", nil, "HostNotAllowed", "auth.example.net"},
-			{"a wrong setting", "right", "casdoor", map[string]any{"pasword": "hunter2"}, "ConfigInvalid", "config"},
+			{"right", "right", "keycloak", nil, "", ""},
+			{"no secret named", "", "keycloak", nil, "CredentialMissing", "needs a credential"},
+			{"no secret there", "nowhere", "keycloak", nil, "CredentialMissing", "there's no Secret nowhere"},
+			{"a key is missing", "no-key", "keycloak", nil, "CredentialMissing", "client-id + client-secret"},
+			{"no host is named", "no-hosts", "keycloak", nil, "HostNotAllowed", "token.example.net"},
+			{"the url's only", "one-host", "keycloak", nil, "HostNotAllowed", "token.example.net"},
+			{"the driver's only", "other-host", "keycloak", nil, "HostNotAllowed", "auth.example.net"},
+			{"a wrong setting", "right", "keycloak", map[string]any{"pasword": "hunter2"}, "ConfigInvalid", "config"},
 			{"not in this program", "right", "ragflow", nil, "DriverNotFound", "ragflow"},
 			{"needs no secret", "nowhere", "openai-compatible", map[string]any{"auth": "none"}, "", ""},
 		} {
@@ -455,7 +455,7 @@ func TestAProviderIsGivenOnlyIfAllOfItIsRight(t *testing.T) {
 			}
 		}
 		p := platform()
-		p.Spec.Providers["login"] = v1alpha1.Provider{Driver: "casdoor", Credential: &v1alpha1.Secret{Name: "right"}}
+		p.Spec.Providers["login"] = v1alpha1.Provider{Driver: "keycloak", Credential: &v1alpha1.Secret{Name: "right"}}
 		if _, err := k.Provider(ctx, p, "login"); err == nil || !strings.Contains(err.Error(), "UrlMissing") {
 			t.Errorf("a provider without its url: %v", err)
 		}

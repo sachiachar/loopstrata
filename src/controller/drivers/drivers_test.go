@@ -129,7 +129,7 @@ func TestASetHasADriverForAPart(t *testing.T) {
 			t.Errorf("%s for %s isn't %v", c.name, c.part, c.has)
 		}
 	}
-	if (Set{}).Has("casdoor", "identity") {
+	if (Set{}).Has("keycloak", "identity") {
 		t.Error("a program without drivers has one")
 	}
 }

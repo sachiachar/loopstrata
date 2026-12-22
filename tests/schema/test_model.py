@@ -1,5 +1,6 @@
 """Each rule rejects what it should. Run: uv run pytest tests/schema tests/drivers"""
 import ast
+import contextlib
 import copy
 import glob
 import os
@@ -15,6 +16,37 @@ import references
 from checks import KINDS, check_config, check_resource, revision_hash
 from generate import ROOT, resources_in_docs, rules_of
 from references import address_error
+
+
+# Keycloak, the only identity driver, gives each Org an issuer of its own. A driver made elsewhere may give all Orgs one issuer, as a
+# gateway that accepts only one issuer needs. A stand-in is such a driver: Keycloak's description without issuer_per_org. It's in the
+# catalogue only while a test runs, and the shared cases carry it to Go.
+STAND_INS = {"one-issuer": {**drivers.DRIVERS["keycloak"], "title": "One issuer", "about": "A stand-in for tests: one issuer for all Orgs.", "issuer_per_org": False}}
+
+
+@contextlib.contextmanager
+def stand_ins():
+    """The catalogue with the stand-ins in it."""
+    drivers.DRIVERS.update(STAND_INS)
+    try:
+        yield
+    finally:
+        for name in STAND_INS:
+            del drivers.DRIVERS[name]
+
+
+@pytest.fixture
+def catalogue_only():
+    """For a test of the catalogue itself: the stand-ins stay out."""
+
+
+@pytest.fixture(autouse=True)
+def with_stand_ins(request):
+    if "catalogue_only" in request.fixturenames:
+        yield
+    else:
+        with stand_ins():
+            yield
 
 
 def check_references(docs):
@@ -187,7 +219,7 @@ CASES = [
     ("Loop", "example-loop", lambda d: d["spec"].pop("escalate"), "'escalate' is a required property"),
     *(("Platform", "default", lambda d, part=part: d["spec"]["use"].update({part: "nothing"}), f"use.{part} names one of the providers")
       for part in ("models", "tools", "knowledge", "traces", "code", "sandboxes", "audit")),
-    ("Platform", "default", lambda d: d["spec"]["providers"].update(Login={"driver": "casdoor"}), "provider names are DNS labels"),
+    ("Platform", "default", lambda d: d["spec"]["providers"].update(Login={"driver": "keycloak"}), "provider names are DNS labels"),
     ("Model", "claude-haiku-4-5", lambda d: d["metadata"].update(name="claude.haiku"), "a Model's name is a DNS label"),
     ("Eval", "cases-eval", lambda d: d["metadata"].update(name="cases.eval"), "an Eval's name is a DNS label"),
     ("Loop", "example-loop", lambda d: d["metadata"].update(name="example.loop"), "a Loop's name is a DNS label"),
@@ -268,7 +300,7 @@ def provider(docs, name):
 def one_issuer(docs):
     """A Platform whose identity provider has one issuer for all Orgs, and whose gateways accept only one. acme has none of its own."""
     platform = spec(docs, "Platform", "default")
-    platform["providers"]["login"]["driver"] = "casdoor"
+    platform["providers"]["login"]["driver"] = "one-issuer"
     platform["use"].update(models="ai-gateway", tools="mcp-gateway")
     spec(docs, "Org", "acme").pop("use", None)
 
@@ -280,7 +312,7 @@ def no_tool_gateway(docs):
 
 def own_identity(docs):
     one_issuer(docs)
-    spec(docs, "Platform", "default")["providers"]["acme-login"] = {"driver": "casdoor", "url": "https://login.acme.example.com"}
+    spec(docs, "Platform", "default")["providers"]["acme-login"] = {"driver": "one-issuer", "url": "https://login.acme.example.com"}
     spec(docs, "Org", "acme")["use"] = {"identity": "acme-login"}
 
 
@@ -993,7 +1025,7 @@ def test_a_budget_may_fall_back_to_a_sets_model():
     assert [e for d in docs for e in check_resource(d, "test")] + check_references(docs) == []
 
 
-def test_every_part_has_a_driver_and_every_driver_a_place():
+def test_every_part_has_a_driver_and_every_driver_a_place(catalogue_only):
     parts = [p for ps, _ in drivers.MODULES.values() for p in ps]
     assert sorted(parts) == sorted([*model.PARTS, "model-api", "evals"])            # each part belongs to one module
     assert all(drivers.CATALOGUE[m] for m in drivers.MODULES)

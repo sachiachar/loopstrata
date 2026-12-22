@@ -220,7 +220,7 @@ func looksAgain(t *testing.T, g *gate, n int) {
 	})
 }
 
-// noTokens is an identity driver without Token, such as casdoor's.
+// noTokens is an identity driver without Token.
 type noTokens struct{ drivers.Identity }
 
 // service is a stand-in for a model service. It needs nothing.
@@ -231,11 +231,10 @@ func (service) Check(context.Context, drivers.Provider) error { return nil }
 
 // --- what these tests use ---
 
-// gatewayDrivers is the stand-ins for identity and for the gateway, and for a model service and an identity driver without Token. The fuse
-// can be nil.
+// gatewayDrivers is the stand-ins for identity and for the gateway, and for a model service. The fuse can be nil.
 func gatewayDrivers(g *gate, f *fuse) drivers.Set {
 	login := loginDriver{&login{places: map[string]place{}}, f}
-	return drivers.Set{"casdoor": login, "keycloak": noTokens{login}, "agentgateway": gateDriver{g, f}, "openai-compatible": service{}}
+	return drivers.Set{"keycloak": login, "agentgateway": gateDriver{g, f}, "openai-compatible": service{}}
 }
 
 // gatewayPlatform is a Platform whose gateways are the stand-in, until the test ends. The gateways' records go too. Call it before the
@@ -257,7 +256,7 @@ func gatewayPlatform(t *testing.T, change ...func(*v1alpha1.Platform)) *v1alpha1
 	p := &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
 		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gw", Tools: "gw"},
 		Providers: map[string]v1alpha1.Provider{
-			"login": {Driver: "casdoor", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
+			"login": {Driver: "keycloak", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
 			"gw":    {Driver: "agentgateway", URL: "https://gw.example.net"},
 		}}}
 	for _, c := range change {
@@ -992,18 +991,17 @@ func TestTheModelsPart(t *testing.T) {
 // An Org whose identity driver can't say how a gateway knows its tokens gets no rights. The condition says why, and names no Org.
 func TestAnIdentityDriverWithoutToken(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	gatewayPlatform(t, func(p *v1alpha1.Platform) {
-		p.Spec.Providers["other-login"] = v1alpha1.Provider{Driver: "keycloak", URL: "https://auth.example.net", Credential: &v1alpha1.Secret{Name: "login"}}
-	})
+	gatewayPlatform(t)
 	g := newGate()
-	newWorld(t, "gw-tokens")
-	newWorldUsing(t, "gw-no-tokens", &v1alpha1.OrgUse{Identity: "other-login"})
-	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
-	liveIs(t, g, map[string][]string{"gw-tokens": {"helper:orders.get_order"}})
+	newWorld(t, "gw-no-tokens")
+	set := gatewayDrivers(g, nil)
+	set["keycloak"] = noTokens{set["keycloak"].(drivers.Identity)}
+	cluster.Start(t, set, loops.Platform, loops.Gateways)
 	gatewaysSay(t, "True", "GatewaysDeployed", "NotSupported")
-	if m := gatewaysAre(t, "True", "GatewaysDeployed"); !strings.Contains(m, "other-login") || strings.Contains(m, "gw-no-tokens") {
+	if m := gatewaysAre(t, "True", "GatewaysDeployed"); !strings.Contains(m, "identity provider login") || strings.Contains(m, "gw-no-tokens") {
 		t.Errorf("the message: %s", m)
 	}
+	liveIs(t, g, map[string][]string{})
 }
 
 // A Deploy that says "try again" is sent again. Nobody's change is blamed.

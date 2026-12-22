@@ -143,7 +143,7 @@ func TestConfig(t *testing.T) {
 			t.Errorf("tokenUrl %s is allowed", url)
 		}
 	}
-	refused("casdoor", `{"more": 1}`, "config.more: unknown field") // it has no settings at all
+	refused("keycloak", `{"more": 1}`, "config.more: unknown field") // it has no settings at all
 	refused("s3", `{"prefix": "no-slash"}`, "config.prefix: doesn't match ^[A-Za-z0-9][A-Za-z0-9._/-]*/$")
 	refused("s3", `[]`, "config: needs the type object")
 	refused("s3", `null`, "config: needs the type object")

@@ -286,8 +286,8 @@ def test_every_resource_can_be_read(p):
 
 API = "loopstrata.org/v1alpha1"
 PLATFORM = {"apiVersion": API, "kind": "Platform", "metadata": {"name": "default"}, "spec": {
-    "providers": {"login": {"driver": "casdoor", "url": "https://login.example.com", "credential": {"name": "login"}},
-                  "gateway": {"driver": "akamai-ai-api-manager", "url": "https://ai.example.com", "credential": {"name": "gateway"}, "config": {"project": "agents"}},
+    "providers": {"login": {"driver": "keycloak", "url": "https://login.example.com", "credential": {"name": "login"}},
+                  "gateway": {"driver": "agentgateway", "url": "https://gateway.example.com"},
                   "anthropic": {"driver": "anthropic", "credential": {"name": "anthropic"}}},
     "use": {"identity": "login", "models": "gateway", "tools": "gateway"}}}
 

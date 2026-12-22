@@ -747,7 +747,6 @@ module asks of a driver and how to add one.
 
 | Module | `use` | Driver | Provider | Features | Its Secret holds |
 |---|---|---|---|---|---|
-| identity | `identity` | [casdoor](../src/drivers/identity/casdoor.py) | Casdoor. An open-source identity provider. | — | `client-id` and `client-secret`; or `client-id` and `username` and `password` |
 | identity | `identity` | [keycloak](../src/drivers/identity/keycloak.py) | Keycloak. An open-source identity provider. Each Org gets a realm, with an issuer of its own. | — | `client-id` and `client-secret` |
 | gateways | `models`, `tools` | [agentgateway](../src/drivers/gateways/agentgateway.py) | agentgateway. An open-source gateway for models and MCP tools, in the cluster. Its rules are Kubernetes resources, and each copy reports which it uses. | `org-issuers` | none |
 | gateways | `models`, `tools` | [akamai-ai-api-manager](../src/drivers/gateways/akamai_ai_api_manager.py) | Akamai AI API Manager. AI Gateway for models and MCP Gateway for tools, with Firewall for AI. | `rate-limits`, `budgets`, `cost-budgets`, `usage`, `fallback`, `openapi`, `approvals` | `deploy-key`, `tunnel-token` too, if it reaches backends through a tunnel |

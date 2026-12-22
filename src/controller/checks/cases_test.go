@@ -42,11 +42,33 @@ func readCase(t testing.TB, file string, into any) {
 	}
 }
 
+// sharedBase is base.json: the resources that every case changes, and the drivers that only tests have (test_model.py says why).
+type sharedBase struct {
+	Resources []Resource                  `json:"resources"`
+	Drivers   map[string]catalogue.Driver `json:"drivers"`
+}
+
 func readBase(t testing.TB) []Resource {
 	t.Helper()
-	var base struct{ Resources []Resource }
+	var base sharedBase
 	readCase(t, "base.json", &base)
 	return base.Resources
+}
+
+// drivers is the catalogue with the drivers that only tests have.
+func drivers(t testing.TB) *catalogue.Catalogue {
+	t.Helper()
+	var base sharedBase
+	readCase(t, "base.json", &base)
+	cat := *catalogue.Drivers()
+	cat.Drivers = maps.Clone(cat.Drivers)
+	for name, d := range base.Drivers {
+		if _, there := cat.Drivers[name]; there {
+			t.Fatalf("base.json: %s is a driver of the program", name)
+		}
+		cat.Drivers[name] = d
+	}
+	return &cat
 }
 
 // in is the resources that a case has.
@@ -68,7 +90,7 @@ func (c sharedCase) in(base []Resource) []Resource {
 
 func (c sharedCase) catalogue(t testing.TB) *catalogue.Catalogue {
 	t.Helper()
-	cat := catalogue.Drivers()
+	cat := drivers(t)
 	if c.WithoutFeature != nil {
 		var err error
 		if cat, err = cat.Without(c.WithoutFeature["driver"], c.WithoutFeature["feature"]); err != nil {
@@ -106,8 +128,7 @@ func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
 			continue
 		}
 		tried++
-		cat := *catalogue.Drivers()
-		cat.Drivers = maps.Clone(cat.Drivers)
+		cat := *drivers(t)
 		for name, d := range cat.Drivers {
 			if slices.ContainsFunc(d.Parts, func(p string) bool { return slices.Contains([]string{"models", "tools", "code"}, p) }) {
 				d.Features = append(slices.Clone(d.Features), "org-issuers")

@@ -50,7 +50,7 @@ func TestAModelIsAvailableWhileItsServiceAnswers(t *testing.T) {
 	platform := &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
 		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gateway"},
 		Providers: map[string]v1alpha1.Provider{
-			"login":    {Driver: "casdoor", URL: "https://login.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
+			"login":    {Driver: "keycloak", URL: "https://login.example.net", Credential: &v1alpha1.Secret{Name: "login"}},
 			"gateway":  {Driver: "akamai-ai-api-manager", URL: "https://gateway.example.net", Credential: &v1alpha1.Secret{Name: "gateway"}, Config: map[string]any{"project": "p"}},
 			"claude":   {Driver: "anthropic", Credential: &v1alpha1.Secret{Name: "claude"}},
 			"unnamed":  {Driver: "anthropic", Credential: &v1alpha1.Secret{Name: "unnamed"}},
