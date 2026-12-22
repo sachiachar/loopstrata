@@ -82,8 +82,10 @@ func TestALoopJudgesAndWritesOnlyWhatChanged(t *testing.T) {
 		if err := k.WriteStatus(ctx, m, m, j); err != nil {
 			return 0, err
 		}
+		// The controller may only list and watch Models, so the test reads with its own rights. A refused read would end each run with an
+		// error, and the controller would run it again a second later.
 		now := model(m.Name)
-		if err := k.Live.Get(ctx, client.ObjectKeyFromObject(m), now); err != nil {
+		if err := cluster.Admin.Get(ctx, client.ObjectKeyFromObject(m), now); err != nil {
 			return 0, err
 		}
 		if now.ResourceVersion != before {
