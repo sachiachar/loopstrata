@@ -262,6 +262,41 @@ func TestTheReaderRefusesAnAddress(t *testing.T) {
 	becomes(t, tool, "Ready", "False", "HostNotAllowed")
 }
 
+// The reader refuses a document that no gateway can serve safely. What was found before isn't published any more.
+func TestTheReaderRefusesADocument(t *testing.T) {
+	acme(t, nil)
+	toolOrg(t, "tools-unsafe")
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	cluster.Start(t, nil, loops.Tool)
+	tool := newTool("tools-unsafe", "orders", "http://orders.tools-unsafe.svc:8080/openapi.json")
+	put(t, cluster.Git, tool)
+	becomes(t, tool, "OperationsFound", "True", "OperationsFound")
+	foundIs(t, tool, "get_order", "issue_refund")
+	for _, c := range []struct {
+		answer       readerpkg.Answer
+		reason, says string
+	}{
+		{readerpkg.Answer{Refused: "document", Why: "duplicate", Operation: "get_order"}, "UnsafeDocument", "two operations have the operationId get_order"},
+		{readerpkg.Answer{Refused: "document", Why: "header", Operation: "refunds.issue", Header: "authorization"}, "UnsafeDocument", "operation refunds.issue has the header parameter authorization"},
+		{readerpkg.Answer{Refused: "document", Why: "ref", Operation: "get_order"}, "UnsafeDocument", "operation get_order has a $ref"},
+		{readerpkg.Answer{Refused: "document", Why: "path"}, "UnsafeDocument", "a path item is a $ref"},
+		{readerpkg.Answer{Refused: "document", Why: "hosts"}, "UnsafeDocument", "more than one host"},
+		{readerpkg.Answer{Refused: "document", Why: "size"}, "TooLarge", "fits in a ConfigMap"},
+	} {
+		r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+		lookAgainAt(t, tool)
+		becomes(t, tool, "OperationsFound", "True", "OperationsFound")
+		r.says(c.answer)
+		lookAgainAt(t, tool)
+		if message := becomes(t, tool, "OperationsFound", "False", c.reason); !strings.Contains(message, c.says) {
+			t.Errorf("%s: it says %q", c.answer.Why, message)
+		}
+		foundIs(t, tool)
+		becomes(t, tool, "Ready", "False", c.reason)
+	}
+}
+
 func TestAToolOfVersion1Only(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "tools-later")

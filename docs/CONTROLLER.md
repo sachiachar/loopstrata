@@ -317,7 +317,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed` and `TooLarge`. A Tool gives `NewOwner`, and `Enforceable` of an AccessPolicy `TooLarge`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -372,7 +372,8 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `Refused` | A provider, or the API server, said no. An example is a credential that isn't accepted. A person must act | Controller |
 | `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
 | `StartFailed` | The candidate's sandbox [doesn't start](#sandboxes-of-a-service) | Controller |
-| `TooLarge` | The AccessPolicy, or the rules that come from it, don't fit in [the records](#what-it-stores) | Controller |
+| `TooLarge` | The AccessPolicy, or the rules that come from it, don't fit in [the records](#what-it-stores). Or the trimmed copy of a Tool's OpenAPI document doesn't fit in [a ConfigMap](#the-trimmed-copy) | Controller |
+| `UnsafeDocument` | No gateway can serve [a Tool's OpenAPI document](#the-trimmed-copy) safely. The message says which rule it breaks | Controller |
 | `NotChecked` | No loop has judged this condition yet, so it's `Unknown` | Controller |
 | `Waiting` | A condition before this one isn't `True` ([Status](#status)) | Controller |
 
@@ -657,7 +658,7 @@ The driver sends one GET to the address, without a credential. This is what it m
 
 **An Org's team wrote the address,** so [the reader](#reading-what-an-org-points-to) opens it, and not the controller. The reader sends no credential and follows no reference to another document. An error says
 only that the document could not be read: a status code would show what answers there. If a document can't be read later, the operations found before stay published, while the Tool's spec stays the same. If its address or a server in it is refused
-later, the Tool is removed from the next deploy.
+later, or the document itself, the Tool is removed from the next deploy.
 
 **What the loop gives now:**
 
@@ -667,6 +668,8 @@ later, the Tool is removed from the next deploy.
 | It lacks one or more | `False`, `NotFound`, with their names | Those that it has |
 | The document can't be read, or the reader gives no answer | `False`, `NoAnswer`. The loop tries again | As before, if the Tool's spec is the same as when they were found. Empty if the spec changed, such as its address: nobody read the new one |
 | The address, or a server in the document, is refused | `False`, `HostNotAllowed` | Empty |
+| No gateway can serve the document safely, such as with a header that a model could set ([the rules](#the-trimmed-copy)) | `False`, `UnsafeDocument`. The message names the rule, and the operation if one breaks it | Empty |
+| The trimmed copy of the document has more than 960 KiB | `False`, `TooLarge` | Empty |
 | An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
 | A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
 
@@ -1379,7 +1382,7 @@ document, of each path and of each operation, and each value that a server's var
 | Part | Is |
 |---|---|
 | The question | The controller sends the address, the Org and the backend's names of the Tool's operations. No credential |
-| The answer | The operations of the question that the document has, the address that's refused and why, or "not read". Nothing else of the document, and nothing of what answered |
+| The answer | The operations of the question that the document has, with [the trimmed copy](#the-trimmed-copy), its hash and its server. Or a refusal and why, or "not read". A refusal names only the rule, an operation that the Tool named, and a header of a fixed list. "Not read" says nothing of what answered |
 | Addresses that a public name may not lead to | Each range that IANA's special-purpose registries say isn't globally reachable: private, loopback, link-local, multicast, documentation and others. Also IPv6 ranges that carry an IPv4 address, and the ranges of `--also-refuse`. Checked against the registries on 18 Dec 2026 |
 | Addresses that a Service may not lead to | Loopback, link-local and multicast, and the metadata addresses of AWS, Alibaba Cloud and Oracle Cloud. Those were checked in their docs on 18 Dec 2026. Other clouds' metadata addresses aren't checked |
 | Tested | With a name server and servers of the tests' own: each way in [Testing it](#testing-it) to reach another Org's Service, the API server, `ateapi` and a metadata address, in Go. The NetworkPolicy [was tried on a kind cluster](../tests/reader/README.md#results) on 18 Dec 2026: the reader's pod can't reach the API server, the node, a metadata address or a namespace that isn't an Org's |
@@ -1392,6 +1395,37 @@ It can't check what a public name resolves to, and it sends the backend the user
 
 **What stays open:** a person who may create Services or EndpointSlices in an Org's namespace can point one at another Org's pods. Do not give Orgs' teams that right. Also, each business API must check the token's
 issuer and audience.
+
+#### The trimmed copy
+
+A gateway needs the OpenAPI document of a Tool, not only the names of its operations. So the reader gives back a trimmed copy with the operations that it found. This is step 1 of [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
+
+| Part | Is |
+|---|---|
+| The copy | JSON that the reader writes again, never the bytes that it read. It has the operations that the controller asked for and the document has. It also has their path's parameters, one server and the components that they reference. It has the title and the version of `info`. Each operation loses its `servers`, `security` and `callbacks`: the gateway sets the server and the credential itself |
+| The same document | Gives the same bytes, in JSON or in YAML, in any order of its keys. Numbers are written again in a short form: `1.50` becomes `1.5`, and `1e3` becomes `1000` |
+| Its hash | The copy's sha256, in hex. The controller checks it against the copy |
+| Its server | The address of the one server, with each variable's default. The reader checked it, as each server in the document |
+
+**Why the copy is safe to give back:** it has only the operations that the Tool names, and the components that they reference. Each operation is whole, except its servers, security and callbacks. So the copy can still hold descriptions, examples and `x-` extensions that the Org's team wrote. It goes only to the controller.
+
+**The reader refuses a document that no gateway can serve safely.** The Tool's `OperationsFound` is then `False`:
+
+| The document has | Reason | Why |
+|---|---|---|
+| A path item that is a `$ref`, also inside the document | `UnsafeDocument` | It could hold an operation that nothing checks |
+| Two operations with an `operationId` that the Tool names | `UnsafeDocument` | Nobody could tell which one was approved. Two operations with an id that the Tool doesn't name are allowed: neither is copied |
+| More than one host, or more than one address with the variables' defaults, in the servers of the Tool's operations | `UnsafeDocument` | A gateway sends a Tool's calls to one server. An operation's own servers come first, then its path's, then the document's. A host is the scheme, the name and the port. Each value of a variable counts |
+| A `$ref` that isn't to `#/components/…` of the same document, that leads to nothing, or that leads into a loop of `$ref`s | `UnsafeDocument` | The reader follows no reference to another document. It follows each JSON pointer to its end. It copies each component that the copy references, and each that those reference. The values of a discriminator's `mapping` count as references too |
+| Where a parameter goes, a `$ref` that isn't to `#/components/parameters/<name>`, such as one to a part of a component | `UnsafeDocument` | The reader can then check each parameter that a gateway could reach |
+| A header parameter named `Authorization`, `Cookie`, `Host` or `Forwarded`, one that starts with `X-Forwarded-`, or a hop-by-hop header. Also through a `$ref`, or beside one | `UnsafeDocument` | A model could set it. Hop-by-hop headers are `Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding` and `Upgrade`. Case doesn't matter. OpenAPI ignores the keys beside a `$ref`, but a gateway might not |
+| A trimmed copy of more than 960 KiB | `TooLarge` | A ConfigMap holds 1 MiB at most. 64 KiB is left for its names and labels. The reader still reads documents of up to 5 MiB |
+
+Only the operations that the Tool names are checked for the `$ref` and header rules. If a document breaks more than one rule, the refusal names the first in the order of the table. The two rules for parameters are checked together, one parameter after the other. The message names the rule, and the operation if one breaks it. For a header, it names the header of the list. For each header that starts with `X-Forwarded-`, it says `x-forwarded-*`. So a refusal never repeats a name that the document wrote, and "not read" says nothing of what answered.
+
+**Not built yet:** nothing keeps the copy. The Tool loop ignores it until step 2. Step 2 checks it again and keeps it in a ConfigMap. Some documents only agentgateway can't load, such as those with an operation without an `operationId`, or OpenAPI 3.1. Its driver refuses them, in step 5. No gateway has loaded a copy yet. The reader's new answer hasn't been tried on a kind cluster.
+
+**Tested** in Go: each rule with a document that must be refused, and one close to it that must not. For headers, also through a long chain of `$ref`s, beside a `$ref`, and through a pointer to a part of a component. Also the order of the refusals, the copy itself, its bytes from JSON and from YAML, and the limit. **Known limits:** a `$ref` in an example value counts as a `$ref` too. The reader decodes the operations and the components that it copies before it checks the size. A large document thus takes more of the reader's memory.
 
 ### Network and logs
 

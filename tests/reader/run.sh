@@ -186,7 +186,8 @@ ask() { # what, org, address, operation, expected answer
     local q got
     q=$(printf '{"org":"%s","address":"%s","operations":["%s"]}' "$2" "$3" "$4")
     got=$(k -n loopstrata-system exec controller -c probe -- curl -s --max-time 30 -H 'Content-Type: application/json' -d "$q" \
-        http://reader.loopstrata-system.svc:8080/openapi | tr -d '\n')
+        http://reader.loopstrata-system.svc:8080/openapi | tr -d '\n' |
+        sed -E 's/,"document":"[^"]*","hash":"[0-9a-f]{64}","server":"[^"]*"//')  # leaves out the trimmed copy, its hash and its server
     result "reader: $1" "$5" "$got"
 }
 ask "its own Org's document" birch http://orders.birch.svc:8080/docs/openapi.json listOrders '{"found":["listOrders"]}'

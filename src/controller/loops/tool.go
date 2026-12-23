@@ -98,8 +98,10 @@ func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string,
 	}
 	var got []string
 	err := engine.Ask(ctx, askReader, func(ctx context.Context) error {
-		var err error
-		got, err = k.Documents.Operations(ctx, t.Spec.Backend.OpenAPI.URL, t.Namespace, asked)
+		// The answer has the trimmed copy of the document too, with its hash and its server. Nothing keeps them yet: step 2 of issue 84
+		// checks the copy again and keeps it in a ConfigMap. Until then, only the operations found are used.
+		read, err := k.Documents.Operations(ctx, t.Spec.Backend.OpenAPI.URL, t.Namespace, asked)
+		got = read.Operations
 		return err
 	})
 	if err != nil {

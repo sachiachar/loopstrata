@@ -7,7 +7,12 @@
 //   - connects to the address that it checked, and to no other: a name whose address changes meanwhile changes nothing;
 //   - follows no redirect, uses no proxy, sends no credential, and stops at 10 seconds and 5 MiB;
 //   - gives the same check to each server that the document names;
-//   - keeps nothing from one read to the next, and says nothing of what answered: only found, refused or not read.
+//   - keeps nothing from one read to the next. "Not read" says nothing of what answered. A refusal names only the rule, an operation that the
+//     Tool named, and a header of a fixed list.
+//
+// When it reads a document, it gives back a trimmed copy, which it writes again as JSON: only the operations that the controller asked for
+// and the document has, with one server and the components that they reference. It refuses a document that no gateway can serve safely
+// (trim, in openapi.go).
 package reader
 
 import (
@@ -41,14 +46,30 @@ type Question struct {
 	Operations []string `json:"operations"`
 }
 
-// Answer is one of three: the operations found, an address that's refused, or a document that wasn't read. It never has what answered there.
+// Answer is one of three: the operations found with the trimmed copy, a refusal, or a document that wasn't read. "Not read" never has what
+// answered there, and a refusal names only the rule, an operation of the question and a header of a fixed list.
 type Answer struct {
 	// Found is the operations of the question that the document has.
 	Found []string `json:"found,omitempty"`
-	// Refused says which address is refused: "address" for the question's, or "server" for one that the document names.
+	// Document is the trimmed copy of the document, with only the operations found. The reader wrote it again as JSON. In JSON, it's in base64.
+	Document []byte `json:"document,omitempty"`
+	// Hash is the copy's sha256, in hex.
+	Hash string `json:"hash,omitempty"`
+	// Server is the copy's one server: an address that the reader checked.
+	Server string `json:"server,omitempty"`
+
+	// Refused says what's refused: "address" for the question's address, "server" for one that the document names, or "document" for the
+	// document itself.
 	Refused string `json:"refused,omitempty"`
-	// Why says why: "name" for the name itself, "private" for where it leads, or "alias" for a Service that's another name's alias.
+	// Why says why. For an address: "name" for the name itself, "private" for where it leads, or "alias" for a Service that's another name's alias.
+	// For a document: "duplicate", "hosts", "ref", "path", "header" or "size", as in trim.
 	Why string `json:"why,omitempty"`
+	// Operation is the operation of a refused document, if one has the fault. It's one of the question's.
+	Operation string `json:"operation,omitempty"`
+	// Header is the header parameter that a model may not set, for "header": a name of the fixed list, or x-forwarded-* for each that starts
+	// with x-forwarded-. Never a name as the document wrote it.
+	Header string `json:"header,omitempty"`
+
 	// Unread is a document that couldn't be read: no answer, another status than 200, a redirect, too slow, too large, or not OpenAPI 3.
 	Unread bool `json:"unread,omitempty"`
 }
@@ -69,8 +90,8 @@ func New(nameservers []string, alsoRefused []netip.Prefix) *Reader {
 	return &Reader{nameservers: nameservers, alsoRefused: alsoRefused, dial: d.DialContext, dialDNS: d.DialContext, longest: longest}
 }
 
-// refusal is an address that's refused.
-type refusal struct{ which, why string }
+// refusal is an address that's refused, or a document. operation and header are for a document only.
+type refusal struct{ which, why, operation, header string }
 
 func (r refusal) Error() string { return r.which + " " + r.why }
 
@@ -81,72 +102,80 @@ var errUnread = errors.New("unread")
 func (r *Reader) Read(ctx context.Context, q Question) Answer {
 	ctx, cancel := context.WithTimeout(ctx, r.longest)
 	defer cancel()
-	found, err := r.read(ctx, q)
+	a, err := r.read(ctx, q)
 	if ref, ok := errors.AsType[refusal](err); ok {
-		return Answer{Refused: ref.which, Why: ref.why}
+		return Answer{Refused: ref.which, Why: ref.why, Operation: ref.operation, Header: ref.header}
 	}
 	if err != nil {
 		return Answer{Unread: true}
 	}
-	return Answer{Found: found}
+	return a
 }
 
-func (r *Reader) read(ctx context.Context, q Question) ([]string, error) {
+func (r *Reader) read(ctx context.Context, q Question) (Answer, error) {
+	none := Answer{}
 	at, ip, err := r.check(ctx, q.Address, q.Org, "address")
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	body, err := r.get(ctx, at, ip)
 	if err != nil {
-		return nil, errUnread
+		return none, errUnread
 	}
-	ids, servers, err := parse(ctx, body, at)
+	s, servers, err := parse(ctx, body, at)
 	if ref, ok := errors.AsType[refusal](err); ok {
-		return nil, ref
+		return none, ref
 	}
 	if err != nil {
-		return nil, errUnread
+		return none, errUnread
 	}
-	for _, s := range servers {
-		if _, _, err := r.check(ctx, s, q.Org, "server"); err != nil {
-			return nil, err
+	for _, sv := range servers {
+		if _, _, err := r.check(ctx, sv, q.Org, "server"); err != nil {
+			return none, err
 		}
 	}
 	var found []string
 	for _, o := range q.Operations {
-		if ids[o] && !slices.Contains(found, o) {
+		if s.has(o) && !slices.Contains(found, o) {
 			found = append(found, o)
 		}
 	}
 	slices.Sort(found)
-	return found, nil
+	c, err := trim(ctx, s, at, found)
+	if ref, ok := errors.AsType[refusal](err); ok {
+		return none, ref
+	}
+	if err != nil {
+		return none, errUnread
+	}
+	return Answer{Found: found, Document: c.document, Hash: c.hash, Server: c.server}, nil
 }
 
 // check checks an address, and gives the IP address to connect to. `which` says whose it is, for the refusal.
 func (r *Reader) check(ctx context.Context, address, org, which string) (*url.URL, netip.Addr, error) {
 	none := netip.Addr{}
 	if checks.AddressError(address, org) != "" {
-		return nil, none, refusal{which, "name"}
+		return nil, none, refusal{which: which, why: "name"}
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.User != nil || u.Scheme != "https" && u.Scheme != "http" { // AddressError refuses these. Here is a second look
-		return nil, none, refusal{which, "name"}
+		return nil, none, refusal{which: which, why: "name"}
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	name, service := fullName(host)
 	if !service && u.Scheme != "https" {
-		return nil, none, refusal{which, "name"}
+		return nil, none, refusal{which: which, why: "name"}
 	}
 	got, err := r.lookup(ctx, name)
 	if err != nil {
 		return nil, none, errUnread
 	}
 	if service && got.alias {
-		return nil, none, refusal{which, "alias"}
+		return nil, none, refusal{which: which, why: "alias"}
 	}
 	for _, a := range got.addresses {
 		if r.refused(a, service) {
-			return nil, none, refusal{which, "private"}
+			return nil, none, refusal{which: which, why: "private"}
 		}
 	}
 	return u, got.addresses[0].Unmap(), nil
