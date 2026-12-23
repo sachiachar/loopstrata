@@ -39,9 +39,6 @@
       "description": "An open-source Kubernetes API for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the first part of its controller works in tests, and no agent runs on it yet.",
       "url": "https://loopstrata.org/",
       "image": "https://loopstrata.org/card.png",
-      "codeRepository": "https://github.com/sachiachar/loopstrata",
-      "sameAs": "https://github.com/sachiachar/loopstrata",
-      "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "creativeWorkStatus": "Design stage",
       "keywords": ["AI agents", "Kubernetes", "vendor-neutral", "business processes", "multi-tenant", "agent security"]
     }
@@ -99,9 +96,6 @@ footer.band{padding-block:24px;font-size:15px}footer .in{display:flex;flex-wrap:
 .top{padding-block:0 clamp(40px,5vw,72px)}nav .cta{background:var(--ink);color:var(--bg);border-radius:8px;padding:0 18px;font-weight:600}
 .hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px 64px;align-items:center;padding-top:clamp(20px,3vw,44px)}.hero>div{display:grid;gap:22px}
 .hero h1{font-size:clamp(38px,4.9vw,64px)}.hero p{font-size:19px}.hero .stage{font-size:15px}
-.cmd{border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 18px;display:flex;align-items:center;gap:12px;background:var(--soft)}
-.cmd code{flex:1;overflow-x:auto;white-space:pre;font:14px/1.7 Menlo,Consolas,monospace;color:var(--ink);padding-block:8px}
-.cmd button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
 .flow{display:block;width:100%;max-width:500px;height:auto;margin:auto;font-family:Inter,sans-serif}.flow .box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}.flow text{fill:var(--ink)}.flow .wire{fill:none;stroke:var(--edge);stroke-width:1.3;stroke-opacity:.7}
 .flow .good{fill:var(--good)}.flow .bad{fill:var(--bad)}.flow .sand{fill:var(--soft);stroke:var(--line);stroke-width:1.5}.flow .sub{fill:var(--text)}.flow .edge{fill:var(--bg);stroke:var(--bad);stroke-width:1.5}.flow .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.flow .panel{fill:none;stroke:var(--line);stroke-width:1.2}.flow .phase{fill:var(--text);letter-spacing:.02em}.flow .ours{stroke:var(--blue);stroke-width:1.6}.flow .nb{fill:var(--blue)}.flow .nt{fill:var(--bg)}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}.pick[hidden],.win[hidden]{display:none}.pick button{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:22px;background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}.pick [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -128,6 +122,23 @@ footer.band{padding-block:24px;font-size:15px}footer .in{display:flex;flex-wrap:
 .arch .k1{background:light-dark(#111A2E,#22335A);border-color:transparent}.arch .k3{height:3px;width:20px;border:0;background:var(--blue)}
 @media(max-width:700px){.arch .arch-wide{display:none}.arch .arch-narrow{display:block}}
 @media(max-width:900px){.hero,.grid,.ways{grid-template-columns:minmax(0,1fr)}.pic{min-height:0}.parts{grid-template-columns:repeat(2,minmax(0,1fr))}.road{grid-template-columns:repeat(2,minmax(0,1fr))}nav{gap:0 18px}nav .name{width:100%}}
+/* the design's extracts: each opens on its own */
+.doc{display:grid;gap:12px;margin-top:32px}
+.doc>details{margin:0;border:1px solid var(--line);border-radius:14px;padding:6px 24px;background:var(--bg)}.doc>details[open]{padding-bottom:26px}
+.doc summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding-block:12px;color:var(--ink);font:600 21px var(--display);text-decoration:none}
+.doc summary small{font:400 15px Inter,sans-serif;color:var(--text)}
+.doc h3{font-size:18px;margin:24px 0 8px}.doc p,.doc li{max-width:46em;font-size:16px}.doc p+p{margin-top:10px}.doc ul,.doc ol{margin:8px 0;padding-left:22px}
+.doc .scroll{overflow-x:auto;margin-block:12px}.doc table{border-collapse:collapse;width:100%;font-size:15px}
+.doc th,.doc td{text-align:left;vertical-align:top;padding:9px 16px 9px 0;border-top:1px solid var(--line)}.doc th{color:var(--ink);font-weight:600}
+.doc code{font:14px Menlo,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
+/* the contact form */
+.ask{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 20px;margin-top:28px;max-width:900px}.ask .all{grid-column:1/-1}
+.ask label{display:grid;gap:6px;font-weight:600;color:var(--ink);font-size:15px}
+.ask input,.ask select,.ask textarea{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,sans-serif}
+.ask textarea{resize:vertical}.ask .trap{position:absolute;left:-9999px}
+.ask .send{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}.ask button{min-height:50px;padding:0 28px;border:0;border-radius:8px;background:var(--ink);color:var(--bg);font:600 17px Inter,sans-serif;cursor:pointer}.ask button:disabled{opacity:.6;cursor:wait}
+.ask .small{font-size:14px}#sent{font-weight:600;color:var(--ink)}#sent.bad{color:var(--bad)}
+@media(max-width:700px){.ask{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.dot{display:none}}
 </style>
 </head>
@@ -140,17 +151,15 @@ footer.band{padding-block:24px;font-size:15px}footer .in{display:flex;flex-wrap:
     <a href="#connect">Connect</a>
     <a href="#teams">Your teams</a>
     <a href="#status">Roadmap</a>
-    <a class="cta" href="https://github.com/sachiachar/loopstrata">GitHub</a>
+    <a href="#design">Design</a>
+    <a class="cta" href="#contact">Get in touch</a>
   </nav>
   <div class="hero">
     <div>
       <h1><span>Any agent.</span> <span>Any vendor.</span> <span>One platform.</span></h1>
       <p>Every vendor has an agent now, and your teams will pick different ones. Loopstrata is an open-source project to run them all on Kubernetes, whatever the framework or language, with your people in charge.</p>
       <div class="go"><a href="#console">See the console</a><a href="https://youtu.be/sL0r6LuGa94">Watch the intro (3:25)</a></div>
-      <div class="cmd"><code id="commands" tabindex="0">git clone https://github.com/sachiachar/loopstrata.git
-cd loopstrata
-uv run src/console/serve.py</code><button type="button" id="copy" hidden>Copy</button></div>
-      <p class="stage">It’s early: Loopstrata can’t run agents yet. These commands start the console on a simulated platform. You need git and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+      <p class="stage">It’s early: Loopstrata can’t run agents yet. The code is private while it’s reviewed for open source. <a href="#contact">Ask to see it</a>.</p>
     </div>
 <svg class="flow" viewBox="0 0 480 788" role="img" aria-label="The design, in two steps. First, your teams write Kubernetes resources, such as Agent, Tool and AccessPolicy. Loopstrata’s controller sets up each part of the platform from them: sign-in, sandboxes, gateways, knowledge and traces. Then the agents run inside it. A signed-in user reaches agent-proxy, which checks the user’s token and starts the sandbox. The agent, of any kind, runs in the sandbox and holds no key. The identity broker adds the user’s token to each call, outside the sandbox, and the gateways check every call before it reaches a model, a tool or knowledge. Reading the scanner’s report is allowed. Changing the code is refused by the gateways. Sending a file to an unknown site is refused at the sandbox’s edge."><defs><linearGradient id="h-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
 <linearGradient id="h-ribb" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient></defs>
@@ -200,7 +209,7 @@ uv run src/console/serve.py</code><button type="button" id="copy" hidden>Copy</b
   <figure class="win" id="shot-1"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8700</span></div><a href="console-agent.jpg"><img src="console-agent.jpg" width="1920" height="1140" loading="lazy" alt="The page of one agent: the steps of its release, its models, tools, limits and budget, and a button to stop it"></a><figcaption>Follow a release from its rights to its tests, and stop the agent from the same page.</figcaption></figure>
   <figure class="win" id="shot-2"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8700</span></div><a href="console-rights.jpg"><img src="console-rights.jpg" width="1920" height="1140" loading="lazy" alt="The rights: may a role use an operation through an agent? The answer is yes, with the three rules that say so"></a><figcaption>Ask who may do what, and see which rule decides it.</figcaption></figure>
   <figure class="win" id="shot-3"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8700</span></div><a href="console-traces.jpg"><img src="console-traces.jpg" width="1920" height="1140" loading="lazy" alt="The traces: a list of requests, with the agent, what happened and how long it took"></a><figcaption>Open a request to see what the agent did, step by step.</figcaption></figure>
-  <div class="under"><p>Everything runs on your own machine, and is gone when you stop it.</p><div class="go"><a href="https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md">Try the console</a></div></div>
+  <div class="under"><p>Everything runs on your own machine, and is gone when you stop it.</p><div class="go"><a href="#contact">Ask for a demo</a></div></div>
 </div></section>
 
 <section class="band night" id="how"><div class="in">
@@ -261,7 +270,7 @@ spec:
   <p class="lead">This is the design. The rules hold whoever made the agent, and however clever the prompt is.</p>
   <div class="grid">
     <div><div class="pic"><div class="row">Read an order <b>Allowed</b></div><div class="row">Create a return label <b>Allowed</b></div><div class="row">Delete an order <b class="x">Refused</b></div></div><h3>Only the tools you allow</h3><p>The gateways check each call against your access policy. What isn’t granted is refused.</p></div>
-    <div><div class="pic"><div class="row">Model key in the sandbox <b>None</b></div><div class="row">API key in the sandbox <b>None</b></div><div class="row">User’s token in the sandbox <b>None</b></div></div><h3>No keys to steal</h3><p>An agent holds no key and no token. The <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/IDENTITY-BROKER.md">identity broker</a> adds the token outside the sandbox.</p></div>
+    <div><div class="pic"><div class="row">Model key in the sandbox <b>None</b></div><div class="row">API key in the sandbox <b>None</b></div><div class="row">User’s token in the sandbox <b>None</b></div></div><h3>No keys to steal</h3><p>An agent holds no key and no token. The <a href="#broker">identity broker</a> adds the token outside the sandbox.</p></div>
     <div><div class="pic"><div class="row">Signed in <b>Maria, of Acme</b></div><div class="row">Acme’s orders <b>Allowed</b></div><div class="row">Another customer’s orders <b class="x">Refused</b></div></div><h3>Acts only as the user</h3><p>Whose data a call reaches comes from a verified token, never from the model. When nobody asked, the agent acts as itself.</p></div>
   </div>
 </div></section>
@@ -284,7 +293,7 @@ spec:
     <div><h3>State and history</h3><p data-driver="state/postgresql">PostgreSQL<small>Described only</small></p><p data-driver="history/s3">Any S3-compatible bucket<small>Described only</small></p></div>
     <div><h3>Generated code</h3><p data-driver="code/substrate">Agent Substrate<small>Described only</small></p><p data-driver="code/akamai_functions">Akamai Functions<small>Described only</small></p></div>
   </div>
-  <div class="under"><p>Do you make a product? This is the best time to shape how yours fits in.</p><div class="go"><a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md">Connect your product</a></div></div>
+  <div class="under"><p>Do you make a product? This is the best time to shape how yours fits in.</p><div class="go"><a href="#drivers">Connect your product</a></div></div>
 </div></section>
 
 <section class="band" id="teams"><div class="in">
@@ -421,12 +430,12 @@ spec:
 <text x="195" y="342" font-size="16" fill="#DCE6F5" text-anchor="middle">Models, tools, knowledge</text>
 </svg>
   </div>
-  <p class="lead"><a href="https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md#who-is-responsible">See who is responsible for what</a></p>
+  <p class="lead"><a href="#roles">See who is responsible for what</a></p>
 </div></section>
 
 <section class="band soft" id="status"><div class="in">
   <h2>The groundwork is in. Come build the rest with us.</h2>
-  <p class="lead">The design is open, and the first code works in tests. A release starts when <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">the one before it works</a>.</p>
+  <p class="lead">The design is open, and the first code works in tests. A release starts when <a href="#releases">the one before it works</a>.</p>
   <ol class="road">
     <li class=done><b>0.1.0</b>Read the design and try it<br><em>Released</em></li>
     <li class=now><b>0.2.0</b>A customer is set up fully<br><em>Open now</em><br>Built in tests, not on a cluster yet</li>
@@ -436,19 +445,226 @@ spec:
     <li><b>1.0.0</b>Install, run and upgrade without help<br><em>Planned</em></li>
   </ol>
   <div class="ways">
-    <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/AGENT-GUIDE.md"><h3>Build an agent</h3><p>Read the small contract that an agent’s container follows.</p></a>
-    <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md"><h3>Write a driver</h3><p>Connect a product for sign-in, models, gateways or knowledge.</p></a>
-    <a href="https://github.com/sachiachar/loopstrata/issues"><h3>Bring a process</h3><p>Describe the work you want agents to do, and where the design doesn’t fit.</p></a>
+    <a href="#agent"><h3>Build an agent</h3><p>Read the small contract that an agent’s container follows.</p></a>
+    <a href="#drivers"><h3>Write a driver</h3><p>Connect a product for sign-in, models, gateways or knowledge.</p></a>
+    <a href="#contact"><h3>Bring a process</h3><p>Describe the work you want agents to do, and where the design doesn’t fit.</p></a>
   </div>
+</div></section>
+
+<section class="band" id="design"><div class="in">
+  <h2>Read the design</h2>
+  <p class="lead">Short extracts from the design documents. It’s a design: a part marked “not built” doesn’t exist yet.</p>
+  <div class="doc">
+    <details id="agent"><summary>Build an agent<small>The contract for an agent’s container</small></summary>
+      <p>An agent is a web server in a container image, in any language and with any framework. <b>Nothing here runs yet.</b> Version 1 runs agents that answer messages only.</p>
+      <div class="scroll"><table>
+        <tr><th>You</th><th>Loopstrata</th></tr>
+        <tr><td>Answer messages</td><td>Signs people in, and checks who may use your agent</td></tr>
+        <tr><td>Choose the prompt, the model and the tools</td><td>Checks every call to a model or a tool</td></tr>
+        <tr><td>Keep personal data out of logs and traces</td><td>Holds every key and token</td></tr>
+        <tr><td>Write the tests</td><td>Runs them before a new version gets traffic</td></tr>
+      </table></div>
+      <p>So your agent needs no sign-in page, no API key, no rate limits and no list of who may do what.</p>
+      <h3>The five rules</h3>
+      <ol>
+        <li>Answer on your port: <code>/healthz</code>, <code>/readyz</code> and <code>/message:send</code>.</li>
+        <li>Call models and tools only at <code>MODEL_URL</code> and <code>MCP_URL</code>. Nothing else is open, unless an egress profile adds it.</li>
+        <li>Copy the header <code>Loopstrata-Request</code> to each call that you make for a request, and add <code>Authorization: Bearer none</code>.</li>
+        <li>Never print what people say, or what a model or a tool answers.</li>
+        <li>Keep nothing about one user where another user’s request can reach it.</li>
+      </ol>
+      <h3>What you’re given</h3>
+      <div class="scroll"><table>
+        <tr><th>Variable</th><th>Holds</th></tr>
+        <tr><td><code>AGENT_SETTINGS</code></td><td>Your agent’s settings, as JSON</td></tr>
+        <tr><td><code>MODEL_URL</code></td><td>The address for models</td></tr>
+        <tr><td><code>MCP_URL</code></td><td>The address for tools and knowledge, as an MCP server</td></tr>
+        <tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>Where to send traces</td></tr>
+        <tr><td><code>LOOPSTRATA_REVISION</code></td><td>Your version’s hash</td></tr>
+      </table></div>
+      <p>When a call is refused, for example with 403 or 429, tell the user that you can’t do it. Don’t try again at once, and don’t look for another way.</p>
+    </details>
+
+    <details id="drivers"><summary>Write a driver<small>How a product plugs in</small></summary>
+      <p>Loopstrata reaches every outside product through a driver: sign-in, the gateways, knowledge, traces and the sandboxes. To support another vendor, you write a driver. The API and everyone’s resources stay as they are.</p>
+      <p><b>The contract will change.</b> It’s fixed only when two different products work behind each part. The drivers for Keycloak, Agent Substrate, agentgateway, Langfuse and the model services are begun. The others are described only.</p>
+      <h3>What every driver does</h3>
+      <ul>
+        <li>It checks that its product answers, and that its credential works.</li>
+        <li>Each step can be repeated safely, and each removal undoes it.</li>
+        <li>Each object that it makes carries its owner’s mark: the uid of its customer, and of its agent. It never changes or removes an object with another mark, or with none.</li>
+      </ul>
+      <div class="scroll"><table>
+        <tr><th>Part</th><th>So that</th></tr>
+        <tr><td>Identity</td><td>Agents act as the user, or as themselves, with a token for one gateway only</td></tr>
+        <tr><td>Models</td><td>No agent holds a model key, and each agent gets only its granted models</td></tr>
+        <tr><td>Tools</td><td>The access policy holds on every call</td></tr>
+        <tr><td>Knowledge</td><td>A set of documents is searched like one tool, in its own dataset only</td></tr>
+        <tr><td>Traces</td><td>Any store works, and no agent can read another’s traces</td></tr>
+        <tr><td>Sandboxes</td><td>The agent can’t leave its list of hosts or read its own credential</td></tr>
+        <tr><td>Generated code</td><td>Code that an agent writes gets only what its tool allows</td></tr>
+        <tr><td>History and audit</td><td>Conversations outlive their sandbox, and what agents did can be shown later</td></tr>
+        <tr><td>Memory</td><td>Nobody sees another person’s memories, and they can be erased</td></tr>
+        <tr><td>State</td><td>Runs and decisions survive a restart</td></tr>
+        <tr><td>Evals</td><td>The controller decides if an agent passed, not the framework</td></tr>
+      </table></div>
+      <h3>Adding one</h3>
+      <ol>
+        <li>Describe it: what it can do, and what it needs.</li>
+        <li>Write it, as a Go package in the controller.</li>
+        <li>Run the part’s tests against the real product. Most are about what it must refuse.</li>
+        <li>List only the features that those tests prove.</li>
+      </ol>
+      <p>A driver is trusted code. It runs in the controller and reads its product’s credential.</p>
+    </details>
+
+    <details id="broker"><summary>The identity broker<small>Why no token enters a sandbox</small></summary>
+      <p>When an agent calls a model or a tool, the call must carry a token for the right user. The identity broker adds it. It runs in the cluster, outside every sandbox. So an agent never holds a token.</p>
+      <p><b>It isn’t built.</b> It’s part of version 1. A small test broker passed three of four tests on a cluster.</p>
+      <h3>What this gives</h3>
+      <ul>
+        <li>No user’s token enters a sandbox, its snapshot or its logs.</li>
+        <li>No agent can use its own credential. Only the broker has it.</li>
+        <li>A stop takes effect at the next call, also in a request that’s under way.</li>
+        <li>An agent’s image needs nothing of Loopstrata’s.</li>
+      </ul>
+      <h3>How it’s guarded</h3>
+      <p>The broker can ask for a token as any agent, so it’s as sensitive as a key store. These rules keep that risk small:</p>
+      <ul>
+        <li>It’s a program of its own, apart from the proxy that faces people.</li>
+        <li>Only the sandboxes’ egress gateway may connect to it.</li>
+        <li>It has a namespace of its own, and no person may read the credentials there.</li>
+        <li>If it hasn’t seen the newest stops for 30 seconds, it refuses every call.</li>
+        <li>Its logs never hold what people said, a token or an id.</li>
+      </ul>
+    </details>
+
+    <details id="roles"><summary>Who is responsible<small>Who answers for what</small></summary>
+      <p><b>Loopstrata is never accountable.</b> It’s software, so a team must answer for what it does. One person can have several roles, above all in a small team.</p>
+      <div class="scroll"><table>
+        <tr><th>Role</th><th>Answers for</th></tr>
+        <tr><td>Cluster admin</td><td>The Kubernetes cluster and its backups. Installing the CRDs, the admission policies and the controller’s rights</td></tr>
+        <tr><td>Platform admin</td><td>Configuring and upgrading Loopstrata. The products and their credentials. Adding a customer. Prices. Applying the rights to each call, with the gateways. Making a stop work. Deleting a customer’s data</td></tr>
+        <tr><td>Customer’s admin</td><td>The customer’s users and roles. The customer’s budgets. What’s recorded for an audit, and how long data is kept</td></tr>
+        <tr><td>Security owner</td><td>The rights: people’s, in Kubernetes, and agents’. Changes to the platform. The refusals in the decision log. When to stop an agent</td></tr>
+        <tr><td>Risk owner</td><td>Accepting an agent or a Loop before its first use. Reading the audit record, when there’s a reason. The role is optional: without it, the security owner does this work</td></tr>
+        <tr><td>Agent’s team</td><td>The agent’s image, its tests, its releases, the quality of its answers and its cost. Correcting it after an incident</td></tr>
+        <tr><td>API or content owner</td><td>Offering a tool or a set of documents, and checking whose data it is</td></tr>
+        <tr><td>Process owner</td><td>A Loop’s goal, targets and stages. Running it, and stopping it at its limits. Whether a process is worth its cost</td></tr>
+      </table></div>
+      <p>Rights and budgets are two decisions. Rights are about risk, so the security owner answers for them. A budget is about money, so the customer’s admin answers for it.</p>
+    </details>
+
+    <details id="releases"><summary>What each release must show<small>The roadmap</small></summary>
+      <p>The roadmap has no dates. A release starts when the one before it works.</p>
+      <h3>0.1.0: people can read the design and try it</h3>
+      <p>Released on 17 December 2026. It has the API with its checks, the console on a simulated platform, and a controller that sets up a platform and a customer’s space with stand-ins for the products.</p>
+      <h3>0.2.0: a customer is set up fully</h3>
+      <p>Open now. Done when:</p>
+      <ul>
+        <li>The controller sets up two customers on a real cluster, with real products for sign-in, gateways and traces.</li>
+        <li>Tests show that one customer’s people, tools and traces never reach the other’s.</li>
+        <li>A call that no access policy allows is refused, and a test shows it.</li>
+        <li>When a right is taken away, the gateways refuse the next call.</li>
+      </ul>
+      <p>Built so far, in tests: the drivers for Keycloak, agentgateway and Langfuse are begun, and the loops for tools, access policies and the gateways are built. They haven’t run together on a real cluster yet.</p>
+      <h3>0.3.0: the first agent runs</h3>
+      <ul>
+        <li>An image with no Loopstrata code in it answers a signed-in user.</li>
+        <li>A test shows that the sandbox holds no key and no token.</li>
+        <li>A user of another customer is refused.</li>
+        <li>After a right is taken away, no running sandbox keeps it.</li>
+      </ul>
+      <h3>0.4.0: tests, an audit record and a stop</h3>
+      <ul>
+        <li>A version that fails its tests doesn’t serve, and the version before it goes on serving.</li>
+        <li>A test finds a call in the audit record, and shows that an agent can’t change or delete it.</li>
+        <li>A stop ends what is running, and not only what starts next.</li>
+      </ul>
+      <h3>0.5.0: agents search a customer’s documents</h3>
+      <ul>
+        <li>A search never returns another customer’s documents.</li>
+        <li>An agent that has no grant for a set of documents is refused.</li>
+      </ul>
+      <h3>1.0.0: install, run and upgrade without help</h3>
+      <ul>
+        <li>The tests pass 20 times in a row, and every refusal has a test.</li>
+        <li>An upgrade and a downgrade fail no request.</li>
+        <li>It runs for two weeks, and nobody corrects its state by hand.</li>
+      </ul>
+      <h3>Later</h3>
+      <ul>
+        <li><b>Long work and its cost:</b> conversations over many turns, jobs, recovery after a crash, memory, and budgets in money.</li>
+        <li><b>Work that nobody watches:</b> agents on a schedule, and a second product for sign-in and the gateways.</li>
+        <li><b>Business processes:</b> Loops with a goal that can be measured, and approvals for actions that can’t be undone.</li>
+      </ul>
+    </details>
+
+    <details id="landscape"><summary>Similar projects<small>What exists already</small></summary>
+      <p>Checked on 11 December 2026, from each project’s repository, releases and docs. None of them was run.</p>
+      <div class="scroll"><table>
+        <tr><th>Project</th><th>What it is</th><th>Customers kept apart by</th><th>Acts as the user</th></tr>
+        <tr><td><a href="https://kagent.dev/">kagent</a></td><td>An agent platform on Kubernetes, in the CNCF Sandbox. It uses Agent Substrate for sandboxes</td><td>Namespace</td><td>Passes the caller’s token on unchanged</td></tr>
+        <tr><td>Ark, by McKinsey</td><td>An agent platform on Kubernetes</td><td>Namespace</td><td>No</td></tr>
+        <tr><td>Rossoctl, by IBM</td><td>An installer and console for agents. A proxy in each pod exchanges the caller’s token with Keycloak</td><td>No</td><td>Yes, for each audience</td></tr>
+        <tr><td>agent-sandbox, by Kubernetes SIG Apps</td><td>A Sandbox kind: isolated workloads with state</td><td>No</td><td>No</td></tr>
+        <tr><td>OpenKruise Agents</td><td>The lifecycle of sandboxes</td><td>No</td><td>No</td></tr>
+        <tr><td>AX, by Google</td><td>Tasks, workspaces, gateways and models, with state in PostgreSQL</td><td>Its own space</td><td>No</td></tr>
+        <tr><td><a href="https://agentgateway.dev/">agentgateway</a></td><td>A proxy for MCP and A2A, in the Linux Foundation</td><td>No</td><td>At the gateway</td></tr>
+        <tr><td>Dapr Agents</td><td>A framework with durable workflows: a possible runtime, not a platform</td><td>No</td><td>No</td></tr>
+      </table></div>
+      <p><b>None ties a knowledge base, or a sign-in provider’s organisation, to its agents.</b> That’s the part that Loopstrata adds.</p>
+    </details>
+
+    <details id="security"><summary>Report a vulnerability<small>Privately, with the form</small></summary>
+      <p>Use <a href="#contact">the form</a>, and choose “Report a vulnerability”. It reaches us privately. Say what’s affected, how to reproduce it and what an attacker could do. Never include real credentials or customers’ data.</p>
+      <ul>
+        <li>We aim to reply within 7 days.</li>
+        <li>We say whether we agree, and what we plan, within 14 days.</li>
+        <li>We publish a fix and an advisory within 90 days, and credit you if you like.</li>
+      </ul>
+      <p>Please keep it private until then. Don’t use any release in production yet.</p>
+      <h3>What counts</h3>
+      <p>A flaw in the design counts too, because it’s cheap to fix now. Tell us of any way to:</p>
+      <ul>
+        <li>make an agent act as someone other than the signed-in user, or beyond its rights;</li>
+        <li>give an agent a model key or an API key;</li>
+        <li>reach a host that the agent’s egress profiles don’t allow, or go around a gateway;</li>
+        <li>let one customer reach another’s agents, knowledge or data.</li>
+      </ul>
+      <p>The console has no sign-in, because it’s a simulation for your own machine. Flaws in a product that a driver connects to go to that product’s project.</p>
+    </details>
+  </div>
+</div></section>
+
+<section class="band soft" id="contact"><div class="in">
+  <h2>Get in touch</h2>
+  <p class="lead">The code is private while it’s reviewed for open source. Write to us to see the console, to bring a process for agents, or to connect your product.</p>
+  <form class="ask" action="/api/contact" method="post">
+    <label>What it’s about
+      <select name="topic" required>
+        <option value="process">A process for agents</option>
+        <option value="demo">See the console</option>
+        <option value="product">Connect a product</option>
+        <option value="security">Report a vulnerability</option>
+        <option value="other">Something else</option>
+      </select></label>
+    <label>Your name<input name="name" autocomplete="name" maxlength="100" required></label>
+    <label>Your email<input name="email" type="email" autocomplete="email" maxlength="200" required></label>
+    <label class="all">Your message<textarea name="message" rows="6" minlength="10" maxlength="5000" required></textarea></label>
+    <label class="trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+    <div class="all send"><button type="submit">Send</button><p id="sent" role="status"></p></div>
+    <p class="all small">We use what you send only to answer you. It reaches us by email, through Resend.</p>
+  </form>
 </div></section>
 </main>
 <footer class="band night"><div class="in">
-  <p>Open source, Apache 2.0.</p>
-  <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/README.md">Docs</a>
-  <a href="https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md">Roadmap</a>
-  <a href="https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md">Similar projects</a>
-  <a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">Contribute</a>
-  <a href="https://github.com/sachiachar/loopstrata/blob/main/SECURITY.md">Security</a>
+  <p>Planned licence: Apache 2.0. The code is private while it’s reviewed for open source.</p>
+  <a href="#design">Design</a>
+  <a href="#releases">Roadmap</a>
+  <a href="#landscape">Similar projects</a>
+  <a href="#contact">Contact</a>
+  <a href="#security">Security</a>
 </div></footer>
 <script>
 // Turns the example's list of steps into tabs.
@@ -474,6 +690,40 @@ spec:
   list.hidden = false;
   show(0);
 }
+// Opens the extract that a link leads to.
+{
+  const open = () => {
+    const target = location.hash && document.getElementById(location.hash.slice(1));
+    if (target && target.tagName === "DETAILS") { target.open = true; target.scrollIntoView(); }
+  };
+  addEventListener("hashchange", open);
+  open();
+}
+// Sends the contact form without leaving the page. Without the script, the form posts, and the page comes back with ?sent=.
+{
+  const form = document.querySelector(".ask"), status = document.getElementById("sent"), button = form.querySelector("button");
+  const say = (state) => {
+    status.textContent = { ok: "Thank you. We’ll answer by email.", invalid: "Please check the fields: the message needs at least 10 characters.", refused: "Not sent.", failed: "Not sent. Please try again later." }[state] || "";
+    status.classList.toggle("bad", state !== "ok");
+  };
+  const was = new URLSearchParams(location.search).get("sent");
+  if (was) say(was);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    status.textContent = "Sending…";
+    status.classList.remove("bad");
+    try {
+      const reply = await fetch(form.action, { method: "POST", headers: { accept: "application/json" }, body: new FormData(form) });
+      const { state } = await reply.json();
+      say(state);
+      if (state === "ok") form.reset();
+    } catch {
+      say("failed");
+    }
+    button.disabled = false;
+  });
+}
 // Shows one picture of the console at a time.
 {
   const pick = document.querySelector(".pick"), buttons = [...pick.children], shots = [...document.querySelectorAll(".win")];
@@ -484,19 +734,6 @@ spec:
   buttons.forEach((b, i) => b.addEventListener("click", () => show(i)));
   pick.hidden = false;
   show(0);
-}
-// Copies the commands.
-if (navigator.clipboard) {
-  const button = document.getElementById("copy");
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(document.getElementById("commands").textContent);
-      button.textContent = "Copied";
-    } catch {
-      button.textContent = "Not copied";
-    }
-  });
-  button.hidden = false;
 }
 </script>
 <!-- Counts visits, with Vercel Web Analytics: no cookies. Vercel serves the script, so it's missing when the page runs elsewhere. -->
