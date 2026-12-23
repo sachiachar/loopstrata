@@ -1,6 +1,6 @@
 # Loopstrata
 
-> Loopstrata is an open-source Kubernetes API (group `loopstrata.org`, Apache 2.0) for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The first drivers are begun. The controller handles only its first six kinds: Platform, Org, Model, EgressProfile, Tool and AccessPolicy. It also deploys the gateways' configuration. These were tested with stand-ins for most products. So it can't run agents yet.
+> Loopstrata is a Kubernetes API (group `loopstrata.org`), planned as open source under Apache 2.0, for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the schema, its checks and a console over a simulated platform exist. The first drivers are begun. The controller handles only its first six kinds: Platform, Org, Model, EgressProfile, Tool and AccessPolicy. It also deploys the gateways' configuration. These were tested with stand-ins for most products. So it can't run agents yet.
 
 It's vendor-neutral by design. An agent is any container image that meets a small contract, in any language and with any framework. Models, sign-in, gateways, knowledge bases and traces each plug in through a driver. Agents that run only in a vendor's own cloud aren't covered.
 
@@ -27,25 +27,22 @@ Four teams oversee an organisation's agents, in the design:
 
 Loopstrata looks for partners: companies with a process to run, people who answer for security, cost or risk, makers of products, builders of agents, and Kubernetes developers.
 
-- [Issues](https://github.com/sachiachar/loopstrata/issues): describe a process, or say where the design doesn't fit
-- [Contributing](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md): how to help
-- [Drivers](https://github.com/sachiachar/loopstrata/blob/main/docs/DRIVERS.md): how a vendor's product plugs in
+The code is private while it's reviewed for open source. To take part, use the form at https://loopstrata.org/#contact.
+
+- [Get in touch](https://loopstrata.org/#contact): describe a process, ask to see the console, or connect a product
+- [Write a driver](https://loopstrata.org/#drivers): how a vendor's product plugs in
 
 ## Video
 
 - [Loopstrata introduction](https://youtu.be/sL0r6LuGa94): 3 minutes and 25 seconds
 
-## Documents
+## Design
 
-- [README](https://github.com/sachiachar/loopstrata/blob/main/README.md): what it is, how agents run, and the kinds in short
-- [API](https://github.com/sachiachar/loopstrata/blob/main/docs/API.md): what each kind is for, with examples
-- [Architecture](https://github.com/sachiachar/loopstrata/blob/main/docs/ARCHITECTURE.md): how the controller, the sandboxes and the platform are designed to work together
-- [Roadmap](https://github.com/sachiachar/loopstrata/blob/main/ROADMAP.md): the goals of each release, and how to see that they're met
-- [Similar projects](https://github.com/sachiachar/loopstrata/blob/main/docs/LANDSCAPE.md): a comparison with kagent, Ark, AX and others
+Short extracts on the website. The full documents come with the code.
 
-## Optional
-
-- [Controller](https://github.com/sachiachar/loopstrata/blob/main/src/controller/README.md): what its first part does, and how to see it work
-- [Reference](https://github.com/sachiachar/loopstrata/blob/main/docs/REFERENCE.md): every field, rule and driver setting
-- [Vendor map](https://github.com/sachiachar/loopstrata/blob/main/docs/VENDOR-MAP.md): products in each layer and plane
-- [Console](https://github.com/sachiachar/loopstrata/blob/main/src/console/README.md): how to run the console
+- [Build an agent](https://loopstrata.org/#agent): the contract that an agent's container follows
+- [The identity broker](https://loopstrata.org/#broker): why no token enters a sandbox
+- [Who is responsible](https://loopstrata.org/#roles): which role answers for what
+- [Roadmap](https://loopstrata.org/#releases): what each release must show
+- [Similar projects](https://loopstrata.org/#landscape): a comparison with kagent, Ark, AX and others
+- [Report a vulnerability](https://loopstrata.org/#security): privately, with the form

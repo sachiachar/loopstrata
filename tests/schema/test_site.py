@@ -2,13 +2,15 @@
 import json
 import os
 import re
+import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = "https://loopstrata.org/"
-BLOB = "https://github.com/sachiachar/loopstrata/blob/main/"
+REPOSITORY = "github.com/sachiachar/loopstrata"
 
 
 def site(name):
@@ -30,10 +32,17 @@ def test_the_page_the_sitemap_and_robots_agree_on_the_address():
 
 
 @pytest.mark.parametrize("name", ["index.html", "llms.txt"])
-def test_links_to_the_repository_lead_to_files(name):
-    paths = re.findall(re.escape(BLOB) + r'([^#")\s]+)', site(name))
-    assert paths
-    assert [p for p in paths if not os.path.exists(os.path.join(ROOT, p))] == []
+def test_nothing_links_to_the_repository(name):
+    """The repository is private while it's reviewed for open source, so the site carries its own extracts."""
+    assert REPOSITORY not in site(name)
+
+
+def test_links_within_the_site_lead_to_a_section():
+    page = site("index.html")
+    ids = set(re.findall(r'\sid="([^"]+)"', page))
+    targets = re.findall(r'href="#([^"]+)"', page) + re.findall(re.escape(HOME) + r"#([\w-]+)", site("llms.txt"))
+    assert targets
+    assert [t for t in targets if t not in ids] == []
 
 
 def test_the_page_lists_every_driver_and_says_which_are_begun():
@@ -61,3 +70,23 @@ def test_the_pages_own_files_exist():
     names = re.findall(r'(?:src|href)="([^"#/:]+)"', site("index.html"))
     assert "console-overview.jpg" in names
     assert [n for n in names if not os.path.exists(os.path.join(ROOT, "site", n))] == []
+
+
+@pytest.mark.parametrize("name", ["index.html", "llms.txt"])
+def test_no_email_address_is_shown(name):
+    """People write with the form. The address that gets the messages is in the host's settings only."""
+    assert "mailto:" not in site(name)
+    assert re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", site(name)) == []
+
+
+def test_the_contact_function_sends_what_is_valid_and_refuses_the_rest():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs Node.js")
+    run = subprocess.run([node, os.path.join(ROOT, "tests", "site", "contact.mjs")], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+
+
+def test_the_form_posts_to_the_function():
+    assert 'action="/api/contact"' in site("index.html")
+    assert os.path.exists(os.path.join(ROOT, "site", "api", "contact.mjs"))
