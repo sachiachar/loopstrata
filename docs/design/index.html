@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Loopstrata design</title>
+<meta name="claude:search" content="Design document of Loopstrata, a Kubernetes API and controller for running AI agents for several customers. Twelve linked pages with diagrams and flows explain what is built: resources, checks, controller loops, Tools and the reader, access policies, gateways, drivers, security and the console. Also called architecture guide or technical design. White pages with a navy menu at the side.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Poppins:wght@600&display=swap">
+<style>
+/* The colours and type are the console's: src/console/static/theme.css */
+:root{color-scheme:light dark;--navy:#111A2E;--bg:light-dark(#fff,#111A2E);--ink:light-dark(#111A2E,#F1F5FB);--text:light-dark(#46536A,#B4C0D3);--soft:light-dark(#EDF1F6,#1A2640);--line:light-dark(#D8DFE8,#33435F);--edge:light-dark(#6B7A92,#8593AA);--blue:light-dark(#1D4FD7,#7FB0FF);--tint:light-dark(#EAF1FE,#1B2F5C);--good:light-dark(#12805C,#4ADE9E);--goodt:light-dark(#E5F5EF,#143A33);--warn:light-dark(#8A4B00,#F2B65C);--warnt:light-dark(#FEF4E2,#3B2E1A);--display:Poppins,Montserrat,"Segoe UI",Arial,sans-serif;--body:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--body);overflow-x:clip}
+h1,h2,h3{font-family:var(--display);font-weight:600;color:var(--ink);margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.08;letter-spacing:-.02em}
+h2{font-size:26px;line-height:1.2;margin-top:52px}
+h3{font-size:18px;line-height:1.3;margin-top:28px}
+p,ul,ol{margin:12px 0 0;max-width:68ch}li{margin-top:6px}strong{color:var(--ink)}
+a{color:var(--blue)}:focus-visible{outline:3px solid #2BC4CE;outline-offset:2px}
+code{font:.9em Menlo,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
+.lead{font-size:19px;color:var(--ink)}
+.side{background:var(--navy);color:#C9D3E2}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;font:600 19px/1 var(--display);text-decoration:none;min-height:44px}
+.brand{flex:none}.brand svg{flex:none;width:38px;height:28px}
+.side nav{display:flex;gap:4px;overflow-x:auto}
+.side nav a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:#C9D3E2;text-decoration:none;font-size:15px}
+.side nav a:hover{background:#1C2945}.side nav a[aria-current]{background:#22304E;color:#fff;font-weight:600}
+.side small{display:none}
+.side{padding:10px 16px}
+main{padding:clamp(24px,4vw,52px) max(4vw,16px) 40px}
+.page{max-width:940px;margin:auto}.js .page:not(.on){display:none}
+.page+.page{margin-top:80px}.js .page{margin-top:0}
+@media(min-width:1000px){body{display:grid;grid-template-columns:250px minmax(0,1fr)}.side{position:sticky;top:0;height:100vh;padding:22px 16px;overflow-y:auto}.side nav{display:grid;margin-top:18px}.side small{display:block;margin:20px 12px 0;font-size:13px;line-height:1.5}}
+@media(max-width:999px){.side{position:sticky;top:0;z-index:2;display:flex;gap:14px}.brand span{display:none}}
+figure{margin:24px 0 0;padding:20px;background:var(--soft);border-radius:12px}
+figcaption{margin-top:12px;font-size:15px;max-width:72ch}
+.draw{overflow-x:auto}.draw svg{display:block;width:100%;height:auto;margin:auto;font-family:var(--body)}
+.box{fill:var(--bg);stroke:var(--edge);stroke-width:1.3}.box.ours{stroke:var(--blue);stroke-width:2;fill:var(--tint)}.box.plan{stroke-dasharray:5 4;fill:none}.box.no{stroke:var(--warn);fill:var(--warnt)}.box.yes{stroke:var(--good);fill:var(--goodt)}
+.t{fill:var(--ink);font-size:13.5px;font-weight:600;text-anchor:middle}.s{fill:var(--text);font-size:12px;text-anchor:middle}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}.w.dash{stroke-dasharray:5 4}.l{fill:var(--ink);font-size:12px;text-anchor:middle;paint-order:stroke;stroke:var(--soft);stroke-width:5px;stroke-linejoin:round}
+.head{fill:var(--edge)}.life{stroke:var(--line);stroke-width:1.5}
+.scroll{overflow-x:auto;margin-top:18px}table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.5}
+th{text-align:left;color:var(--ink);border-bottom:2px solid var(--edge);padding:8px 12px 8px 0;vertical-align:bottom}td{border-bottom:1px solid var(--line);padding:10px 12px 10px 0;vertical-align:top}td:first-child{color:var(--ink);font-weight:600}
+.b,.p,.d{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;white-space:nowrap}.b{background:var(--goodt);color:var(--good)}.p{background:var(--warnt);color:var(--warn)}.d{background:var(--soft);color:var(--text)}
+.note{margin-top:20px;padding:14px 18px;background:var(--warnt);border-radius:10px;color:var(--ink);max-width:none}
+.steps{list-style:none;padding:0;max-width:none;counter-reset:n;display:grid;gap:8px}.steps li{counter-increment:n;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;margin:0;padding:12px 14px;background:var(--soft);border-radius:10px}.steps li::before{content:counter(n);font:600 18px/1.4 var(--display);color:var(--blue);text-align:center}
+.src{margin-top:44px;font-size:14px}
+.turn{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:28px;padding-top:18px;border-top:1px solid var(--line)}.turn a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}.turn .next{margin-left:auto}
+pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overflow-x:auto;font:13.5px/1.6 Menlo,Consolas,monospace;color:var(--ink)}
+@media(max-width:600px){.draw svg{min-width:640px}figure{padding:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td:not(:first-child)::before{content:attr(data-l) ": ";font-weight:600;color:var(--ink)}}
+</style>
+</head>
+<body>
+<header class="side">
+<a class="brand" href="#overview"><svg viewBox="4 2 90 66" fill="none" stroke-width="6.4" aria-hidden="true"><g stroke="#3A5478"><path d="M19 36.3C25 34 32 34.5 38 38C52 46 58 58 73 58"/><path d="M19.5 36.1C14 38.25 10 43 10 50C10 58 16 63 25 63C46 63 50 26 70 26C81 26 88 33 88 42C88 49 84 58 72.5 58"/></g><g stroke="#2563EB"><path d="M19 27.3C25 25 32 25.5 38 29C52 37 58 49 73 49"/><path d="M19.5 27.1C14 29.25 10 34 10 41C10 49 16 54 25 54C46 54 50 17 70 17C81 17 88 24 88 33C88 40 84 49 72.5 49"/></g><g stroke="#2BD08E"><path d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40"/><path d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40"/></g></svg><span>Loopstrata</span></a>
+<nav id="menu" aria-label="Pages"></nav>
+<small>Describes <code style="color:inherit">main</code> at commit 1cfe741, on 25 December 2026.</small>
+</header>
+<main>
+
+<section class="page" id="overview" data-t="Overview">
+<h1>The controller sets up a customer. No agent runs yet.</h1>
+<p class="lead">Loopstrata runs AI agents for several customers on Kubernetes. People write what they want in git. A controller sets up the products to match, and reports what is true.</p>
+<figure data-d="overview"><figcaption>Blue boxes are ours and are built, some in part. White boxes are other products or people. Dashed boxes are designed, and not built.</figcaption></figure>
+<h2>What is built</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Feature</th><th>State</th><th>What it does today</th></tr></thead><tbody>
+<tr><td><a href="#resources">Resources</a></td><td><span class="b">Built</span></td><td>12 kinds with fields, defaults, limits and rules</td></tr>
+<tr><td><a href="#checks">Checks</a></td><td><span class="b">Built</span></td><td>The same rules in Python and Go, kept equal by shared cases</td></tr>
+<tr><td><a href="#controller">Controller</a></td><td><span class="p">Seven loops</span></td><td>Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways</td></tr>
+<tr><td><a href="#tools">Reader</a></td><td><span class="p">OpenAPI only</span></td><td>Opens addresses that a customer's team wrote, with no rights</td></tr>
+<tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
+<tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
+<tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
+<tr><td>agent-proxy, identity broker, audit service</td><td><span class="d">Design only</span></td><td>Nothing. A small test broker ran on a cluster</td></tr>
+</tbody></table></div>
+<h2>Five words to know</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Org</td><td>A customer. Its name is also its Kubernetes namespace</td></tr>
+<tr><td>Loop</td><td>Code that compares what is wanted with what is there, for one kind, and corrects it. The kind <code>Loop</code>, a business process, is something else</td></tr>
+<tr><td>Driver</td><td>The code that connects one product to Loopstrata</td></tr>
+<tr><td>Condition</td><td>One line of a resource's status: <code>True</code>, <code>False</code> or <code>Unknown</code>, with a reason</td></tr>
+<tr><td>Owner mark</td><td>The unique id (uid) of the Org or Agent that an object was made for</td></tr>
+</tbody></table></div>
+<h2>Rules that every part keeps</h2>
+<ul>
+<li>An agent acts only as the signed-in user, or as itself when nobody asked.</li>
+<li>An agent holds no model key and no API key.</li>
+<li>Whose data a call reaches comes from a verified token, never from the call or the model.</li>
+<li>One Org never reaches another's agents, knowledge or data.</li>
+<li>Refuse, never weaken. If a driver can't enforce something, the resource is refused with the reason.</li>
+</ul>
+<p class="src">Source: README.md, AGENTS.md, src/controller/README.md, docs/ARCHITECTURE.md.</p>
+</section>
+
+<section class="page" id="resources" data-t="Resources">
+<h1>Twelve kinds describe a platform and its customers</h1>
+<p class="lead">Each kind has one owner who writes it. The Kubernetes API keeps it. The controller reads it, and writes only its status.</p>
+<figure data-d="kinds"><figcaption>How the kinds that the controller handles today fit together. An AccessPolicy gives an agent its rights. What an Agent says that it needs gives it nothing.</figcaption></figure>
+<h2>The kinds</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Kind</th><th>What it says</th><th>Written by</th><th>Scope</th><th>Controller</th></tr></thead><tbody>
+<tr><td>Platform</td><td>The products in use, and which does what</td><td>Platform admin</td><td>Cluster</td><td><span class="b">Loop</span></td></tr>
+<tr><td>Org</td><td>A customer, its roles and limits</td><td>Platform admin</td><td>Cluster</td><td><span class="b">Loop</span></td></tr>
+<tr><td>Model</td><td>A model, and the service that has it</td><td>Platform admin</td><td>Cluster</td><td><span class="b">Loop</span></td></tr>
+<tr><td>EgressProfile</td><td>Hosts that agents may reach</td><td>Security owner</td><td>Cluster</td><td><span class="b">Loop</span></td></tr>
+<tr><td>Tool</td><td>A business API, and what each operation does</td><td>API owner</td><td>Org</td><td><span class="b">Loop</span></td></tr>
+<tr><td>AccessPolicy</td><td>Which agent and which role may use what</td><td>Security owner</td><td>Org</td><td><span class="b">Loop</span></td></tr>
+<tr><td>Agent</td><td>An image, its settings and its needs</td><td>Agent's team</td><td>Org</td><td><span class="d">Read only</span></td></tr>
+<tr><td>Eval</td><td>A test of an agent</td><td>Agent's team</td><td>Org</td><td><span class="d">Read only</span></td></tr>
+<tr><td>Knowledge</td><td>Documents to search</td><td>Document owner</td><td>Org</td><td><span class="d">Read only</span></td></tr>
+<tr><td>Hold</td><td>Stops an agent or an Org at once</td><td>Security owner and others</td><td>Org</td><td><span class="d">Read only</span></td></tr>
+<tr><td>Memory, Loop</td><td>What agents remember; a business process</td><td>After version 1</td><td>Org</td><td><span class="d">Read only</span></td></tr>
+</tbody></table></div>
+<h2>Every operation has an effect</h2>
+<p>A Tool's owner says what each operation does. The effect decides how a right to it can be given.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Effect</th><th>Meaning</th><th>Rule</th></tr></thead><tbody>
+<tr><td>read</td><td>It changes nothing</td><td>A shared set of rights may have it</td></tr>
+<tr><td>reversible</td><td>It can be undone</td><td>A shared set may have it. It can name the operation that undoes it</td></tr>
+<tr><td>irreversible</td><td>It can't be undone</td><td>A set never grants it. It must be listed for one agent</td></tr>
+</tbody></table></div>
+<h2>Status says what is true</h2>
+<p>Each kind has conditions in a fixed order. The first that isn't <code>True</code> stops the rest, which are then <code>Unknown</code> with the reason <code>Waiting</code>. <code>Ready</code> sums them up.</p>
+<ul><li><code>False</code>: a person must act, or something is down.</li><li><code>Unknown</code>: it's under way, or nobody has checked it.</li><li>A part that comes after version 1 gets the reason <code>NotInThisVersion</code>. A refusal is never silent.</li></ul>
+<p class="src">Source: docs/API.md, docs/DATA-MODEL.md, docs/REFERENCE.md, src/schema/model.py.</p>
+</section>
+
+<section class="page" id="checks" data-t="Schema and checks">
+<h1>One source makes the schema. Two languages check it.</h1>
+<p class="lead">Every field, default, limit and rule is in <code>src/schema/model.py</code>. A script writes the rest, so nothing is typed twice.</p>
+<figure data-d="generate"><figcaption>Nobody edits the generated files. <code>generate.py --check</code> fails if one is out of date.</figcaption></figure>
+<h2>What is checked, and where</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Check</th><th>Examples</th><th>Runs in</th></tr></thead><tbody>
+<tr><td>One resource alone</td><td>Fields, limits, CEL rules</td><td>Kubernetes API server, CI, console</td></tr>
+<tr><td>A driver's settings</td><td>A misspelt setting</td><td>CI, console, controller</td></tr>
+<tr><td>Resources together</td><td>A grant names a Tool that isn't there</td><td>CI, console, controller</td></tr>
+<tr><td>What only a running platform knows</td><td>Does the provider answer?</td><td>Controller</td></tr>
+</tbody></table></div>
+<p>A check returns findings. Each has the resource, the condition that becomes <code>False</code>, a reason for programs and a message for people. A message never repeats a setting's value, because it could be a secret.</p>
+<h2>How Python and Go stay equal</h2>
+<figure data-d="cases"><figcaption>CI and the console use Python. The controller uses Go. Both must find the same faults in every shared case.</figcaption></figure>
+<ul><li>167 shared cases each change a set of complete resources, and list the expected findings.</li><li>A test also makes random changes, and compares what the two languages find.</li><li>A new rule without a case for what it refuses fails a test.</li><li>Go refuses a little more in a few inputs. It never refuses less.</li></ul>
+<p class="src">Source: docs/CONTROLLER.md (One set of rules, in two languages), src/schema/, src/controller/checks/, tests/fixtures/cases/.</p>
+</section>
+
+<section class="page" id="controller" data-t="Controller">
+<h1>The controller compares, then takes the next step</h1>
+<p class="lead">It's one Go program with a loop for each kind. It uses no model and handles no user's request. If it stops, what it set up continues.</p>
+<figure data-d="loop"><figcaption>One run of a loop. It never relies on an event, so a missed event only costs time.</figcaption></figure>
+<h2>The seven loops</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Loop</th><th>Makes or judges</th><th>Looks again after</th></tr></thead><tbody>
+<tr><td><a href="#platform">Platform</a></td><td>Whether drivers, settings and providers are right</td><td>1 minute</td></tr>
+<tr><td><a href="#platform">Org</a></td><td>Namespace, sign-in, sandbox space, trace key</td><td>10 minutes</td></tr>
+<tr><td><a href="#platform">Model</a></td><td>Whether its service answers</td><td>10 minutes</td></tr>
+<tr><td><a href="#platform">EgressProfile</a></td><td>Its hosts, and how many agents use it</td><td>10 minutes</td></tr>
+<tr><td><a href="#tools">Tool</a></td><td>Its operations, and whether the gateway has it</td><td>10 minutes; 30 seconds for <code>Published</code></td></tr>
+<tr><td><a href="#access">AccessPolicy</a></td><td>The policy in force</td><td>30 seconds; 10 until published</td></tr>
+<tr><td><a href="#gateways">Gateways</a></td><td>Each gateway's configuration</td><td>30 seconds; 10 during a deploy</td></tr>
+</tbody></table></div>
+<h2>How it stays safe when things fail</h2>
+<ul>
+<li><strong>Two replicas, one at work.</strong> They elect a leader. The other takes over if the leader goes.</li>
+<li><strong>Each step can run twice.</strong> A run can stop anywhere, and the next one continues.</li>
+<li><strong>Each write names the version that it read.</strong> Kubernetes refuses a write that is based on an old version.</li>
+<li><strong>Retries wait longer each time,</strong> from 1 second up to 5 minutes.</li>
+<li><strong>A driver call has a time limit.</strong> One that hangs or crashes stops nothing else.</li>
+</ul>
+<h2>There is no database</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Where</th><th>What it keeps</th><th>If it's lost</th></tr></thead><tbody>
+<tr><td>git and Kubernetes</td><td>What people want, and each status</td><td>Restore from git and a backup</td></tr>
+<tr><td><code>policy-&lt;org&gt;</code></td><td>The accepted policy, with the uids it was accepted for</td><td>Made again from the live record, if that is clear</td></tr>
+<tr><td><code>live-&lt;org&gt;--&lt;provider&gt;</code></td><td>One Org's rules at one gateway: live, and being deployed</td><td>The next deploy makes it</td></tr>
+<tr><td><code>live--&lt;provider&gt;</code></td><td>Where the last deploy went, its hash and its tries</td><td>The controller deploys again</td></tr>
+<tr><td>Secret <code>traces</code></td><td>The key to send the Org's traces</td><td>The Org's loop writes it again</td></tr>
+</tbody></table></div>
+<p>The three records are ConfigMaps in the controller's namespace. They hold no secret.</p>
+<h2>How it is packaged</h2>
+<p>There are two images: the controller and the reader. Each Deployment has two replicas. The images have no shell, and run as an ordinary user. The manifest pins an image by its digest.</p>
+<p class="src">Source: docs/CONTROLLER.md (The shape, What it stores), src/controller/engine/, src/controller/loops/, src/controller/deployment.yaml.</p>
+</section>
+
+<section class="page" id="platform" data-t="Platform and Org">
+<h1>A customer is set up one condition at a time</h1>
+<p class="lead">The Platform's loop first checks the products. The Org's loop then makes the customer's place in each of them.</p>
+<figure data-d="org"><figcaption>The Org's conditions in order. Each step needs the one before it. The audit service isn't built, so an Org that asks for an audit record can't become <code>Ready</code>.</figcaption></figure>
+<h2>Platform: are the products right?</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Condition</th><th>True when</th></tr></thead><tbody>
+<tr><td>DriversFound</td><td>The program has each provider's driver, and that driver can do the job that <code>use</code> gives it</td></tr>
+<tr><td>ConfigValid</td><td>The settings are right. Each Secret has its keys, and names the hosts it may be sent to</td></tr>
+<tr><td>Reachable</td><td>Each provider answers and accepts the credential. All are asked at once, for 10 seconds at most</td></tr>
+<tr><td>GatewaysDeployed</td><td>Each gateway has the configuration last wanted. The <a href="#gateways">gateways' loop</a> judges this</td></tr>
+</tbody></table></div>
+<p>One bad provider stops only the Orgs that use it.</p>
+<h2>Org: what the loop makes</h2>
+<figure data-d="orgseq"><figcaption>The first run for a new Org, when all is well. With a later fault, only the failing step and those after it change.</figcaption></figure>
+<h3>The owner mark protects a name that is used again</h3>
+<p>A customer <code>acme</code> can leave, and another can take the name. So each object carries the Org's uid, which Kubernetes never uses again.</p>
+<ul><li>The mark is this Org's: the controller continues.</li><li>The mark is missing or another's: it changes nothing and deletes nothing. The condition says <code>NotOurs</code>.</li></ul>
+<h3>The trace key must only write</h3>
+<p>A person makes the Langfuse project and its key. The driver tries to read with that key. A key that can read goes to no Org, because an agent could then read other users' conversations. The condition says <code>KeyCanRead</code>.</p>
+<h2>Model and EgressProfile</h2>
+<ul><li><strong>Model:</strong> <code>Available</code> means that the service's address answers. The controller sends one GET without a key. So it can't know that the key works, or that the model exists. The key's Secret must also name each model gateway that uses it.</li><li><strong>EgressProfile:</strong> <code>Valid</code> means that its hosts pass the checks. <code>usedBy</code> counts the agents that name it.</li></ul>
+<p class="src">Source: docs/CONTROLLER.md (Platform, Org, Model, EgressProfile), loops/platform.go, org.go, traces.go, model.go, egressprofile.go.</p>
+</section>
+
+<section class="page" id="tools" data-t="Tools and the reader">
+<h1>A process without rights opens what a customer wrote</h1>
+<p class="lead">A Tool points to an OpenAPI document. A customer's team writes that address, so it can be hostile. The controller never opens it. The reader does.</p>
+<figure data-d="reader"><figcaption>The controller has all the credentials, and the reader has none. A NetworkPolicy lets only the controller call the reader.</figcaption></figure>
+<h2>From an address to known operations</h2>
+<ol class="steps">
+<li><div><strong>The controller checks the name.</strong> It allows a Service in the Org's own namespace, or a public name over https.</div></li>
+<li><div><strong>The reader finds the IP address once.</strong> It refuses private, loopback and cluster addresses, and aliases. It connects to the address that it checked.</div></li>
+<li><div><strong>It reads the document.</strong> It follows no redirect. It stops at 10 seconds or 5 MiB.</div></li>
+<li><div><strong>It checks each server in the document</strong> in the same way.</div></li>
+<li><div><strong>It writes a trimmed copy,</strong> with only the operations that the Tool names and what they need. The same document gives the same bytes and the same hash.</div></li>
+<li><div><strong>The Tool's loop writes the operations found</strong> in <code>status.found</code>, and judges <code>OperationsFound</code>.</div></li>
+</ol>
+<p class="note"><strong>Nothing keeps the trimmed copy yet.</strong> Issue 168 checks it again in the controller and keeps it in a ConfigMap. After that, a gateway can get it.</p>
+<h2>What the reader refuses</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>The document has</th><th>Why it's refused</th></tr></thead><tbody>
+<tr><td>A path that is a reference</td><td>It could hide an operation that nothing checked</td></tr>
+<tr><td>Two operations with the same id that the Tool names</td><td>Nobody could tell which one was approved</td></tr>
+<tr><td>More than one server for the Tool's operations</td><td>A gateway sends a Tool's calls to one server</td></tr>
+<tr><td>A reference to another document, or in a circle</td><td>The reader opens nothing that wasn't checked</td></tr>
+<tr><td>A header such as <code>Authorization</code> or <code>Cookie</code></td><td>A model could set it</td></tr>
+<tr><td>A trimmed copy of more than 960 KiB</td><td>It must fit in one ConfigMap</td></tr>
+</tbody></table></div>
+<h2>When a Tool is Published</h2>
+<p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so the document is still read only every 10 minutes.</p>
+<p>With agentgateway, no Tool is <code>Published</code> yet. The controller passes on only <code>openapi</code> Tools, and that driver serves only <code>mcp</code> Tools. Issue 84 closes this gap.</p>
+<p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
+</section>
+
+<section class="page" id="access" data-t="Access policies">
+<h1>A grant is for one owner, not for one name</h1>
+<p class="lead">The security owner writes one AccessPolicy for each Org. The controller accepts it only if the gateways can enforce all of it.</p>
+<figure data-d="policy"><figcaption>A policy that can't be enforced changes nothing. The version before it stays in force.</figcaption></figure>
+<h2>Two answers, two conditions</h2>
+<ul><li><strong>Enforceable:</strong> the policy was accepted, and is in force from now on.</li><li><strong>Published:</strong> each gateway of the Org has it live and in full.</li></ul>
+<h2>What the record fixes</h2>
+<p>When a version is accepted, <code>policy-&lt;org&gt;</code> records what the security owner approved. If one of these changes later, the right goes until the policy changes.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Recorded</th><th>The attack or mistake that it stops</th><th>If it changes</th></tr></thead><tbody>
+<tr><td>uid of each Agent and Tool</td><td>A team takes a deleted agent's name, and its rights</td><td>It gets nothing: <code>NewOwner</code></td></tr>
+<tr><td>Each Tool's host</td><td>Its owner sends users' calls to another server</td><td>The Tool goes: <code>NotApproved</code></td></tr>
+<tr><td>Each Tool's <code>actsAs</code></td><td>Calls reach all users' data through one key</td><td>The Tool goes: <code>NotApproved</code></td></tr>
+<tr><td>Each operation's effect</td><td>"Can't be undone" becomes "read", so a set grants it</td><td>That operation goes</td></tr>
+<tr><td>Each operation's name at the backend</td><td>A "read" operation calls a refund</td><td>That operation goes</td></tr>
+</tbody></table></div>
+<h2>Three things to know</h2>
+<ul>
+<li>A name that isn't there when the policy is accepted gets nothing later. Apply Agents and Tools first, and then the policy.</li>
+<li>To approve the same names again, change something in the policy. Issue 123 is about a better way.</li>
+<li>To delete an AccessPolicy takes no right away yet. Apply a policy that grants nothing.</li>
+</ul>
+<p>The size is limited too. A policy of more than 400 KiB is refused with <code>TooLarge</code>, and so is one whose rules would not fit in the gateway's record.</p>
+<p class="src">Source: docs/CONTROLLER.md (AccessPolicy, Tool, A lost record), loops/accesspolicy.go.</p>
+</section>
+
+<section class="page" id="gateways" data-t="Gateways">
+<h1>A right is live only when every copy has it</h1>
+<p class="lead">Agents will reach models and tools only through gateways, which check each call. One loop turns the accepted policies into each gateway's configuration.</p>
+<figure data-d="gwseq"><figcaption>One deploy. The records are written before the deploy, so a restarted controller knows that one is under way.</figcaption></figure>
+<h2>The three steps of a gateway driver</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>What it does</th><th>Rule</th></tr></thead><tbody>
+<tr><td>Render</td><td>Makes the configuration and its hash</td><td>The same input gives the same bytes. What can't be enforced is left out, with the reason</td></tr>
+<tr><td>Deploy</td><td>Sends it, and doesn't wait</td><td>It changes only its own objects</td></tr>
+<tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code></td></tr>
+</tbody></table></div>
+<p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
+<h2>One customer can't block another</h2>
+<figure data-d="suspect"><figcaption>If a deploy fails, the loop finds whose change causes it. A right that was taken away is never held back, also for the Org that is refused.</figcaption></figure>
+<h2>Times</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>What</th><th>Time</th></tr></thead><tbody>
+<tr><td>A change waits for others, so they share a deploy</td><td>30 seconds</td></tr>
+<tr><td>A look during a deploy</td><td>10 seconds</td></tr>
+<tr><td>A deploy that isn't live is reported as <code>NotLive</code></td><td>15 minutes</td></tr>
+<tr><td>The wait before another try, which doubles</td><td>30 seconds, up to 10 minutes</td></tr>
+</tbody></table></div>
+<h2>What agentgateway's driver writes</h2>
+<p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash.</p>
+<p class="note"><strong>The loop and this driver have not run together.</strong> The loop was tested with a stand-in driver. The driver ran alone with agentgateway 1.8.1 on kind. Known limits at a large size are in issues 154 to 157.</p>
+<p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md.</p>
+</section>
+
+<section class="page" id="drivers" data-t="Drivers">
+<h1>Each product plugs in through a driver</h1>
+<p class="lead">Nothing about one product goes in the API. To support another vendor, write a driver. Everyone's resources stay as they are.</p>
+<figure data-d="driver"><figcaption>A driver has two halves. The description says what it can do, and the checks use it before anything is applied. The code does the work.</figcaption></figure>
+<h2>The six drivers that have code</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Driver</th><th>What it does today</th><th>Ran with the real product</th></tr></thead><tbody>
+<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Tells a gateway how to know the Org's tokens</td><td>Yes: 26.8.3, on 17 December. The token part has unit tests only</td></tr>
+<tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
+<tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
+<tr><td>agentgateway</td><td>Render, deploy and live, for models and <code>mcp</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop</td></tr>
+<tr><td>anthropic, openai-compatible</td><td>Say whether the address answers</td><td>Unit and loop tests only, as far as the documents say</td></tr>
+</tbody></table></div>
+<p>The catalogue also describes products that have no code in the controller yet, such as RAGFlow, METIS, S3 and PostgreSQL. The checks and the console use those descriptions.</p>
+<h2>Features: refuse what can't be enforced</h2>
+<p>A driver lists what it can do beyond the basic contract, such as <code>rate-limits</code>, <code>budgets</code> or <code>openapi</code>. If a resource needs a feature that its driver lacks, the resource is refused.</p>
+<p>agentgateway's driver has <code>org-issuers</code>: one gateway can serve Orgs that each have their own issuer. It doesn't have limits, budgets or OAuth yet (issue 119).</p>
+<h2>What every driver must do</h2>
+<ul><li>Check that its product answers. Except for a model service, also check that the credential works.</li><li>Put the owner's mark on each object, and leave all others alone.</li><li>Send a credential only to the hosts that its Secret names.</li><li>Make each step safe to do twice.</li></ul>
+<p>The contract isn't final. It's fixed only when two different products work behind each part.</p>
+<p class="src">Source: docs/DRIVERS.md, src/drivers/, src/controller/drivers/, .claude/skills/driver-*, tests/keycloak, tests/langfuse, tests/cluster.</p>
+</section>
+
+<section class="page" id="security" data-t="Security">
+<h1>No single person or part can do everything</h1>
+<p class="lead">The controller has more rights than any other part. So its own rights are small, and admission policies limit them further.</p>
+<figure data-d="trust"><figcaption>A change passes four gates before it has an effect: review, Argo CD, the admission policies and the controller's checks. A Hold is the exception: a person can create it directly.</figcaption></figure>
+<h2>What the admission policies refuse</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Object</th><th>Refused</th><th>Why</th></tr></thead><tbody>
+<tr><td>Status</td><td>A write by anyone but the controller</td><td>Status decides what serves</td></tr>
+<tr><td>Our kinds, except Hold</td><td>A change by anyone but Argo CD</td><td>Each change is reviewed in git</td></tr>
+<tr><td>Hold</td><td>One in another person's name. A delete by a person who may not release it</td><td>A stopped team can't start itself again</td></tr>
+<tr><td>Namespace</td><td>The Org labels, from anyone but the controller</td><td>The label gives the controller rights there</td></tr>
+<tr><td>RoleBinding</td><td>One that the controller makes for anyone but itself</td><td>It can't give rights away</td></tr>
+<tr><td>Secret</td><td>A change by the controller to one that it didn't make. A change of the allowed hosts</td><td>Keys stay where their owner sent them</td></tr>
+</tbody></table></div>
+<p>A finalizer, a namespace that is being deleted and the Tools that the controller publishes have small exceptions. A cluster admin can change these policies: nothing here protects against that person.</p>
+<h2>A Secret names where it may go</h2>
+<figure data-d="secret"><figcaption>If someone changes a provider's address to their own server, the controller sends no credential there.</figcaption></figure>
+<p>The annotation <code>loopstrata.org/hosts</code> can't be changed later. Only a person who knows the value can make the Secret again with other hosts. The controller can't list or watch Secrets.</p>
+<h2>What stays open</h2>
+<ul><li>A person who may create Services in an Org's namespace can point one at another Org. Don't give teams that right.</li><li>The controller's list at Substrate is powerful, and no policy limits what the controller writes there.</li><li>The controller and the reader talk without TLS. Only the NetworkPolicy protects that call. No credential crosses it today.</li></ul>
+<p class="src">Source: docs/CONTROLLER.md (Security), policies/, docs/decisions/0006 and 0009.</p>
+</section>
+
+<section class="page" id="console" data-t="Console">
+<h1>The console carries a change to the people who decide</h1>
+<p class="lead">A person can define an agent, ask for its rights, follow its release and stop it. They don't need to know Kubernetes. The platform behind it is simulated.</p>
+<figure data-d="console"><figcaption>The checks and the git repository are real. The controller, the cluster and sign-in are stand-ins. Traces are made up, or read from a real Langfuse.</figcaption></figure>
+<h2>One request, two owners</h2>
+<figure data-d="request"><figcaption>The demo's people: Ana is in the agent's team, and Sam is the security owner. The agent waits for its rights by itself, so the order of the two merges doesn't matter.</figcaption></figure>
+<h2>What it has</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Page or action</th><th>What it shows or does</th></tr></thead><tbody>
+<tr><td>Set up</td><td>Five steps from an empty platform to the first agent, each with its owner</td></tr>
+<tr><td>Overview</td><td>What needs you, and the Org as a picture</td></tr>
+<tr><td>Agent</td><td>Its release step by step, and what it waits for</td></tr>
+<tr><td>Access</td><td>Who may do what</td></tr>
+<tr><td>Traces</td><td>What an agent did. What people said is shown only to its team and the security owner</td></tr>
+<tr><td>Stop, resume, go back</td><td>Stops an agent, or returns to an earlier version</td></tr>
+</tbody></table></div>
+<p class="note"><strong>Don't make it reachable from other machines.</strong> There is no password: you pick a person. It listens only on this machine, and refuses other host names.</p>
+<pre>uv run src/console/serve.py     # then open http://127.0.0.1:8700</pre>
+<p>The simulator shows the finished product. So some of its conditions are <code>True</code> where the real controller says <code>Unknown</code> or <code>False</code>.</p>
+<p class="src">Source: docs/CONSOLE.md, src/console/README.md, src/controller/README.md (Where the simulator differs).</p>
+</section>
+
+<section class="page" id="status" data-t="Tests and gaps">
+<h1>The parts work alone. The whole has not run.</h1>
+<p class="lead">Each part was tested, and most ran with the real product. Release 0.2.0 needs them to run together, for two customers.</p>
+<figure data-d="gap"><figcaption>The main path to the first full run. Dashed boxes and arrows have not been done. The table below has the other gaps.</figcaption></figure>
+<h2>What was tried with something real</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>With</th><th>Result</th></tr></thead><tbody>
+<tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
+<tr><td>Loops and Keycloak</td><td>Keycloak 26.8.3 in development mode</td><td>Passed on 17 December</td></tr>
+<tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>Ran once, on 17 December</td></tr>
+<tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
+<tr><td>Reader's network limits</td><td>kind, Kubernetes 1.37.0</td><td>Passed on 18 December. Its newer answer with the trimmed copy wasn't tried there</td></tr>
+<tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
+<tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
+</tbody></table></div>
+<h2>What is missing for 0.2.0</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
+<tr><td>Run the gateways' loop with agentgateway's driver</td><td>None found on 25 December</td></tr>
+<tr><td>Run two customers on a real cluster, with all products</td><td>None for the run. The hosting repository has the installs</td></tr>
+<tr><td>Serve OpenAPI Tools at the gateway</td><td>168, then 84</td></tr>
+<tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>
+<tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
+<tr><td>Make deploys and removals work at a large size</td><td>154 to 158</td></tr>
+<tr><td>The MCP server that helps AI tools write resources</td><td>107. A draft exists, and isn't merged</td></tr>
+<tr><td>Move the example customer to agentgateway</td><td>118. Waits for 84, 119 and 120</td></tr>
+</tbody></table></div>
+<h2>What comes after</h2>
+<ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions.</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
+<p class="src">Source: ROADMAP.md, the README files in tests/, and the open GitHub issues on 25 December 2026.</p>
+</section>
+</main>
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let id=0;
+const svg=(w,h,label,body)=>{const m='a'+id++;return `<div class="draw"><svg viewBox="0 0 ${w} ${h}" style="max-width:${w}px" role="img" aria-label="${esc(label)}"><defs><marker id="${m}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker></defs>${body.replaceAll('@M',`url(#${m})`)}</svg></div>`};
+const text=(x,y,s,c)=>s.split('|').map((l,i)=>`<text class="${c}" x="${x}" y="${y+i*15}">${esc(l)}</text>`).join('');
+// Boxes on a grid. Node: [id, column, row, title, detail, class]. Edge: [from, to, label, {dash, v: leave from top or bottom, dy: move the label}]
+const P=226,W=156,R=104,H=62;
+const graph=(label,nodes,edges)=>{
+  const at={};let w=0,h=0;
+  for(const [n,c,r] of nodes){const x=c*P+4,y=r*R+6;at[n]={x,y,c,r};w=Math.max(w,x+W+4);h=Math.max(h,y+H+6)}
+  let lines='',labels='';
+  for(const [f,t,l,o={}] of edges){
+    const a=at[f],b=at[t],v=o.v??a.c===b.c;let d,lx,ly;
+    if(v){const down=b.y>a.y,x1=a.x+W/2,x2=b.x+W/2,y1=down?a.y+H:a.y,y2=down?b.y:b.y+H,m=(y1+y2)/2;d=x1===x2?`M${x1} ${y1}V${y2}`:`M${x1} ${y1}V${m}H${x2}V${y2}`;lx=(x1+x2)/2;ly=m+4}
+    else{const right=b.x>a.x,x1=right?a.x+W:a.x,x2=right?b.x:b.x+W,y1=a.y+H/2,y2=b.y+H/2,m=right?x2-35:x2+35;d=y1===y2?`M${x1} ${y1}H${x2}`:`M${x1} ${y1}H${m}V${y2}H${x2}`;lx=y1===y2?(x1+x2)/2:m;ly=y1===y2?y1-8:(y1+y2)/2+4}
+    lines+=`<path class="w${o.dash?' dash':''}" d="${d}" marker-end="@M"/>`;
+    if(l)labels+=text(lx,ly+(o.dy||0)-(l.split('|').length-1)*(y=>y)(v?7:15),l,'l');
+  }
+  const boxes=nodes.map(([n,,,t,s,c=''])=>{const {x,y}=at[n],k=s?s.split('|').length:0;return `<rect class="box ${c}" x="${x}" y="${y}" width="${W}" height="${H}" rx="8"/>`+text(x+W/2,y+(k===2?19:k?27:36),t,'t')+(s?text(x+W/2,y+(k===2?35:45),s,'s'):'')}).join('');
+  return svg(w,h,label,lines+boxes+labels);
+};
+// Calls in time. Step: [from, to, text, dashed]
+const seq=(label,who,steps)=>{
+  const G=880/who.length,x=i=>G*i+G/2,top=54,h=top+steps.length*40+22;
+  return svg(880,h,label,who.map((n,i)=>`<path class="life" d="M${x(i)} 40V${h}"/><rect class="box ${n[1]||''}" x="${x(i)-64}" y="4" width="128" height="36" rx="8"/>`+text(x(i),27,n[0],'t')).join('')+
+  steps.map(([a,b,l,dash],i)=>{const y=top+i*40+24;return a===b?`<path class="w" d="M${x(a)} ${y-10}h22v14h-20" marker-end="@M"/><text class="l" style="text-anchor:start" x="${x(a)+30}" y="${y+1}">${esc(l)}</text>`:`<path class="w${dash?' dash':''}" d="M${x(a)} ${y}H${x(b)}" marker-end="@M"/>`+text((x(a)+x(b))/2,y-7,l,'l')}).join(''));
+};
+const D={
+overview:()=>graph('People write resources in git. Argo CD applies them. The controller reads them and sets up products through drivers.',[
+ ['who',0,0,'Teams and admins','write what they want'],['git',1,0,'git','reviews, then|Argo CD applies'],['k8s',2,0,'Kubernetes API','resources and status'],['ctl',2,1,'Controller','seven loops','ours'],
+ ['con',0,1,'Console','over a simulator','ours'],['pol',3,0,'Admission policies','refuse unsafe writes','ours'],['rd',3,1,'Reader','no rights','ours'],['drv',2,2,'Drivers','six begun','ours'],
+ ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','not built','plan'],['ms',3,2,'Model services','do they answer?']],
+ [['who','git','writes'],['git','k8s','applies'],['pol','k8s','guards'],['k8s','ctl','reads, writes status'],['ctl','rd','asks'],['ctl','drv','calls'],['drv','ms','GET'],['drv','kc','',{v:1}],['drv','ag','',{v:1}],['drv','lf','sets up and checks'],['drv','sub','',{v:1}]]),
+kinds:()=>graph('Platform lists providers used by Org and Model. AccessPolicy grants Models, Tools and egress to an Agent.',[
+ ['p',0,0,'Platform','providers and their use'],['m',1,0,'Model','served by a provider'],['e',2,0,'EgressProfile','hosts to reach'],['o',0,1,'Org','roles and limits'],['a',1,1,'AccessPolicy','grants and roles','ours'],['t',2,1,'Tool','operations'],['g',1,2,'Agent','image and needs'],['api',3,1,'Business API','the Tool\'s backend']],
+ [['p','m','serves'],['p','o','is used by'],['o','a','has one'],['a','m','grants'],['a','t','grants'],['a','e','grants',{}],['a','g','gives rights to'],['t','api','calls']]),
+generate:()=>graph('model.py and driver descriptions feed generate.py, which writes CRDs, reference, Go types and catalogue.',[
+ ['m',0,0,'model.py','kinds and rules','ours'],['d',0,2,'src/drivers/','driver descriptions','ours'],['g',1,1,'generate.py','writes, then checks','ours'],['c',2,0,'crds/','for the API server'],['r',2,1,'REFERENCE.md','for people'],['t',2,2,'Go types, catalogue','for the controller'],['x',1,2,'Examples and docs','their YAML']],
+ [['m','g',''],['d','g',''],['g','c','writes'],['g','r','writes'],['g','t','writes'],['g','x','checks']]),
+cases:()=>graph('Tests in Python make shared case files that both languages must pass.',[
+ ['t',0,0,'test_model.py','cases by hand','ours'],['f',1,0,'Shared cases','167 JSON files'],['p',2,0,'references.py','Python','ours'],['g',2,1,'references.go','Go','ours'],['q',3,0,'Same findings','or a test fails','yes']],
+ [['t','f','cases.py'],['f','p','run'],['f','g',''],['p','q',''],['g','q','']]),
+loop:()=>graph('Something wakes a loop, it reads, checks, takes a step and writes status, then waits.',[
+ ['w',0,0,'Woken','by a change|or by time'],['r',1,0,'Read','what is wanted'],['c',2,0,'Check','shared rules'],['n',3,0,'Look','what is there?'],['s',3,1,'Next step','through a driver','ours'],['j',2,1,'Judge','each condition'],['u',1,1,'Write status','only if it changed'],['z',0,1,'Wait','then look again']],
+ [['w','r',''],['r','c',''],['c','n','valid'],['c','j','refused'],['n','s','differs'],['s','j',''],['j','u',''],['u','z',''],['z','w','again']]),
+org:()=>graph('Org conditions in order: NamespaceReady, IdentityReady, SandboxesReady, TracesReady, AuditReady, Ready.',[
+ ['n',0,0,'NamespaceReady','namespace, rights','ours'],['i',1,0,'IdentityReady','sign-in and roles','ours'],['s',2,0,'SandboxesReady','space for sandboxes','ours'],['t',2,1,'TracesReady','a key that only writes','ours'],['a',1,1,'AuditReady','audit isn\'t built','plan'],['r',0,1,'Ready','all are True','yes']],
+ [['n','i','then'],['i','s','then'],['s','t','then'],['t','a','then'],['a','r','then',{dash:1}]]),
+orgseq:()=>seq('Org loop makes a namespace, a realm, an atespace and a trace Secret in that order.',[['Org\'s loop','ours'],['Kubernetes'],['Keycloak'],['Substrate'],['Langfuse']],[
+ [0,1,'namespace, marked'],[0,1,'RoleBinding for itself'],[0,2,'realm: mark and roles'],[0,3,'atespace, access to labelled Secrets'],[0,4,'whose project? can the key read?'],[4,0,'this Org\'s, and it can\'t read',1],[0,1,'Secret traces'],[0,1,'status']]),
+reader:()=>graph('Controller asks the reader for one address. Reader reaches the Org services and public addresses, and is refused others.',[
+ ['c',0,1,'Controller','has the credentials','ours'],['r',1,1,'Reader','no rights, no keys','ours'],['o',2,0,'The Org\'s Services','allowed','yes'],['p',2,1,'Public https','allowed','yes'],['x',2,2,'Other Orgs, platform','API server: refused','no']],
+ [['c','r','asks'],['r','o',''],['r','p','reads'],['r','x','',{dash:1}]]),
+policy:()=>graph('A changed policy is checked. If enforceable it is recorded, deployed and published. Otherwise the previous version stays.',[
+ ['a',0,0,'Policy changes','from git'],['b',1,0,'Enforceable?','all of it, and it fits','ours'],['n',1,1,'Refused','the version before|stays in force','no'],['e',2,0,'Write the record','policy-<org>','ours'],['g',3,0,'Gateways\' loop','deploys the rights','ours'],['l',3,1,'Live everywhere?','each gateway','ours'],['p',2,1,'Published','','yes']],
+ [['a','b',''],['b','n','no'],['b','e','yes'],['e','g','reads'],['g','l',''],['l','p','yes']]),
+gwseq:()=>seq('Gateways loop renders, waits, records, deploys and asks each copy until all have the new hash.',[['Policy records'],['Gateways\' loop','ours'],['Live records'],['Driver','ours'],['Gateway copies']],[
+ [0,1,'accepted rules'],[1,3,'Render'],[3,1,'configuration and hash',1],[1,1,'wait up to 30 s for other changes'],[1,2,'what is being deployed'],[1,3,'Deploy'],[3,4,'new rules'],[1,3,'Live? every 10 s'],[3,4,'which hash do you have?'],[3,1,'all copies have it',1],[1,2,'what is live']]),
+suspect:()=>graph('A failed deploy is retried with one suspect change at a time. The Org at fault is refused and others go live.',[
+ ['d',0,0,'Deploy','every Org in full','ours'],['k',1,0,'Accepted?',''],['l',2,0,'Live','for every Org','yes'],['s',1,1,'Try one at a time','each Org that|adds something','ours'],['r',2,1,'Refuse that Org\'s','additions only','no'],['o',3,1,'Others go live','removals too','yes']],
+ [['d','k',''],['k','l','yes'],['k','s','no'],['s','r','it fails'],['r','o','retry']]),
+driver:()=>graph('Loops call a common interface. A driver has a description in Python and code in Go, and talks to one product.',[
+ ['d',0,0,'Description','src/drivers/, Python','ours'],['k',1,0,'Checks','can it do this?','ours'],['r',2,0,'Refused or accepted','before it\'s applied'],['l',0,1,'A loop','knows no product','ours'],['i',1,1,'Interface','identity, gateway,|traces, sandboxes','ours'],['c',2,1,'Driver code','Go','ours'],['p',3,1,'The product','such as Keycloak']],
+ [['d','k','features'],['k','r',''],['l','i','calls'],['i','c',''],['c','p','its API']]),
+trust:()=>graph('A change passes review in git, Argo CD, admission policies and the controller checks before it reaches a product.',[
+ ['a',0,0,'A person','asks for a change'],['g',1,0,'Review in git','security owner'],['c',2,0,'Argo CD','the only writer'],['p',3,0,'Admission policies','cluster admin','ours'],['k',3,1,'Controller\'s checks','fixed rules','ours'],['x',2,1,'Product','is changed','yes']],
+ [['a','g',''],['g','c','merged'],['c','p',''],['p','k','accepted'],['k','x','valid']]),
+secret:()=>graph('Before using a Secret the controller compares its allowed hosts with the address.',[
+ ['s',0,0,'Secret','hosts: auth.example.net'],['c',1,0,'Same host?','asked each time','ours'],['y',2,0,'Send it','to auth.example.net','yes'],['u',0,1,'Provider\'s address','from the Platform'],['n',2,1,'Send nothing','HostNotAllowed','no']],
+ [['s','c',''],['u','c',''],['c','y','yes'],['c','n','no']]),
+console:()=>graph('Browser talks to the console server, which uses real checks and git, a simulator, and optionally Langfuse.',[
+ ['b',0,0,'Browser','plain JavaScript'],['s',1,0,'Console server','Python, FastAPI','ours'],['k',2,0,'Schema checks','real','yes'],['g',2,1,'git repository','real, but temporary','yes'],['m',2,2,'Simulator','stands in for the|controller and cluster','no'],['t',1,1,'Langfuse','optional: real traces']],
+ [['b','s','/api'],['s','k','checks'],['s','g',''],['g','m','applies'],['s','t','reads']]),
+request:()=>graph('Requesting an agent creates two changes, one for the team and one for the security owner.',[
+ ['a',0,0,'Ana defines an agent','picks tools, a model'],['c',1,0,'Agent change','Ana merges it'],['r',1,1,'Rights change','Sam decides'],['w',2,0,'Agent waits','says for whom','no'],['l',3,0,'Release goes live','step by step','yes']],
+ [['a','c',''],['a','r',''],['c','w',''],['w','l',''],['r','l','approved']]),
+gap:()=>graph('Controller with Keycloak and Langfuse has run. The loop with agentgateway and the two customer run have not.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['j',1,2,'Loop and driver','together','plan'],['t',2,2,'OpenAPI Tools','at the gateway','plan'],['a',2,1,'Two customers','on a real cluster','plan'],['r',3,1,'0.2.0','can be released','plan']],
+ [['k','a','',{dash:1}],['l','a','all together',{dash:1}],['g','j','',{dash:1}],['j','t','',{dash:1}],['t','a','',{dash:1}],['a','r','',{dash:1}]])
+};
+for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());
+for(const t of document.querySelectorAll('.stack')){const h=[...t.tHead.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i])}
+const pages=[...document.querySelectorAll('.page')],menu=document.getElementById('menu');
+const link=p=>`<a href="#${p.id}">${esc(p.dataset.t)}</a>`;
+menu.innerHTML=pages.map(link).join('');
+pages.forEach((p,i)=>p.insertAdjacentHTML('beforeend',`<div class="turn">${i?`<a href="#${pages[i-1].id}">← ${esc(pages[i-1].dataset.t)}</a>`:''}${pages[i+1]?`<a class="next" href="#${pages[i+1].id}">${esc(pages[i+1].dataset.t)} →</a>`:''}</div>`));
+const show=()=>{const p=pages.find(p=>'#'+p.id===location.hash)||pages[0];
+  for(const q of pages)q.classList.toggle('on',q===p);
+  for(const a of menu.children){const on=a.hash==='#'+p.id;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');if(on)menu.scrollLeft=a.offsetLeft-menu.offsetLeft-20}
+  scrollTo(0,0)};
+document.documentElement.classList.add('js');addEventListener('hashchange',show);show();
+}
+</script>
+</body>
+</html>
