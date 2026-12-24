@@ -465,7 +465,7 @@ The controller checks the certificate before it sends its token. A network polic
 | Where | It may |
 |---|---|
 | Orgs, Agents, Holds, everywhere | Get, list, watch |
-| ConfigMaps in the controller's namespace | Get, list, watch. RBAC can't limit a list to some names, so it can read `live-…` too. No secret is in any of them |
+| ConfigMaps in the controller's namespace | Get, list, watch. RBAC can't limit a list to some names, so it can read `live-…` and `openapi-…` too. No secret is in any of them. The [copies of OpenAPI documents](CONTROLLER.md#keeping-the-copy) can have 960 KiB each. So its watch must leave out those with the label `loopstrata.org/document` |
 | The API server's public keys for service accounts | Read. Kubernetes allows that to every service account by default |
 | Secrets | None through the API. Its own signing key is a file in its pod |
 

@@ -13,29 +13,68 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"loopstrata.org/controller/checks"
 )
 
 // document is what the reader needs of an OpenAPI document: the servers, the operations, and the components that they reference. The reader
 // follows a reference ($ref) only inside the document, to its components.
 type document struct {
-	OpenAPI    string                                `json:"openapi"`
-	Info       json.RawMessage                       `json:"info"`
-	Servers    []server                              `json:"servers"`
-	Paths      map[string]map[string]json.RawMessage `json:"paths"`
-	Components map[string]json.RawMessage            `json:"components"`
+	OpenAPI    string
+	Info       json.RawMessage
+	Servers    []server
+	Paths      map[string]map[string]json.RawMessage
+	Components map[string]json.RawMessage
 }
 
 type server struct {
-	URL       string `json:"url"`
-	Variables map[string]struct {
-		Default string   `json:"default"`
-		Enum    []string `json:"enum"`
-	} `json:"variables"`
+	URL       string
+	Variables map[string]variable
+}
+
+type variable struct {
+	Default string
+	Enum    []string
 }
 
 type operation struct {
-	OperationID string   `json:"operationId"`
-	Servers     []server `json:"servers"`
+	OperationID string
+	Servers     []server
+}
+
+// These read each key by its exact name. encoding/json would also take `operationid` for `operationId`, and the last of the two wins. A gateway
+// takes only the exact one. So an operation could have one name for the reader, and another at the gateway.
+
+func (d *document) UnmarshalJSON(b []byte) error {
+	return exactly(b, map[string]any{"openapi": &d.OpenAPI, "info": &d.Info, "servers": &d.Servers, "paths": &d.Paths, "components": &d.Components})
+}
+
+func (s *server) UnmarshalJSON(b []byte) error {
+	return exactly(b, map[string]any{"url": &s.URL, "variables": &s.Variables})
+}
+
+func (v *variable) UnmarshalJSON(b []byte) error {
+	return exactly(b, map[string]any{"default": &v.Default, "enum": &v.Enum})
+}
+
+func (o *operation) UnmarshalJSON(b []byte) error {
+	return exactly(b, map[string]any{"operationId": &o.OperationID, "servers": &o.Servers})
+}
+
+// exactly reads the keys of a JSON object that are named here, and no others.
+func exactly(b []byte, into map[string]any) error {
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(b, &all); err != nil {
+		return err
+	}
+	for key, to := range into {
+		if raw, ok := all[key]; ok {
+			if err := json.Unmarshal(raw, to); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // methods are the fields of a path item that are operations.
@@ -93,6 +132,11 @@ func parse(ctx context.Context, b []byte, at *url.URL) (*spec, []string, error) 
 	if err != nil {
 		return nil, nil, err
 	}
+	return parseJSON(ctx, asJSON, at)
+}
+
+// parseJSON is parse for what is JSON already. It leaves each number as it is.
+func parseJSON(ctx context.Context, asJSON []byte, at *url.URL) (*spec, []string, error) {
 	var d document
 	if err := json.Unmarshal(asJSON, &d); err != nil {
 		return nil, nil, err
@@ -169,13 +213,16 @@ func asText(v any) string {
 	return ""
 }
 
-// resolve is a server's address, relative to the document's.
+// resolve is a server's address, relative to the document's. It takes no query or fragment from there: the document's address can have a token in
+// its query, and the copy is kept.
 func resolve(at *url.URL, address string) (string, error) {
 	u, err := url.Parse(address)
 	if err != nil || strings.ContainsAny(address, "{}") {
 		return "", refusal{which: "server", why: "name"}
 	}
-	return at.ResolveReference(u).String(), nil
+	base := *at
+	base.RawQuery, base.ForceQuery, base.Fragment, base.RawFragment = "", false, "", ""
+	return base.ResolveReference(u).String(), nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -330,7 +377,7 @@ func trim(ctx context.Context, s *spec, at *url.URL, found []string) (trimmed, e
 	}
 
 	// The paths, with only the operations found.
-	c := copier{ctx: ctx, s: s, components: map[string]map[string]any{}, done: map[key]bool{}}
+	c := copier{ctx: ctx, s: s, components: map[string]map[string]any{}, done: map[key]bool{}, fine: map[key]bool{}, ends: map[string]any{}}
 	paths := map[string]map[string]any{}
 	for _, u := range uses {
 		p := paths[u.it.path]
@@ -407,6 +454,30 @@ func trim(ctx context.Context, s *spec, at *url.URL, found []string) (trimmed, e
 	return trimmed{document: document, hash: hex.EncodeToString(sum[:]), server: server}, nil
 }
 
+// recheck says whether a trimmed copy is one that trim makes for these operations, with this server. The controller asks it of each copy that
+// the reader gives, because the reader opens what an Org's team wrote: if somebody takes it over, it can answer anything. trim of a copy is the
+// copy itself. So the same rules are applied again, and must give the same bytes: what trim would refuse, change or leave out isn't a copy.
+//
+// It can't say that the document at the Org's address has these operations so: only the reader saw that. And it checks the server by its name
+// only, as CI does.
+func recheck(ctx context.Context, document []byte, server, org string, found []string) bool {
+	at, err := url.Parse(server)
+	if err != nil || len(document) > mostCopy || checks.AddressError(server, org) != "" {
+		return false
+	}
+	s, _, err := parseJSON(ctx, document, at)
+	if err != nil {
+		return false
+	}
+	for _, id := range found {
+		if !s.has(id) {
+			return false
+		}
+	}
+	again, err := trim(ctx, s, at, found)
+	return err == nil && again.server == server && bytes.Equal(again.document, document)
+}
+
 // firstOf is the first list that has a server.
 func firstOf(lists ...[]server) []server {
 	for _, l := range lists {
@@ -436,7 +507,9 @@ type copier struct {
 	sections   map[string]map[string]json.RawMessage // what's read of the document's components
 	components map[string]map[string]any             // what's copied
 	done       map[key]bool
-	next       []any // components copied, whose own references aren't followed yet
+	next       []any          // components copied, whose own references aren't followed yet
+	fine       map[key]bool   // parameters that parameter found nothing wrong with, to their end
+	ends       map[string]any // where target found that a $ref leads
 }
 
 // follow copies each component that v references, each that those reference, and so on. It refuses a $ref out of the document's components, or
@@ -499,10 +572,23 @@ func (c *copier) walk(v any, operation string) error {
 
 // target is what a $ref leads to, at the end of the JSON pointer and after each $ref that it leads to in turn. It copies each component on the
 // way. A $ref out of the document's components, to a part that isn't there, or in a loop, leads to nothing: that's a refusal.
+// Many can lead to one long chain, so it follows each once.
 func (c *copier) target(ref, operation string) (any, error) {
 	nothing := unsafeDocument("ref", operation, "")
 	seen := map[string]bool{}
+	end := func(v any) (any, error) {
+		for r := range seen {
+			c.ends[r] = v
+		}
+		return v, nil
+	}
 	for {
+		if err := c.ctx.Err(); err != nil {
+			return nil, err
+		}
+		if v, known := c.ends[ref]; known {
+			return end(v)
+		}
 		if seen[ref] {
 			return nil, nothing
 		}
@@ -534,7 +620,7 @@ func (c *copier) target(ref, operation string) (any, error) {
 		m, _ := v.(map[string]any)
 		next, more := m["$ref"].(string)
 		if !more {
-			return v, nil
+			return end(v)
 		}
 		ref = next
 	}
@@ -588,6 +674,9 @@ func (c *copier) parameter(p any, operation string) error {
 	m, _ := p.(map[string]any)
 	seen := map[key]bool{}
 	for m != nil {
+		if err := c.ctx.Err(); err != nil {
+			return err
+		}
 		in, _ := m["in"].(string)
 		name, _ := m["name"].(string)
 		if strings.EqualFold(strings.TrimSpace(in), "header") {
@@ -597,11 +686,14 @@ func (c *copier) parameter(p any, operation string) error {
 		}
 		ref, ok := m["$ref"].(string)
 		if !ok {
-			return nil
+			break
 		}
 		k, deeper, ok := component(ref)
 		if !ok || k.section != "parameters" || len(deeper) > 0 || seen[k] {
 			return unsafeDocument("ref", operation, "")
+		}
+		if c.fine[k] {
+			break
 		}
 		seen[k] = true
 		v, ok := c.copy(k)
@@ -609,6 +701,9 @@ func (c *copier) parameter(p any, operation string) error {
 			return unsafeDocument("ref", operation, "")
 		}
 		m, _ = v.(map[string]any)
+	}
+	for k := range seen { // many parameters can lead to one long chain: it's followed once
+		c.fine[k] = true
 	}
 	return nil
 }

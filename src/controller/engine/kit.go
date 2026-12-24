@@ -251,7 +251,7 @@ func (k *Kit) Provider(ctx context.Context, platform *v1alpha1.Platform, name st
 // --- the owner mark ---
 
 const (
-	// OwnerLabel is the owner mark on an object in the cluster: the uid of the Org, or of the Agent, that it was made for.
+	// OwnerLabel is the owner mark on an object in the cluster: the uid of the Org, the Agent or the Tool that it was made for.
 	OwnerLabel = "loopstrata.org/owner"
 	// OrgLabel is on an Org's namespace, with the Org's name.
 	OrgLabel = "loopstrata.org/org"

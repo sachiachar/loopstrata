@@ -173,9 +173,10 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><code>policy-&lt;org&gt;</code></td><td>The accepted policy, with the uids it was accepted for</td><td>Made again from the live record, if that is clear</td></tr>
 <tr><td><code>live-&lt;org&gt;--&lt;provider&gt;</code></td><td>One Org's rules at one gateway: live, and being deployed</td><td>The next deploy makes it</td></tr>
 <tr><td><code>live--&lt;provider&gt;</code></td><td>Where the last deploy went, its hash and its tries</td><td>The controller deploys again</td></tr>
+<tr><td><code>openapi-&lt;uid&gt;-&lt;hash&gt;</code></td><td>The trimmed copy of a Tool's OpenAPI document</td><td>The Tool's loop makes it again when it next reads the document</td></tr>
 <tr><td>Secret <code>traces</code></td><td>The key to send the Org's traces</td><td>The Org's loop writes it again</td></tr>
 </tbody></table></div>
-<p>The three records are ConfigMaps in the controller's namespace. They hold no secret.</p>
+<p>The three records and the copies are ConfigMaps in the controller's namespace. They hold no secret.</p>
 <h2>How it is packaged</h2>
 <p>There are two images: the controller and the reader. Each Deployment has two replicas. The images have no shell, and run as an ordinary user. The manifest pins an image by its digest.</p>
 <p class="src">Source: docs/CONTROLLER.md (The shape, What it stores), src/controller/engine/, src/controller/loops/, src/controller/deployment.yaml.</p>
@@ -216,9 +217,10 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><div><strong>It reads the document.</strong> It follows no redirect. It stops at 10 seconds or 5 MiB.</div></li>
 <li><div><strong>It checks each server in the document</strong> in the same way.</div></li>
 <li><div><strong>It writes a trimmed copy,</strong> with only the operations that the Tool names and what they need. The same document gives the same bytes and the same hash.</div></li>
+<li><div><strong>The controller checks the copy again</strong> with the same rules, and keeps it in a ConfigMap of its own namespace. It doesn't trust the reader.</div></li>
 <li><div><strong>The Tool's loop writes the operations found</strong> in <code>status.found</code>, and judges <code>OperationsFound</code>.</div></li>
 </ol>
-<p class="note"><strong>Nothing keeps the trimmed copy yet.</strong> Issue 168 checks it again in the controller and keeps it in a ConfigMap. After that, a gateway can get it.</p>
+<p class="note"><strong>No gateway gets the trimmed copy yet.</strong> That's a later step of issue 84.</p>
 <h2>What the reader refuses</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>The document has</th><th>Why it's refused</th></tr></thead><tbody>
 <tr><td>A path that is a reference</td><td>It could hide an operation that nothing checked</td></tr>
@@ -368,7 +370,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
 <tr><td>Run the gateways' loop with agentgateway's driver</td><td>None found on 25 December</td></tr>
 <tr><td>Run two customers on a real cluster, with all products</td><td>None for the run. The hosting repository has the installs</td></tr>
-<tr><td>Serve OpenAPI Tools at the gateway</td><td>168, then 84</td></tr>
+<tr><td>Serve OpenAPI Tools at the gateway</td><td>84</td></tr>
 <tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>
 <tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>154 to 158</td></tr>

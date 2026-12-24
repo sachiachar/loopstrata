@@ -53,7 +53,8 @@ metadata: { name: controller, namespace: loopstrata-system }
 rules:
   # The Secrets of the Platform's providers, each by its name when it's needed.
   - { apiGroups: [""], resources: [secrets], verbs: [get] }
-  # The accepted policies, policy-<org>, and the gateways' records, live-…: docs/CONTROLLER.md#what-it-stores. No watch, and no patch.
+  # The accepted policies, policy-<org>. The gateways' records, live-…. The copies of the Tools' OpenAPI documents, openapi-….
+  # docs/CONTROLLER.md#what-it-stores. No watch, and no patch.
   - { apiGroups: [""], resources: [configmaps], verbs: [get, list, create, update, delete] }
   # The election of a leader, and its Events.
   - { apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, create, update] }
