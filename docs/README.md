@@ -8,6 +8,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 
 | Document | Answers |
 |---|---|
+| [design/index.html](design/index.html) | What is built so far, and how does it work? Twelve short pages with diagrams. Open the file in a browser |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How do the controller, Substrate and the platform work together? What happens to a request, a release, a crash? |
 | [CONTROLLER.md](CONTROLLER.md) | What is the controller, and what is it for? How will version 1 work, what does it refuse, how is it run, and in which order is it built? It also explains the terms |
 | [AGENT-PROXY.md](AGENT-PROXY.md) | How does a user's request reach an agent, who is refused, and how is it built? |

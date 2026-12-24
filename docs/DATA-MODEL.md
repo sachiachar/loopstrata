@@ -2,14 +2,14 @@
 
 # The data model
 
-How Loopstrata's eleven kinds relate, the types they share, the names derived from them, and how
+How Loopstrata's twelve kinds relate, the types they share, the names derived from them, and how
 each reference is checked. Every field is in [REFERENCE.md](REFERENCE.md); what each kind is for
 is in [API.md](API.md). The schema's one source is [src/schema/model.py](../src/schema/model.py), which
 generates the CRDs ([crds/](../crds/)) and REFERENCE.md.
 
 ## The entities and their relationships
 
-The eleven kinds on one page are in [API.md](API.md#the-kinds-at-a-glance). Here they are in three parts, with
+The twelve kinds on one page are in [API.md](API.md#the-kinds-at-a-glance). Here they are in three parts, with
 their main fields. A box without fields is described in another part.
 
 ### The platform and its customers
