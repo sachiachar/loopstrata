@@ -23,6 +23,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |
 | [examples/demo/](examples/demo/) | What the console's demo adds to it: agents, and the parts that come after version 1 | Yes |
 | [docs/](docs/) | The design. Its complete YAML resources are checked too, and a test runs the agent in [AGENT-GUIDE.md](docs/AGENT-GUIDE.md) | Yes |
+| [docs/design/index.html](docs/design/index.html) | The design pages: what is built so far, with diagrams. It's one file, with no build step. Keep it in step with each change ([rule 7](#rules)) | Yes |
 | [docs/decisions/](docs/decisions/README.md) | Why the design is as it is: a file for each decision that's hard to undo. Its YAML isn't checked | **Only for a maintainer.** For anyone else, propose it in an issue. In an accepted file, change only the status and the links |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. Its contact form posts to [a function](site/api/contact.mjs) that Vercel runs, and [tests/site/](tests/site/) tries it. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
@@ -73,7 +74,7 @@ refuses schemas that the local checks accept.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
 5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this. [Dependabot's](CONTRIBUTING.md#dependabot) pull requests need no issue.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
-7. **Change the docs with the code,** in the same change.
+7. **Change the docs with the code,** in the same change. This includes the [design pages](docs/design/index.html), if the change affects what is built or how it works. Check their text, their diagrams and what they say isn't built or tested.
 8. **Add a changelog entry with every change,** as a new file in [changes/](changes/README.md), named after the branch. Don't add entries to CHANGELOG.md ([how](CONTRIBUTING.md#the-changelog)). [Dependabot's](CONTRIBUTING.md#dependabot) pull requests add none.
 
 These hold in every design. A change that breaks one is wrong, however convenient:
@@ -121,6 +122,6 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 
 1. `generate.py` ran, and `--check` passes.
 2. The schema's, the console's and the controller's tests pass.
-3. The docs, the examples and any driver's skill match the change. [changes/](changes/README.md) has your file for it, and `python3 src/release/changelog.py --check` passes. The check doesn't see a missing file.
+3. The docs, the design pages, the examples and any driver's skill match the change. [changes/](changes/README.md) has your file for it, and `python3 src/release/changelog.py --check` passes. The check doesn't see a missing file.
 4. `git diff --check` is clean, and the diff has only what you meant to change.
 5. You've told the user what you didn't check.

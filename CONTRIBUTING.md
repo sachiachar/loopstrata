@@ -31,7 +31,7 @@ flowchart LR
 |---|---|
 | 1. Issue | Look for one, or open one with [a template](#titles-and-labels). For a small fix, start at once. For a change that needs more notice, such as a new kind or field, or a change to the driver contract, wait for [the decision](GOVERNANCE.md#decisions) |
 | 2. Branch | If you may write to this repository, run `gh issue develop 12 --name 12-short-name --base main --checkout`. It makes the branch and links it to issue 12. In a fork, use the same form of name: the pull request makes the link |
-| 3. Pull request | Write `Fixes #12` in its description. If more pull requests must follow, write `Part of #12`, and `Fixes #12` in the last one |
+| 3. Pull request | Write `Fixes #12` in its description. If more pull requests must follow, write `Part of #12`, and `Fixes #12` in the last one. If the change affects what is built or how it works, update the [design pages](docs/design/index.html) in the same pull request |
 | 4. Merge | GitHub closes the issue when the pull request is merged into `main`. If work is left, open it again |
 | 5. Comment | Right after the merge, whoever did the work comments on the issue. Say what was done, with the pull request, what was tested and what wasn't. Say what follows, and in which issue |
 

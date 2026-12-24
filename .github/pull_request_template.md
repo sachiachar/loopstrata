@@ -34,6 +34,7 @@ Fixes #
 - [ ] It does one thing, and I've read the whole diff.
 - [ ] Each new rule has a test, including what it must refuse.
 - [ ] The docs match, and `uv run python src/schema/generate.py --check` passes.
+- [ ] The [design pages](https://github.com/sachiachar/loopstrata/blob/main/docs/design/index.html) match what is built after this change, or it doesn't affect them.
 - [ ] It adds [its changelog entry](https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md#the-changelog) as a new file in `changes/`, named after the branch.
 - [ ] It needs no [decision file](https://github.com/sachiachar/loopstrata/blob/main/docs/decisions/README.md#when-a-change-needs-a-file), or I say here which decision a maintainer must write down.
 - [ ] It holds no secrets, and no real customer's data.
