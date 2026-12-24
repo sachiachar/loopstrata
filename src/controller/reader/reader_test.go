@@ -432,7 +432,9 @@ func TestTheServersInTheDocument(t *testing.T) {
 	for i, c := range []struct {
 		doc, which, why string
 	}{
-		{openapi(`"servers": [{"url": "https://api.example.net/v1"}, {"url": "/v2"}],`, "x"), "", ""},
+		{openapi(`"servers": [{"url": "https://api.example.net/v1"}],`, "x"), "", ""},
+		// Both are checked, and allowed. Then the document is refused: a gateway sends a Tool's calls to one server.
+		{openapi(`"servers": [{"url": "https://api.example.net/v1"}, {"url": "/v2"}],`, "x"), "document", "hosts"},
 		{openapi(`"servers": [{"url": "http://orders.acme.svc:8080"}],`, "x"), "", ""},
 		{openapi(`"servers": [{"url": "https://kubernetes.default.svc"}],`, "x"), "server", "name"},
 		{openapi(`"servers": [{"url": "http://orders.birch.svc:8080"}],`, "x"), "server", "name"},
@@ -562,7 +564,8 @@ func TestItSendsNothingElsewhere(t *testing.T) {
 	other := w.serve("other.example.net.", "93.184.215.30", "443", true, text(openapi("", "x")))
 	doc := `{"openapi": "3.0.0", "paths": {"/a": {"$ref": "https://other.example.net/paths.json"}, "/b": {"get": {"$ref": "https://other.example.net/op.json"}}}}`
 	got := w.serve("docs.example.net.", public, "443", true, text(doc))
-	if a := w.read("https://docs.example.net/openapi.json?version=2", "x"); a.Found != nil || a.Unread || a.Refused != "" {
+	// The path item that's a $ref is refused: the operation could be there, and nothing would check it.
+	if a := w.read("https://docs.example.net/openapi.json?version=2", "x"); a.Found != nil || a.Unread || a.Refused != "document" || a.Why != "path" {
 		t.Errorf("%+v", a)
 	}
 	if len(*got) != 1 {
@@ -598,7 +601,7 @@ func TestTheHandler(t *testing.T) {
 	s := httptest.NewServer(w.reader.Handler(discard()))
 	defer s.Close()
 	c := NewClient(s.URL)
-	if found, err := c.Operations(t.Context(), "https://docs.example.net/openapi.json", "acme", []string{"x", "y"}); err != nil || !slices.Equal(found, []string{"x"}) {
+	if found, err := c.Operations(t.Context(), "https://docs.example.net/openapi.json", "acme", []string{"x", "y"}); err != nil || !slices.Equal(found.Operations, []string{"x"}) || found.Hash == "" {
 		t.Errorf("%v %v", found, err)
 	}
 	for _, body := range []string{"", "{", `{"address": "https://docs.example.net/", "org": "acme", "credential": "x"}`} {
@@ -647,12 +650,32 @@ func TestTheClientSaysOnlyWhatItKnows(t *testing.T) {
 		{`{"refused": "server", "why": "the kubelet said hello"}`, "NoAnswer", "the reader's answer can't be read"},
 		{`{"found": ["not asked"]}`, "NoAnswer", "the reader's answer can't be read"},
 		{`not json`, "NoAnswer", "the reader's answer can't be read"},
+		// A refused document. The message names only an operation that was asked for, and a header that a model may not set.
+		{`{"refused": "document", "why": "header", "operation": "x", "header": "authorization"}`, "UnsafeDocument", "operation x has the header parameter authorization"},
+		{`{"refused": "document", "why": "header", "operation": "x", "header": "x-forwarded-*"}`, "UnsafeDocument", "operation x has a header parameter that starts with x-forwarded-"},
+		// Only a name of the fixed list: never one that the document wrote.
+		{`{"refused": "document", "why": "header", "operation": "x", "header": "x-forwarded-for"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"refused": "document", "why": "header", "operation": "x", "header": "x-request-id"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"refused": "document", "why": "header", "operation": "x", "header": "x-forwarded-for: the kubelet"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"refused": "document", "why": "header", "operation": "not asked", "header": "host"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"refused": "document", "why": "duplicate", "operation": "x"}`, "UnsafeDocument", "two operations have the operationId x"},
+		{`{"refused": "document", "why": "duplicate", "operation": "get_secret"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"refused": "document", "why": "ref", "operation": "x"}`, "UnsafeDocument", "operation x has a $ref"},
+		{`{"refused": "document", "why": "path"}`, "UnsafeDocument", "a path item is a $ref"},
+		{`{"refused": "document", "why": "hosts"}`, "UnsafeDocument", "more than one host"},
+		{`{"refused": "document", "why": "hosts", "operation": "x"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"refused": "document", "why": "size"}`, "TooLarge", "more than 960 KiB"},
+		{`{"refused": "document", "why": "the kubelet said hello"}`, "NoAnswer", "the reader's answer can't be read"},
+		// The copy goes with its hash and its server.
+		{`{"found": ["x"], "document": "e30=", "hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", "server": "https://api.example.net/v1"}`, "", ""},
+		{`{"found": ["x"], "document": "e30=", "hash": "0000", "server": "https://api.example.net/v1"}`, "NoAnswer", "the reader's answer can't be read"},
+		{`{"found": ["x"], "document": "e30=", "hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", "server": "/v1"}`, "NoAnswer", "the reader's answer can't be read"},
 	} {
 		s := httptest.NewServer(text(c.answer))
 		found, err := NewClient(s.URL).Operations(t.Context(), "https://docs.example.net/openapi.json?token=secret", "acme", []string{"x"})
 		s.Close()
 		switch {
-		case c.reason == "" && (err != nil || !slices.Equal(found, []string{"x"})):
+		case c.reason == "" && (err != nil || !slices.Equal(found.Operations, []string{"x"})):
 			t.Errorf("%s: %v %v", c.answer, found, err)
 		case c.reason != "" && (err == nil || !strings.HasPrefix(err.Error(), c.reason+": ") || !strings.Contains(err.Error(), c.says)):
 			t.Errorf("%s: %v", c.answer, err)

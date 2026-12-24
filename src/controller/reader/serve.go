@@ -38,7 +38,7 @@ func (r *Reader) Handler(log *slog.Logger) http.Handler {
 		}
 		a := r.Read(req.Context(), q)
 		// What was asked, and what came of it. Never what answered there: only the scheme, the host and the port of the address.
-		log.Info("read", "org", q.Org, "address", checks.Shown(q.Address), "found", len(a.Found), "refused", a.Refused, "why", a.Why, "unread", a.Unread)
+		log.Info("read", "org", q.Org, "address", checks.Shown(q.Address), "found", len(a.Found), "bytes", len(a.Document), "refused", a.Refused, "why", a.Why, "unread", a.Unread)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(a)
 	})

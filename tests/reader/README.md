@@ -69,3 +69,4 @@ Not tried:
 - **A cloud's real metadata service.** The stand-in was an address on the node.
 - **The controller itself.** A pod with its label called the reader. The [Tool loop's tests](../../src/controller/loops/tool_test.go) try the controller's side.
 - **A redirect, and a name whose address changes.** The [reader's own tests](../../src/controller/reader/reader_test.go) try these, without a cluster.
+- **The trimmed copy,** with its hash and its server. They came after this run. run.sh now leaves them out of each answer that it compares, but nobody has run it since.
