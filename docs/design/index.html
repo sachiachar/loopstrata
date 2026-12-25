@@ -157,7 +157,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#platform">EgressProfile</a></td><td>Its hosts, and how many agents use it</td><td>10 minutes</td></tr>
 <tr><td><a href="#tools">Tool</a></td><td>Its operations, and whether the gateway has it</td><td>10 minutes; 30 seconds for <code>Published</code></td></tr>
 <tr><td><a href="#access">AccessPolicy</a></td><td>The policy in force</td><td>30 seconds; 10 until published</td></tr>
-<tr><td><a href="#gateways">Gateways</a></td><td>Each gateway's configuration</td><td>30 seconds; 10 during a deploy</td></tr>
+<tr><td><a href="#gateways">Gateways</a></td><td>Each gateway's configuration</td><td>30 seconds; 1 to 10 during a deploy</td></tr>
 </tbody></table></div>
 <h2>How it stays safe when things fail</h2>
 <ul>
@@ -282,17 +282,22 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
 <h2>One customer can't block another</h2>
 <figure data-d="suspect"><figcaption>If a deploy fails, the loop finds whose change causes it. A right that was taken away is never held back, also for the Org that is refused.</figcaption></figure>
+<h2>A right that is taken away waits for nothing</h2>
+<figure data-d="removal"><figcaption>A copy that is cut off can keep a deploy open for a long time. So a deploy that takes a right away replaces it, and the healthy copies refuse at once.</figcaption></figure>
+<p>A copy can still have the deploy that was replaced. The record says so until a later deploy is live everywhere. Until then, the policy isn't <code>Published</code>.</p>
+<p>A Tool or a Model that gives no answer for a moment isn't taken away. It goes with the next batch.</p>
 <h2>Times</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>What</th><th>Time</th></tr></thead><tbody>
-<tr><td>A change waits for others, so they share a deploy</td><td>30 seconds</td></tr>
-<tr><td>A look while nothing is deployed. An accepted policy wakes no loop</td><td>30 seconds</td></tr>
-<tr><td>A look during a deploy</td><td>10 seconds</td></tr>
+<tr><td>A change that takes a right away is deployed. It wakes the loop, and waits for no other change</td><td>At once, but 2 seconds after the last deploy at the earliest</td></tr>
+<tr><td>A change that only adds rights waits for others, so they share a deploy</td><td>30 seconds</td></tr>
+<tr><td>A look while nothing is deployed</td><td>30 seconds</td></tr>
+<tr><td>A look during a deploy</td><td>1 second, and 10 after half a minute</td></tr>
 <tr><td>A deploy that isn't live is reported as <code>NotLive</code></td><td>15 minutes</td></tr>
 <tr><td>The wait before another try, which doubles</td><td>30 seconds, up to 10 minutes</td></tr>
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
 <p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash.</p>
-<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for about a minute. Issue 183 makes this faster. Known limits at a large size are in issues 154 to 157.</p>
+<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. Known limits at a large size are in issues 154 to 157.</p>
 <p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md.</p>
 </section>
 
@@ -378,7 +383,6 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Take a removed right away within 5 seconds. Now it takes about a minute</td><td>183</td></tr>
 <tr><td>Take a token's audience from the gateway's entry, as the schema says</td><td>185. Decided on 25 December</td></tr>
 <tr><td>Run two customers on a real cluster, with all products</td><td>None for the run. The hosting repository has the installs</td></tr>
 <tr><td>Serve OpenAPI Tools at the gateway</td><td>84</td></tr>
@@ -451,7 +455,10 @@ policy:()=>graph('A changed policy is checked. If enforceable it is recorded, de
  ['a',0,0,'Policy changes','from git'],['b',1,0,'Enforceable?','all of it, and it fits.|Its documents are read','ours'],['n',1,1,'Refused','the version before|stays in force','no'],['e',2,0,'Write the record','policy-<org>','ours'],['g',3,0,'Gateways\' loop','deploys the rights','ours'],['l',3,1,'Live everywhere?','each gateway','ours'],['p',2,1,'Published','','yes']],
  [['a','b',''],['b','n','no'],['b','e','yes'],['e','g','reads'],['g','l',''],['l','p','yes']]),
 gwseq:()=>seq('Gateways loop renders, waits, records, deploys and asks each copy until all have the new hash.',[['Policy records'],['Gateways\' loop','ours'],['Live records'],['Driver','ours'],['Gateway copies']],[
- [0,1,'accepted rules'],[1,3,'Render'],[3,1,'configuration and hash',1],[1,1,'wait up to 30 s for other changes'],[1,2,'what is being deployed'],[1,3,'Deploy'],[3,4,'new rules'],[1,3,'Live? every 10 s'],[3,4,'which hash do you have?'],[3,1,'all copies have it',1],[1,2,'what is live']]),
+ [0,1,'accepted rules'],[1,3,'Render'],[3,1,'configuration and hash',1],[1,1,'more rights: wait up to 30 s. Fewer: go on'],[1,2,'what is being deployed'],[1,3,'Deploy'],[3,4,'new rules'],[1,3,'Live? every second at first'],[3,4,'which hash do you have?'],[3,1,'all copies have it',1],[1,2,'what is live']]),
+removal:()=>graph('A change that takes a right away is deployed at once, and replaces a deploy that is not live yet.',[
+ ['c',0,0,'A change','the loop is woken'],['t',1,0,'Fewer rights?','than the last deploy|gives','ours'],['w',1,1,'Wait','30 s for others, and for|the deploy under way'],['o',2,0,'Deploy open?','not live everywhere'],['m',2,1,'Mark it replaced','in the record','ours'],['d',3,0,'Deploy now','what is accepted','yes']],
+ [['c','t',''],['t','w','no'],['t','o','yes'],['o','d','no'],['o','m','yes'],['m','d','']]),
 suspect:()=>graph('A failed deploy is retried with one suspect change at a time. The Org at fault is refused and others go live.',[
  ['d',0,0,'Deploy','every Org in full','ours'],['k',1,0,'Accepted?',''],['l',2,0,'Live','for every Org','yes'],['s',1,1,'Try one at a time','each Org that|adds something','ours'],['r',2,1,'Refuse that Org\'s','additions only','no'],['o',3,1,'Others go live','removals too','yes']],
  [['d','k',''],['k','l','yes'],['k','s','no'],['s','r','it fails'],['r','o','retry']]),

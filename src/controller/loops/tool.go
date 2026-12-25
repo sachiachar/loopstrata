@@ -206,6 +206,8 @@ func toolPublished(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (status
 	switch {
 	case at.wrong != nil:
 		v = *at.wrong
+	case org.Replaced || (org.Deploying != nil && slices.ContainsFunc(org.Deploying.Rules.Tools, func(sent drivers.Tool) bool { return sent.Name == t.Name && hashOf(sent) != want })):
+		v = at.stillThere(v) // the Tool can be live as it is now, and a copy can have it as it isn't any more
 	case org.Live != nil && slices.ContainsFunc(org.Live.Rules.Tools, func(live drivers.Tool) bool { return hashOf(live) == want }):
 		// The record has what the driver was given. What it left out isn't at the gateway.
 		v = at.isLive()

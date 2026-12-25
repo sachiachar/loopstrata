@@ -271,12 +271,14 @@ type watch struct {
 	last    map[string]time.Time // when the last call that a copy allowed began
 	others  map[int]int          // what else came back, but a 200
 	stop    func()
+	stopped time.Time
 }
 
 func (j *joint) watch(org, model, by, id string) *watch {
 	ctx, cancel := context.WithCancel(j.ctx)
 	var wg sync.WaitGroup
-	w := &watch{last: map[string]time.Time{}, others: map[int]int{}, stop: func() { cancel(); wg.Wait() }}
+	w := &watch{last: map[string]time.Time{}, others: map[int]int{}}
+	w.stop = sync.OnceFunc(func() { cancel(); wg.Wait(); w.stopped = time.Now() })
 	for name, ip := range j.copies() {
 		wg.Go(func() {
 			for ctx.Err() == nil {
@@ -353,6 +355,9 @@ func TestJoint(t *testing.T) {
 	steps[role](startJoint(t))
 }
 
+// soon is the most that a healthy copy may still allow a right after it was taken away: issue 183.
+const soon = 5 * time.Second
+
 func secs(from, to time.Time) string { return fmt.Sprintf("%.1f s", to.Sub(from).Seconds()) }
 
 func jointRights(j *joint) {
@@ -425,7 +430,7 @@ func jointRights(j *joint) {
 
 func jointRemove(j *joint) {
 	t := j.t
-	for round := 1; round <= 3; round++ {
+	for round := 1; round <= 5; round++ {
 		gone, stays := j.watch("acme", "m1", "acme", "agent-acme--a"), j.watch("acme", "m2", "acme", "agent-acme--a")
 		other := j.watch("globex", "m1", "globex", "agent-globex--a")
 		time.Sleep(2 * time.Second)
@@ -445,6 +450,9 @@ func jointRemove(j *joint) {
 		last := gone.refusedBefore(t, "m1", at)
 		if len(gone.last) != 2 {
 			t.Errorf("before the change, only %d copies allowed m1", len(gone.last))
+		}
+		if took := last.Sub(changed); took > soon {
+			t.Errorf("round %d: m1 was still allowed %s after the change", round, took)
 		}
 		said := "GatewaysDeployed was never seen as not True"
 		if !notTrue.IsZero() {
@@ -473,8 +481,9 @@ func jointRestart(j *joint) {
 	}
 	first := leader()
 	gone, never := j.watch("acme", "m1", "acme", "agent-acme--a"), j.watch("globex", "m2", "globex", "agent-globex--b")
-	changed := j.grant("acme", "a", "m2", "m3")
+	// Globex's change only adds a right, so it waits for others. Acme's takes one away, so both are deployed at once.
 	j.grant("globex", "a", "m1", "m2")
+	changed := j.grant("acme", "a", "m2", "m3")
 	var killed time.Time
 	j.until("both replicas are killed", 4*time.Minute, func() (bool, string) {
 		pods := &corev1.PodList{}
@@ -576,11 +585,37 @@ func jointCut(j *joint) {
 	if notTrue.IsZero() {
 		t.Fatal("GatewaysDeployed stayed True")
 	}
-	stale := time.Since(gone.last[victim])
+	// That deploy is still open. Another right that's taken away now doesn't wait for it.
+	second := j.watch("acme", "m2", "acme", "agent-acme--a")
+	time.Sleep(2 * time.Second)
+	again := j.grant("acme", "a", "m3")
+	for end := again.Add(20 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if p := j.published("acme"); p.Status == status.True && p.ObservedGeneration > 0 {
+			t.Fatalf("Acme's second policy is Published while %s was cut off", victim)
+		}
+	}
+	second.stop()
+	if len(second.last) != 2 || time.Since(second.last[victim]) > soon {
+		t.Errorf("the copies didn't both allow m2 before, or the one that's cut off lost it, so this shows nothing: %v", second.last)
+	}
+	for name, l := range second.last {
+		if name == victim {
+			continue
+		}
+		if l.Sub(again) > soon {
+			t.Errorf("the healthy copy still allowed m2 %s after the change", l.Sub(again))
+		}
+		result(t, "m2 taken away too, while that deploy was open", fmt.Sprintf("The healthy copy's last call allowed began %s after the change. The cut-off copy still allowed it after 20 s", secs(again, l)))
+	}
+
+	stale := gone.stopped.Sub(gone.last[victim])
 	if stale > 5*time.Second {
 		t.Errorf("the copy that's cut off stopped allowing m1, so this shows nothing")
 	}
 	for name, l := range gone.last {
+		if name != victim && l.Sub(changed) > soon {
+			t.Errorf("the healthy copy still allowed m1 %s after the change", l.Sub(changed))
+		}
 		if name != victim {
 			result(t, "m1 taken away from Acme's agent a, one copy cut off", fmt.Sprintf("The healthy copy's last call allowed began %s after the change. The cut-off copy still allowed it after 150 s. Acme's Published: %v. GatewaysDeployed: %v, not True after %s. It says: %s",
 				secs(changed, l), policy, platform, secs(changed, notTrue), j.deployed().Message))
@@ -604,4 +639,5 @@ func jointHeal(j *joint) {
 	}
 	result(t, "The copy's network given back", fmt.Sprintf("Published after %s, GatewaysDeployed after %s, and %s", secs(began, at), secs(began, deployed), said))
 	j.each("m1 at both copies: no agent has it, so it has no route", 404, "acme", "m1", "acme", "agent-acme--a")
+	j.each("m2 at both copies: only agent b has it", 403, "acme", "m2", "acme", "agent-acme--a")
 }

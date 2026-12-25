@@ -27,6 +27,7 @@ import (
 	"loopstrata.org/controller/checks"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 )
 
@@ -41,10 +42,21 @@ import (
 // each deploy, so a new controller knows. The loop writes no other status than GatewaysDeployed. The loops of AccessPolicies and
 // Tools judge Published from these records (atGateway).
 //
-// The statuses of Tools and Agents and the policies in policy-<org> wake no loop. So it looks again every 30 s, and every 10 s during a deploy.
+// A change that only adds rights waits for others, to share a deploy. One that takes a right away doesn't wait: it's deployed at once, and
+// replaces a deploy that isn't live yet. Until a later deploy is live, a copy can still have the one that was replaced, and the records say so.
+//
+// What wakes it is what it reads: the resources, the parts of their status below, and the AccessPolicies' loop, once it wrote policy-<org>. For
+// all else, such as a Secret, it looks again every 30 s.
 var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
-	g := &gateways{seen: map[string]time.Time{}}
-	return engine.For(g.run, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.Tool{}, &v1alpha1.Agent{}, &v1alpha1.Model{}, &v1alpha1.AccessPolicy{})(mgr, k)
+	g := &gateways{seen: map[string]time.Time{}, sent: map[string]time.Time{}, said: map[string]verdict{}, asked: map[string]*question{}}
+	return engine.For(g.run, engine.Called, &v1alpha1.Platform{}, &v1alpha1.AccessPolicy{},
+		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Org).Status.Scopes["identity"] }},
+		engine.Status{Object: &v1alpha1.Agent{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Agent).Status.IdentityClient }},
+		engine.Status{Object: &v1alpha1.Model{}, Reads: func(o client.Object) any { return holds(o.(*v1alpha1.Model), "Available") }},
+		engine.Status{Object: &v1alpha1.Tool{}, Reads: func(o client.Object) any {
+			t := o.(*v1alpha1.Tool)
+			return []any{holds(t, "OperationsFound"), t.Status.Found}
+		}})(mgr, k)
 }
 
 // The loop's times. Tests make them shorter, in export_test.go.
@@ -52,8 +64,16 @@ var (
 	now = time.Now
 	// batchWindow is how long a change waits for others, from the first that the loop sees, so that they share a deploy.
 	batchWindow = 30 * time.Second
-	// idleLooks is how often the loop looks while nothing is deployed, and deployLooks while something is.
+	// removalGap is the least time between two deploys of a part. A change that takes a right away waits for nothing else, so without it one Org
+	// could keep a gateway busy, and no deploy would ever be seen live.
+	removalGap = 2 * time.Second
+	// idleLooks is how often the loop looks while nothing is deployed, and deployLooks while something is. In the first firstLooks of a deploy
+	// it looks every quickLooks: healthy copies have it within a second.
 	idleLooks, deployLooks = 30 * time.Second, 10 * time.Second
+	quickLooks, firstLooks = time.Second, 30 * time.Second
+	// answerWait is how long a run waits for the copies to say what they have. If they take longer, the next run gets the answer, so that a copy
+	// that doesn't answer never holds back a right that's taken away.
+	answerWait = 500 * time.Millisecond
 	// notLiveAfter is how long a deploy may take. After that, GatewaysDeployed is False.
 	notLiveAfter = 15 * time.Minute
 	// After a deploy that fails, or isn't live in time, the loop tries again after retryFirst, then twice as long each time, up to retryLast.
@@ -78,10 +98,34 @@ const (
 
 var gatewayParts = []string{"models", "tools"}
 
-// gateways is the loop. It remembers when it first saw a change, for the batch window. A new controller starts that window again.
+// gateways is the loop. It remembers when it first saw a change, for the batch window. A new controller starts that window again. All its maps
+// are by `<provider>/<part>`. Only `seen` and `sent` have times.
 type gateways struct {
-	mu   sync.Mutex
-	seen map[string]time.Time // by `<provider>/<part>`
+	mu    sync.Mutex
+	seen  map[string]time.Time
+	sent  map[string]time.Time // when the last deploy began
+	said  map[string]verdict   // what the last look at a live configuration said
+	asked map[string]*question // the question to the copies that's under way
+}
+
+// question is one call of Live. It goes on when the run that began it ends. Once done is closed, live and err are the answer.
+type question struct {
+	hash string
+	done chan struct{}
+	stop context.CancelFunc
+	live drivers.Live
+	err  error
+}
+
+// tooSoon is how long a part's next deploy must still wait after its last one.
+func (g *gateways) tooSoon(key string) time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	last, there := g.sent[key]
+	if !there {
+		return 0
+	}
+	return max(removalGap-now().Sub(last), 0)
 }
 
 func (g *gateways) first(key string) time.Time {
@@ -91,6 +135,32 @@ func (g *gateways) first(key string) time.Time {
 		g.seen[key] = now()
 	}
 	return g.seen[key]
+}
+
+func (g *gateways) deploys(key string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sent[key] = now()
+	delete(g.said, key)
+	if q := g.asked[key]; q != nil { // its answer would be from before this deploy
+		q.stop()
+		delete(g.asked, key)
+	}
+}
+
+func (g *gateways) says(key string, v verdict) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.said[key] = v
+}
+
+func (g *gateways) saidOf(key string) *verdict {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if v, there := g.said[key]; there {
+		return &v
+	}
+	return nil
 }
 
 func (g *gateways) forget(key string) {
@@ -123,10 +193,12 @@ type orgPart struct {
 	Refused *refusal `json:"refused,omitempty"`
 	// Suspect is a change that was in a deploy that failed, with others. The loop tries them one at a time.
 	Suspect bool `json:"suspect,omitempty"`
+	// Replaced is true if a copy can still have rules of the Org's that were taken away while their deploy was open.
+	Replaced bool `json:"replaced,omitempty"`
 }
 
 func (p *orgPart) empty() bool {
-	return p == nil || (p.Live == nil && p.Deploying == nil && p.Refused == nil && !p.Suspect)
+	return p == nil || (p.Live == nil && p.Deploying == nil && p.Refused == nil && !p.Suspect && !p.Replaced)
 }
 
 // orgRules is the Org's rules in one configuration, and the hash of the policy record that they come from.
@@ -216,8 +288,10 @@ type gatewayPart struct {
 	Target    *target     `json:"target,omitempty"`
 	Live      *liveConfig `json:"live,omitempty"`
 	Deploying *deploying  `json:"deploying,omitempty"`
-	Attempts  int         `json:"attempts,omitempty"`
-	Next      time.Time   `json:"next,omitzero"` // when to try again
+	// Replaced is true from when a deploy is given up that a copy can have, until a later one is live. Meanwhile Live isn't what each copy has.
+	Replaced bool      `json:"replaced,omitempty"`
+	Attempts int       `json:"attempts,omitempty"`
+	Next     time.Time `json:"next,omitzero"` // when to try again
 	// Failed is why the last deploy failed, when no Org's change was the cause. Until Next, the same input isn't deployed again.
 	Failed *failure `json:"failed,omitempty"`
 }
@@ -256,16 +330,24 @@ func (t target) onto(p v1alpha1.Provider) v1alpha1.Provider {
 	return p
 }
 
+// serves says whether the gateway can have a configuration of ours.
+func (p *gatewayPart) serves() bool {
+	return p != nil && (p.Live != nil || p.Deploying != nil || p.Replaced)
+}
+
 type liveConfig struct {
 	Hash  string `json:"hash"`
 	Guess bool   `json:"guess,omitempty"` // the driver couldn't tell, and the wait was over
+	// Models is the uid and a hash of each Model in it, by name. So the loop sees that one is taken away. The Orgs' records have the rest.
+	Models map[string]string `json:"models,omitempty"`
 }
 
 type deploying struct {
-	Hash   string    `json:"hash"`
-	Since  time.Time `json:"since"`
-	Trying string    `json:"trying,omitempty"` // the suspect whose change is in it
-	Sent   bool      `json:"sent,omitempty"`   // Deploy took it. If not, it's sent again
+	Hash   string            `json:"hash"`
+	Since  time.Time         `json:"since"`
+	Trying string            `json:"trying,omitempty"` // the suspect whose change is in it
+	Sent   bool              `json:"sent,omitempty"`   // Deploy took it. If not, it's sent again
+	Models map[string]string `json:"models,omitempty"` // as in liveConfig
 }
 
 type failure struct {
@@ -445,7 +527,7 @@ func gatewaysOf(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform, orgs [
 		var r gatewayRecord
 		if provider := cm.Labels[gatewayLabel]; cm.Name == gatewayRecordName(provider) && read(&cm, &r) && r.Format == 1 && r.Provider == provider {
 			for part, state := range r.Parts {
-				if slices.Contains(gatewayParts, part) && (state.Live != nil || state.Deploying != nil) {
+				if slices.Contains(gatewayParts, part) && state.serves() {
 					g := add(provider, part)
 					g.kept, g.target = true, state.Target
 				}
@@ -549,7 +631,7 @@ func (g *gateways) one(ctx context.Context, k *engine.Kit, p *v1alpha1.Platform,
 // step takes the next step for one gateway, from its records.
 func (r *round) step() (verdict, time.Duration, error) {
 	state := r.gw.Parts[r.part]
-	if len(r.members) == 0 && len(r.leaving) == 0 && (state == nil || (state.Live == nil && state.Deploying == nil)) {
+	if len(r.members) == 0 && len(r.leaving) == 0 && !state.serves() {
 		return verdict{status.True, gatewaysDeployed, ""}, idleLooks, nil // nobody uses it, and it has nothing of ours
 	}
 	for _, m := range r.members {
@@ -589,10 +671,11 @@ type round struct {
 
 	gwCM    *corev1.ConfigMap
 	gw      *gatewayRecord
-	members []*member // the Orgs that use it, by name
-	leaving []*held   // the records of Orgs that don't use it any more, or are gone
-	trying  string    // the suspect whose change is in this deploy
-	input   string    // the hash of what the driver was given
+	members []*member         // the Orgs that use it, by name
+	leaving []*held           // the records of Orgs that don't use it any more, or are gone
+	trying  string            // the suspect whose change is in this deploy
+	input   string            // the hash of what the driver was given
+	models  map[string]string // a hash of each Model that it was given, by name
 	// unsupported is each identity provider whose driver has no Token, with that driver. Its Orgs get no rights.
 	unsupported map[string]string
 }
@@ -659,8 +742,11 @@ type member struct {
 	org *v1alpha1.Org
 	// blocked is an Org whose record's name has another owner, such as an earlier Org of that name. Nothing of it is rendered until that
 	// record is gone, after a deploy without the earlier Org is live.
-	blocked    bool
-	full       drivers.Rules   // its accepted rules
+	blocked bool
+	full    drivers.Rules // its accepted rules
+	// kept is the same, with the Tools that are left out only because their document gives no answer now. That's no right that somebody took
+	// away. So the Tool goes with the next batch, and a short fault doesn't take it out.
+	kept       drivers.Rules
 	policy     json.RawMessage // the policy record that they come from
 	policyHash string          // its hash
 	chosen     *orgRules       // what this deploy gives it
@@ -745,6 +831,11 @@ func (r *round) load(orgs []*v1alpha1.Org) error {
 func (r *round) accept(m *member) error {
 	o := m.org
 	m.full = drivers.Rules{Org: drivers.Org{Name: o.Name, UID: o.UID}}
+	defer func() {
+		if m.kept.Org.Name == "" {
+			m.kept = m.full
+		}
+	}()
 	token, ok, err := r.token(m)
 	if err != nil || !ok {
 		return err
@@ -768,27 +859,42 @@ func (r *round) accept(m *member) error {
 	if err != nil {
 		return err
 	}
+	m.full = r.rules(m, accepted, agents.Items, tools.Items, apis, func(t *v1alpha1.Tool) bool { return holds(t, "OperationsFound") })
+	m.kept = r.rules(m, accepted, agents.Items, tools.Items, apis, func(t *v1alpha1.Tool) bool { return holds(t, "OperationsFound") || noAnswer(t) })
+	return nil
+}
+
+// noAnswer says whether a Tool's operations were found for its present spec, and its document gives no answer now.
+func noAnswer(t *v1alpha1.Tool) bool {
+	return t.Status.ObservedGeneration == t.Generation && slices.ContainsFunc(t.Status.Conditions, func(c status.Condition) bool {
+		return c.Type == "OperationsFound" && c.ObservedGeneration == t.Generation && (c.Reason == "NoAnswer" || c.Reason == "NoPlatform")
+	})
+}
+
+// rules is what the accepted policy gives with these Tools and Agents. `found` says whether a Tool's operations count.
+func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]reader.API, found func(*v1alpha1.Tool) bool) drivers.Rules {
+	out := drivers.Rules{Org: m.full.Org, Token: m.full.Token}
 	// An operation counts only if it was found, and is as it was accepted. Nobody gets another, and the Tool goes without it.
-	counts, effects := accepted.effects(tools.Items, apis, nil), map[string]string{}
-	for _, t := range tools.Items {
-		if t.Spec.Backend.OpenAPI == nil || !holds(&t, "OperationsFound") {
+	counts, effects := accepted.effects(tools, apis, nil), map[string]string{}
+	for _, t := range tools {
+		if t.Spec.Backend.OpenAPI == nil || !found(&t) {
 			continue
 		}
-		found := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }))
-		for op := range found.Operations {
+		rendered := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }))
+		for op := range rendered.Operations {
 			effects[t.Name+"."+op] = counts[t.Name+"."+op]
 		}
-		if r.part == "tools" && len(found.Operations) > 0 {
-			m.full.Tools = append(m.full.Tools, found)
+		if r.part == "tools" && len(rendered.Operations) > 0 {
+			out.Tools = append(out.Tools, rendered)
 		}
 	}
 	granted, _ := accepted.Spec["agents"].(map[string]any)
 	for _, name := range slices.Sorted(maps.Keys(accepted.Agents)) {
-		i := slices.IndexFunc(agents.Items, func(a v1alpha1.Agent) bool { return a.Name == name })
-		if _, named := granted[name]; !named || i < 0 || agents.Items[i].UID != accepted.Agents[name] || agents.Items[i].Status.IdentityClient == "" {
+		i := slices.IndexFunc(agents, func(a v1alpha1.Agent) bool { return a.Name == name })
+		if _, named := granted[name]; !named || i < 0 || agents[i].UID != accepted.Agents[name] || agents[i].Status.IdentityClient == "" {
 			continue
 		}
-		a := agents.Items[i]
+		a := agents[i]
 		rights := accepted.rightsOf(name, effects)
 		given := drivers.Rights{Name: name, UID: a.UID, Client: a.Status.IdentityClient}
 		if r.part == "models" {
@@ -796,22 +902,21 @@ func (r *round) accept(m *member) error {
 		} else {
 			given.Operations = rights.Tools
 		}
-		m.full.Agents = append(m.full.Agents, given)
+		out.Agents = append(out.Agents, given)
 	}
 	if roles, _ := accepted.Spec["roles"].(map[string]any); r.part == "tools" && len(roles) > 0 {
-		m.full.Roles = map[string][]string{}
+		out.Roles = map[string][]string{}
 		for op, names := range roles {
 			list, _ := names.([]any)
 			for _, n := range list {
 				if s, ok := n.(string); ok {
-					m.full.Roles[op] = append(m.full.Roles[op], s)
+					out.Roles[op] = append(out.Roles[op], s)
 				}
 			}
 		}
 	}
-	m.full.Needs = checks.Needs(accepted.Spec, limitsOf(o))
-	m.full = normal(m.full)
-	return nil
+	out.Needs = checks.Needs(accepted.Spec, limitsOf(m.org))
+	return normal(out)
 }
 
 // limitsOf is the Org's limits, as their JSON has them: a field that's set is a key.
@@ -852,9 +957,13 @@ func (r *round) token(m *member) (drivers.Token, bool, error) {
 		return drivers.Token{}, false, nil // NotSupported, or the Org has no place yet
 	}
 	stays := func(err error) (drivers.Token, bool, error) {
-		live := m.part(r.part).Live
-		if e, _ := errors.AsType[*drivers.Error](err); e != nil && e.Again && live != nil && live.Rules.Token != (drivers.Token{}) {
-			return live.Rules.Token, true, nil
+		if e, _ := errors.AsType[*drivers.Error](err); e != nil && e.Again {
+			// First the deploy that's under way: another token than its own would look like a right that's taken away.
+			for _, had := range []*orgRules{m.part(r.part).Deploying, m.part(r.part).Live} {
+				if had != nil && had.Rules.Token != (drivers.Token{}) {
+					return had.Rules.Token, true, nil
+				}
+			}
 		}
 		return drivers.Token{}, false, nil
 	}
@@ -978,6 +1087,92 @@ func removals(live *orgRules, full drivers.Rules) drivers.Rules {
 // of a deploy that fails: what only takes rights away is never left out.
 func adds(live, given *orgRules) bool {
 	return given != nil && given.Full && hashOf(removals(live, given.Rules)) != hashOf(given.Rules)
+}
+
+// takes says whether an Org's rules take away something that `had` gives.
+func takes(had *orgRules, now drivers.Rules) bool {
+	return had != nil && !nothing(had.Rules) && hashOf(removals(had, now)) != hashOf(had.Rules)
+}
+
+// modelsGone says whether a Model that a configuration has was taken away: it's gone, was made again, or has another service, address or key. One
+// whose service gives no answer now isn't: it goes with the next batch.
+func (r *round) modelsGone(had, now map[string]string) (bool, error) {
+	for _, name := range slices.Sorted(maps.Keys(had)) {
+		if now[name] == had[name] {
+			continue
+		}
+		m := &v1alpha1.Model{}
+		if err := r.k.Get(r.ctx, types.NamespacedName{Name: name}, m); client.IgnoreNotFound(err) != nil {
+			return false, err
+		} else if err != nil || holds(m, "Available") || !strings.HasPrefix(had[name], string(m.UID)+" ") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// hashesOf is each Model's uid and a hash of it, by name.
+func hashesOf(models []drivers.Model) map[string]string {
+	if len(models) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, m := range models {
+		out[m.Name] = string(m.UID) + " " + hashOf(m)
+	}
+	return out
+}
+
+// urgent says whether what's accepted now takes a right away from what's live, or from a deploy that was replaced. Such a change waits for no
+// other. Call it after plan.
+func (r *round) urgent() (bool, error) {
+	state := r.state()
+	if state.Replaced {
+		return true, nil
+	}
+	if state.Live != nil {
+		if gone, err := r.modelsGone(state.Live.Models, r.models); err != nil || gone {
+			return gone, err
+		}
+	}
+	for _, m := range r.members {
+		if !m.blocked && takes(m.part(r.part).Live, m.kept) {
+			return true, nil
+		}
+	}
+	return slices.ContainsFunc(r.leaving, func(h *held) bool {
+		p := h.rec.Parts[r.part]
+		return p != nil && p.Live != nil && !nothing(p.Live.Rules)
+	}), nil
+}
+
+// outdated says whether what's accepted now takes a right away from the deploy that's under way. Call it when each member's `chosen` is what that
+// deploy gives it. It compares with the Org's rules in full, and not with what plan would choose: an Org whose change waits, or is left out,
+// takes nothing away by that.
+func (r *round) outdated(d *deploying) (bool, error) {
+	var full []drivers.Rules
+	for _, m := range r.members {
+		if m.blocked {
+			continue
+		}
+		if takes(m.chosen, m.kept) {
+			return true, nil
+		}
+		full = append(full, m.kept)
+	}
+	for _, h := range r.leaving {
+		if p := h.rec.Parts[r.part]; p != nil && p.Deploying != nil && p.Deploying.Hash == d.Hash && !nothing(p.Deploying.Rules) {
+			return true, nil
+		}
+	}
+	if len(d.Models) == 0 {
+		return false, nil
+	}
+	models, err := r.granted(full)
+	if err != nil {
+		return false, err
+	}
+	return r.modelsGone(d.Models, hashesOf(models))
 }
 
 // retryAfter is the wait before the next try, after a number of tries.
@@ -1112,14 +1307,14 @@ func (r *round) accepted() (drivers.Accepted, error) {
 		}
 	}
 	var err error
-	in.Models, err = r.models(in.Orgs)
-	r.input = hashOf(in)
+	in.Models, err = r.granted(in.Orgs)
+	r.input, r.models = hashOf(in), hashesOf(in.Models)
 	return in, err
 }
 
-// models is each Model that an agent is granted, if it's Available, with the service that serves it. The version of the service's Secret is
+// granted is each Model that an agent is granted, if it's Available, with the service that serves it. The version of the service's Secret is
 // in it, so that a new value gives a new configuration.
-func (r *round) models(orgs []drivers.Rules) ([]drivers.Model, error) {
+func (r *round) granted(orgs []drivers.Rules) ([]drivers.Model, error) {
 	if r.part != "models" {
 		return nil, nil
 	}
@@ -1195,16 +1390,29 @@ func (r *round) idle() (verdict, time.Duration, error) {
 	if err != nil {
 		return r.failed(err)
 	}
-	if state.Live != nil && rendered.Hash == state.Live.Hash {
+	if state.Live != nil && rendered.Hash == state.Live.Hash && !state.Replaced {
 		r.g.forget(r.key())
 		if err := r.samePolicy(rendered); err != nil {
 			return verdict{}, 0, err
 		}
-		return r.check(rendered)
+		v, after, err := r.check(rendered)
+		if err == nil && state.Deploying == nil {
+			r.g.says(r.key(), v)
+		}
+		return v, after, err
 	}
-	first := r.g.first(r.key())
-	if waited := now().Sub(first); waited < batchWindow {
-		return deployingMessage("a change waits for others, to deploy them together"), batchWindow - waited, nil
+	urgent, err := r.urgent()
+	if err != nil {
+		return verdict{}, 0, err
+	}
+	if !urgent {
+		first := r.g.first(r.key())
+		if waited := now().Sub(first); waited < batchWindow {
+			return deployingMessage("a change waits for others, to deploy them together"), batchWindow - waited, nil
+		}
+	}
+	if soon := r.g.tooSoon(r.key()); soon > 0 {
+		return deployingMessage("a change waits a moment, since the last deploy has only just begun"), soon, nil
 	}
 	r.g.forget(r.key())
 	return r.deploy(rendered, "")
@@ -1258,8 +1466,14 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		}
 		return verdict{status.False, reason, fmt.Sprintf("for %s: %s", notLiveAfter, text)}, deployLooks, nil
 	}
-	var l drivers.Live
-	if err := engine.Ask(r.ctx, askGateway, func(ctx context.Context) (err error) { l, err = r.driver.Live(ctx, r.p, want); return err }); err != nil {
+	l, answered, err := r.copies(want)
+	if !answered {
+		if said := r.g.saidOf(r.key()); said != nil {
+			return *said, quickLooks, nil // it's no news that they take a while
+		}
+		return verdict{status.Unknown, "NoAnswer", "the copies of the gateway haven't all said yet which configuration they have"}, quickLooks, nil
+	}
+	if err != nil {
 		e := asError(err)
 		return lagging(e.Reason, "the gateway doesn't say which configuration it uses: "+e.Message)
 	}
@@ -1279,6 +1493,9 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 	}
 	for _, c := range l.Copies {
 		if c.Hash != "" && c.Hash != want.Hash {
+			if soon := r.g.tooSoon(r.key()); soon > 0 {
+				return verdict{status.Unknown, "Deploying", "copy " + c.Name + " has a configuration that the controller didn't deploy"}, soon, nil
+			}
 			ctrl.LoggerFrom(r.ctx).Info("a copy of a gateway has a configuration that the controller didn't deploy, so it deploys its own again",
 				"provider", r.provider, "part", r.part, "copy", c.Name, "hash", c.Hash)
 			return r.deploy(want, "copy "+c.Name+" had the configuration "+c.Hash+", which the controller didn't deploy. It deploys its own again. ")
@@ -1319,6 +1536,43 @@ func copiesMessage(l drivers.Live, hash string) string {
 	return text
 }
 
+// copies asks the gateway which configuration each copy has. It waits for answerWait only. If the answer isn't there then, `answered` is false, and
+// the question goes on: the next run that asks the same gets its answer. So the loop is free for a right that's taken away meanwhile.
+func (r *round) copies(want drivers.Rendered) (live drivers.Live, answered bool, err error) {
+	g, key := r.g, r.key()
+	g.mu.Lock()
+	q := g.asked[key]
+	if q != nil && q.hash != want.Hash {
+		q.stop() // about a configuration that nobody waits for any more
+		q = nil
+	}
+	if q == nil {
+		ctx, stop := context.WithCancel(context.WithoutCancel(r.ctx))
+		q = &question{hash: want.Hash, done: make(chan struct{}), stop: stop}
+		g.asked[key] = q
+		driver, p := r.driver, r.p
+		go func() {
+			defer stop()
+			defer close(q.done)
+			q.err = engine.Ask(ctx, askGateway, func(ctx context.Context) (err error) { q.live, err = driver.Live(ctx, p, want); return err })
+		}()
+	}
+	g.mu.Unlock()
+	select {
+	case <-q.done:
+	case <-time.After(answerWait):
+		return drivers.Live{}, false, nil
+	case <-r.ctx.Done():
+		return drivers.Live{}, false, r.ctx.Err()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.asked[key] == q {
+		delete(g.asked, key) // each answer is used once
+	}
+	return q.live, true, q.err
+}
+
 // deploy writes what's being deployed, and then sends it. A new controller then knows what the gateway can have.
 func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Duration, error) {
 	for _, m := range r.members {
@@ -1331,6 +1585,10 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 		}
 		given := *m.chosen
 		given.Hash, given.Left = rendered.Hash, r.leftOut(state, rendered, given.Rules)
+		// What the last deploy gave the Org can still be at a copy, if that deploy was replaced.
+		if r.state().Replaced && takes(state.Deploying, given.Rules) {
+			state.Replaced = true
+		}
 		state.Deploying = &given
 		if given.Policy != "" && given.Policy == m.policyHash {
 			m.keepPolicy()
@@ -1342,7 +1600,8 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 	state := r.state()
 	t := r.target
 	state.Target = &t
-	state.Deploying = &deploying{Hash: rendered.Hash, Since: now(), Trying: r.trying}
+	state.Deploying = &deploying{Hash: rendered.Hash, Since: now(), Trying: r.trying, Models: r.models}
+	r.g.deploys(r.key())
 	// The same input that failed counts its tries on, so the wait grows. Another input starts again.
 	if f := state.Failed; f == nil || f.Input != r.input {
 		state.Attempts = 0
@@ -1363,7 +1622,7 @@ func (r *round) send(rendered drivers.Rendered, note string) (verdict, time.Dura
 		if err := r.writeGateway(); err != nil {
 			return verdict{}, 0, err
 		}
-		return deployingMessage(note + "it waits until each copy of the gateway has the configuration " + rendered.Hash), deployLooks, nil
+		return deployingMessage(note + "it waits until each copy of the gateway has the configuration " + rendered.Hash), quickLooks, nil
 	}
 	if e := asError(err); e.Again {
 		return deployingMessage(note + "the gateway doesn't take the configuration yet: " + e.Message), deployLooks, nil
@@ -1385,6 +1644,10 @@ func (r *round) failed(err error) (verdict, time.Duration, error) {
 			continue
 		}
 		state := m.part(r.part)
+		// The gateway can refuse a configuration that it took before, when it's sent again.
+		if d := state.Deploying; r.state().Replaced && d != nil && (state.Live == nil || takes(d, state.Live.Rules)) {
+			state.Replaced = true
+		}
 		state.Deploying = nil
 		if adds(state.Live, m.chosen) {
 			changed = append(changed, m)
@@ -1428,6 +1691,9 @@ func (r *round) failed(err error) (verdict, time.Duration, error) {
 }
 
 // underWay is the step while a deploy is under way: it waits until each copy has it, and sends it again if it didn't go.
+//
+// A deploy that gives a right that's taken away since is replaced: a copy that's cut off must not keep that right alive at the others. It's still
+// asked about until then, since it can be live already.
 func (r *round) underWay() (verdict, time.Duration, error) {
 	state := r.state()
 	d := state.Deploying
@@ -1442,24 +1708,54 @@ func (r *round) underWay() (verdict, time.Duration, error) {
 			}
 		}
 	}
+	old, err := r.outdated(d)
+	if err != nil {
+		return verdict{}, 0, err
+	}
+	soon := r.g.tooSoon(r.key())
+	if old && soon <= 0 {
+		return r.replace()
+	}
+	v, after, err := r.waitFor(d)
+	if old {
+		after = min(after, soon)
+	}
+	return v, after, err
+}
+
+// replace gives up the deploy that's under way, and deploys what's accepted now. The gateway's record is written first. After a stop, the next
+// controller then deploys too, whatever the Orgs' records say, since a copy can have what was given up.
+func (r *round) replace() (verdict, time.Duration, error) {
+	state := r.state()
+	ctrl.LoggerFrom(r.ctx).Info("a right was taken away while a deploy wasn't live yet, so another deploy replaces it", "provider", r.provider,
+		"part", r.part, "hash", state.Deploying.Hash)
+	state.Deploying, state.Replaced = nil, true
+	if err := r.writeGateway(); err != nil {
+		return verdict{}, 0, err
+	}
+	return r.idle()
+}
+
+// waitFor asks the copies whether they have the deploy, or sends it again if it did not go.
+func (r *round) waitFor(d *deploying) (verdict, time.Duration, error) {
+	state := r.state()
 	in, err := r.accepted()
 	if err != nil {
 		return verdict{}, 0, err
 	}
 	since := now().Sub(d.Since)
+	looks := deployLooks
+	if since < firstLooks {
+		looks = quickLooks
+	}
 	rendered, err := r.render(in)
 	again := err != nil && asError(err).Again
 	// What's being deployed may not be made again, such as after a Secret changed, or an Org left. A deploy that was sent may still go live,
 	// so the loop waits for it. But it never sends what the records don't name: once a deploy is late, or wasn't sent, the next step deploys
 	// what's accepted now. So a right that's taken away is never held back by a deploy that doesn't go.
 	if !again && (err != nil || (rendered.Hash != d.Hash && (!d.Sent || since >= notLiveAfter))) {
-		for _, m := range r.members {
-			if !m.blocked {
-				m.part(r.part).Deploying = nil
-			}
-		}
-		state.Deploying = nil
-		if err := errors.Join(r.writeMembers(), r.writeGateway()); err != nil {
+		state.Deploying, state.Replaced = nil, true // a copy can have it
+		if err := r.writeGateway(); err != nil {
 			return verdict{}, 0, err
 		}
 		return deployingMessage("what was being deployed can't be made again. It deploys what's accepted now"), soonAgain, nil
@@ -1485,16 +1781,19 @@ func (r *round) underWay() (verdict, time.Duration, error) {
 		want = rendered
 		want.Hash = d.Hash
 	}
-	var l drivers.Live
-	asked := engine.Ask(r.ctx, askGateway, func(ctx context.Context) (err error) { l, err = r.driver.Live(ctx, r.p, want); return err })
+	l, answered, asked := r.copies(want)
 	switch {
+	case !answered && since < notLiveAfter:
+		return deployingMessage("it waits until each copy of the gateway has the configuration " + d.Hash), quickLooks, nil
+	case !answered:
+		return r.overdue("the copies haven't all said yet which configuration they have", resend)
 	case asked == nil && l.Has == "all":
 		return r.commit(false)
 	case asked == nil && l.Has == "unknown" && since >= l.Wait:
 		return r.commit(true)
 	case asked == nil && l.Has == "unknown":
 		return deployingMessage(fmt.Sprintf("the driver can't tell which configuration each copy uses. It's taken as live %s after the deploy", l.Wait)),
-			min(deployLooks, l.Wait-since), nil
+			min(looks, l.Wait-since), nil
 	}
 	var text string
 	if asked != nil {
@@ -1503,7 +1802,7 @@ func (r *round) underWay() (verdict, time.Duration, error) {
 		text = copiesMessage(l, d.Hash)
 	}
 	if since < notLiveAfter {
-		return deployingMessage(text), deployLooks, nil
+		return deployingMessage(text), looks, nil
 	}
 	return r.overdue(text, resend)
 }
@@ -1525,7 +1824,7 @@ func (r *round) overdue(text string, resend *drivers.Rendered) (verdict, time.Du
 	}
 	state.Attempts++
 	state.Next = now().Add(retryAfter(state.Attempts))
-	state.Deploying.Sent = false
+	state.Deploying.Sent, state.Replaced = false, true // if the gateway refuses it now, a copy can have it all the same
 	if err := r.writeGateway(); err != nil {
 		return verdict{}, 0, err
 	}
@@ -1546,8 +1845,10 @@ func (r *round) commit(guess bool) (verdict, time.Duration, error) {
 			continue
 		}
 		p := m.part(r.part)
+		p.Replaced = false
 		switch {
 		case p.Deploying != nil && p.Deploying.Hash == d.Hash:
+			was := p.Live
 			p.Live, p.Deploying = p.Deploying, nil
 			m.wentLive(p)
 			if p.Live.Full || m.org.Name == d.Trying {
@@ -1555,6 +1856,9 @@ func (r *round) commit(guess bool) (verdict, time.Duration, error) {
 			}
 			if p.Live.Full {
 				p.Refused = nil
+			}
+			if was != nil && was.Full && was.Policy == p.Live.Policy && hashOf(was.Rules) == hashOf(p.Live.Rules) {
+				p.Live.Full = true // the same rules were deployed again, and they're still the whole of that policy
 			}
 		case p.Live != nil && p.Live.Hash == d.Hash: // committed before a stop
 		default: // not in this configuration
@@ -1574,7 +1878,7 @@ func (r *round) commit(guess bool) (verdict, time.Duration, error) {
 	if err := r.forgetLeaving(d.Hash); err != nil {
 		return verdict{}, 0, err
 	}
-	state.Live, state.Deploying = &liveConfig{Hash: d.Hash, Guess: guess}, nil
+	state.Live, state.Deploying, state.Replaced = &liveConfig{Hash: d.Hash, Guess: guess, Models: d.Models}, nil, false
 	state.Attempts, state.Next, state.Failed = 0, time.Time{}, nil
 	if err := r.writeGateway(); err != nil {
 		return verdict{}, 0, err

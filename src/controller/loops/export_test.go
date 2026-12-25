@@ -11,15 +11,26 @@ import (
 func QuickGateways(t testing.TB, batch time.Duration) (forward func(time.Duration)) {
 	t.Helper()
 	var shift atomic.Int64
-	was := []time.Duration{batchWindow, idleLooks, deployLooks, retryFirst, retryLast, soonAgain}
+	was := []time.Duration{batchWindow, idleLooks, deployLooks, retryFirst, retryLast, soonAgain, removalGap, quickLooks}
 	wasNow := now
 	now = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
 	batchWindow, idleLooks, deployLooks, retryFirst, retryLast, soonAgain = batch, 300*time.Millisecond, 100*time.Millisecond, 200*time.Millisecond, time.Second, 50*time.Millisecond
+	removalGap, quickLooks = 0, 100*time.Millisecond
 	t.Cleanup(func() {
 		now = wasNow
+		removalGap, quickLooks = was[6], was[7]
 		batchWindow, idleLooks, deployLooks, retryFirst, retryLast, soonAgain = was[0], was[1], was[2], was[3], was[4], was[5]
 	})
 	return func(d time.Duration) { shift.Add(int64(d)) }
+}
+
+// OnlyWoken makes the loop look again only after an hour, until the test ends. So what it does sooner, something woke it for. Call it after
+// QuickGateways, and before the test starts a controller.
+func OnlyWoken(t testing.TB) {
+	t.Helper()
+	was := idleLooks
+	idleLooks = time.Hour
+	t.Cleanup(func() { idleLooks = was })
 }
 
 // SlowRetries makes the waits before a try again start at `first`, until the test ends. Call it after QuickGateways, so that a test can
@@ -29,4 +40,11 @@ func SlowRetries(t testing.TB, first, last time.Duration) {
 	was := []time.Duration{retryFirst, retryLast}
 	retryFirst, retryLast = first, last
 	t.Cleanup(func() { retryFirst, retryLast = was[0], was[1] })
+}
+
+// RemovalGap is the least time between two deploys, until the test ends. Call it after QuickGateways, which has none.
+func RemovalGap(t testing.TB, gap time.Duration) {
+	t.Helper()
+	removalGap = gap
+	t.Cleanup(func() { removalGap = 0 })
 }
