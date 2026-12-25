@@ -164,6 +164,30 @@ func says(t *testing.T, want said) {
 	}
 }
 
+// tells waits until a Tool's Published has this in its message. `says` compares only the reason, and one reason can have several messages: the last one
+// can come later, and then something is still written.
+func tells(t *testing.T, tool, text string) {
+	t.Helper()
+	testcluster.Eventually(t, func() error {
+		l := &v1alpha1.ToolList{}
+		if err := cluster.Admin.List(t.Context(), l); err != nil {
+			return err
+		}
+		said := "nothing"
+		for _, i := range l.Items {
+			for _, c := range i.Status.Conditions {
+				if i.Name == tool && c.Type == "Published" {
+					said = c.Message
+				}
+			}
+		}
+		if !strings.Contains(said, text) {
+			return fmt.Errorf("the Published of the Tool %s says %q, and not %q", tool, said, text)
+		}
+		return nil
+	})
+}
+
 // --- the test ---
 
 // The whole of step 2a: two replicas with all the loops of the program, and examples/acme. Only the products are stand-ins.
@@ -248,6 +272,8 @@ func TestTheWhole(t *testing.T) {
 
 	if !t.Run("everything is applied", func(t *testing.T) {
 		says(t, well)
+		// Before the policy is accepted, refunds is NotApproved too, for want of a policy.
+		tells(t, "refunds", "the AccessPolicy in force doesn't have this Tool")
 		quiet(t)
 		acme := &v1alpha1.Org{}
 		if err := cluster.Admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, acme); err != nil {
