@@ -1,8 +1,8 @@
 // Package keycloak is the driver for Keycloak, where people sign in. docs/DRIVERS.md has the contract, and the skill driver-keycloak what to
 // set up there, and what to watch out for. It was tested with 26.8.3.
 //
-// So far it does what an Org needs: a realm, and its roles. It also says how a gateway knows the realm's tokens. Agents' clients and the
-// token requests aren't here yet.
+// It does what an Org needs: a realm, and its roles. agents.go keeps a client for each Agent. token.go says how the realm's tokens are checked,
+// and how the identity broker gets them.
 package keycloak
 
 import (
@@ -96,15 +96,7 @@ func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org,
 			return "", nameTaken(r)
 		}
 	}
-	s, there, status, err := d.look(ctx, p, o.Name)
-	if err == nil && there.ID == "" {
-		// It's another's. Or another controller makes it just now: Keycloak shows a new realm a moment before the rights over it.
-		select {
-		case <-time.After(settle):
-		case <-ctx.Done():
-		}
-		s, there, status, err = d.look(ctx, p, o.Name)
-	}
+	s, there, status, err := d.lookTwice(ctx, p, o.Name)
 	if status == http.StatusNotFound {
 		if err := s.makeRealm(ctx, o, roles); err != nil {
 			return "", err
@@ -114,17 +106,39 @@ func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org,
 	if err != nil {
 		return "", err
 	}
-	if there.ID == "" {
-		return "", &drivers.Error{Reason: "NotOurs", Message: fmt.Sprintf("the controller has no rights over realm %s, so it can't see whose it is. It was left as it is. "+
-			"To give it to the Org, set its attribute %s to %s, and give the controller's service account the roles of the client %s-realm in the realm %s", o.Name, mark, o.UID, o.Name, master)}
-	}
-	if there.Attributes[mark] == "" || there.Attributes[mark] != string(o.UID) {
-		return "", drivers.NotOurs("realm "+o.Name, o.UID)
+	if err := there.of(o); err != nil {
+		return "", err
 	}
 	if err := s.keepRoles(ctx, o.Name, there.DefaultRole.ID, roles); err != nil {
 		return "", err
 	}
 	return o.Name, nil
+}
+
+// of says whether the realm is the Org's.
+func (r realm) of(o drivers.Org) error {
+	if r.ID == "" {
+		return &drivers.Error{Reason: "NotOurs", Message: fmt.Sprintf("the controller has no rights over realm %s, so it can't see whose it is. It was left as it is. "+
+			"To give it to the Org, set its attribute %s to %s, and give the controller's service account the roles of the client %s-realm in the realm %s", o.Name, mark, o.UID, o.Name, master)}
+	}
+	if r.Attributes[mark] == "" || r.Attributes[mark] != string(o.UID) {
+		return drivers.NotOurs("realm "+o.Name, o.UID)
+	}
+	return nil
+}
+
+// lookTwice looks again if the controller has no rights over the realm. It's another's, or it was made just now: Keycloak shows a new realm a
+// moment before the rights over it.
+func (d *Driver) lookTwice(ctx context.Context, p drivers.Provider, name string) (s session, there realm, status int, err error) {
+	s, there, status, err = d.look(ctx, p, name)
+	if err == nil && there.ID == "" {
+		select {
+		case <-time.After(settle):
+		case <-ctx.Done():
+		}
+		s, there, status, err = d.look(ctx, p, name)
+	}
+	return s, there, status, err
 }
 
 // look signs in and reads a realm. The status is Keycloak's answer about the realm, and 0 if it was never asked.
@@ -247,13 +261,19 @@ var plain = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
 
 // admin calls the admin API. The error is nil only if it did what was asked. The status is 0 if there was no answer.
 func (s session) admin(ctx context.Context, method, what string, send, into any, path ...string) (status int, err error) {
+	return s.adminWith(ctx, method, what, nil, send, into, path...)
+}
+
+// adminWith is admin with a query in the address.
+func (s session) adminWith(ctx context.Context, method, what string, query url.Values, send, into any, path ...string) (status int, err error) {
 	if slices.ContainsFunc(path, func(part string) bool { return !plain.MatchString(part) }) {
-		return 0, drivers.Refused("Keycloak gave an id that could lead to another address, so nothing was sent %s: look for a role that was imported with an id of its own, and remove it", what)
+		return 0, drivers.Refused("Keycloak gave an id that could lead to another address, so nothing was sent %s: look for a role, a client or a client scope that was imported with an id of its own, and remove it", what)
 	}
 	to := s.base.JoinPath(append([]string{"admin"}, path...)...)
 	if err := s.provider.Credential.Allows(to.Hostname()); err != nil { // a token is as good as the credential
 		return 0, err
 	}
+	to.RawQuery = query.Encode()
 	var body io.Reader
 	if send != nil {
 		text, err := json.Marshal(send)

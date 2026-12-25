@@ -54,11 +54,41 @@ func (*Driver) SignIn(p drivers.Provider, o drivers.Org, place string) (drivers.
 	}, nil
 }
 
+// TokenRequests is how the broker gets a token for one gateway of the Org: for a user with a token exchange, and for the agent itself.
+//
+// The gateway is named by a client scope, which KeepAgent makes. In the parameter `audience`, 26.8.3 takes only the id of a client.
+func (*Driver) TokenRequests(p drivers.Provider, o drivers.Org, place, audience string) (drivers.TokenRequests, error) {
+	scope, err := scopeOf(audience)
+	if err != nil {
+		return drivers.TokenRequests{}, err
+	}
+	issuer, _, err := issuerOf(p, o, place)
+	if err != nil {
+		return drivers.TokenRequests{}, err
+	}
+	return drivers.TokenRequests{
+		Address: issuer + "/protocol/openid-connect/token",
+		User: drivers.TokenRequest{TokenIn: "subject_token", Form: map[string]string{
+			"grant_type":         "urn:ietf:params:oauth:grant-type:token-exchange",
+			"subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+			"scope":              scope,
+		}},
+		Agent: drivers.TokenRequest{Form: map[string]string{"grant_type": "client_credentials", "scope": scope}},
+	}, nil
+}
+
+// ownPlace says whether place is the realm that KeepOrg gives the Org. Another one is an old status, or somebody else's realm: nothing may trust it.
+func ownPlace(o drivers.Org, place string) error {
+	if place == "" || place != o.Name || place == master || !plain.MatchString(place) {
+		return drivers.Refused("the Org %s has no realm of its own in Keycloak yet, so nothing accepts its tokens", o.Name)
+	}
+	return nil
+}
+
 // issuerOf is the issuer of the Org's realm, and the address of its keys.
 func issuerOf(p drivers.Provider, o drivers.Org, place string) (issuer, keys string, err error) {
-	// KeepOrg gives the Org the realm of its name. Another place is an old status, or somebody else's realm: nothing may trust it.
-	if place == "" || place != o.Name || place == master || !plain.MatchString(place) {
-		return "", "", drivers.Refused("the Org %s has no realm of its own in Keycloak yet, so nothing accepts its tokens", o.Name)
+	if err := ownPlace(o, place); err != nil {
+		return "", "", err
 	}
 	base, err := url.Parse(p.URL)
 	if err != nil || (base.Scheme != "https" && base.Scheme != "http") || base.Host == "" || base.User != nil ||

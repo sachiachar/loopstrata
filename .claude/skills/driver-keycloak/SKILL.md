@@ -1,6 +1,6 @@
 ---
 name: driver-keycloak
-description: The keycloak driver, for identity. Use when working on sign-in with Keycloak, an Org's realm and its roles, the controller's client there, or the owner mark on a realm.
+description: The keycloak driver, for identity. Use when working on sign-in with Keycloak, an Org's realm and its roles, an agent's client and its token exchange, the controller's client, or the owner mark on a realm.
 ---
 
 # keycloak
@@ -37,6 +37,20 @@ Module **identity**: [keycloak.py](../../../src/drivers/identity/keycloak.py). [
 - A token without `preferred_username` is refused. It comes from the client scope `profile`, so a front end's client must have that scope. It's a default one.
 - A token had about 1.3 KB with one role, and lived for 5 minutes.
 
+**An agent's client is built too,** in [agents.go](../../../src/controller/drivers/identity/keycloak/agents.go). No loop calls it yet. It ran against a real Keycloak on 25 Dec 2026.
+
+| Part | Value | Why |
+|---|---|---|
+| Client id, and audience | `agent-<org>--<agent>-<first 8 characters of the Agent's uid>` | An Agent that's made again gets another id. So no old token and no gateway's rule for the old one fits it |
+| Owner marks | The attributes `loopstrata.org/owner`, with the Org's uid, and `loopstrata.org/agent`, with the Agent's | They come in the same write as the client |
+| Flows | A service account and the token exchange. No other | It gets tokens with its secret only |
+| Its own scopes | None but `service_account`, which Keycloak adds itself | The realm's default ones add names, mail addresses and roles of clients |
+| A client scope `loopstrata-<audience>` for each gateway, as an optional one | It adds the audience, the user's id (`sub`) and the realm roles | Without that scope, a token has no audience and no roles. It has the Org's mark too |
+
+- **The scope names the gateway, not the parameter `audience`.** With `audience=agw-models`, Keycloak answers 400, `Audience not found`: it takes only the id of a client there. With the scope alone, no client of that name is needed.
+- **The broker's requests come from `TokenRequests`.** The broker signs in with HTTP Basic. An exchanged token had 970 bytes, no mail address, no name and no refresh token.
+- **A front end must put the agent's audience in its users' tokens.** Give its client a mapper of the kind `oidc-audience-mapper`, with the agent's client as `included.client.audience`. The driver doesn't make it. After an Agent is made again, it needs the new name from `status.audience`.
+
 **Set up the controller's client,** in the realm `master`. [run.sh](../../../tests/keycloak/run.sh) has the commands.
 
 | Setting | Why |
@@ -60,6 +74,13 @@ The realm gets three settings when it's made. The driver never changes them late
 - **`manage-users` can take over such a user.** We tried it: Keycloak answered 403 when that person changed the mark, made a role, or gave itself `manage-realm`. But it could set the password of a user with `manage-realm`, sign in as that user, and change the mark.
 - **A normal access token grows by about 535 bytes for each realm.** With about 120 realms it had 65 KB, and Keycloak's admin API answered 431 to every call, for every Org. A lightweight token stayed at 845 bytes.
 - **Rights over a new realm aren't in a normal token from before.** So never keep a token from one step to the next.
+- **No user of an Org's realm may have `manage-clients` either.** We tried it: that person could change an agent's client, also its marks. `manage-users` alone got 403 for that. So did `view-clients` when it asked for the secret.
+- **An update of a client doesn't change its scopes,** and Keycloak doesn't say so. The answer is 204. Link and unlink each scope with a call of its own. The driver does.
+- **A client that's public for a moment loses its secret.** The driver puts the setting back, and makes a new secret.
+- **A person can take the name `service-account-<client>`.** Keycloak then answers 409, that the client exists, and makes none. Remove that user.
+- **Two audiences in one token are possible,** if a request names both scopes. The broker must ask for one.
+- A client scope that's no longer used stays in the realm. No agent's client has it. If somebody deletes one that's in use, the agents lose that gateway until the driver runs for each.
+- A client that somebody switched off stays off, and the driver says `Refused`.
 - `GET /admin/realms/<name>` answers 200 for another's realm too, with its public part only: no `id` and no attributes. That isn't the Org's realm: it's `NotOurs`.
 - **To give a realm that exists to an Org,** write the mark there, and give the controller's service account the roles of the client `<realm>-realm` in `master`. The mark alone isn't enough, since the controller can't see it.
   The driver then removes the realm's other roles.
@@ -76,11 +97,10 @@ The realm gets three settings when it's made. The driver never changes them late
 
 ## Not built or checked
 
-- **Agents' clients, and the token requests for them, aren't built.** In our tests of 17 Dec 2026, one client could exchange a user's token for an audience, if the user's token named that client and the request had a `scope`.
 - **An agent's audience, tried on 25 Dec 2026:** a mapper `oidc-audience-mapper` on the front end's client puts the agent's client in `aud`. `agent-proxy`'s checks took such a token. An ID token has the front end's own client there, so they refuse it.
-- **An agent's client must ask for the gateway's audience,** such as `agw-models`. The driver makes no client scope for it yet ([issue 178](https://github.com/sachiachar/loopstrata/issues/178)). The broker must ask for the same name.
-- **At a gateway, checked with client credentials only:** the issuer, the claim `azp` and the audience, on 25 Dec 2026. Not checked: the audience of an exchanged token. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
-  Keycloak may also need a client with the audience's name in each realm.
+- **No loop makes an agent's client,** and no broker uses one. So no Secret in the broker's namespace has a client's secret yet.
+- **No gateway got an exchanged token yet.** At a real one, we tried the issuer, the claim `azp` and the audience with client credentials only, on 25 Dec 2026. The test with a real Keycloak compares an exchanged token with what `Token` says. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
+- **A token stays good until it ends,** 5 minutes by default, also after its client is deleted.
 - **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.
 - Not built: deleting a realm, users, and the link to an Org's own accounts.
 - Not tried: a Keycloak with a database of its own or with several nodes, one behind a proxy, and another version than 26.8.3.

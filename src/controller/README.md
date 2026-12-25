@@ -24,7 +24,7 @@ So in a cluster, the program would do only this today:
 | [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, and writing a status |
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
-| [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, and a test that [tries it with a real one](../../tests/keycloak/README.md) |
+| [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, also for agents' clients, which no loop calls yet. And a test that [tries it with a real one](../../tests/keycloak/README.md) |
 | [drivers/traces/langfuse/](drivers/traces/langfuse/) | The driver for Langfuse, and a test that [tries it with a real one](../../tests/langfuse/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |

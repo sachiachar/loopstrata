@@ -7,7 +7,7 @@ knowledge base, the trace store, the sandboxes. To support another vendor, write
 CRDs and everyone's resources stay as they are.
 
 **Status: design.** These drivers are built in part:
-- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. Keycloak's also tells a gateway how to know an Org's tokens, which wasn't tried with a real Keycloak;
+- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. Keycloak's also tells a gateway how to know an Org's tokens. It keeps a client for each agent, and gives [the token requests](#token-requests), but nothing calls these two yet;
 - [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers;
 - [Langfuse's](../src/controller/drivers/traces/langfuse/langfuse.go): it checks an Org's project and its key, and makes neither. It [ran with a real Langfuse](../tests/langfuse/README.md#results);
 - [agentgateway's](../src/controller/drivers/gateways/agentgateway/agentgateway.go), for both gateways: render, deploy and live. It was [run against agentgateway 1.8.1](../tests/agentgateway/README.md#results) on kind, with a stand-in issuer. [The gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now) calls it. The two [ran together](../tests/agentgateway/README.md#the-joint-run) on kind, with a real Keycloak, for Models only. It has no decision log yet, which the contract requires.
@@ -133,10 +133,33 @@ gives the broker two requests as data, so the broker needs no code for any vendo
 |---|---|---|
 | Grant | `urn:ietf:params:oauth:grant-type:token-exchange` | `urn:ietf:params:oauth:grant-type:jwt-bearer`, with `requested_token_use=on_behalf_of` |
 | The user's token goes in | `subject_token` | `assertion` |
-| The gateway is named by | `audience` | `scope` |
+| The gateway is named by | `audience`, or `scope` if the product needs that | `scope` |
 
 The second request is for the agent itself: client credentials, for the same gateway. The broker signs in with the agent's
 client credential, which no sandbox can reach.
+
+This is what [Keycloak's driver](../src/controller/drivers/identity/keycloak/token.go) gives for one gateway. The address is made up:
+
+```json
+{
+  "address": "https://login.example.net/realms/acme/protocol/openid-connect/token",
+  "user": {
+    "form": {
+      "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+      "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+      "scope": "loopstrata-agw-models"
+    },
+    "tokenIn": "subject_token"
+  },
+  "agent": { "form": { "grant_type": "client_credentials", "scope": "loopstrata-agw-models" } }
+}
+```
+
+- **The broker sends `form` to `address` with a POST.** It puts the user's token in the field that `tokenIn` names.
+- **It signs in with HTTP Basic,** with the agent's client id and secret, each URL-encoded first ([RFC 6749, 2.3.1](https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1)).
+- **The answer has `access_token` and `expires_in`.**
+
+A test sent exactly these requests to [a real Keycloak](../tests/keycloak/README.md#results). The broker isn't built.
 
 ## The decision log
 
@@ -190,7 +213,7 @@ second one that works differently. Read on 13 and 14 Dec 2026. Only Keycloak and
 
 | Part | Second product | What it showed |
 |---|---|---|
-| identity | [Keycloak](https://www.keycloak.org/securing-apps/token-exchange) | Exchange stays within one realm, so an Org with its own realm has its own issuer: an Org's `use.identity`, and `org-issuers`. Its driver [ran for what an Org needs](../tests/keycloak/README.md#results) on 17 Dec 2026, and the contract didn't change |
+| identity | [Keycloak](https://www.keycloak.org/securing-apps/token-exchange) | Exchange stays within one realm, so an Org with its own realm has its own issuer: an Org's `use.identity`, and `org-issuers`. Its driver [ran for what an Org needs](../tests/keycloak/README.md#results) on 17 Dec 2026, and the contract didn't change. On 25 Dec, its clients for agents showed that a gateway can need a `scope` instead of an `audience` |
 | identity | [Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow) | Another grant, and scopes instead of audiences: token requests come from the driver, and the audience is in the Agent's status |
 | tools | [Envoy AI Gateway](https://theagentrouter.ai/docs/capabilities/mcp/) | Rules per tool on scopes and claims, and backend keys from Secrets. Its MCP page doesn't mention approvals: hence features |
 | sandboxes | [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/docs/getting_started/overview/) | It can pause and resume. Limits by hostname, and credentials added outside the sandbox, weren't found: to settle before a driver |

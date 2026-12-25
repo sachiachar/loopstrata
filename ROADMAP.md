@@ -61,7 +61,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 **Details:** build steps 2b and 3.
 
 **Built so far,** in tests, with stand-ins for most products:
-- The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. agentgateway's ran on kind.
+- The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's can also keep an account for each agent, but nothing calls that yet. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
 
