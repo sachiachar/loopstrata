@@ -220,7 +220,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><div><strong>The controller checks the copy again</strong> with the same rules, and keeps it in a ConfigMap of its own namespace. It doesn't trust the reader.</div></li>
 <li><div><strong>The Tool's loop writes the operations found</strong> in <code>status.found</code>, and judges <code>OperationsFound</code>.</div></li>
 </ol>
-<p class="note"><strong>No gateway gets the trimmed copy yet.</strong> That's a later step of issue 84.</p>
+<p class="note"><strong>No gateway gets the trimmed copy yet.</strong> That's a later step of issue 84. The controller already uses it: the <a href="#access">access policy</a> fixes the server, the method and the path that it names.</p>
 <h2>What the reader refuses</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>The document has</th><th>Why it's refused</th></tr></thead><tbody>
 <tr><td>A path that is a reference</td><td>It could hide an operation that nothing checked</td></tr>
@@ -239,7 +239,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <section class="page" id="access" data-t="Access policies">
 <h1>A grant is for one owner, not for one name</h1>
 <p class="lead">The security owner writes one AccessPolicy for each Org. The controller accepts it only if the gateways can enforce all of it.</p>
-<figure data-d="policy"><figcaption>A policy that can't be enforced changes nothing. The version before it stays in force.</figcaption></figure>
+<figure data-d="policy"><figcaption>A policy that can't be enforced changes nothing. The version before it stays in force. The same holds while a policy waits for a document, a minute at most.</figcaption></figure>
 <h2>Two answers, two conditions</h2>
 <ul><li><strong>Enforceable:</strong> the policy was accepted, and is in force from now on.</li><li><strong>Published:</strong> each gateway of the Org has it live and in full.</li></ul>
 <h2>What the record fixes</h2>
@@ -250,15 +250,21 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Each Tool's <code>actsAs</code></td><td>Calls reach all users' data through one key</td><td>The Tool goes: <code>NotApproved</code></td></tr>
 <tr><td>Each operation's effect</td><td>"Can't be undone" becomes "read", so a set grants it</td><td>That operation goes</td></tr>
 <tr><td>Each operation's name at the backend</td><td>A "read" operation calls a refund</td><td>That operation goes</td></tr>
+<tr><td>The server in each Tool's OpenAPI document</td><td>The document sends the calls to another server, port or path</td><td>The Tool goes: <code>NotApproved</code></td></tr>
+<tr><td>Each operation's method and path</td><td>The document turns a <code>GET</code> into a <code>DELETE</code></td><td>That operation goes</td></tr>
 </tbody></table></div>
-<h2>Three things to know</h2>
+<h2>Waiting for a document</h2>
+<p>The method and the path come from the trimmed copy of the Tool's document. If the controller hasn't read that document yet, a new policy waits, for a minute at most. The version before stays in force meanwhile. After the minute, the policy is accepted, and nobody gets the operations of that Tool until the policy changes.</p>
+<p>So a change that takes a right away can take a minute longer. A Tool's owner can't make it wait again.</p>
+<h2>Four things to know</h2>
 <ul>
+<li>No status shows the method and the path of an approved operation. The security owner must read the document first.</li>
 <li>A name that isn't there when the policy is accepted gets nothing later. Apply Agents and Tools first, and then the policy.</li>
 <li>To approve the same names again, change something in the policy. Issue 123 is about a better way.</li>
 <li>To delete an AccessPolicy takes no right away yet. Apply a policy that grants nothing.</li>
 </ul>
 <p>The size is limited too. A policy of more than 400 KiB is refused with <code>TooLarge</code>, and so is one whose rules would not fit in the gateway's record.</p>
-<p class="src">Source: docs/CONTROLLER.md (AccessPolicy, Tool, A lost record), loops/accesspolicy.go.</p>
+<p class="src">Source: docs/CONTROLLER.md (AccessPolicy, Tool, A lost record), loops/accesspolicy.go, loops/documents.go.</p>
 </section>
 
 <section class="page" id="gateways" data-t="Gateways">
@@ -437,7 +443,7 @@ reader:()=>graph('Controller asks the reader for one address. Reader reaches the
  ['c',0,1,'Controller','has the credentials','ours'],['r',1,1,'Reader','no rights, no keys','ours'],['o',2,0,'The Org\'s Services','allowed','yes'],['p',2,1,'Public https','allowed','yes'],['x',2,2,'Other Orgs, platform','API server: refused','no']],
  [['c','r','asks'],['r','o',''],['r','p','reads'],['r','x','',{dash:1}]]),
 policy:()=>graph('A changed policy is checked. If enforceable it is recorded, deployed and published. Otherwise the previous version stays.',[
- ['a',0,0,'Policy changes','from git'],['b',1,0,'Enforceable?','all of it, and it fits','ours'],['n',1,1,'Refused','the version before|stays in force','no'],['e',2,0,'Write the record','policy-<org>','ours'],['g',3,0,'Gateways\' loop','deploys the rights','ours'],['l',3,1,'Live everywhere?','each gateway','ours'],['p',2,1,'Published','','yes']],
+ ['a',0,0,'Policy changes','from git'],['b',1,0,'Enforceable?','all of it, and it fits.|Its documents are read','ours'],['n',1,1,'Refused','the version before|stays in force','no'],['e',2,0,'Write the record','policy-<org>','ours'],['g',3,0,'Gateways\' loop','deploys the rights','ours'],['l',3,1,'Live everywhere?','each gateway','ours'],['p',2,1,'Published','','yes']],
  [['a','b',''],['b','n','no'],['b','e','yes'],['e','g','reads'],['g','l',''],['l','p','yes']]),
 gwseq:()=>seq('Gateways loop renders, waits, records, deploys and asks each copy until all have the new hash.',[['Policy records'],['Gateways\' loop','ours'],['Live records'],['Driver','ours'],['Gateway copies']],[
  [0,1,'accepted rules'],[1,3,'Render'],[3,1,'configuration and hash',1],[1,1,'wait up to 30 s for other changes'],[1,2,'what is being deployed'],[1,3,'Deploy'],[3,4,'new rules'],[1,3,'Live? every 10 s'],[3,4,'which hash do you have?'],[3,1,'all copies have it',1],[1,2,'what is live']]),

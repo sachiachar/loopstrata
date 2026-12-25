@@ -184,10 +184,14 @@ func toolPublished(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (status
 	if inForce == nil {
 		return status.Judged{Status: status.False, Reason: "NotApproved", Message: "the Org has no AccessPolicy in force. The security owner approves a Tool and its host there"}, nil
 	}
-	if reason, message := inForce.approves(t); reason != "" {
+	apis, err := apisOf(ctx, k, o.Name, []v1alpha1.Tool{*t})
+	if err != nil {
+		return none, err
+	}
+	if reason, message := inForce.approves(t, apis[t.UID]); reason != "" {
 		return status.Judged{Status: status.False, Reason: reason, Message: message}, nil
 	}
-	if not := inForce.unaccepted(t); len(not) > 0 {
+	if not := inForce.unaccepted(t, apis[t.UID]); len(not) > 0 {
 		return status.Judged{Status: status.False, Reason: "NotApproved", Message: "nobody gets these operations, since the AccessPolicy in force was accepted without them as they are now: " +
 			strings.Join(not, ", ") + ". The others stay as they were approved. The security owner approves these by changing the AccessPolicy"}, nil
 	}

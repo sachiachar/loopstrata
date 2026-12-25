@@ -155,7 +155,7 @@ func TestAPolicyIsAcceptedAndPublished(t *testing.T) {
 	if want := map[string]any{"helper": string(w.agents[0].UID), "rogue": string(w.agents[1].UID)}; !maps.Equal(r["agents"].(map[string]any), want) {
 		t.Errorf("its agents: %v", r["agents"])
 	}
-	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"actsAs":"user","host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible"}},"uid":%q}}`, w.tool.UID) {
+	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"actsAs":"user","host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read","method":"GET","path":"/get_order"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible","method":"GET","path":"/refunds.issue"}},"server":"https://api.example.net/v1","uid":%q}}`, w.tool.UID) {
 		t.Errorf("its tools: %s", got)
 	}
 	kept, _ := json.Marshal(r["spec"])
@@ -520,7 +520,7 @@ func TestAnEffectIsAsThePolicyAcceptedIt(t *testing.T) {
 		changePolicy(t, p, spec(list, refund, get)) // the same names in another order
 		is(t, []string{get, refund}, []string{refund, list}, []string{"shared: " + get}, "")
 		r, _ := recordOf(t, "policy-ap-effect")
-		if got, _ := json.Marshal(field(r, "tools", "orders", "operations")); string(got) != `{"get_order":{"backendName":"get_order","effect":"irreversible"},"issue_refund":{"backendName":"refunds.issue","effect":"read"},"list_orders":{"backendName":"list_orders","effect":"read"}}` {
+		if got, _ := json.Marshal(field(r, "tools", "orders", "operations")); string(got) != `{"get_order":{"backendName":"get_order","effect":"irreversible","method":"GET","path":"/get_order"},"issue_refund":{"backendName":"refunds.issue","effect":"read","method":"GET","path":"/refunds.issue"},"list_orders":{"backendName":"list_orders","effect":"read","method":"GET","path":"/list_orders"}}` {
 			t.Errorf("the record has the operations %s", got)
 		}
 	})
@@ -753,6 +753,7 @@ func TestAPolicyThatIsTooLarge(t *testing.T) {
 			set.Tools = append(set.Tools, tool.Name+"."+op)
 		}
 		put(t, cluster.Git, tool)
+		toolStatus(t, tool, slices.Sorted(maps.Keys(tool.Spec.Operations)), true)
 		written.Sets[fmt.Sprintf("s%d", i)] = set
 	}
 	for i := range 8 {
@@ -1351,6 +1352,19 @@ func TestAToolIsPublished(t *testing.T) {
 	renamed("")
 	becomes(t, w.tool, "Published", "True", "Published")
 
+	// The document makes each operation a DELETE. The names and the effects stay.
+	r.calls("delete")
+	lookAgainAt(t, w.tool)
+	testcluster.Eventually(t, func() error {
+		if m := becomes(t, w.tool, "Published", "False", "NotApproved"); !strings.Contains(m, `get_order (its call was GET "/get_order", and is DELETE "/get_order")`) {
+			return fmt.Errorf("it doesn't name the call: %q", m)
+		}
+		return nil
+	})
+	r.calls("get")
+	lookAgainAt(t, w.tool)
+	becomes(t, w.tool, "Published", "True", "Published")
+
 	// The gateway refuses the Org's change, and the Tool is in it.
 	g.set(func(g *gate) { g.refuses = "rogue" })
 	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
@@ -1482,4 +1496,211 @@ func TestAPolicyOutsideAnOrg(t *testing.T) {
 	if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: "policy-ap-no-org"}, &corev1.ConfigMap{}); client.IgnoreNotFound(err) != nil || err == nil {
 		t.Error(errors.Join(errors.New("it has a record"), err))
 	}
+}
+
+// An Org's team can change its document at any time. So a grant holds only for the server, the method and the path that were accepted: else an
+// approved `read` could become a DELETE, with nobody asked. The policy record stays as it was until the policy changes.
+func TestACallIsAsThePolicyAcceptedIt(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-calls", nil)
+	document := func(t *testing.T, server, get string) {
+		t.Helper()
+		onlyCopy(t, w.tool, server, map[string]string{"get_order": get, "refunds.issue": "post /refunds"})
+	}
+	const get = "get /orders/{id}"
+	document(t, theServer, get)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(both))
+	isPublished(t, p)
+	before := policyMap(t, "ap-calls")
+	r, _ := recordOf(t, "policy-ap-calls")
+	if field(r, "tools", "orders", "server") != theServer || field(r, "tools", "orders", "operations", "get_order", "path") != "/orders/{id}" ||
+		field(r, "tools", "orders", "operations", "issue_refund", "method") != "POST" {
+		t.Fatalf("the record: %v", r["tools"])
+	}
+
+	// is waits until the gateway and the status say the same: what the agent has, and the last words of Enforceable.
+	is := func(t *testing.T, says string, helper ...string) {
+		t.Helper()
+		liveIs(t, g, map[string][]string{"ap-calls": {"helper:" + strings.Join(helper, ",")}})
+		testcluster.Eventually(t, func() error {
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(p), p); err != nil {
+				return err
+			}
+			m, tools := conditionOf(p, "Enforceable").Message, slices.Sorted(slices.Values(p.Status.Agents["helper"].Tools))
+			if !strings.HasSuffix(m, says) || says == "" && m != "" || !slices.Equal(tools, helper) {
+				return fmt.Errorf("the status has %v, and says %q", tools, m)
+			}
+			return nil
+		})
+	}
+	all := []string{"orders.get_order", "orders.issue_refund"}
+	is(t, "", all...)
+	const until = ", and nobody gets them until it changes: "
+	const call = "these operations don't have the call that the policy was accepted with" + until + "orders.get_order "
+	const server = "the documents of these Tools name another server than the policy was accepted with" + until + "orders "
+
+	for _, c := range []struct {
+		name, server, get, says string
+		helper                  []string
+	}{
+		{"another method", theServer, "delete /orders/{id}", call + `(its call was GET "/orders/{id}", and is DELETE "/orders/{id}")`, all[1:]},
+		{"another path", theServer, "get /customers/{id}", call + `(its call was GET "/orders/{id}", and is GET "/customers/{id}")`, all[1:]},
+		{"a long path that's no plain text", theServer, "get /\n" + strings.Repeat("a", 300), call + `(its call was GET "/orders/{id}", and is GET "/\n` + strings.Repeat("a", 98) + `…")`, all[1:]},
+		{"another path of the server", "https://api.example.net/admin", get, server + "(was https://api.example.net, and has another path there)", nil},
+		{"another host", "https://api2.example.net/v1", get, server + "(was https://api.example.net, and is https://api2.example.net)", nil},
+		{"another port", "https://api.example.net:8443/v1", get, server + "(was https://api.example.net, and is https://api.example.net:8443)", nil},
+		{"another scheme", "http://api.example.net/v1", get, server + "(was https://api.example.net, and is http://api.example.net)", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			document(t, c.server, c.get)
+			is(t, c.says, c.helper...)
+			unchanged(t, before)
+			document(t, theServer, get)
+			is(t, "", all...)
+		})
+	}
+
+	t.Run("another description: it stays", func(t *testing.T) {
+		cm := putCopy(t, w.tool, theServer, "Another title", map[string]string{"get_order": get, "refunds.issue": "post /refunds"})
+		looksAgain(t, g, 10)
+		is(t, "", all...) // with both copies
+		dropsCopies(t, w.tool, cm.Name)
+		looksAgain(t, g, 10)
+		is(t, "", all...)
+	})
+	const nothing = "(the controller has no copy of the document that says what it calls)"
+	t.Run("two copies that don't agree: only what both say counts", func(t *testing.T) {
+		cm := putCopy(t, w.tool, theServer, "", map[string]string{"get_order": "delete /orders/{id}", "refunds.issue": "post /refunds"})
+		is(t, call+nothing, all[1:]...)
+		if err := cluster.Admin.Delete(t.Context(), cm); err != nil {
+			t.Fatal(err)
+		}
+		is(t, "", all...)
+		cm = putCopy(t, w.tool, "https://api2.example.net/v1", "", map[string]string{"get_order": get, "refunds.issue": "post /refunds"})
+		is(t, call+nothing+", orders.issue_refund "+nothing)
+		if err := cluster.Admin.Delete(t.Context(), cm); err != nil {
+			t.Fatal(err)
+		}
+		is(t, "", all...)
+	})
+	t.Run("a copy whose name isn't its hash", func(t *testing.T) {
+		good := copiesOf(t, w.tool.UID)[0]
+		bad := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: good.Name[:len(good.Name)-4] + "0000", Namespace: good.Namespace, Labels: good.Labels}, Immutable: good.Immutable, Data: good.Data}
+		put(t, cluster.Admin, bad)
+		dropsCopies(t, w.tool, bad.Name)
+		is(t, call+nothing+", orders.issue_refund "+nothing)
+		document(t, theServer, get)
+		is(t, "", all...)
+	})
+	t.Run("no copy", func(t *testing.T) {
+		dropsCopies(t, w.tool)
+		is(t, call+nothing+", orders.issue_refund "+nothing)
+		unchanged(t, before)
+	})
+
+	t.Run("the security owner approves it", func(t *testing.T) {
+		document(t, "https://api2.example.net/v1", "delete /orders/{id}")
+		is(t, server+"(was https://api.example.net, and is https://api2.example.net)")
+		spec := granting(both)
+		spec.Roles["orders.get_order"] = []string{"customer", "clerk"}
+		changePolicy(t, p, spec)
+		is(t, "", all...)
+		r, _ := recordOf(t, "policy-ap-calls")
+		if field(r, "tools", "orders", "server") != "https://api2.example.net/v1" || field(r, "tools", "orders", "operations", "get_order", "method") != "DELETE" {
+			t.Errorf("the record: %v", r["tools"])
+		}
+	})
+}
+
+// A version that names a Tool whose document isn't read yet waits for it, a minute at most. The version before stays in force meanwhile.
+func TestAPolicyWaitsForADocument(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	w := policyWorld(t, "ap-waits", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(both))
+	isPublished(t, p)
+	liveIs(t, g, map[string][]string{"ap-waits": {"helper:orders.get_order,orders.issue_refund"}})
+
+	// shipping is a Tool that nobody read yet.
+	shipping := func(t *testing.T, name string) *v1alpha1.Tool {
+		t.Helper()
+		tl := newTool("ap-waits", name, "https://shipping.example.net/openapi.json")
+		tl.Spec.Operations = map[string]v1alpha1.ToolOperation{"track": {Effect: "read"}}
+		put(t, cluster.Git, tl)
+		return tl
+	}
+	waits := func(t *testing.T, name string) {
+		t.Helper()
+		if m := becomes(t, p, "Enforceable", "Unknown", "Waiting"); !strings.Contains(m, "a minute at most: "+name+". ") || !strings.Contains(m, "stays in force: its hash is "+p.Status.Hash) {
+			t.Errorf("it says %q", m)
+		}
+		if c := conditionOf(p, "Published"); c.Status != status.Unknown {
+			t.Errorf("Published is %+v", c)
+		}
+	}
+
+	t.Run("it's read in time", func(t *testing.T) {
+		tl, before := shipping(t, "read"), policyMap(t, "ap-waits")
+		changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order", "read.track"}}))
+		waits(t, "read")
+		looksAgain(t, g, 10)
+		unchanged(t, before)
+		liveIs(t, g, map[string][]string{"ap-waits": {"helper:orders.get_order,orders.issue_refund"}})
+		toolStatus(t, tl, []string{"track"}, true)
+		isPublished(t, p)
+		liveIs(t, g, map[string][]string{"ap-waits": {"helper:orders.get_order,read.track"}})
+	})
+
+	t.Run("it isn't read in a minute", func(t *testing.T) {
+		tl, before := shipping(t, "late"), policyMap(t, "ap-waits")
+		changePolicy(t, p, granting(map[string][]string{"helper": {"late.track"}}))
+		waits(t, "late")
+		// Another change begins no new minute: nobody can hold back what takes a right away.
+		forward(40 * time.Second)
+		changePolicy(t, p, granting(map[string][]string{"helper": {"orders.issue_refund", "late.track"}}))
+		waits(t, "late")
+		unchanged(t, before)
+		forward(25 * time.Second)
+		m := becomes(t, p, "Enforceable", "True", "Enforceable")
+		const unread = "late.track (the controller has no copy of the document that says what it calls)"
+		if !strings.HasSuffix(m, unread) {
+			t.Errorf("it says %q", m)
+		}
+		liveIs(t, g, map[string][]string{"ap-waits": {"helper:orders.issue_refund"}})
+		// It's read now, and nobody approved what it calls.
+		after := policyMap(t, "ap-waits")
+		toolStatus(t, tl, []string{"track"}, true)
+		testcluster.Eventually(t, func() error {
+			if m := becomes(t, p, "Enforceable", "True", "Enforceable"); !strings.HasSuffix(m, "late.track (its document wasn't read yet when the policy was accepted)") {
+				return fmt.Errorf("it says %q", m)
+			}
+			return nil
+		})
+		looksAgain(t, g, 10)
+		unchanged(t, after)
+		liveIs(t, g, map[string][]string{"ap-waits": {"helper:orders.issue_refund"}})
+	})
+
+	t.Run("its address changed, and the copy is of the old one", func(t *testing.T) {
+		edit(t, w.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://orders.example.net/v2/openapi.json" })
+		changePolicy(t, p, granting(getOnly))
+		waits(t, "orders")
+		toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true)
+		isPublished(t, p)
+		liveIs(t, g, map[string][]string{"ap-waits": {"helper:orders.get_order"}})
+	})
+
+	t.Run("its document was refused: it doesn't wait", func(t *testing.T) {
+		tl := shipping(t, "refused")
+		tl.Status = v1alpha1.ToolStatus{StatusHead: v1alpha1.StatusHead{ObservedGeneration: tl.Generation, Conditions: []status.Condition{
+			{Type: "OperationsFound", Status: status.False, Reason: "UnsafeDocument", ObservedGeneration: tl.Generation, LastTransitionTime: time.Now().UTC().Format(time.RFC3339)}}}}
+		writeStatus(t, tl)
+		changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order", "refused.track"}}))
+		becomes(t, p, "Enforceable", "True", "Enforceable")
+	})
 }

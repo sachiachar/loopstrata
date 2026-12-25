@@ -391,7 +391,8 @@ spec:
 ([why](CONTROLLER.md#reading-what-an-org-points-to)). The same holds for a git repository and a bucket.
 
 **A new backend host needs the security owner.** The gateway sends users' calls there, so a Tool with another host isn't published until a new version of the
-AccessPolicy is accepted ([how](CONTROLLER.md#tool)). **So does a new `actsAs`,** since it decides whose data a call reaches. A new `credential` doesn't.
+AccessPolicy is accepted ([how](CONTROLLER.md#tool)). **So does a new `actsAs`,** since it decides whose data a call reaches. **So does another server, method or path**
+in the OpenAPI document. A new `credential` doesn't.
 
 Operations have the backend's own names, such as `getOrderById` or `search-docs`. One with a dot or
 another character gets a name here, and its own in `backendName`.
@@ -640,7 +641,7 @@ listing rights directly is clearer.
 - **No wildcards:** a new operation isn't granted until someone lists it.
 - **Nothing irreversible:** an agent is granted an `irreversible` operation by name. A set that lists one
   doesn't grant it, and `status.withheld` says so. That holds too if a Tool's owner marks it irreversible later.
-  If its effect or its `backendName` changes in any way, [nobody gets it](CONTROLLER.md#tool) until this policy changes.
+  If its effect, its `backendName`, or its method or path in the OpenAPI document changes in any way, [nobody gets it](CONTROLLER.md#tool) until this policy changes.
 - **No limits or [budgets](#budgets):** those are each agent's own.
 - **`status.agents`** lists each agent's rights in full, its sets included.
 

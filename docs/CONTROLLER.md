@@ -375,7 +375,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `TooLarge` | The AccessPolicy, or the rules that come from it, don't fit in [the records](#what-it-stores). Or the trimmed copy of a Tool's OpenAPI document doesn't fit in [a ConfigMap](#the-trimmed-copy) | Controller |
 | `UnsafeDocument` | No gateway can serve [a Tool's OpenAPI document](#the-trimmed-copy) safely. The message says which rule it breaks | Controller |
 | `NotChecked` | No loop has judged this condition yet, so it's `Unknown` | Controller |
-| `Waiting` | A condition before this one isn't `True` ([Status](#status)) | Controller |
+| `Waiting` | A condition before this one isn't `True` ([Status](#status)). On an AccessPolicy's `Enforceable`: [it waits for the document of a Tool](#waiting-for-a-document) | Controller |
 
 `NotInThisVersion` is not in the shared checks. [examples/demo/](../examples/demo/) and the console have the parts that come after version 1, and the checks in Python accept those.
 
@@ -407,7 +407,7 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | Substrate | Templates and sandboxes |
 | The Secret `traces`, in the Org's namespace | [The trace store's key](#the-key-for-traces), added outside the sandbox |
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
-| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host and `actsAs`, and the effect and the backend's name of each of its operations. [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
+| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host, server and `actsAs`, and [what each of its operations does](#tool). [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
 | ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
 | ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
@@ -681,7 +681,7 @@ later, or the document itself, the Tool is removed from the next deploy.
 | `Published` | When |
 |---|---|
 | `True` | The live configuration has the Tool as it is now: its uid, its address and the operations found. The driver left nothing of it out |
-| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another host or `actsAs` than the one approved. Or an operation has another effect or another name at the backend, or wasn't there: the message names it |
+| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another host, server or `actsAs` than the one approved. Or an operation has another effect, name at the backend, method or path, or wasn't there: the message names it |
 | `False`, `NewOwner` | The policy in force has an earlier Tool of this name |
 | `Unknown`, `Deploying` | It's approved, and the live configuration doesn't have it yet |
 | `False`, `DeployFailed` | The gateway refused the Org's change, with the policy in force |
@@ -703,12 +703,27 @@ A change of the backend's kind on the same host isn't seen, such as from `openap
 The owner writes `backendName` too. So a `read` operation could be made to call a refund at the backend.
 To prevent both, the accepted policy records each operation's effect and its name at the backend. If one of these changes, nobody gets that operation until the AccessPolicy changes. The same holds for an operation that's added later. The gateway keeps the Tool's other operations.
 
+**The security owner approves the server, the method and the path of each call.** The OpenAPI document says where a call goes. An Org's team can change it at any time, so an approved `read` could become a `DELETE`.
+The accepted policy therefore records them, as [the kept copy](#keeping-the-copy) has them:
+
+| Recorded | Compared | If it changes |
+|---|---|---|
+| The document's one server | The whole address: scheme, host, port and path | Nobody gets any operation of the Tool |
+| Each operation's method and path | The method, and the path as the document has it, such as `/orders/{id}` | Nobody gets that operation |
+
+This lasts until the AccessPolicy changes, or the document is again as it was. The Tool isn't `Published` meanwhile, with `NotApproved`. Only an `openapi` backend has these three. Also:
+- **Without a copy, nobody gets an operation.** The same holds for a copy that isn't as the controller writes it. Nobody then knows what a call does.
+- **While a Tool has two copies, only what both say counts.** This is so for a moment, when its document changes.
+- **A record from before this check grants no operation of an `openapi` Tool.** Change the AccessPolicy once after the upgrade.
+- **A message shows the method and the path.** The path is in quotes, and has 100 characters at most, since an Org's team wrote it. Of the server, it shows the scheme, the host and the port only, because its path can hold a token.
+- **No status shows the method and the path of an operation that's approved.** So the security owner must read the document before the policy changes.
+
 **The security owner approves `actsAs` too.** It decides whose data a call reaches: the user's, or what one key reaches for all users. So the accepted policy records each Tool's `actsAs`.
 If the owner changes it, nobody gets any of the Tool's operations until the AccessPolicy changes. The Tool isn't `Published`, with `NotApproved`, and the message names both values. If the host changed too, the message names that as well. The gateways' loop takes the Tool out in its next deploy.
 A record without a Tool's `actsAs` grants none of its operations.
 
 **A Tool's owner can change the rest without approval:** the address on the same host, and the backend's `credential`. So the owner can change the Secret, and with it the key that the gateway sends. No status names that change. A test shows that a new `credential` needs no approval.
-What an operation does at the backend can also change, and nothing here sees that.
+The document's other parts can change too, such as an operation's parameters, its body or its description. What an operation does at the backend can also change, and nothing here sees that.
 
 A Tool that a Knowledge publishes is the controller's own, and needs no approval.
 
@@ -740,12 +755,12 @@ A Tool that a Knowledge publishes is the controller's own, and needs no approval
 What it names but isn't found goes in `status.unknown`, and the rest is published.
 
 **A grant is for one owner, not one name.** When a version becomes `Enforceable`, `policy-<org>` records the [uid](#the-owner-mark) of each Agent and
-Tool it names, each Tool's host and [`actsAs`](#tool), and the [effect and the backend's name](#tool) of each operation of those Tools. Then:
+Tool it names, and each Tool's host, server and [`actsAs`](#tool). It also records the [effect, the backend's name, the method and the path](#tool) of each operation of those Tools. Then:
 - **An Agent or a Tool with that name and another uid gets nothing.** It's not `Granted`, or not `Published`, with the reason `NewOwner`.
 - **A name in `status.unknown` gets nothing** when an object of that name appears later. But `status.unknown` comes from the controller's copy in memory.
   For a moment, it can name an Agent or a Tool that the record has. The record, and the message of `Enforceable`, say what's granted.
-- **Nobody gets an operation whose effect or backend's name isn't the recorded one,** through a set or listed under an agent. The same holds for one that isn't in the record.
-- **Nobody gets any operation of a Tool whose host or `actsAs` isn't the recorded one.**
+- **Nobody gets an operation whose effect, backend's name, method or path isn't the recorded one,** through a set or listed under an agent. The same holds for one that isn't in the record.
+- **Nobody gets any operation of a Tool whose host, server or `actsAs` isn't the recorded one.**
 - **In all these cases, the security owner grants it by changing the AccessPolicy.** The next accepted version records what's there then. So write the Agent
   first, and its grant after.
 
@@ -759,7 +774,10 @@ flowchart TD
     B -- no --> C[Enforceable False.<br/>policy-org stays as it is]
     B -- yes --> D{is its spec the one in policy-org?}
     D -- yes --> F[nothing is written there]
-    D -- no --> E[write policy-org: the spec, the uids,<br/>the Tools' hosts, actsAs and operations]
+    D -- no --> G{are its Tools' documents read,<br/>or did it wait a minute?}
+    G -- no --> H[Enforceable Unknown, Waiting.<br/>policy-org stays as it is]
+    H -- 2 s --> B
+    G -- yes --> E[write policy-org: the spec, the uids,<br/>the Tools' hosts, servers, actsAs and operations]
     E --> P{do its gateways have it live?}
     F --> P
     P -- yes --> T[Published True]
@@ -767,7 +785,7 @@ flowchart TD
 ```
 
 - **Only a new `spec` makes a new version.** The loop never changes `policy-<org>` because an Agent or a Tool changed. To approve the same names again, the security owner changes something in the spec, such as the order of a list. A proper way will get an issue of its own.
-- **With `kubectl`, apply the Agents and Tools first, and then the policy.** The loop doesn't wait for names that are missing. They get nothing until the policy changes. [With Argo CD](#with-argo-cd), put the policy in a later sync wave than its Agents and Tools.
+- **With `kubectl`, apply the Agents and Tools first, and then the policy.** The loop doesn't wait for names that are missing. They get nothing until the policy changes. It waits only for [a document](#waiting-for-a-document). [With Argo CD](#with-argo-cd), put the policy in a later sync wave than its Agents and Tools.
 - **The uids come from the API server,** and not from the controller's copy in memory. So a uid is never that of an object that's gone. And a name that only that copy lacks, since it's a moment old, is still recorded. A test holds back the copy's news of Agents and Tools, and shows this.
 - **A record without a Tool's `operations` grants none of them.** A Memory's and a Knowledge's operations need no record: they're fixed.
 - **An Agent is recorded even without an identity client.** It gets rights at a gateway only when it has one.
@@ -775,12 +793,29 @@ flowchart TD
 - **A record with another Org's uid or mark, or with none, stays as it is.** `Enforceable` is then `False`, with `NotOurs`.
 - **Deleting an AccessPolicy takes no right away yet.** `policy-<org>` stays until [deleting](#deleting-and-cleaning-up) is built. Until then, apply a policy that grants nothing.
 
+#### Waiting for a document
+
+A new version can name a Tool whose document the controller hasn't read yet, such as when both are applied together. Without the document, nobody knows what the Tool's operations call. So the version waits:
+
+- **It waits a minute at most.** `Enforceable` is `Unknown` meanwhile, with the reason `Waiting`, and the message names the Tools. The version before stays in force, also its rights that the new one takes away.
+- **When the documents are read, it's accepted** with what they say. The loop looks every 2 seconds.
+- **After the minute, it's accepted without them.** Nobody gets the operations of those Tools until the policy changes. Everything else in it counts.
+- **Another change of the policy or of a Tool begins no new minute.** The time counts from when the status began to say `Waiting`. So a Tool's owner can't hold back a change for longer.
+- **It doesn't wait for a document that was refused,** or one that has none of the operations.
+
+A document whose address changed counts as not read, until the Tool's loop has read the new one.
+
+**Tested** on a real API server, with stand-ins for the reader and the gateway: each change of a server, a method and a path, two copies, no copy, and the wait. Not tested with a real reader.
+
+#### What the messages say
+
 `Enforceable` is `False` with the reason of [the shared checks](#one-set-of-rules-in-two-languages), or with `TooLarge`, `NotAnOrg` or `NotOurs`. The message says whether a version stays in force, and gives its hash.
 
 **The message also names what the version in force names and doesn't grant:**
 - each Agent, Tool and operation that wasn't there when the version was accepted. It stays in the message after it appears, when `status.unknown` doesn't have it any more;
-- each Agent and Tool that was made again, and each Tool with another host or `actsAs`, with both values of `actsAs`;
-- each operation whose effect or name at the backend changed, with both values.
+- each Agent and Tool that was made again, and each Tool with another host, server or `actsAs`, with both values of the server and of `actsAs`;
+- each operation whose effect, name at the backend, method or path changed, with both values;
+- each operation that no kept copy has, or that had none when the version was accepted.
 
 A message has 32 KiB at most, and a longer one is cut.
 
@@ -805,8 +840,8 @@ A list in the status has 256 entries at most. The message or the last entry says
 
 #### A lost record
 
-If `policy-<org>` is gone, the loop makes it again before it judges the present AccessPolicy. It takes the policy record from `live-<org>--<provider>`, byte for byte with its uids, hosts, `actsAs` and operations, and only from a record with the Org's mark:
-1. One with the present spec, also if it's still being deployed. Its uids then stay. The same spec can have been accepted twice, with other uids, hosts, `actsAs` or operations.
+If `policy-<org>` is gone, the loop makes it again before it judges the present AccessPolicy. It takes the policy record from `live-<org>--<provider>`, byte for byte with its uids, hosts, servers, `actsAs` and operations, and only from a record with the Org's mark:
+1. One with the present spec, also if it's still being deployed. Its uids then stay. The same spec can have been accepted twice, with other uids, hosts, servers, `actsAs` or operations.
    If the records with the present spec differ, the loop can't tell which was accepted last. It then takes none, since the older one could give back a right.
 2. Otherwise, the one that went live last. If the Org uses two gateways, and different policies went live last there, the loop can't tell which is newer. It then takes none, since the older one could give back a right that was taken away.
 
@@ -1435,7 +1470,7 @@ Only the operations that the Tool names are checked for the `$ref` and header ru
 
 **The controller checks the copy again.** The reader opens what an Org's team wrote, so it's the part that's most open to attack. Somebody who takes it over can answer anything, with a hash that fits. So the controller applies the same rules to the copy, and must get the same bytes back. It also checks the server's address by its name, as CI does. If the copy fails, or there's none, the Tool gets `NoAnswer`.
 
-**What this can't find:** a copy that keeps to the rules, but isn't what the Org's document says. Only the reader saw that document. The approval of each operation's method and path will limit this. That's step 3 of [issue 84](https://github.com/sachiachar/loopstrata/issues/84), and isn't built.
+**What this can't find:** a copy that keeps to the rules, but isn't what the Org's document says. Only the reader saw that document. [The approval of the server, and of each operation's method and path](#tool), limits this: a call can't go elsewhere than the security owner approved. But the other parts of a copy could still be false, such as a parameter. And a copy that's false when the policy is accepted is what gets approved.
 
 **The Tool loop keeps it in a ConfigMap,** `openapi-<uid>-<hash>`, in the controller's namespace. An Org's team can't write there.
 
@@ -1443,7 +1478,7 @@ Only the operations that the Tool names are checked for the `$ref` and header ru
 |---|---|
 | Its name | Has the Tool's uid and the copy's whole hash. So two Tools never share one, and a changed document gets a new one |
 | Its data | The key `openapi.json`. The ConfigMap is `immutable`: Kubernetes refuses a change of its data |
-| Its labels | [The owner mark](#the-owner-mark), with the Tool's uid, and `loopstrata.org/document: openapi-1`. The controller doesn't use or delete one with another mark, or none |
+| Its labels | [The owner mark](#the-owner-mark), with the Tool's uid, `loopstrata.org/org` with the Org's name, and `loopstrata.org/document: openapi-1`. The controller doesn't use or delete one with another mark, or none. A copy without the Org's name is made again |
 | When it's written | Before the status. So each operation that a read adds to `status.found` has a copy behind it |
 
 | When | Then |
@@ -1451,7 +1486,7 @@ Only the operations that the Tool names are checked for the `$ref` and header ru
 | The document changes | The new copy is kept, and then the old one is deleted. No gateway uses a copy yet |
 | The document can't be read later, and the Tool's spec is the same | The copy stays, as `status.found` does |
 | `status.found` becomes empty, such as after a refusal. Or the backend isn't `openapi` any more | Every copy of the Tool is deleted |
-| Somebody deletes the copy | The loop makes it again when it next reads the document, within about 10 minutes |
+| Somebody deletes the copy | [Nobody gets the Tool's operations](#tool). The loop makes it again when it next reads the document, within about 10 minutes |
 | The controller stops between two of these steps | Two copies can stay until the document is read again. Then the older one is deleted |
 | The Tool is deleted | Its copies are deleted at once, or within about 10 minutes. While there's no Platform, they stay. A Tool that's made again under the same name has another uid, and gets nothing of the first one's |
 

@@ -764,8 +764,12 @@ func (r *round) accept(m *member) error {
 	if err := errors.Join(r.k.List(r.ctx, agents, client.InNamespace(o.Name)), r.k.List(r.ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return err
 	}
+	apis, err := apisOf(r.ctx, r.k, o.Name, tools.Items)
+	if err != nil {
+		return err
+	}
 	// An operation counts only if it was found, and is as it was accepted. Nobody gets another, and the Tool goes without it.
-	counts, effects := accepted.effects(tools.Items, nil), map[string]string{}
+	counts, effects := accepted.effects(tools.Items, apis, nil), map[string]string{}
 	for _, t := range tools.Items {
 		if t.Spec.Backend.OpenAPI == nil || !holds(&t, "OperationsFound") {
 			continue
