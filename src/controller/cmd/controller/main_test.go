@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -133,6 +134,34 @@ func TestTheProgramHasItsDrivers(t *testing.T) {
 	}
 }
 
+// wrong says whether a line of a controller's log is a fault. A controller that's told to stop gives up its lead and cancels its open requests.
+// The libraries can log both as errors, depending on what stops first. Those lines are none. A request that takes too long has another error.
+func wrong(line string) bool {
+	var said struct{ Msg, Err string }
+	if json.Unmarshal([]byte(line), &said) == nil && (said.Err == "context canceled" ||
+		said.Msg == "error received after stop sequence was engaged" && said.Err == "leader election lost") {
+		return false
+	}
+	return strings.Contains(line, `"level":"ERROR"`) || strings.Contains(line, "forbidden")
+}
+
+func TestWhatIsWrongInALog(t *testing.T) {
+	for line, want := range map[string]bool{
+		`{"time":"2026-12-25T06:37:33Z","level":"ERROR","msg":"error received after stop sequence was engaged","err":"leader election lost"}`: false,
+		`{"level":"ERROR","msg":"Unexpected error when reading response body","controller":"org","err":"context canceled"}`:                   false,
+		`{"level":"ERROR","msg":"Unexpected error when reading response body","controller":"org","err":"context deadline exceeded"}`:          true,
+		`{"level":"INFO","msg":"starting server","name":"health probe"}`:                                                                      false,
+		`{"level":"ERROR","msg":"error received after stop sequence was engaged","err":"failed to wait for caches"}`:                          true,
+		`{"level":"ERROR","msg":"the controller stops","error":"leader election lost"}`:                                                       true,
+		`{"level":"INFO","msg":"Server rejected event","err":"events is forbidden"}`:                                                          true,
+		`E1225 06:37:33.000000 1 event.go:359] "Server rejected event" err="events is forbidden: leader election lost"`:                       true,
+	} {
+		if got := wrong(line); got != want {
+			t.Errorf("%v for %s", got, line)
+		}
+	}
+}
+
 // Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver
 // for Akamai's gateway, and says so. Each Org has an issuer of its own, so no Org can share that gateway.
 func TestTheSecondReplicaTakesOver(t *testing.T) {
@@ -231,7 +260,7 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 	// A right that's missing shows here, such as the one to write the election's Events.
 	for _, r := range []*replica{one, two} {
 		for line := range strings.Lines(r.logged()) {
-			if strings.Contains(line, `"level":"ERROR"`) || strings.Contains(line, "forbidden") {
+			if wrong(line) {
 				t.Errorf("logged an error: %s", line)
 			}
 		}
