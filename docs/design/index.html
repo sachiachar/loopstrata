@@ -75,7 +75,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
-<tr><td>agent-proxy</td><td><span class="p">Two parts</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. It answers no request yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
+<tr><td>agent-proxy</td><td><span class="p">Three parts</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. It answers no request yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
 <tr><td>Identity broker, audit service</td><td><span class="d">Design only</span></td><td>Nothing. A small test broker ran on a cluster</td></tr>
 </tbody></table></div>
 <h2>Five words to know</h2>

@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and its first two parts.** Only [its view of the cluster](#its-view-of-the-cluster) and [the checks of tokens and roles](#tokens) are built, in [src/proxy/](../src/proxy/README.md). No program uses them yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and its first three parts.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens) and [the reading of a message](#the-message) are built, in [src/proxy/](../src/proxy/README.md). No program uses them yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -298,12 +298,19 @@ Each agent has its [endpoint](DATA-MODEL.md#names-derived-from-the-resources), `
 
 Two programs can read one JSON text in two ways. With a key that's there twice, one takes the first value and another the last. Go's older JSON package also takes `Metadata` for `metadata`. So the proxy **never sends the client's own bytes:** it writes the message again from what it checked. It sends that, and records that.
 
-It does so value by value, and keeps only the new text. As Go objects, 1 MiB of small values took 46 MiB in our test.
+It does so value by value, and keeps only the new text. As Go objects, 1 MiB of small values took 46 MiB in our test. **This is built,** in [src/proxy/message/](../src/proxy/message/). To rewrite a message took 1 to 5 MiB in all, and 10 MiB for a file in the URL form of base64.
+
+**The proxy checks the form of a message, not what it says.** To look for harmful text or personal data is a job for the model gateway.
 
 | In the message | Then |
 |---|---|
 | `Content-Type` isn't `application/json` or `application/a2a+json`, or the text isn't valid JSON in UTF-8 | Refused |
-| No `message` | Refused |
+| No `message`. No `messageId`, `role` or `parts` in it, or an empty one | Refused |
+| A field with a value of another type than A2A's. A `null` counts as no field, except as `data` | Refused |
+| A `role` other than `ROLE_USER` | Refused: an agent could take the text for its own words |
+| A part without exactly one of `text`, `raw`, `url` and `data` | Refused |
+| A part's `raw`, a file's content, that isn't valid base64 | Refused. Valid base64 is passed on in the standard form, with padding |
+| A part's `url`, a file's address | Passed on. **The proxy never opens it.** An agent can open it only if an [egress profile](API.md#egressprofile) allows the host |
 | A key twice in one object, at any depth | Refused |
 | One of A2A's names in another spelling, such as `Metadata` or `return_immediately` | Refused |
 | A wish for push notifications, or to return at once | Refused: nothing here could bring the result later |
@@ -311,7 +318,13 @@ It does so value by value, and keeps only the new text. As Go objects, 1 MiB of 
 | A key that A2A 1.0 doesn't have, and `tenant` | Left out. A2A says to ignore unknown keys. The Org comes from the address |
 | What's inside `metadata` and a part's `data` | Passed on with the same values. Numbers keep their text |
 
-Go's `encoding/json/v2` refuses a key that's there twice, and tells `Metadata` from `metadata`. We ran this with Go 1.27.5.
+- **Over a [limit](#limits) of size, values or levels,** the answer is `TooLarge`. What's left out counts too. For each other refusal here it's `BadMessage`.
+- **Another spelling** is one in another case, or with `_` or `-`. Letters that Unicode takes for a Latin one, such as `ſ` for `s`, count as that letter.
+- **A larger file doesn't fit.** Base64 makes a file a third longer, so about 750 KB is the most. A way for larger files isn't designed.
+- **`contextId`, `taskId` and `referenceTaskIds` pass as the client wrote them.** Nothing binds them to the user yet. [Issue 146](https://github.com/sachiachar/loopstrata/issues/146) proposes it.
+- **Hidden Unicode text passes too,** and the agent's reply isn't rewritten. [Issue 145](https://github.com/sachiachar/loopstrata/issues/145) proposes both.
+
+Go's `encoding/json/jsontext` refuses a key that's there twice, and keeps a number's text. We ran this with Go 1.27.5.
 
 ### The agent card
 
@@ -594,6 +607,7 @@ src/proxy/                 a Go module of its own
   cmd/agent-proxy/         starts it: settings, the three ports, how it ends
   view/                    the watches, the lists, the age, and who's held
   tokens/                  an issuer's keys, and the checks
+  message/                 reads a user's message, and writes it again
   serve/                   the path of a request, the answers, the card, the limits
   sandboxes/               tunnels, the choice, health checks
   state/                   the address for the controller
@@ -607,7 +621,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone. That an open connection is refused too comes with the path of a request.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone, and *The message*, for the text alone. That an open connection is refused too comes with the path of a request.
 
 | Test | Passes if |
 |---|---|
