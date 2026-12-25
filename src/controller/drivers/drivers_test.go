@@ -92,8 +92,9 @@ func TestTheGatewaysTypesHaveTheirJSONNames(t *testing.T) {
 		Audience: "loopstrata-tools", Agent: "azp", Roles: "realm_access.roles"},
 		Needs: []string{"rate-limits"}, Agents: []Rights{{Name: "helper", UID: "a-1", Client: "helper-client", Models: []string{"fast"}, Operations: []string{"orders.get_order"}}},
 		Roles: map[string][]string{"orders.get_order": {"customer"}},
-		Tools: []Tool{{Name: "orders", UID: "t-1", Backend: "openapi", URL: "https://orders.example.net", ActsAs: "user", Credential: true, Operations: map[string]string{"get_order": "get_order"}}}}
-	b, err := json.Marshal(Accepted{Part: "models", Orgs: []Rules{r}, Models: []Model{m}})
+		Tools: []Tool{{Name: "orders", UID: "t-1", Backend: "openapi", URL: "https://orders.example.net", ActsAs: "user", Credential: true, Operations: map[string]string{"get_order": "get_order"},
+			API: &API{Hash: "d-1", Server: "https://api.example.net/v1", Calls: map[string]Call{"get_order": {Method: "GET", Path: "/orders"}}}}}}
+	b, err := json.Marshal(Accepted{Part: "models", Orgs: []Rules{r}, Models: []Model{m}, Documents: map[string][]byte{"d-1": []byte("the document")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,8 @@ func TestTheGatewaysTypesHaveTheirJSONNames(t *testing.T) {
 		`"token":{"issuer":"https://auth.example.net/realms/acme","keys":"https://auth.example.net/keys","audience":"loopstrata-tools","agent":"azp","roles":"realm_access.roles"},` +
 		`"needs":["rate-limits"],"agents":[{"name":"helper","uid":"a-1","client":"helper-client","models":["fast"],"operations":["orders.get_order"]}],` +
 		`"roles":{"orders.get_order":["customer"]},` +
-		`"tools":[{"name":"orders","uid":"t-1","backend":"openapi","url":"https://orders.example.net","actsAs":"user","credential":true,"operations":{"get_order":"get_order"}}]}],` +
+		`"tools":[{"name":"orders","uid":"t-1","backend":"openapi","url":"https://orders.example.net","actsAs":"user","credential":true,"operations":{"get_order":"get_order"},` +
+		`"api":{"hash":"d-1","server":"https://api.example.net/v1","calls":{"get_order":{"method":"GET","path":"/orders"}}}}]}],` +
 		`"models":[{"name":"fast","uid":"m-1","upstream":"fast-1","api":"openai-chat","service":{"name":"in-house","driver":"openai-compatible","url":"https://llm.example.net/v1",` +
 		`"auth":"api-key","credential":{"secret":"login","hosts":["llm.example.net"]},"version":"7"}}]}`
 	if string(b) != want {

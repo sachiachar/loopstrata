@@ -1572,23 +1572,28 @@ func TestACallIsAsThePolicyAcceptedIt(t *testing.T) {
 		is(t, "", all...)
 	})
 	const nothing = "(the controller has no copy of the document that says what it calls)"
-	t.Run("two copies that don't agree: only what both say counts", func(t *testing.T) {
-		cm := putCopy(t, w.tool, theServer, "", map[string]string{"get_order": "delete /orders/{id}", "refunds.issue": "post /refunds"})
-		is(t, call+nothing, all[1:]...)
-		if err := cluster.Admin.Delete(t.Context(), cm); err != nil {
-			t.Fatal(err)
-		}
+	t.Run("two copies: only the present one counts", func(t *testing.T) {
+		good := copiesOf(t, w.tool.UID)[0]
+		putCopy(t, w.tool, theServer, "", map[string]string{"get_order": "delete /orders/{id}", "refunds.issue": "post /refunds"})
+		is(t, call+`(its call was GET "/orders/{id}", and is DELETE "/orders/{id}")`, all[1:]...)
+		// The first document is back, and the other copy stays.
+		putCopy(t, w.tool, theServer, "", map[string]string{"get_order": get, "refunds.issue": "post /refunds"})
 		is(t, "", all...)
-		cm = putCopy(t, w.tool, "https://api2.example.net/v1", "", map[string]string{"get_order": get, "refunds.issue": "post /refunds"})
-		is(t, call+nothing+", orders.issue_refund "+nothing)
-		if err := cluster.Admin.Delete(t.Context(), cm); err != nil {
+		dropsCopies(t, w.tool, good.Name)
+	})
+	t.Run("a copy that's only there for a gateway", func(t *testing.T) {
+		cm := copiesOf(t, w.tool.UID)[0]
+		delete(cm.Annotations, presentAnnotation)
+		if err := cluster.Admin.Update(t.Context(), &cm); err != nil {
 			t.Fatal(err)
 		}
+		is(t, call+nothing+", orders.issue_refund "+nothing)
+		document(t, theServer, get)
 		is(t, "", all...)
 	})
 	t.Run("a copy whose name isn't its hash", func(t *testing.T) {
 		good := copiesOf(t, w.tool.UID)[0]
-		bad := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: good.Name[:len(good.Name)-4] + "0000", Namespace: good.Namespace, Labels: good.Labels}, Immutable: good.Immutable, Data: good.Data}
+		bad := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: good.Name[:len(good.Name)-4] + "0000", Namespace: good.Namespace, Labels: good.Labels, Annotations: good.Annotations}, Immutable: good.Immutable, Data: good.Data}
 		put(t, cluster.Admin, bad)
 		dropsCopies(t, w.tool, bad.Name)
 		is(t, call+nothing+", orders.issue_refund "+nothing)

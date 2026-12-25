@@ -41,6 +41,9 @@ type Accepted struct {
 	Part   string  `json:"part"`             // models or tools
 	Orgs   []Rules `json:"orgs,omitempty"`   // in any order
 	Models []Model `json:"models,omitempty"` // the part models: each Model that an Org's agent is granted
+	// Documents is the OpenAPI document of each Tool here that has an API, by API.Hash. The controller checked it, and the hash fits its bytes.
+	// An Org's team wrote its text. The records don't have it.
+	Documents map[string][]byte `json:"-"`
 }
 
 // Rules is one Org's accepted rules.
@@ -97,6 +100,23 @@ type Tool struct {
 	Credential bool `json:"credential,omitempty"`
 	// Operations is each operation's name at the backend, by its name here.
 	Operations map[string]string `json:"operations,omitempty"`
+	// API is where the calls of these operations go, as the security owner approved it. Only a Tool with an openapi backend has one.
+	API *API `json:"api,omitempty"`
+}
+
+// API is what the OpenAPI document of a Tool says of its calls.
+//
+// The document can have operations that Tool.Operations doesn't. Nobody approved those: a driver must refuse a call of one.
+type API struct {
+	Hash   string          `json:"hash"`            // of the document: its SHA-256, in hex
+	Server string          `json:"server"`          // the address of the one server. Its path can hold a token, so no message or log has it
+	Calls  map[string]Call `json:"calls,omitempty"` // by the operation's name at the backend, which is its operationId
+}
+
+// Call is what an operation asks of the server.
+type Call struct {
+	Method string `json:"method"` // such as GET
+	Path   string `json:"path"`   // as the document has it, below the server's own path
 }
 
 // Model is a Model, and the service that serves it.
