@@ -17,7 +17,7 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 ```
 
 [run.sh](run.sh) starts Keycloak on `127.0.0.1` only, with passwords and a certificate made for this run. It sets up the controller's client as [the skill](../../.claude/skills/driver-keycloak/SKILL.md) says, and starts
-[the test](../../src/controller/drivers/identity/keycloak/try/try_test.go). It removes the container at the end. Without the script, `go test` skips this test.
+[the test](../../src/controller/drivers/identity/keycloak/try/try_test.go). Then it runs [the test of `agent-proxy`'s token checks](../../src/proxy/tokens/keycloak_test.go), with two realms of its own. It removes the container at the end. Without the script, `go test` skips this test.
 
 ## Results
 
@@ -42,5 +42,15 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | The realm's default role gets the name of one of the Org's roles | `Refused` |
 | Two calls at the same time make a realm, and then change its roles, for 25 Orgs | One realm for each Org, with exactly its roles. A call that comes second can be told to try again |
 | 130 roles, then 120 | All are there, then 10 are gone |
+
+**`agent-proxy`'s token checks passed on 25 Dec 2026,** with the record that the driver gives. The test made the clients and the audience itself, since the controller makes no agent's client yet.
+
+| Tried | Result |
+|---|---|
+| A user's token for the agent | Taken, with the user's role. It had 1,066 bytes |
+| A user of another Org, and this user at another Org | Refused: the key isn't one of that Org's realm |
+| A token for no agent, and the front end's own ID token | Refused: the audience |
+| A client that asked for itself, and a user named `service-account-ben` | Refused: not a person |
+| Keycloak gets a new key | The first token with it is refused. After 10 seconds, the new key counts, and the old one still does |
 
 Not tried: the program in a cluster, a Keycloak with a database of its own, a user who signs in with a browser, and agents.

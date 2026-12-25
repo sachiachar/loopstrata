@@ -6,6 +6,8 @@ go 1.27.0
 replace loopstrata.org/controller => ../controller
 
 require (
+	cel.dev/cel-go v0.33.4
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
@@ -15,7 +17,6 @@ require (
 )
 
 require (
-	cel.dev/cel-go v0.33.4 // indirect
 	cel.dev/expr v0.25.3 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect

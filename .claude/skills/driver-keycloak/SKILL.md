@@ -77,6 +77,7 @@ The realm gets three settings when it's made. The driver never changes them late
 ## Not built or checked
 
 - **Agents' clients, and the token requests for them, aren't built.** In our tests of 17 Dec 2026, one client could exchange a user's token for an audience, if the user's token named that client and the request had a `scope`.
+- **An agent's audience, tried on 25 Dec 2026:** a mapper `oidc-audience-mapper` on the front end's client puts the agent's client in `aud`. `agent-proxy`'s checks took such a token. An ID token has the front end's own client there, so they refuse it.
 - **An agent's client must ask for the gateway's audience,** such as `agw-models`. The driver makes no client scope for it yet ([issue 178](https://github.com/sachiachar/loopstrata/issues/178)). The broker must ask for the same name.
 - **At a gateway, checked with client credentials only:** the issuer, the claim `azp` and the audience, on 25 Dec 2026. Not checked: the audience of an exchanged token. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
   Keycloak may also need a client with the audience's name in each realm.

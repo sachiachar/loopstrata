@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and its first part.** Only [its view of the cluster](#its-view-of-the-cluster) is built, in [src/proxy/](../src/proxy/README.md). No program uses it yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and its first two parts.** Only [its view of the cluster](#its-view-of-the-cluster) and [the checks of tokens and roles](#tokens) are built, in [src/proxy/](../src/proxy/README.md). No program uses them yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -84,6 +84,8 @@ One lock covers this look and the writing of the first byte, which may take 1 se
 
 ## Tokens
 
+**Built,** in [src/proxy/tokens/](../src/proxy/tokens/) and [src/proxy/view/](../src/proxy/view/): the checks, the keys, and who may use an agent. No request calls them yet, and the decision log isn't built. [Evals' way in](#an-evals-way-in) isn't either.
+
 ### What the controller gives it
 
 `agent-proxy` must know no identity product. So the identity driver says how to check a token, as it does for [token requests](DRIVERS.md#token-requests). The controller writes this to a ConfigMap `signin-<org>` in its own namespace, under the key `record`.
@@ -102,10 +104,10 @@ One lock covers this look and the writing of the first byte, which may take 1 se
 }
 ```
 
-The expressions are CEL, as drivers' rules are. The ones here are Keycloak's, and the addresses are made up. **The controller writes this record** at the step [`IdentityReady`](CONTROLLER.md#org) of an Org. The view reads it, and nothing checks a token with it yet.
+The expressions are CEL, as drivers' rules are. The ones here are Keycloak's, and the addresses are made up. **The controller writes this record** at the step [`IdentityReady`](CONTROLLER.md#org) of an Org. The proxy's checks use it.
 A [fixed record](../tests/fixtures/signin-record.json) shows if the format changes. The tests of both sides use it.
 
-On 25 Dec 2026, [a test](../tests/keycloak/README.md#results) checked tokens of a real Keycloak with this record: the signature, the issuer, the Org, the user, the roles and the person. The audience wasn't checked, since no agent has a client yet.
+On 25 Dec 2026, [a test](../tests/keycloak/README.md#results) checked tokens of a real Keycloak with this record: the signature, the issuer, the Org, the user, the roles and the person. The audience wasn't checked there, since no agent has a client yet. The proxy's own checks were [then tried](../tests/keycloak/README.md#results) with an audience that the test set up.
 
 **A missing record refuses the Org. So does one with another Org's uid, or with a `format` that the proxy doesn't know.** This holds for `policy-<org>` too.
 
@@ -124,6 +126,7 @@ The checks run in this order. Each failure is `NotSignedIn`, and the answer does
 | **Time** | `exp` and `iat` are required, and are at most [an hour](#settings) apart. Each, and `nbf`, may be wrong by 60 seconds |
 | **Org** | `org.from` gives `org.is`. Orgs can share an issuer, so the issuer isn't enough |
 | **Person** | `person` is true, and `user` isn't empty. This refuses a token that an agent's client got for itself |
+| **Roles** | `roles` gives a list of names. It may be empty |
 
 - **An expression that fails refuses the token.** A claim that's missing never counts as a yes.
 - **An Org or an agent that doesn't exist gives `NotSignedIn` too.** Every answer that depends on the address comes after these checks. So no answer shows which Orgs and agents exist. Its time can: only a real Org's token costs a signature check.
@@ -132,9 +135,9 @@ The checks run in this order. Each failure is `NotSignedIn`, and the answer does
 ### Keys, and their rotation
 
 - **It reads each issuer's keys at the start and every 10 minutes.** A key that the issuer removed is then refused.
-- **A token with a key that it doesn't know is refused.** The proxy then reads the keys again in the background, at most once in 10 seconds for each issuer. So just after a rotation, a user may have to try again.
+- **A token with a key that it doesn't know is refused.** The proxy then reads the keys again in the background, at most once in 10 seconds for each issuer. So just after a rotation, a user may have to try again. With a real Keycloak, the new key counted after 10 seconds.
 - **If the issuer doesn't answer, it keeps the keys for an hour at most.** After that, or if it never had any, nobody of that Org can sign in, and [a metric](#logs-and-metrics) shows why. Other Orgs aren't affected.
-- **It follows no redirect,** and trusts public certificate authorities and those in [its settings](#settings). The address comes from the Platform, which [the security owner approves](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
+- **It follows no redirect,** and trusts public certificate authorities and those in [its settings](#settings). It takes only public keys for signatures, with a name. An RSA key needs at least 2048 bits. The address comes from the Platform, which [the security owner approves](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
 
 ### Who may use an agent
 
@@ -604,7 +607,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Freshness*, for the view alone. That an open connection is refused too comes with the path of a request.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone. That an open connection is refused too comes with the path of a request.
 
 | Test | Passes if |
 |---|---|
@@ -653,7 +656,7 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 
 | Question | If not |
 |---|---|
-| What is in Keycloak's token for an agent's audience? No agent has a client yet. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
+| What is in Keycloak's token for an agent's audience? No agent has a client yet. With a client and an audience that a test set up, a token had about 1.1 KB, and [the proxy's checks](../tests/keycloak/README.md#results) took it. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
 
 ## To decide
 

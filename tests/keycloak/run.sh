@@ -45,3 +45,6 @@ kc update "clients/$client/default-client-scopes/$scope" -r master
 echo "Keycloak 26.8.3, $(date -u +%FT%TZ)"
 cd src/controller
 go test -count=1 -v -run TestWithARealKeycloak ./drivers/identity/keycloak/try
+# What agent-proxy checks of a user's token, with realms of its own.
+cd ../proxy
+go test -count=1 -v -run TestTokensOfARealKeycloak ./tokens

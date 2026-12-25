@@ -186,6 +186,66 @@ func TestTheRecordsAreRead(t *testing.T) {
 	})
 }
 
+func TestWhoMayUseAnAgent(t *testing.T) {
+	const at = "helper-uid"
+	policy := func(org, spec string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: controllers, Name: "policy-" + org},
+			Data: map[string]string{"record": `{"format": 1, "orgUid": "` + org + `-uid", "agents": {"helper": "` + at + `"}, "spec": ` + spec + `}`}}
+	}
+	named := policy("acme", `{"agents": {"helper": {"roles": ["support", "lead"]}}}`)
+	open := policy("acme", `{"agents": {"helper": {}}}`)
+	nobodys := policy("acme", `{"agents": {"helper": {}}}`)
+	nobodys.Data["record"] = strings.Replace(nobodys.Data["record"], `"helper": "`+at+`"`, "", 1)
+	acme := anOrg("acme", "True")
+	acme.Spec.Roles = []string{"support", "customer"}
+	helper, again := anAgent("acme", "helper"), anAgent("acme", "helper")
+	helper.UID, again.UID = at, "another-uid"
+	for what, c := range map[string]struct {
+		objects []metav1.Object
+		roles   []string
+		answer  string
+	}{
+		"a role that's named":                  {[]metav1.Object{acme, helper, named}, []string{"other", "lead"}, ""},
+		"a role that isn't named":              {[]metav1.Object{acme, helper, named}, []string{"customer"}, RoleMissing},
+		"no role":                              {[]metav1.Object{acme, helper, named}, nil, RoleMissing},
+		"a role in other letters":              {[]metav1.Object{acme, helper, named}, []string{"Support"}, RoleMissing},
+		"no roles named, and one of the Org's": {[]metav1.Object{acme, helper, open}, []string{"customer"}, ""},
+		"no roles named, and another":          {[]metav1.Object{acme, helper, open}, []string{"offline_access"}, RoleMissing},
+		"no roles named, and none":             {[]metav1.Object{acme, helper, open}, nil, RoleMissing},
+		"an empty list of roles":               {[]metav1.Object{acme, helper, policy("acme", `{"agents": {"helper": {"roles": []}}}`)}, []string{"support"}, RoleMissing},
+		"no policy":                            {[]metav1.Object{acme, helper}, []string{"support"}, NotReady},
+		"another Org's policy":                 {[]metav1.Object{acme, helper, anOrg("birch", "True"), policy("birch", `{"agents": {"helper": {}}}`)}, []string{"support"}, NotReady},
+		"no entry for the agent":               {[]metav1.Object{acme, helper, policy("acme", `{"agents": {"other": {}}}`)}, []string{"support"}, NotGranted},
+		"an Agent that was made again":         {[]metav1.Object{acme, again, open}, []string{"support"}, NotGranted},
+		"no uid on either side":                {[]metav1.Object{acme, anAgent("acme", "helper"), nobodys}, []string{"support"}, NotGranted},
+		"no Agent":                             {[]metav1.Object{acme, open}, []string{"support"}, NotGranted},
+	} {
+		look(t, made(t, c.objects...), func(n Now) {
+			r := n.Denied("acme", "helper", c.roles)
+			if r == nil {
+				r = &Refusal{}
+			}
+			if r.Answer != c.answer {
+				t.Errorf("%s: %q, and not %q", what, r.Answer, c.answer)
+			}
+		})
+	}
+}
+
+func TestTheRecordsOfAllOrgs(t *testing.T) {
+	record := func(org, uid string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: controllers, Name: "signin-" + org}, Data: map[string]string{"record": `{"format": 1, "orgUid": "` + uid + `", "issuer": "` + org + `"}`}}
+	}
+	v := made(t, anOrg("acme", "True"), record("acme", "acme-uid"), anOrg("birch", "True"), record("birch", "an-earlier-uid"), anOrg("cedar", "True"), record("gone", "gone-uid"))
+	if s, err := v.SignIns(); err != nil || len(s) != 1 || s[0].Issuer != "acme" {
+		t.Errorf("the records are %+v, %v", s, err)
+	}
+	v.began = time.Time{}
+	if s, err := v.SignIns(); err != ErrOld || s != nil {
+		t.Errorf("an old view has %+v, %v", s, err)
+	}
+}
+
 func TestAnOldViewShowsNothing(t *testing.T) {
 	v := made(t, anOrg("acme", "True"))
 	asked := func() (err error, ran bool) {
