@@ -27,7 +27,6 @@ import (
 	"loopstrata.org/controller/checks"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
-	"loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 )
 
@@ -872,7 +871,7 @@ func noAnswer(t *v1alpha1.Tool) bool {
 }
 
 // rules is what the accepted policy gives with these Tools and Agents. `found` says whether a Tool's operations count.
-func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]reader.API, found func(*v1alpha1.Tool) bool) drivers.Rules {
+func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]drivers.API, found func(*v1alpha1.Tool) bool) drivers.Rules {
 	out := drivers.Rules{Org: m.full.Org, Token: m.full.Token}
 	// An operation counts only if it was found, and is as it was accepted. Nobody gets another, and the Tool goes without it.
 	counts, effects := accepted.effects(tools, apis, nil), map[string]string{}
@@ -880,7 +879,7 @@ func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent
 		if t.Spec.Backend.OpenAPI == nil || !found(&t) {
 			continue
 		}
-		rendered := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }))
+		rendered := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }), apis[t.UID])
 		for op := range rendered.Operations {
 			effects[t.Name+"."+op] = counts[t.Name+"."+op]
 		}
@@ -930,8 +929,9 @@ func limitsOf(o *v1alpha1.Org) map[string]any {
 	return limits
 }
 
-// asRendered is a Tool with an openapi backend as a gateway's configuration has it, with those of its operations that were found.
-func asRendered(t *v1alpha1.Tool, operations []string) drivers.Tool {
+// asRendered is a Tool with an openapi backend as a gateway's configuration has it, with those of its operations that were found, and where their
+// calls go. `api` is what its present copy says.
+func asRendered(t *v1alpha1.Tool, operations []string, api drivers.API) drivers.Tool {
 	b := t.Spec.Backend.OpenAPI
 	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: "openapi", URL: b.URL, ActsAs: actsAsOf(t), Credential: b.Credential != nil, Operations: map[string]string{}}
 	for _, op := range operations {
@@ -939,7 +939,78 @@ func asRendered(t *v1alpha1.Tool, operations []string) drivers.Tool {
 			out.Operations[op] = cmp.Or(spec.BackendName, op)
 		}
 	}
-	return out
+	return withCalls(out, &api)
+}
+
+// withCalls is the Tool with the calls that `api` has for its operations, and no others.
+func withCalls(t drivers.Tool, api *drivers.API) drivers.Tool {
+	t.API = nil
+	if api == nil || api.Hash == "" {
+		return t
+	}
+	t.API = &drivers.API{Hash: api.Hash, Server: api.Server, Calls: map[string]drivers.Call{}}
+	for _, backend := range t.Operations {
+		if call, there := api.Calls[backend]; there {
+			t.API.Calls[backend] = call
+		}
+	}
+	return t
+}
+
+// callOf is where a call of one operation goes. It's empty for a Tool without an API.
+func callOf(t *drivers.Tool, backend string) (server string, call drivers.Call) {
+	if t.API == nil {
+		return "", drivers.Call{}
+	}
+	return t.API.Server, t.API.Calls[backend]
+}
+
+// withDocuments gives the driver the document of each Tool that has an API. If a copy isn't there any more, nobody gets that Tool until its
+// document is read again. The others don't wait for it.
+func (r *round) withDocuments() (map[string][]byte, error) {
+	var out map[string][]byte
+	for _, m := range r.members {
+		if m.chosen == nil || nothing(m.chosen.Rules) {
+			continue
+		}
+		var lost []string
+		for _, t := range m.chosen.Rules.Tools {
+			if t.API == nil {
+				continue
+			}
+			document, err := documentOf(r.ctx, r.k, t.UID, t.API.Hash)
+			if err != nil {
+				return nil, err
+			}
+			if document == nil {
+				lost = append(lost, t.Name)
+				continue
+			}
+			if out == nil {
+				out = map[string][]byte{}
+			}
+			out[t.API.Hash] = document
+		}
+		if len(lost) > 0 {
+			given := *m.chosen
+			given.Rules, given.Full = without(given.Rules, lost), false
+			m.chosen = &given
+		}
+	}
+	return out, nil
+}
+
+// without is an Org's rules without some of its Tools.
+func without(in drivers.Rules, tools []string) drivers.Rules {
+	in.Tools = slices.DeleteFunc(slices.Clone(in.Tools), func(t drivers.Tool) bool { return slices.Contains(tools, t.Name) })
+	in.Agents = slices.Clone(in.Agents)
+	for i, a := range in.Agents {
+		in.Agents[i].Operations = slices.DeleteFunc(slices.Clone(a.Operations), func(op string) bool {
+			tool, _, _ := strings.Cut(op, ".")
+			return slices.Contains(tools, tool)
+		})
+	}
+	return normal(in)
 }
 
 // token is how the gateway knows the Org's tokens, from its identity driver. While that gives no answer, the token that's live stays. Without
@@ -1073,12 +1144,14 @@ func removals(live *orgRules, full drivers.Rules) drivers.Rules {
 		}
 		ops := map[string]string{}
 		for name, backend := range t.Operations {
-			if full.Tools[i].Operations[name] == backend {
+			server, call := callOf(&t, backend)
+			nowServer, nowCall := callOf(&full.Tools[i], backend)
+			if full.Tools[i].Operations[name] == backend && server == nowServer && call == nowCall {
 				ops[name] = backend
 			}
 		}
 		t.Operations = ops
-		out.Tools = append(out.Tools, t)
+		out.Tools = append(out.Tools, withCalls(t, t.API)) // with the document that's live
 	}
 	return normal(out)
 }
@@ -1300,13 +1373,16 @@ func (r *round) waits(m *member) bool {
 
 // accepted is what the driver gets: each Org's chosen rules, and the Models that they grant.
 func (r *round) accepted() (drivers.Accepted, error) {
-	in := drivers.Accepted{Part: r.part}
+	documents, err := r.withDocuments()
+	if err != nil {
+		return drivers.Accepted{}, err
+	}
+	in := drivers.Accepted{Part: r.part, Documents: documents}
 	for _, m := range r.members {
 		if m.chosen != nil && !nothing(m.chosen.Rules) {
 			in.Orgs = append(in.Orgs, m.chosen.Rules)
 		}
 	}
-	var err error
 	in.Models, err = r.granted(in.Orgs)
 	r.input, r.models = hashOf(in), hashesOf(in.Models)
 	return in, err

@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,13 +21,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
 	readerpkg "loopstrata.org/controller/reader"
 	"loopstrata.org/controller/testcluster"
 )
 
-const documentLabel = "loopstrata.org/document"
+const (
+	documentLabel     = "loopstrata.org/document"
+	presentAnnotation = "loopstrata.org/present"
+)
 
 // copiesOf is the copies with a Tool's mark.
 func copiesOf(t *testing.T, tool types.UID) []corev1.ConfigMap {
@@ -41,7 +47,7 @@ func copiesOf(t *testing.T, tool types.UID) []corev1.ConfigMap {
 // theServer is the one server in the documents of these tests.
 const theServer = "https://api.example.net/v1"
 
-// putCopy keeps a copy for a Tool as its loop does. It stays after a subtest, since the next one can need it. calls has each operationId, with its method and path: `get /orders`.
+// putCopy keeps a copy for a Tool as its loop does, and makes it the present one. It stays after a subtest, since the next one can need it. calls has each operationId, with its method and path: `get /orders`.
 func putCopy(t *testing.T, tl *v1alpha1.Tool, server, title string, calls map[string]string) *corev1.ConfigMap {
 	t.Helper()
 	paths := map[string]map[string]any{}
@@ -63,7 +69,25 @@ func putCopy(t *testing.T, tl *v1alpha1.Tool, server, title string, calls map[st
 		Immutable: new(true),
 		Data:      map[string]string{"openapi.json": string(document)},
 	}
-	if err := client.IgnoreAlreadyExists(cluster.Admin.Create(t.Context(), cm)); err != nil {
+	highest := 0
+	var there *corev1.ConfigMap
+	for _, c := range copiesOf(t, tl.UID) {
+		n, _ := strconv.Atoi(c.Annotations[presentAnnotation])
+		highest = max(highest, n)
+		if c.Name == cm.Name {
+			there = &c
+		}
+	}
+	mark := map[string]string{presentAnnotation: strconv.Itoa(highest + 1)}
+	if there != nil {
+		there.Annotations = mark
+		err = cluster.Admin.Update(t.Context(), there)
+		cm = there
+	} else {
+		cm.Annotations = mark
+		err = cluster.Admin.Create(t.Context(), cm)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return cm
@@ -432,4 +456,165 @@ func TestTheToolLoopCanBeKilledAnywhere(t *testing.T) {
 	if n < 5 { // it writes a copy, a status, the next copy, another status, and deletes the first copy
 		t.Errorf("only %d runs", n-1)
 	}
+}
+
+// liveDocument is the Tool `orders` of an Org in the configuration that the gateway uses, and its document.
+func liveDocument(g *gate, org string) (drivers.Tool, string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	in := g.rendered[g.has["tools"]]
+	for _, o := range in.Orgs {
+		for _, tl := range o.Tools {
+			if o.Org.Name == org && tl.Name == "orders" && tl.API != nil {
+				return tl, string(in.Documents[tl.API.Hash])
+			}
+		}
+	}
+	return drivers.Tool{}, ""
+}
+
+// A gateway's driver gets the checked document, and the calls that were approved. While a gateway may use an earlier copy, it stays, and counts
+// for nothing else.
+func TestADocumentAtTheGateway(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	withOpenAPI(t)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	r.gives("one", false)
+	g := newGate()
+	w := policyWorld(t, "ap-docs", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	oneCopy(t, w.tool, "one")
+	p := newPolicy(t, w, granting(getOnly))
+	isPublished(t, p)
+	becomes(t, w.tool, "Published", "True", "Published")
+
+	// uses waits until the gateway has the document with this title, and get_order with this method.
+	uses := func(t *testing.T, title, method string) {
+		t.Helper()
+		testcluster.Eventually(t, func() error {
+			tl, document := liveDocument(g, "ap-docs")
+			if !strings.Contains(document, `"title":"`+title+`"`) || tl.API.Calls["get_order"] != (drivers.Call{Method: method, Path: "/get_order"}) {
+				return fmt.Errorf("the gateway has %+v, and the document %q", tl.API, document)
+			}
+			return nil
+		})
+	}
+	// has waits until the Tool has these copies: the title of each, and whether it's the present one.
+	has := func(t *testing.T, want map[string]bool) {
+		t.Helper()
+		testcluster.Eventually(t, func() error {
+			got := map[string]bool{}
+			for _, c := range copiesOf(t, w.tool.UID) {
+				var d struct{ Info struct{ Title string } }
+				if err := json.Unmarshal([]byte(c.Data["openapi.json"]), &d); err != nil {
+					return err
+				}
+				got[d.Info.Title] = c.Annotations[presentAnnotation] != ""
+			}
+			if !maps.Equal(got, want) {
+				return fmt.Errorf("the copies are %v, and not %v", got, want)
+			}
+			return nil
+		})
+	}
+	lag := func(is bool) { g.set(func(g *gate) { g.lag = is }) }
+
+	uses(t, "one", "GET")
+	tl, _ := liveDocument(g, "ap-docs")
+	if tl.API.Server != theServer || len(tl.API.Calls) != 2 {
+		t.Errorf("the driver got %+v", tl.API)
+	}
+	live := &corev1.ConfigMap{}
+	if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: "live-ap-docs--gw"}, live); err != nil {
+		t.Fatal(err)
+	}
+	if text := live.Data["record"]; !strings.Contains(text, tl.API.Hash) || strings.Contains(text, "openapi.json\":") || strings.Contains(text, `"title"`) {
+		t.Errorf("the record has the document, or not its hash: %s", text)
+	}
+
+	t.Run("another document: the old copy stays while the gateway has it", func(t *testing.T) {
+		lag(true)
+		r.gives("two", false)
+		wakeThroughOrg(t, "ap-docs")
+		has(t, map[string]bool{"one": false, "two": true})
+		looksAgain(t, g, 10)
+		uses(t, "one", "GET")
+		wakeThroughOrg(t, "ap-docs") // the document is read again, and the old copy still stays
+		looksAgain(t, g, 10)
+		has(t, map[string]bool{"one": false, "two": true})
+		// The document is again as it was before, and then it isn't. The copy that's there already counts again.
+		r.gives("one", false)
+		wakeThroughOrg(t, "ap-docs")
+		has(t, map[string]bool{"one": true, "two": false})
+		r.gives("two", false)
+		wakeThroughOrg(t, "ap-docs")
+		has(t, map[string]bool{"one": false, "two": true})
+		lag(false)
+		uses(t, "two", "GET")
+		becomes(t, w.tool, "Published", "True", "Published")
+		wakeThroughOrg(t, "ap-docs")
+		has(t, map[string]bool{"two": true})
+	})
+
+	t.Run("another call: nobody gets it until it's approved, and then it goes live", func(t *testing.T) {
+		lag(true)
+		r.gives("three", false)
+		r.calls("delete")
+		wakeThroughOrg(t, "ap-docs")
+		has(t, map[string]bool{"two": false, "three": true})
+		becomes(t, w.tool, "Published", "False", "NotApproved")
+		// The first copy is still there. The approval is of the present one.
+		spec := granting(getOnly)
+		spec.Roles["orders.get_order"] = []string{"customer", "clerk"}
+		changePolicy(t, p, spec)
+		becomes(t, p, "Enforceable", "True", "Enforceable")
+		has(t, map[string]bool{"two": false, "three": true})
+		lag(false)
+		uses(t, "three", "DELETE")
+		isPublished(t, p)
+		liveIs(t, g, map[string][]string{"ap-docs": {"helper:orders.get_order"}})
+	})
+
+	t.Run("somebody deletes the copy: only that Tool goes, until it's read again", func(t *testing.T) {
+		dropsCopies(t, w.tool)
+		liveIs(t, g, map[string][]string{"ap-docs": {"helper:"}})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		wakeThroughOrg(t, "ap-docs")
+		uses(t, "three", "DELETE")
+		liveIs(t, g, map[string][]string{"ap-docs": {"helper:orders.get_order"}})
+	})
+
+	t.Run("the document is refused: its copy counts no more, and goes when no gateway has it", func(t *testing.T) {
+		wakeThroughOrg(t, "ap-docs")
+		has(t, map[string]bool{"three": true})
+		lag(true)
+		r.says(readerpkg.Answer{Refused: "document", Why: "path"})
+		wakeThroughOrg(t, "ap-docs")
+		becomes(t, w.tool, "OperationsFound", "False", "UnsafeDocument")
+		has(t, map[string]bool{"three": false})
+		lag(false)
+		liveIs(t, g, map[string][]string{"ap-docs": {"helper:"}})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		wakeThroughOrg(t, "ap-docs")
+		noCopy(t, w.tool.UID)
+	})
+
+	t.Run("the Tool is deleted: its copy goes when no gateway has it", func(t *testing.T) {
+		r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+		wakeThroughOrg(t, "ap-docs")
+		uses(t, "three", "DELETE")
+		becomes(t, w.tool, "Published", "True", "Published")
+		lag(true)
+		if err := cluster.Git.Delete(t.Context(), w.tool); err != nil {
+			t.Fatal(err)
+		}
+		has(t, map[string]bool{"three": false})
+		lag(false)
+		liveIs(t, g, map[string][]string{"ap-docs": {"helper:"}})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		put(t, cluster.Git, newTool("ap-docs", "another", "https://another.example.net/openapi.json")) // it wakes the loop
+		noCopy(t, w.tool.UID)
+	})
 }

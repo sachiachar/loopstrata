@@ -202,7 +202,7 @@ func toolPublished(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (status
 	if at == nil {
 		return status.Judged{Status: status.False, Reason: "NoProvider", Message: "neither the Platform nor the Org uses a provider for tools"}, nil
 	}
-	org, v, want := at.org, at.waiting(platform), hashOf(asRendered(t, t.Status.Found))
+	org, v, want := at.org, at.waiting(platform), hashOf(asRendered(t, t.Status.Found, apis[t.UID]))
 	switch {
 	case at.wrong != nil:
 		v = *at.wrong

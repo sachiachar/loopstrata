@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"loopstrata.org/controller/drivers"
 )
 
 func TestWhatACopySaysOfItsCalls(t *testing.T) {
@@ -13,7 +15,7 @@ func TestWhatACopySaysOfItsCalls(t *testing.T) {
 	if err != nil || api.Server != "https://api.example.net/v1" {
 		t.Fatalf("%v, %+v, of %+v", err, api, a)
 	}
-	want := map[string]Call{"get_order": {"GET", "/orders/{id}"}, "delete_order": {"DELETE", "/orders/{id}"}, "issue_refund": {"POST", "/refunds"}}
+	want := map[string]drivers.Call{"get_order": {Method: "GET", Path: "/orders/{id}"}, "delete_order": {Method: "DELETE", Path: "/orders/{id}"}, "issue_refund": {Method: "POST", Path: "/refunds"}}
 	if len(api.Calls) != len(want) {
 		t.Errorf("it has %+v", api.Calls)
 	}

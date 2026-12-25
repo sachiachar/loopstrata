@@ -459,7 +459,8 @@ parts:
         needs: [rate-limits]
         agents: [{ name: helper, uid: <uid>, client: <identity client>, models: [], operations: [orders.get_order] }]
         roles: { orders.get_order: [customer] }
-        tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order } }]
+        tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order },
+          api: { hash: <the document's hash>, server: <address>, calls: { get_order: { method: GET, path: "/orders/{id}" } } } }]   # never the document's text
       left: [{ what: Tool acme/orders, reason: NotSupported }]   # which of these rules the driver left out
     refused: { inputs: <hash of the Org's rules in full>, policy: <the hash of their policy record>, reason: TooLarge, message: <text with the driver's reason> }   # reason: only if the loop refused them itself
     suspect: true
@@ -729,7 +730,7 @@ The accepted policy therefore records them, as [the kept copy](#keeping-the-copy
 
 This lasts until the AccessPolicy changes, or the document is again as it was. The Tool isn't `Published` meanwhile, with `NotApproved`. Only an `openapi` backend has these three. Also:
 - **Without a copy, nobody gets an operation.** The same holds for a copy that isn't as the controller writes it. Nobody then knows what a call does.
-- **While a Tool has two copies, only what both say counts.** This is so for a moment, when its document changes.
+- **Only the present copy counts.** A copy that's kept because a gateway may still use it doesn't ([Keeping the copy](#keeping-the-copy)).
 - **A record from before this check grants no operation of an `openapi` Tool.** Change the AccessPolicy once after the upgrade.
 - **A message shows the method and the path.** The path is in quotes, and has 100 characters at most, since an Org's team wrote it. Of the server, it shows the scheme, the host and the port only, because its path can hold a token.
 - **No status shows the method and the path of an operation that's approved.** So the security owner must read the document before the policy changes.
@@ -1086,7 +1087,7 @@ flowchart TD
     H --> I[live at each copy:<br/>remove the mark]
 ```
 
-- **These count as taking a right away:** an operation, a Model, a role or an agent less, one more feature that the policy needs, another token, and an Org that left. Also a Tool with another address, and a Model with another service, address or key.
+- **These count as taking a right away:** an operation, a Model, a role or an agent less, one more feature that the policy needs, another token, and an Org that left. Also a Tool with another address, an operation whose method, path or server is another in its document, and a Model with another service, address or key.
 - **A product that gives no answer takes nothing away.** If a Tool's document or a Model's service doesn't answer, that Tool or Model goes with the next batch. So a short fault doesn't take it out at once, and back only 30 s later.
 - **Changes that wait go with it.** The deploy has everything that's accepted by then. If the gateway refuses it, the loop finds whose change that is, as below.
 - **A replaced deploy can be at some copies.** `replaced` in `live--<provider>` says so, from before the next deploy until one is live. Meanwhile the loop always deploys, even if the configuration is the one that was live before.
@@ -1112,7 +1113,8 @@ Each piece must be there and be the Org's own. If one isn't, the Org gets less, 
 | How the gateway knows its tokens | The Org's identity driver, with the Org's `status.scopes.identity` as the place. The driver needs `Token` ([DRIVERS.md](DRIVERS.md#adding-one)) | No rights. While the driver says "try again", the live token stays. Without `Token`, the message of `GatewaysDeployed` names the identity provider, with `NotSupported` |
 | The policy | `policy-<org>`, with format 1, the Org's uid and its [owner mark](#the-owner-mark). [The AccessPolicy's loop](#accesspolicy) writes it | No rights |
 | Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
-| Tools | Those with an `openapi` backend, the uid and host that the record has, and `OperationsFound` `True`. Only the operations in `status.found`, with [the effect and the backend's name](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
+| Tools | Those with an `openapi` backend, the uid and host that the record has, and `OperationsFound` `True`. Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
+| Each such Tool's document | Its [present copy](#keeping-the-copy). For what stays live, the copy that's live | The Tool is left out until its document is read again. The rest is deployed |
 | Models | Each Model granted to an agent, if it's `Available`. The version of its service's Secret is in the hash | The Model is left out |
 | Roles, and the features that the policy needs | The policy, and the Org's limits | — |
 
@@ -1517,7 +1519,7 @@ A gateway needs the OpenAPI document of a Tool, not only the names of its operat
 
 Only the operations that the Tool names are checked for the `$ref` and header rules. If a document breaks more than one rule, the refusal names the first in the order of the table. The two rules for parameters are checked together, one parameter after the other. The message names the rule, and the operation if one breaks it. For a header, it names the header of the list. For each header that starts with `X-Forwarded-`, it says `x-forwarded-*`. So a refusal never repeats a name that the document wrote, and "not read" says nothing of what answered.
 
-**Not built yet:** no gateway gets the copy. Some documents only agentgateway can't load, such as those with an operation without an `operationId`, or OpenAPI 3.1. Its driver refuses them, in step 5. No gateway has loaded a copy yet. The reader's new answer hasn't been tried on a kind cluster.
+**Not built yet:** no real gateway uses the copy. [The gateways' loop](#what-the-gateways-loop-does-now) gives it to the driver, and agentgateway's still leaves the Tool out. Some documents only agentgateway can't load, such as those with an operation without an `operationId`, or OpenAPI 3.1. Its driver refuses them, in step 5. No gateway has loaded a copy yet. The reader's new answer hasn't been tried on a kind cluster.
 
 **Tested** in Go: each rule with a document that must be refused, and one close to it that must not. For headers, also through a long chain of `$ref`s, beside a `$ref`, and through a pointer to a part of a component. Also the order of the refusals, the copy itself, its bytes from JSON and from YAML, and the limit. **Known limits:** a `$ref` in an example value counts as a `$ref` too. The reader decodes the operations and the components that it copies before it checks the size. A large document thus takes more of the reader's memory.
 
@@ -1534,16 +1536,19 @@ Only the operations that the Tool names are checked for the `$ref` and header ru
 | Its name | Has the Tool's uid and the copy's whole hash. So two Tools never share one, and a changed document gets a new one |
 | Its data | The key `openapi.json`. The ConfigMap is `immutable`: Kubernetes refuses a change of its data |
 | Its labels | [The owner mark](#the-owner-mark), with the Tool's uid, `loopstrata.org/org` with the Org's name, and `loopstrata.org/document: openapi-1`. The controller doesn't use or delete one with another mark, or none. A copy without the Org's name is made again |
+| Its annotation `loopstrata.org/present` | A number, on the present copy. If two have one, the higher number is the present copy. So one write is enough to change it. A copy without it is only there for a gateway |
 | When it's written | Before the status. So each operation that a read adds to `status.found` has a copy behind it |
 
 | When | Then |
 |---|---|
-| The document changes | The new copy is kept, and then the old one is deleted. No gateway uses a copy yet |
+| The document changes | The new copy is kept, and is the present one. An old copy that no gateway uses is deleted |
+| A gateway may still use an old copy: a `live-…` record names its hash, as live or as being deployed | The copy stays, and counts for nothing else. It's deleted when the document is read again after that, within about 10 minutes |
+| The document is again as it was before | Its copy is the present one again |
 | The document can't be read later, and the Tool's spec is the same | The copy stays, as `status.found` does |
-| `status.found` becomes empty, such as after a refusal. Or the backend isn't `openapi` any more | Every copy of the Tool is deleted |
+| `status.found` becomes empty, such as after a refusal. Or the backend isn't `openapi` any more | No copy is the present one. Each is deleted, once no gateway uses it |
 | Somebody deletes the copy | [Nobody gets the Tool's operations](#tool). The loop makes it again when it next reads the document, within about 10 minutes |
-| The controller stops between two of these steps | Two copies can stay until the document is read again. Then the older one is deleted |
-| The Tool is deleted | Its copies are deleted at once, or within about 10 minutes. While there's no Platform, they stay. A Tool that's made again under the same name has another uid, and gets nothing of the first one's |
+| The controller stops between two of these steps | Two copies can stay until the document is read again. The one with the higher number counts |
+| The Tool is deleted | Its copies are deleted at once, or within about 10 minutes, once no gateway uses them. While there's no Platform, they stay. A Tool that's made again under the same name has another uid, and gets nothing of the first one's |
 
 **Tested** on a real API server, with a stand-in for the reader:
 - each row of the second table, but not a change to a `knowledge` backend, nor a cluster without a Platform;

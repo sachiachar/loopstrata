@@ -148,6 +148,17 @@ func (d gateDriver) Render(_ drivers.Provider, in drivers.Accepted) (drivers.Ren
 		d.refused = append(d.refused, in)
 		return drivers.Rendered{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration is too large"}
 	}
+	// Each Tool comes with the document that its hash names, whatever the test is about.
+	for _, o := range in.Orgs {
+		for _, tl := range o.Tools {
+			if tl.API == nil {
+				return drivers.Rendered{}, &drivers.Error{Reason: "WrongPart", Message: "the Tool " + tl.Name + " has no API"}
+			}
+			if sum := sha256.Sum256(in.Documents[tl.API.Hash]); hex.EncodeToString(sum[:]) != tl.API.Hash {
+				return drivers.Rendered{}, &drivers.Error{Reason: "WrongPart", Message: "the document of " + tl.Name + " isn't there"}
+			}
+		}
+	}
 	var left []drivers.Left
 	if d.leaves && in.Part == "tools" {
 		in.Orgs = slices.Clone(in.Orgs)
@@ -584,7 +595,7 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 		t.Fatalf("rules: %v", rules)
 	}
 	keysAre(t, "rules.agents[0]", agents[0], "name", "uid", "client", "operations")
-	keysAre(t, "rules.tools[0]", tools[0], "name", "uid", "backend", "url", "actsAs", "operations")
+	keysAre(t, "rules.tools[0]", tools[0], "name", "uid", "backend", "url", "actsAs", "operations", "api")
 	if bad := goNames(org, "record"); len(bad) > 0 {
 		t.Errorf("the Org's record has Go's names: %v", bad)
 	}

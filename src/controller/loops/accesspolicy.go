@@ -22,7 +22,6 @@ import (
 	"loopstrata.org/controller/checks"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
-	"loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 )
 
@@ -207,7 +206,7 @@ func waitedFor(p *v1alpha1.AccessPolicy) time.Duration {
 
 // unreadOf is the Tools whose document may still come: the Tool's loop didn't judge the present spec yet, or got no answer. It leaves out one
 // whose document was refused, or has none of its operations. To wait for that helps nobody.
-func unreadOf(tools []v1alpha1.Tool, apis map[types.UID]reader.API) []string {
+func unreadOf(tools []v1alpha1.Tool, apis map[types.UID]drivers.API) []string {
 	var out []string
 	for _, t := range tools {
 		if t.Spec.Backend.OpenAPI == nil {
@@ -278,7 +277,7 @@ type acceptedOperation struct {
 }
 
 // operationOf is a Tool's operation as it is now. The method and the path are empty if no kept copy has them.
-func operationOf(t *v1alpha1.Tool, name string, api reader.API) acceptedOperation {
+func operationOf(t *v1alpha1.Tool, name string, api drivers.API) acceptedOperation {
 	about := t.Spec.Operations[name]
 	out := acceptedOperation{Effect: about.Effect, BackendName: cmp.Or(about.BackendName, name)}
 	if t.Spec.Backend.OpenAPI != nil {
@@ -378,7 +377,7 @@ func isCurrent(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.
 
 // accepted is the record of a version that's accepted now, and its Tools. A name that leads nowhere isn't in it, and isn't added later. The
 // API server is asked, and not the copy in memory, so that a uid is never one of an object that's gone.
-func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.AccessPolicy, spec map[string]any) (*policyRecord, []v1alpha1.Tool, map[types.UID]reader.API, error) {
+func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.AccessPolicy, spec map[string]any) (*policyRecord, []v1alpha1.Tool, map[types.UID]drivers.API, error) {
 	agents, tools := &v1alpha1.AgentList{}, &v1alpha1.ToolList{}
 	if err := errors.Join(k.Live.List(ctx, agents, client.InNamespace(o.Name)), k.Live.List(ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return nil, nil, nil, err
@@ -446,7 +445,7 @@ func operationsNamed(s v1alpha1.AccessPolicySpec) map[string]bool {
 
 // recordSize is how much an Org's record at a gateway may need for a version: live-<org>--<provider> holds a policy twice, and the rules of each
 // part twice. A set of few bytes can be written out for each of many agents. A record that doesn't fit would stop that gateway for every Org.
-func recordSize(o *v1alpha1.Org, r *policyRecord, tools []v1alpha1.Tool, apis map[types.UID]reader.API, published map[string]string) int {
+func recordSize(o *v1alpha1.Org, r *policyRecord, tools []v1alpha1.Tool, apis map[types.UID]drivers.API, published map[string]string) int {
 	forModels, forTools, effects := drivers.Rules{}, drivers.Rules{}, r.effects(tools, apis, published)
 	for name, uid := range r.Agents {
 		rights := r.rightsOf(name, effects)
@@ -456,7 +455,7 @@ func recordSize(o *v1alpha1.Org, r *policyRecord, tools []v1alpha1.Tool, apis ma
 	}
 	for _, t := range tools {
 		if t.Spec.Backend.OpenAPI != nil {
-			forTools.Tools = append(forTools.Tools, asRendered(&t, slices.Collect(maps.Keys(t.Spec.Operations))))
+			forTools.Tools = append(forTools.Tools, asRendered(&t, slices.Collect(maps.Keys(t.Spec.Operations)), apis[t.UID]))
 		}
 	}
 	size := 0
@@ -513,7 +512,7 @@ func heldPolicy(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, spec map[st
 // approves says whether the policy in force approved a Tool as it is now. If not, it gives the reason of the Tool's Published. The message names
 // each cause: another host, another server, and another actsAs. `api` is what the kept copy says. Without one, no operation counts: unaccepted
 // says so.
-func (r *policyRecord) approves(t *v1alpha1.Tool, api reader.API) (reason, message string) {
+func (r *policyRecord) approves(t *v1alpha1.Tool, api drivers.API) (reason, message string) {
 	const so = "The security owner approves it by changing the AccessPolicy"
 	want, named := r.Tools[t.Name]
 	switch {
@@ -541,14 +540,14 @@ func (r *policyRecord) approves(t *v1alpha1.Tool, api reader.API) (reason, messa
 }
 
 // otherServer says whether the document names another server than the one that was accepted.
-func otherServer(was acceptedTool, api reader.API) bool {
+func otherServer(was acceptedTool, api drivers.API) bool {
 	return was.Server != "" && api.Server != "" && was.Server != api.Server
 }
 
 // unaccepted is the operations of a Tool that nobody gets, each with why: the version in force was accepted without it, or with another effect or
 // name at the backend, or another method or path. Its owner could otherwise widen a grant: a set grants `read`, and not `irreversible`, and a
 // `read` operation could call another one of the backend. So could the owner of the document: a `GET` could become a `DELETE`.
-func (r *policyRecord) unaccepted(t *v1alpha1.Tool, api reader.API) []string {
+func (r *policyRecord) unaccepted(t *v1alpha1.Tool, api drivers.API) []string {
 	var out []string
 	for _, op := range slices.Sorted(maps.Keys(t.Spec.Operations)) {
 		was, now := r.Tools[t.Name].Operations[op], operationOf(t, op, api)
@@ -587,7 +586,7 @@ func callChange(t *v1alpha1.Tool, was, now acceptedOperation) string {
 
 // effects is each operation that counts for the version in force, with its effect. Its Tool is the one that was approved, and the operation has
 // the effect, the backend's name, the method and the path that were accepted. Those in `published`, of a Knowledge and a Memory, are fixed, so the record needs none.
-func (r *policyRecord) effects(tools []v1alpha1.Tool, apis map[types.UID]reader.API, published map[string]string) map[string]string {
+func (r *policyRecord) effects(tools []v1alpha1.Tool, apis map[types.UID]drivers.API, published map[string]string) map[string]string {
 	out := map[string]string{}
 	for _, t := range tools {
 		if wrong, _ := r.approves(&t, apis[t.UID]); wrong != "" {
@@ -706,7 +705,7 @@ func describe(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, r *policyReco
 
 // notGranted names each Agent, Tool and operation that the version in force names, and that gets nothing until the policy changes: it wasn't
 // there when the version was accepted, or it isn't as it was. One that appeared since is named too: `status.unknown` doesn't have it any more.
-func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]reader.API, published map[string]string) (notes []string, err error) {
+func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]drivers.API, published map[string]string) (notes []string, err error) {
 	b, err := json.Marshal(r.Spec)
 	if err != nil {
 		return nil, err

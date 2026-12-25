@@ -222,7 +222,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><div><strong>The controller checks the copy again</strong> with the same rules, and keeps it in a ConfigMap of its own namespace. It doesn't trust the reader.</div></li>
 <li><div><strong>The Tool's loop writes the operations found</strong> in <code>status.found</code>, and judges <code>OperationsFound</code>.</div></li>
 </ol>
-<p class="note"><strong>No gateway gets the trimmed copy yet.</strong> That's a later step of issue 84. The controller already uses it: the <a href="#access">access policy</a> fixes the server, the method and the path that it names.</p>
+<p class="note"><strong>No real gateway serves the trimmed copy yet.</strong> The gateways' loop gives it to the driver, and agentgateway's driver still leaves the Tool out. That's a later step of issue 84. An old copy stays while a gateway may still use it. Only the present copy counts for the policy: the <a href="#access">access policy</a> fixes the server, the method and the path that it names.</p>
 <h2>What the reader refuses</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>The document has</th><th>Why it's refused</th></tr></thead><tbody>
 <tr><td>A path that is a reference</td><td>It could hide an operation that nothing checked</td></tr>
