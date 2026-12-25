@@ -58,6 +58,7 @@ var features = []string{"org-issuers"}
 type Driver struct {
 	kube  client.Client // reads live, and not from a copy in memory
 	probe *http.Client  // asks each copy, at its own address
+	waits waits
 }
 
 var _ drivers.Gateway = (*Driver)(nil)
@@ -76,7 +77,7 @@ func newDriver(kube client.Client, dial func(ctx context.Context, network, addre
 	}
 	t.Protocols = new(http.Protocols)
 	t.Protocols.SetHTTP1(true)
-	return &Driver{kube: kube, probe: &http.Client{Transport: t, Timeout: longestCall,
+	return &Driver{kube: kube, waits: usualWaits, probe: &http.Client{Transport: t, Timeout: longestCall,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -88,12 +89,20 @@ func (*Driver) Hosts(drivers.Provider) []string { return nil }
 type settings struct {
 	namespace, gateway string
 	port               int
+	small              smallSettings // without a namespace, the driver serves no openapi Tools
 }
 
 func settingsOf(p drivers.Provider) (settings, error) {
 	s := settings{namespace: text(p.Config["namespace"]), gateway: text(p.Config["gateway"]), port: whole(p.Config["port"])}
 	if !plain(s.namespace) || !plain(s.gateway) || s.port < 1 || s.port > 65535 {
 		return s, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name + ": its namespace, gateway and port must be set"}
+	}
+	// The description in src/drivers doesn't have these two yet, so no provider can set them: issue 197.
+	s.small = smallSettings{namespace: text(p.Config["openapiNamespace"]), image: text(p.Config["openapiImage"]),
+		gatewayNamespace: s.namespace, gateway: s.gateway, controllerNamespace: "loopstrata-system"}
+	if s.small.namespace != "" && (!plain(s.small.namespace) || !pinned(s.small.image) || s.small.namespace == s.namespace) {
+		return s, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name +
+			": openapi Tools need a namespace of their own, which isn't the Gateway's, and the image of agentgateway with its digest"}
 	}
 	return s, nil
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -121,7 +122,7 @@ func (r *renderer) run(in drivers.Accepted) {
 		if r.part == "models" {
 			r.modelRoutes(o, who, models, used)
 		} else {
-			r.tools(o, who)
+			r.tools(o, who, in)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(used)) {
@@ -139,7 +140,7 @@ func (r *renderer) run(in drivers.Accepted) {
 }
 
 // rank is the order in which Deploy writes the kinds. It removes in the other order.
-var rank = map[string]int{"AgentgatewayBackend": 0, "AgentgatewayPolicy": 1, "HTTPRoute": 2}
+var rank = map[string]int{"NetworkPolicy": -4, "ConfigMap": -3, "Service": -2, "Deployment": -1, "AgentgatewayBackend": 0, "AgentgatewayPolicy": 1, "HTTPRoute": 2}
 
 func name(o map[string]any) string { return o["metadata"].(map[string]any)["name"].(string) }
 
@@ -412,7 +413,7 @@ func port(u *url.URL) int {
 
 // tools gives each of the Org's Tools a backend and a route. A call needs the issuer and the agent on the route, and at the backend the
 // agent's grant of that operation and a role that may use it, both together.
-func (r *renderer) tools(o drivers.Rules, issuer string) {
+func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 	agents := r.agents(o)
 	given := slices.Clone(o.Tools)
 	slices.SortFunc(given, func(a, b drivers.Tool) int { return strings.Compare(a.Name, b.Name) })
@@ -422,7 +423,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string) {
 			r.leave(what, "NotSupported", "the Tool is given twice, so neither is rendered")
 			continue
 		}
-		target, ok := r.backendOf(o.Org.Name, t, what)
+		target, small, ok := r.toolTarget(o.Org, t, what, in.Documents)
 		if !ok {
 			continue
 		}
@@ -461,6 +462,11 @@ func (r *renderer) tools(o drivers.Rules, issuer string) {
 			continue
 		}
 		n := r.named(o.Org.Name, t.Name)
+		var labels map[string]string
+		if small.name != "" { // Deploy finds by it which small gateway the Tool uses
+			labels = map[string]string{smallLabel: small.name}
+			r.objects = append(r.objects, small.objects...)
+		}
 		policies := map[string]any{
 			"mcp": map[string]any{"authorization": allow(rules...)},
 			// The backend sees the user's token: it acts as the user. That token is valid at this gateway, so the backend could use it here
@@ -470,7 +476,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string) {
 		if target.tls {
 			policies["tls"] = map[string]any{}
 		}
-		r.add(agw, "AgentgatewayBackend", n, o.Org.UID, nil, map[string]any{
+		r.add(agw, "AgentgatewayBackend", n, o.Org.UID, labels, map[string]any{
 			"mcp": map[string]any{
 				"sessionRouting": "Stateless",
 				"targets": []any{map[string]any{"name": t.Name, "static": map[string]any{
@@ -478,12 +484,52 @@ func (r *renderer) tools(o drivers.Rules, issuer string) {
 			},
 			"policies": policies,
 		})
-		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
+		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, labels, map[string]any{
 			"targetRefs": targets("HTTPRoute", gwGroup, n),
 			"traffic":    r.check(o, who(issuer, o.Token, clients)),
 		})
-		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n))
+		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, labels, route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n))
 	}
+}
+
+// toolTarget is where the first gateway sends a Tool's calls: to an mcp backend itself, and to the small gateway of an openapi one.
+func (r *renderer) toolTarget(org drivers.Org, t drivers.Tool, what string, documents map[string][]byte) (target, small, bool) {
+	if t.Backend != "openapi" || r.s.small.namespace == "" {
+		to, ok := r.backendOf(org.Name, t, what)
+		return to, small{}, ok
+	}
+	if !r.usable(t, what) {
+		return target{}, small{}, false
+	}
+	var document []byte
+	if t.API != nil {
+		document = documents[t.API.Hash]
+	}
+	g, err := smallGateway(r.s.small, r.provider, org, t, document)
+	if err != nil {
+		reason := "NotSupported"
+		if e, ok := errors.AsType[*drivers.Error](err); ok {
+			reason = e.Reason
+		}
+		r.leave(what, reason, "%s", err)
+		return target{}, small{}, false
+	}
+	return g.calls, g, true
+}
+
+// usable says whether the driver can serve a Tool at all, whatever its backend.
+func (r *renderer) usable(t drivers.Tool, what string) bool {
+	switch {
+	case !plain(t.Name) || t.UID == "":
+		r.leave(what, "NotSupported", "the Tool has no name or uid that the driver can use")
+	case t.ActsAs != "user":
+		r.leave(what, "NotSupported", "the Tool acts as the agent, and agentgateway's driver can't give the backend the agent's own identity yet")
+	case t.Credential:
+		r.leave(what, "NotSupported", "agentgateway's driver can't add a key for the backend yet")
+	default:
+		return true
+	}
+	return false
 }
 
 type target struct {
@@ -501,14 +547,9 @@ type target struct {
 // backend's own, it may go only to the Org's own Services.
 func (r *renderer) backendOf(org string, t drivers.Tool, what string) (target, bool) {
 	switch {
-	case !plain(t.Name) || t.UID == "":
-		r.leave(what, "NotSupported", "the Tool has no name or uid that the driver can use")
 	case t.Backend != "mcp":
 		r.leave(what, "NotSupported", "agentgateway's driver serves Tools with an mcp backend only, and not %s", t.Backend)
-	case t.ActsAs != "user":
-		r.leave(what, "NotSupported", "the Tool acts as the agent, and agentgateway's driver can't give the backend the agent's own identity yet")
-	case t.Credential:
-		r.leave(what, "NotSupported", "agentgateway's driver can't add a key for the backend yet")
+	case !r.usable(t, what):
 	case checks.AddressError(t.URL, org) != "":
 		r.leave(what, "HostNotAllowed", "%s", checks.AddressError(t.URL, org))
 	default:
