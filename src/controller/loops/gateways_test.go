@@ -1202,30 +1202,44 @@ func recordIsGone(t *testing.T, name string) {
 	})
 }
 
-// An Org that's deleted during a deploy still has its rules in that deploy. Its record says so until a deploy without it is live.
+// An Org that's deleted during a deploy still has its rules in that deploy. If the copies take it, the Org's record says so until a deploy
+// without it is live.
 func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
-	loops.QuickGateways(t, 0)
+	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
 	g := newGate()
 	stays, leaves := newWorld(t, "gw-leave-a"), newWorld(t, "gw-leave-b")
+	loops.RemovalGap(t, time.Minute) // so the copies take the deploy before another replaces it
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
-	liveIs(t, g, map[string][]string{"gw-leave-a": {"helper:orders.get_order"}, "gw-leave-b": {"helper:orders.get_order"}})
+	both := map[string][]string{"gw-leave-a": {"helper:orders.get_order"}, "gw-leave-b": {"helper:orders.get_order"}}
+	eventually(t, func() bool {
+		forward(time.Minute)
+		return maps.EqualFunc(g.live(), both, slices.Equal)
+	}, "the copies don't have both Orgs")
 	gatewaysAre(t, "True", "GatewaysDeployed")
 
 	g.set(func(g *gate) { g.lag = true })
 	n := g.deployed("tools")
+	forward(time.Minute)
 	stays.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
 	deploysAre(t, g, n+1)
 	removeOrg(t, leaves.org)
 	// The copies take the deploy that still has the Org that left. They don't take the next one.
 	var first string
 	g.set(func(g *gate) { first = g.sent["tools"]; g.has["tools"] = first })
-	deploysAre(t, g, n+2)
-	r, labels := recordOf(t, "live-gw-leave-b--gw")
-	if field(r, "parts", "tools", "live", "hash") != first || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
-		t.Errorf("the record of the Org that left doesn't say that its rules are live: %v", r)
+	says := func() bool {
+		r, labels := recordOf(t, "live-gw-leave-b--gw")
+		return field(r, "parts", "tools", "live", "hash") == first && labels["loopstrata.org/owner"] == string(leaves.org.UID)
 	}
-	if a := allows(g.rendered[first]); a["gw-leave-b"] == nil {
+	eventually(t, says, "the record of the Org that left doesn't say that its rules are live")
+	forward(time.Minute)
+	deploysAre(t, g, n+2)
+	if !says() {
+		t.Error("the record of the Org that left no longer says that its rules are live, during the deploy without it")
+	}
+	var a map[string][]string
+	g.set(func(g *gate) { a = allows(g.rendered[first]) })
+	if a["gw-leave-b"] == nil {
 		t.Fatalf("the live configuration doesn't have the Org that left: %v", a)
 	}
 
@@ -1233,6 +1247,44 @@ func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
 	liveIs(t, g, map[string][]string{"gw-leave-a": {"helper:orders.get_order,orders.issue_refund"}})
 	gatewaysAre(t, "True", "GatewaysDeployed")
 	recordIsGone(t, "live-gw-leave-b--gw")
+}
+
+// If a deploy without the Org replaces that deploy first, a copy can still take the older one. So the Org's record names it until the later
+// deploy is live.
+func TestAnOrgThatLeavesReplacesAnOpenDeploy(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	stays, leaves := newWorld(t, "gw-leave-c"), newWorld(t, "gw-leave-d")
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+	liveIs(t, g, map[string][]string{"gw-leave-c": {"helper:orders.get_order"}, "gw-leave-d": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	g.set(func(g *gate) { g.lag = true })
+	n := g.deployed("tools")
+	stays.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
+	deploysAre(t, g, n+1)
+	var first string
+	g.set(func(g *gate) { first = g.sent["tools"] })
+	removeOrg(t, leaves.org)
+	deploysAre(t, g, n+2)
+	g.set(func(g *gate) { g.has["tools"] = first }) // a slow copy takes it only now
+	time.Sleep(time.Second)
+	r, labels := recordOf(t, "live-gw-leave-d--gw")
+	if field(r, "parts", "tools", "deploying", "hash") != first || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
+		t.Errorf("the record of the Org that left doesn't name the deploy that a copy has: %v", r)
+	}
+	var a map[string][]string
+	g.set(func(g *gate) { a = allows(g.rendered[first]) })
+	if a["gw-leave-d"] == nil {
+		t.Fatalf("the configuration that was replaced doesn't have the Org that left: %v", a)
+	}
+	gatewaysAre(t, "Unknown", "Deploying")
+
+	g.set(func(g *gate) { g.lag = false })
+	liveIs(t, g, map[string][]string{"gw-leave-c": {"helper:orders.get_order,orders.issue_refund"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	recordIsGone(t, "live-gw-leave-d--gw")
 }
 
 // A deploy that's late, while what the loop renders changed, isn't sent again: the records don't name it. What's accepted now is deployed
