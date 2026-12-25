@@ -848,6 +848,7 @@ def test_each_question_gets_its_answer(tests, question, plays, answer):
     ("once", "repeats", "dies in the middle: NO, 2 times"),
     ("dead", "", "without an answer for up to 0 s"),
     ("dead", "hangs", "without an answer for up to 0.1 s"),
+    ("dead", "starts-late", "without an answer for up to 0 s"),
     ("late", "wakes", "that was just suspended: YES"),
     ("late", "", "that was just suspended: not seen in 6 tries"),
     ("late", "answers-anyway", "that was just suspended: not seen in 6 tries"),
@@ -862,6 +863,10 @@ def test_each_question_of_the_proxy_gets_its_answer(tests, question, plays, answ
     out = tests.ok("proxy-questions.sh", question, FAKE=plays, WAITS="0")
     assert answer in out and answer in tests.results()
     assert json.loads(tests.ok_kubectl("-n", "ate-system", "get", "deployment", "atenet-router"))["spec"] == before      # the router's flags are as they were
+
+
+def test_a_client_that_says_nothing_stops_the_question(tests):
+    tests.stops("proxy-questions.sh", "gave no answer", "dead", FAKE="gives-nothing", WAITS="0")
 
 
 def test_a_client_that_is_cut_off_is_no_answer(tests):

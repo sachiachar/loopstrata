@@ -182,7 +182,12 @@ dead() {
         b=$!
         nap 10
         if [ $dies = worker ]; then kill_worker one; else ask one -method POST -path /exit >/dev/null; fi
-        at=$(jq -s '.[-1].at | round' "$WORK/new")
+        at=
+        for _ in {1..100}; do                # the client can be slow to start, and its last line can be half written
+            if at=$(jq -s -e '.[-1].at | round' "$WORK/new" 2>/dev/null); then break; fi
+            sleep 0.1
+        done
+        [ -n "$at" ] || stop "the client that asks a sandbox until it dies gave no answer"
         wait $a $b || true
         note "      the $dies died at about $at s, by the second client's clock. Then the sandbox is $(actor_state one)"
         for how in kept new; do

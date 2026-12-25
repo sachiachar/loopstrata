@@ -153,6 +153,10 @@ def through(who, args):
     if "never-lets-in" in PLAYS or not allowed and "lets-all-in" not in PLAYS:
         return say(0, 0, "connect")
     if "-for" in ask and ask["-for"] != "3s":
+        if "gives-nothing" in PLAYS:
+            return
+        if "starts-late" in PLAYS:
+            time.sleep(1)
         return say(0, 200), say(1, 0 if "hangs" in PLAYS else 503, "request" if "hangs" in PLAYS else ""), say(2, 503)
     if path.path == "/message":
         if "cut-off" in PLAYS:
