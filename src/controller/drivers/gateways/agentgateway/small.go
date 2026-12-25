@@ -18,7 +18,7 @@ import (
 
 // A Tool with an openapi backend gets a small gateway of its own: agentgateway 1.8.1 in standalone mode, which reads an OpenAPI document from a
 // file. Its Kubernetes kinds can't. The first gateway, which agents call, makes every check that it makes for each Tool, and sends the calls that
-// pass to the small one. This file makes the small gateway's objects. Nothing uses them yet: no provider can set the namespace and the image that they need (issue 197).
+// pass to the small one. This file makes the small gateway's objects. They need the provider's setting `openapi`.
 //
 // Its objects have a name made of all that's in them. So a new document gets a new small gateway, and never changes one that runs: agentgateway
 // keeps the old document when it can't load a new one, and would go on with calls that nobody approves any more.
@@ -52,7 +52,7 @@ var passed = []string{"accept", "authorization", "content-type", "mcp-method", "
 // pinned is an image with its digest.
 var pinned = regexp.MustCompile(`^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$`).MatchString
 
-// smallSettings is what an operator sets for the small gateways.
+// smallSettings is what an operator sets for the small gateways. Each part is in their names, so a change of one makes all of them again.
 type smallSettings struct {
 	namespace string // their own, without Secrets
 	image     string // agentgateway's, with its digest: the first gateway's version

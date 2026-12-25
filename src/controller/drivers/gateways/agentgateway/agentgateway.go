@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -52,7 +53,7 @@ const (
 )
 
 // features is what the driver can enforce. A test compares it with the description in src/drivers/gateways/agentgateway.py.
-var features = []string{"org-issuers"}
+var features = []string{"openapi", "org-issuers"}
 
 // Driver is the driver. New makes it.
 type Driver struct {
@@ -90,6 +91,7 @@ type settings struct {
 	namespace, gateway string
 	port               int
 	small              smallSettings // without a namespace, the driver serves no openapi Tools
+	toolsPerOrg        int           // the most openapi Tools of one Org. It isn't in small: a small gateway's name is made of that
 }
 
 func settingsOf(p drivers.Provider) (settings, error) {
@@ -97,12 +99,13 @@ func settingsOf(p drivers.Provider) (settings, error) {
 	if !plain(s.namespace) || !plain(s.gateway) || s.port < 1 || s.port > 65535 {
 		return s, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name + ": its namespace, gateway and port must be set"}
 	}
-	// The description in src/drivers doesn't have these two yet, so no provider can set them: issue 197.
-	s.small = smallSettings{namespace: text(p.Config["openapiNamespace"]), image: text(p.Config["openapiImage"]),
+	openapi, set := p.Config["openapi"].(map[string]any)
+	s.small = smallSettings{namespace: text(openapi["namespace"]), image: text(openapi["image"]),
 		gatewayNamespace: s.namespace, gateway: s.gateway, controllerNamespace: "loopstrata-system"}
-	if s.small.namespace != "" && (!plain(s.small.namespace) || !pinned(s.small.image) || s.small.namespace == s.namespace) {
+	s.toolsPerOrg = whole(openapi["toolsPerOrg"])
+	if set && (!plain(s.small.namespace) || !pinned(s.small.image) || s.small.namespace == s.namespace || s.small.namespace == s.small.controllerNamespace || s.toolsPerOrg < 1) {
 		return s, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name +
-			": openapi Tools need a namespace of their own, which isn't the Gateway's, and the image of agentgateway with its digest"}
+			": openapi Tools need a namespace of their own, which isn't the Gateway's or the controller's, the image of agentgateway with its digest, and a limit for each Org"}
 	}
 	return s, nil
 }
@@ -126,7 +129,8 @@ func whole(v any) int {
 	return 0
 }
 
-// Check asks for the Gateway and the policy that refuses what no route allows, and whether the controller may list the gateway's copies.
+// Check asks for the Gateway and the policy that refuses what no route allows, and whether the controller may list the gateway's copies. If the
+// provider serves openapi Tools, it also looks at the namespace of the small gateways.
 func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -155,8 +159,38 @@ func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 		return drivers.Refused("the policy %s in the namespace %s isn't the one in the skill driver-agentgateway. It must refuse every call to the Gateway %s that no route allows, and do nothing else",
 			DenyPolicy, s.namespace, s.gateway)
 	}
-	return asked(d.kube.List(ctx, &unstructured.UnstructuredList{Object: map[string]any{"apiVersion": "v1", "kind": "PodList"}},
-		client.InNamespace(s.namespace), client.MatchingLabels{copyLabel: s.gateway}, client.Limit(1)), "to list the copies of the gateway")
+	if err := asked(d.kube.List(ctx, &unstructured.UnstructuredList{Object: map[string]any{"apiVersion": "v1", "kind": "PodList"}},
+		client.InNamespace(s.namespace), client.MatchingLabels{copyLabel: s.gateway}, client.Limit(1)), "to list the copies of the gateway"); err != nil {
+		return err
+	}
+	return d.checkSmall(ctx, s)
+}
+
+// checkSmall looks at the namespace of the small gateways, and whether the controller may list each kind there. It can't see whether the
+// controller may write them, or whether Secrets are there: the skill says what the operator must do.
+func (d *Driver) checkSmall(ctx context.Context, s settings) error {
+	if s.small.namespace == "" {
+		return nil
+	}
+	ns := object("v1", "Namespace")
+	if err := d.kube.Get(ctx, types.NamespacedName{Name: s.small.namespace}, ns); apierrors.IsNotFound(err) {
+		return drivers.Refused("there's no namespace %s, which openapi Tools need", s.small.namespace)
+	} else if err != nil {
+		return asked(err, "to read the namespace "+s.small.namespace)
+	}
+	// An Org's team could change the small gateways there, or start pods that pass for the controller's or the first gateway's.
+	if ns.GetLabels()[ownerLabel] != "" {
+		return drivers.Refused("the namespace %s belongs to an Org. openapi Tools need one of their own", s.small.namespace)
+	}
+	for _, k := range append(slices.Clone(smallKinds), struct{ apiVersion, kind string }{"v1", "Pod"}) {
+		found := &unstructured.UnstructuredList{}
+		found.SetAPIVersion(k.apiVersion)
+		found.SetKind(k.kind + "List")
+		if err := d.kube.List(ctx, found, client.InNamespace(s.small.namespace), client.Limit(1)); err != nil {
+			return asked(err, "to list the "+k.kind+" objects in the namespace "+s.small.namespace)
+		}
+	}
+	return nil
 }
 
 // denySpec is what the policy DenyPolicy holds: an Allow rule that's never true, on the whole Gateway. agentgateway joins it with the rules
@@ -182,7 +216,8 @@ func asked(err error, what string) error {
 	case err == nil:
 		return nil
 	case apierrors.IsForbidden(err):
-		return drivers.Refused("the API server doesn't let the controller %s: install policies/controller-agentgateway.yaml, in the Gateway's namespace", what)
+		return drivers.Refused("the API server doesn't let the controller %s: install policies/controller-agentgateway.yaml, in the Gateway's namespace. "+
+			"For openapi Tools, it also needs the rights in the skill driver-agentgateway, in their namespace", what)
 	case apierrors.IsNotFound(err):
 		return drivers.Refused("the API server didn't find what the controller needed, %s", what)
 	case meta.IsNoMatchError(err):

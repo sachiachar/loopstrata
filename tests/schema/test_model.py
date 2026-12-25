@@ -695,6 +695,7 @@ FEATURES = [     # a driver without this feature, what's then refused, and a cha
     ("akamai-ai-api-manager", "usage", "not Enforceable: reporting what was used", in_money),
     ("akamai-ai-api-manager", "fallback", "can't fall back"),
     ("akamai-ai-api-manager", "openapi", "can't serve an openapi backend"),
+    ("agentgateway", "openapi", "can't serve an openapi backend", lambda ds: agentgateway(ds)),
     ("agentgateway", "org-issuers", "its tokens have an issuer of their own, and the shared models gateway", lambda ds: agentgateway(ds, issuer_per_org=True)),
     ("substrate", "suspend", "can't suspend"),
     ("akamai-functions", "code-sessions", "can't keep data for a session"),
@@ -907,17 +908,25 @@ def test_orgs_with_issuers_of_their_own_may_share_agentgateway():
 
 
 def test_agentgateway_refuses_what_it_cannot_enforce():
-    """acme's policy has limits and budgets, its Tools have an openapi backend, and its in-house model service takes OAuth. agentgateway's driver can do none of these."""
+    """acme's policy has limits and budgets, and its in-house model service takes OAuth. agentgateway's driver can do none of these. It can serve acme's openapi Tools."""
     docs = copy.deepcopy(EXAMPLES)
     agentgateway(docs)
     errors = "\n".join(check_references(docs))
-    for expected in ("not Enforceable: `perUser`", "not Enforceable: daily budgets", "can't serve an openapi backend", "can't sign in to in-house (oauth)"):
+    for expected in ("not Enforceable: `perUser`", "not Enforceable: daily budgets", "can't sign in to in-house (oauth)"):
         assert expected in errors, errors
+    assert "openapi backend" not in errors, errors
+
+
+IMAGE = "cr.example.net/agentgateway@sha256:" + "0" * 64
 
 
 @pytest.mark.parametrize("config,expected", [
     ({"port": 0}, "config: port: is less than 1"), ({"namespace": "Not-A-Name"}, "config: namespace:"), ({"gateway": "x" * 64}, "config: gateway:"),
     ({"region": "eu"}, "config.region: unknown field"),
+    ({"openapi": {"namespace": "small"}}, "config: openapi:"), ({"openapi": {"image": IMAGE}}, "config: openapi:"),
+    ({"openapi": {"namespace": "Not-A-Name", "image": IMAGE}}, "config: openapi.namespace:"),
+    ({"openapi": {"namespace": "small", "image": "agentgateway:v1.8.1"}}, "config: openapi.image:"),
+    ({"openapi": {"namespace": "small", "image": IMAGE, "toolsPerOrg": 0}}, "config: openapi.toolsPerOrg:"),
 ])
 def test_agentgateways_settings_are_checked(config, expected):
     docs = copy.deepcopy(EXAMPLES)

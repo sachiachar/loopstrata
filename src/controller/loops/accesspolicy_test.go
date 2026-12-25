@@ -21,7 +21,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/api/v1alpha1"
-	"loopstrata.org/controller/catalogue"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
@@ -111,18 +110,6 @@ func remove(t *testing.T, o client.Object) {
 	if err := cluster.Git.Delete(t.Context(), o); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// withOpenAPI gives agentgateway's driver the feature `openapi` until the test ends, as issue 84 will: without it no Tool can be Published. Call
-// it before the test starts a controller.
-func withOpenAPI(t *testing.T) {
-	t.Helper()
-	all := catalogue.Drivers().Drivers
-	was := all["agentgateway"]
-	more := was
-	more.Features = append(slices.Clone(was.Features), "openapi")
-	all["agentgateway"] = more
-	t.Cleanup(func() { all["agentgateway"] = was })
 }
 
 // --- the tests ---
@@ -546,7 +533,6 @@ func TestAnEffectIsAsThePolicyAcceptedIt(t *testing.T) {
 // that was accepted. If its owner changes it, nobody gets any of the Tool's operations until the security owner changes the policy.
 func TestAToolActsAsThePolicyAcceptedIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
@@ -1048,7 +1034,6 @@ func TestALostRecordAndANewPolicy(t *testing.T) {
 // the Tool is Published. An Org whose policy has nothing of that kind is, and learns nothing of the other.
 func TestAPolicyThatTheDriverLeavesOut(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	startReader(t).says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
 	g := newGate()
@@ -1202,7 +1187,6 @@ func TestWhyAPolicyIsNotPublished(t *testing.T) {
 // A Platform needs no gateway for tools. A Tool then can't be Published.
 func TestAToolIsPublishedOnlyWithAProvider(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
 	gatewayPlatform(t, func(p *v1alpha1.Platform) { p.Spec.Use.Tools = "" })
 	startReader(t).says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
 	w := policyWorld(t, "ap-no-tools", nil)
@@ -1277,7 +1261,6 @@ func TestAPolicyThatNoGatewayTakes(t *testing.T) {
 // A Tool is Published only as the security owner approved it, and as each copy of the gateway has it.
 func TestAToolIsPublished(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})

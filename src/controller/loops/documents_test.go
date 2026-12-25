@@ -477,7 +477,6 @@ func liveDocument(g *gate, org string) (drivers.Tool, string) {
 // for nothing else.
 func TestADocumentAtTheGateway(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
@@ -624,7 +623,6 @@ func TestADocumentAtTheGateway(t *testing.T) {
 func TestAToolThatDoesNotGoLive(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Hour, time.Hour) // nothing is sent again meanwhile: TestAToolThatIsDownIsDeployedAgain
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
@@ -762,13 +760,12 @@ func TestAToolThatDoesNotGoLive(t *testing.T) {
 func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Minute, 4*time.Minute)
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
 	r.gives("one", false)
 	g := newGate()
-	bad, good := policyWorld(t, "ap-again", nil), policyWorld(t, "ap-calm", nil)
+	bad, good := policyWorld(t, "ap-mended", nil), policyWorld(t, "ap-calm", nil)
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
 	oneCopy(t, bad.tool, "one")
 	oneCopy(t, good.tool, "one")
@@ -794,7 +791,7 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 		})
 	}
 	before, _ := recordOf(t, "live--gw")
-	fails("ap-again")
+	fails("ap-mended")
 	becomes(t, badPolicy, "Published", "False", "NotLive")
 	is(t, 0)
 	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 4 * time.Minute} {
@@ -810,7 +807,7 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	isPublished(t, goodPolicy)
 
 	// Another Tool fails too. It doesn't wait as long as the first does by now.
-	fails("ap-again", "ap-calm")
+	fails("ap-mended", "ap-calm")
 	becomes(t, goodPolicy, "Published", "False", "NotLive")
 	forward(61 * time.Second)
 	is(t, 5)
@@ -832,7 +829,7 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	is(t, 6)
 
 	// It fails again: the waits start again.
-	fails("ap-again")
+	fails("ap-mended")
 	becomes(t, badPolicy, "Published", "False", "NotLive")
 	is(t, 6)
 	forward(61 * time.Second)

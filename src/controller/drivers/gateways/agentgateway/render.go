@@ -417,6 +417,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 	agents := r.agents(o)
 	given := slices.Clone(o.Tools)
 	slices.SortFunc(given, func(a, b drivers.Tool) int { return strings.Compare(a.Name, b.Name) })
+	own := 0 // the Tools that have a small gateway
 	for i, t := range given {
 		what := "Tool " + o.Org.Name + "/" + t.Name
 		if (i > 0 && t.Name == given[i-1].Name) || (i+1 < len(given) && t.Name == given[i+1].Name) {
@@ -464,6 +465,10 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 		n := r.named(o.Org.Name, t.Name)
 		var labels map[string]string
 		if small.name != "" { // Deploy finds by it which small gateway the Tool uses
+			if own++; own > r.s.toolsPerOrg {
+				r.leave(what, "NotSupported", "the provider serves at most %d openapi Tools of an Org, the first by name. Its setting is openapi.toolsPerOrg", r.s.toolsPerOrg)
+				continue
+			}
 			labels = map[string]string{smallLabel: small.name}
 			r.objects = append(r.objects, small.objects...)
 		}
@@ -494,7 +499,11 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 
 // toolTarget is where the first gateway sends a Tool's calls: to an mcp backend itself, and to the small gateway of an openapi one.
 func (r *renderer) toolTarget(org drivers.Org, t drivers.Tool, what string, documents map[string][]byte) (target, small, bool) {
-	if t.Backend != "openapi" || r.s.small.namespace == "" {
+	if t.Backend == "openapi" && r.s.small.namespace == "" {
+		r.leave(what, "NotSupported", "the provider has no setting openapi, which agentgateway's driver needs to serve a Tool with an openapi backend")
+		return target{}, small{}, false
+	}
+	if t.Backend != "openapi" {
 		to, ok := r.backendOf(org.Name, t, what)
 		return to, small{}, ok
 	}
@@ -548,7 +557,7 @@ type target struct {
 func (r *renderer) backendOf(org string, t drivers.Tool, what string) (target, bool) {
 	switch {
 	case t.Backend != "mcp":
-		r.leave(what, "NotSupported", "agentgateway's driver serves Tools with an mcp backend only, and not %s", t.Backend)
+		r.leave(what, "NotSupported", "agentgateway's driver serves Tools with an mcp or openapi backend only, and not %s", t.Backend)
 	case !r.usable(t, what):
 	case checks.AddressError(t.URL, org) != "":
 		r.leave(what, "HostNotAllowed", "%s", checks.AddressError(t.URL, org))

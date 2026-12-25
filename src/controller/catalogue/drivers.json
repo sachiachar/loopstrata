@@ -15,6 +15,31 @@
             "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
             "type": "string"
           },
+          "openapi": {
+            "properties": {
+              "image": {
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "namespace": {
+                "maxLength": 63,
+                "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+                "type": "string"
+              },
+              "toolsPerOrg": {
+                "default": 20,
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "namespace",
+              "image"
+            ],
+            "type": "object"
+          },
           "port": {
             "default": 80,
             "maximum": 65535,
@@ -25,6 +50,7 @@
         "type": "object"
       },
       "features": [
+        "openapi",
         "org-issuers"
       ],
       "keys": [],

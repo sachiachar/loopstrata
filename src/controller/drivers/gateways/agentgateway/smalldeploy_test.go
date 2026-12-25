@@ -3,6 +3,8 @@ package agentgateway
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +17,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"loopstrata.org/controller/drivers"
 )
@@ -23,7 +27,7 @@ const smallNamespace = "loopstrata-gateways-openapi"
 
 // gatewayWithSmall is a provider that serves openapi Tools too.
 var gatewayWithSmall = drivers.Provider{Name: "gateway", URL: gateway.URL, Config: map[string]any{"namespace": "loopstrata-gateways", "gateway": "gateway", "port": int64(80),
-	"openapiNamespace": smallNamespace, "openapiImage": smallOnes.image}}
+	"openapi": map[string]any{"namespace": smallNamespace, "image": smallOnes.image, "toolsPerOrg": int64(100)}}}
 
 // openapiOrgs is two Orgs, each with an openapi Tool `orders`. change changes acme's document.
 func openapiOrgs(change func(string) string) drivers.Accepted {
@@ -407,24 +411,136 @@ func TestWhatSomebodyChangedIsPutBack(t *testing.T) {
 
 func TestSmallGatewaysNeedTheirOwnNamespace(t *testing.T) {
 	for name, change := range map[string]map[string]any{
-		"the Gateway's own":         {"openapiNamespace": "loopstrata-gateways"},
-		"no image":                  {"openapiImage": ""},
-		"an image without a digest": {"openapiImage": "cr.agentgateway.dev/agentgateway:v1.8.1"},
+		"none":                      {"namespace": ""},
+		"the Gateway's own":         {"namespace": "loopstrata-gateways"},
+		"the controller's":          {"namespace": "loopstrata-system"},
+		"no image":                  {"image": ""},
+		"an image without a digest": {"image": "cr.agentgateway.dev/agentgateway:v1.8.1"},
+		"no limit":                  {"toolsPerOrg": int64(0)},
 	} {
-		p := gatewayWithSmall
-		p.Config = map[string]any{}
-		for _, from := range []map[string]any{gatewayWithSmall.Config, change} {
-			for k, v := range from {
-				p.Config[k] = v
-			}
-		}
+		p := smallSet(change)
 		if _, err := New(nil).Render(p, openapiOrgs(nil)); err == nil || !strings.Contains(err.Error(), "namespace of their own") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// Without the setting, openapi Tools are left out as before.
 	r, err := New(nil).Render(gateway, openapiOrgs(nil))
-	if err != nil || len(r.Left) != 2 || r.Left[0].Reason != "NotSupported" {
+	if err != nil || len(r.Left) != 2 || r.Left[0].Reason != "NotSupported" || !strings.Contains(r.Left[0].Message, "no setting openapi") {
 		t.Errorf("%v %v", err, r.Left)
+	}
+}
+
+// smallSet is the provider with some of its settings for openapi Tools changed.
+func smallSet(change map[string]any) drivers.Provider {
+	p := gatewayWithSmall
+	p.Config = maps.Clone(p.Config)
+	openapi := maps.Clone(p.Config["openapi"].(map[string]any))
+	maps.Copy(openapi, change)
+	p.Config["openapi"] = openapi
+	return p
+}
+
+// One Org can't fill the namespace that all share. Only what it has too many of is left out, and the other Org keeps its own.
+func TestAnOrgHasAtMostSoManyOpenAPITools(t *testing.T) {
+	in := openapiOrgs(nil)
+	acme := slices.IndexFunc(in.Orgs, func(o drivers.Rules) bool { return o.Org.Name == "acme" })
+	o := &in.Orgs[acme]
+	one := o.Tools[0]
+	o.Tools = nil
+	for _, name := range []string{"d", "b", "nobody", "a", "c"} { // not in order
+		tool := one
+		tool.Name, tool.UID = name, types.UID("uid-of-"+name)
+		o.Tools = append(o.Tools, tool)
+		if name != "nobody" { // nobody may use it, so it has no small gateway and doesn't count
+			o.Agents[0].Operations = append(o.Agents[0].Operations, name+".get_order")
+			o.Roles[name+".get_order"] = []string{"customer"}
+		}
+	}
+	at := func(limit int) (drivers.Rendered, []string) {
+		r, err := New(nil).Render(smallSet(map[string]any{"toolsPerOrg": int64(limit)}), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var left []string
+		for _, l := range r.Left {
+			if l.Reason != "NotSupported" || !strings.Contains(l.Message, fmt.Sprintf("at most %d openapi Tools", limit)) {
+				t.Errorf("%+v", l)
+			}
+			left = append(left, l.What)
+		}
+		return r, left
+	}
+	r, left := at(2)
+	if want := []string{"Tool acme/c", "Tool acme/d"}; !slices.Equal(left, want) {
+		t.Errorf("it leaves out %v, and not %v", left, want)
+	}
+	served := map[string]int{}
+	for _, o := range objectsOf(t, r) {
+		if o.GetKind() == "Deployment" || o.GetKind() == "HTTPRoute" && o.GetLabels()[smallLabel] != "" {
+			served[o.GetKind()+" "+o.GetLabels()[ownerLabel]]++
+		}
+	}
+	if want := map[string]int{"Deployment uid-of-acme": 2, "HTTPRoute uid-of-acme": 2, "Deployment uid-of-globex": 1, "HTTPRoute uid-of-globex": 1}; !maps.Equal(served, want) {
+		t.Errorf("it serves %v, and not %v", served, want)
+	}
+	// The limit isn't part of a small gateway: another one starts none again.
+	names := func(r drivers.Rendered) (out []string) {
+		for _, o := range objectsOf(t, r) {
+			if o.GetKind() == "Deployment" {
+				out = append(out, o.GetName())
+			}
+		}
+		return out
+	}
+	more, left := at(4)
+	if len(left) > 0 {
+		t.Errorf("it leaves out %v", left)
+	}
+	for _, n := range names(r) {
+		if !slices.Contains(names(more), n) {
+			t.Errorf("another limit made the small gateway %s again", n)
+		}
+	}
+}
+
+func TestTheCheckLooksAtTheSmallGatewaysNamespace(t *testing.T) {
+	refuse := ""
+	kube := fake.NewClientBuilder().WithObjects(
+		&unstructured.Unstructured{Object: map[string]any{"apiVersion": gwAPI, "kind": "Gateway",
+			"metadata": map[string]any{"name": "gateway", "namespace": "loopstrata-gateways"}, "spec": map[string]any{"gatewayClassName": "agentgateway"}}},
+		&unstructured.Unstructured{Object: map[string]any{"apiVersion": agw, "kind": "AgentgatewayPolicy",
+			"metadata": map[string]any{"name": DenyPolicy, "namespace": "loopstrata-gateways"}, "spec": denySpec("gateway")}},
+	).WithInterceptorFuncs(interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			var o client.ListOptions
+			o.ApplyOptions(opts)
+			if kind := l.GetObjectKind().GroupVersionKind().Kind; o.Namespace == smallNamespace && kind == refuse {
+				return apierrors.NewForbidden(schema.GroupResource{Resource: kind}, "", nil)
+			}
+			return c.List(ctx, l, opts...)
+		},
+	}).Build()
+	d := newDriver(kube, nil)
+	says := func(p drivers.Provider, want string) {
+		t.Helper()
+		if err := d.Check(t.Context(), p); (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("it says %v, and not %q", err, want)
+		}
+	}
+	says(gateway, "") // it serves no openapi Tools, so it needs no namespace for them
+	says(gatewayWithSmall, "there's no namespace "+smallNamespace)
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: smallNamespace, Labels: map[string]string{ownerLabel: "uid-of-acme"}}}
+	if err := kube.Create(t.Context(), ns); err != nil {
+		t.Fatal(err)
+	}
+	says(gatewayWithSmall, "belongs to an Org")
+	ns.Labels = nil
+	if err := kube.Update(t.Context(), ns); err != nil {
+		t.Fatal(err)
+	}
+	says(gatewayWithSmall, "")
+	for _, kind := range []string{"NetworkPolicyList", "ConfigMapList", "ServiceList", "DeploymentList", "PodList"} {
+		refuse = kind
+		says(gatewayWithSmall, "For openapi Tools, it also needs the rights")
 	}
 }

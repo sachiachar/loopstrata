@@ -107,7 +107,31 @@ Except for Substrate, which isn't there, the controller logged no error since it
 - **The gateway refused the audience that the schema names.** It took a fixed name of Keycloak's driver. [Issue 185](https://github.com/sachiachar/loopstrata/issues/185) corrected that: [the audience of a gateway](../../docs/CONTROLLER.md#the-audience-of-a-gateway).
 - **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules.
 
-**Not tried:** Tools, roles and limits: the loop gives a gateway only `openapi` Tools, and the driver serves only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
+**Not tried:** Tools, roles and limits. At the time, the loop gave a gateway only `openapi` Tools, and the driver served only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
+
+## OpenAPI Tools
+
+[Each `openapi` Tool gets a small gateway](../../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools) behind the first one. **The driver's small gateways ran on 25 Dec 2026** with agentgateway 1.8.1, on a throwaway cluster with 2 nodes, Kubernetes 1.37.1 and Calico. A small program stood in for the API, and another for the issuer. The test called the driver itself: neither the controller's loops nor an agent took part. It isn't one of the scripts here.
+
+| Tried | Result |
+|---|---|
+| `Check`, with only the rights that the skill lists | Passed. It refuses a namespace that isn't there, and one where the controller has no rights |
+| A new document, with calls all the time | With a wait of 1.5 s for the nodes, no call failed. Without it, 4 to 6 of 900 did |
+| Somebody deletes a small gateway's Deployment | `Live` named the Tool after 0.2 s. After the same deploy again, it was back in 1.6 s. The other Tool worked all the time |
+| Somebody deletes its Service | `Live` named the Tool at once |
+| The controller can't reach a small gateway | `Live` named the Tool after 4.1 s |
+| `toolsPerOrg` goes from 20 to 1, with two Tools | The second Tool was left out, and its small gateway went. The first kept its pod, and none of its 265 calls failed |
+
+**How much slower a call gets,** in ms, for half of the calls and for 99 of 100. This was measured before the driver, with a file made by hand and no token check. Each cell has the range of two rounds, with an MCP client of 2025-06-18 and one of 2026-07-28:
+
+| Load | API alone | Small gateway | Both gateways |
+|---|---|---|---|
+| 50 calls a second, one after the other | 1.2–1.3 / 11.2–14.0 | 1.9–2.1 / 3.0–4.2 | 2.6–2.7 / 4.0–4.6 |
+| 100 calls a second, 20 at once | 0.6 / 1.3 | 1.2–1.4 / 3.5–7.4 | 1.8–2.4 / 5.4–9.5 |
+
+A small gateway used 20 MB and under 1 millicore while idle. With a document of 931 KiB, it used 143 MB for a moment at its start.
+
+**Not tried:** the controller's loops with a real small gateway, a real sign-in, an agent, many small gateways, TLS to the API, a slow API and a long run.
 
 ## Run it
 

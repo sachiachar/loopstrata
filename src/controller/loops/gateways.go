@@ -47,7 +47,8 @@ import (
 // What wakes it is what it reads: the resources, the parts of their status below, and the AccessPolicies' loop, once it wrote policy-<org>. For
 // all else, such as a Secret, it looks again every 30 s.
 var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
-	g := &gateways{seen: map[string]time.Time{}, sent: map[string]time.Time{}, said: map[string]verdict{}, asked: map[string]*question{}, repairs: map[string]*repair{}}
+	g := &gateways{seen: map[string]time.Time{}, sent: map[string]time.Time{}, said: map[string]verdict{}, asked: map[string]*question{}, repairs: map[string]*repair{},
+		documents: map[string]map[types.UID][]byte{}}
 	return engine.For(g.run, engine.Called, &v1alpha1.Platform{}, &v1alpha1.AccessPolicy{},
 		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Org).Status.Scopes["identity"] }},
 		engine.Status{Object: &v1alpha1.Agent{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Agent).Status.IdentityClient }},
@@ -105,6 +106,8 @@ type gateways struct {
 	sent  map[string]time.Time // when the last deploy began
 	said  map[string]verdict   // what the last look at a live configuration said
 	asked map[string]*question // the question to the copies that's under way
+	// documents is the text of each copy that the part's configuration uses, by the uid of its ConfigMap.
+	documents map[string]map[types.UID][]byte
 	// repairs is the tries to get Tools live that are left, for a configuration that is.
 	repairs map[string]*repair
 }
@@ -206,6 +209,23 @@ func (g *gateways) forget(key string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.seen, key)
+}
+
+func (g *gateways) documentsOf(key string) map[types.UID][]byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.documents[key]
+}
+
+// keepDocuments keeps only these, so that the memory holds no document that the part's configuration doesn't use.
+func (g *gateways) keepDocuments(key string, used map[types.UID][]byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(used) == 0 {
+		delete(g.documents, key)
+		return
+	}
+	g.documents[key] = used
 }
 
 // --- the records ---
@@ -1094,8 +1114,12 @@ func callOf(t *drivers.Tool, backend string) (server string, call drivers.Call) 
 
 // withDocuments gives the driver the document of each Tool that has an API. If a copy isn't there any more, nobody gets that Tool until its
 // document is read again. The others don't wait for it.
+//
+// It lists the copies each time, without their data, to see which are there. It reads the data only once: a copy never changes.
 func (r *round) withDocuments() (map[string][]byte, error) {
 	var out map[string][]byte
+	var there map[string]metav1.PartialObjectMetadata
+	read, used := r.g.documentsOf(r.key()), map[types.UID][]byte{}
 	for _, m := range r.members {
 		if m.chosen == nil || nothing(m.chosen.Rules) {
 			continue
@@ -1105,14 +1129,29 @@ func (r *round) withDocuments() (map[string][]byte, error) {
 			if t.API == nil {
 				continue
 			}
-			document, err := documentOf(r.ctx, r.k, t.UID, t.API.Hash)
-			if err != nil {
-				return nil, err
+			if there == nil {
+				copies, err := copiesOf(r.ctx, r.k)
+				if err != nil {
+					return nil, err
+				}
+				there = make(map[string]metav1.PartialObjectMetadata, len(copies))
+				for _, c := range copies {
+					there[c.Name] = c
+				}
+			}
+			c, found := there[copyName(t.UID, t.API.Hash)]
+			document := read[c.UID]
+			if found && document == nil {
+				var err error
+				if document, err = documentOf(r.ctx, r.k, &c, t.API.Hash); err != nil {
+					return nil, err
+				}
 			}
 			if document == nil {
 				lost = append(lost, t.Name)
 				continue
 			}
+			used[c.UID] = document
 			if out == nil {
 				out = map[string][]byte{}
 			}
@@ -1124,6 +1163,7 @@ func (r *round) withDocuments() (map[string][]byte, error) {
 			m.chosen = &given
 		}
 	}
+	r.g.keepDocuments(r.key(), used)
 	return out, nil
 }
 
