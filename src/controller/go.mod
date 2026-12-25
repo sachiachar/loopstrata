@@ -3,7 +3,7 @@ module loopstrata.org/controller
 go 1.27.0
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/go-logr/logr v1.4.4
 	go.ate.dev/substrate v1.0.1
 	golang.org/x/net v0.65.0
