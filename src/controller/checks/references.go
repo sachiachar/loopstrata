@@ -26,6 +26,25 @@ func (f *findings) about(d Resource) say {
 	}
 }
 
+// Audience is the audience of the tokens that a provider accepts as a gateway of a part, models or tools. `given` is its `audience`, if it has
+// one. The part is always in it, so a token for one gateway doesn't work at the other.
+func Audience(provider, given, part string) string { return cmp.Or(given, provider) + "-" + part }
+
+// Audiences is each audience that a provider with the driver d accepts: one for each part as a gateway, and its own if it's a code sandbox
+// that's reached directly.
+func Audiences(provider, given string, d catalogue.Driver) []string {
+	var out []string
+	for _, part := range []string{"models", "tools"} {
+		if slices.Contains(d.Parts, part) {
+			out = append(out, Audience(provider, given, part))
+		}
+	}
+	if slices.Contains(d.Features, "direct") {
+		out = append(out, cmp.Or(given, provider))
+	}
+	return out
+}
+
 // Platform gives the Platform's `DriversFound` and `ConfigValid`.
 func Platform(platform Resource, cat *catalogue.Catalogue) []Finding {
 	var f findings
@@ -55,6 +74,16 @@ func Platform(platform Resource, cat *catalogue.Catalogue) []Finding {
 				sets = append(sets, strings.Join(s, " + "))
 			}
 			say("ConfigValid", "CredentialMissing", "provider %s: needs a credential, a Secret with %s", n, strings.Join(sets, " or "))
+		}
+	}
+	first := map[string]string{}
+	for n, p := range inOrder(dict(ps["providers"])) {
+		for _, audience := range Audiences(n, text(at(dict(p), "audience")), cat.Drivers[text(at(dict(p), "driver"))]) {
+			if other, there := first[audience]; there {
+				say("ConfigValid", "SameAudience", "providers %s and %s both get the audience %s, so a token for one works at the other: give one another `audience`", other, n, audience)
+			} else {
+				first[audience] = n
+			}
 		}
 	}
 	checkUse(say, "DriversFound", ps["use"], dict(ps["providers"]), cat)

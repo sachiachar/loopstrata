@@ -211,7 +211,8 @@ PROVIDER = obj("A product or service the platform uses. Every one has this same 
     "url": string("Its address, if the driver can't know it: https, or http for a Service in the cluster.", pattern=URL, max_length=2048),
     "credential": secret("The Secret that signs in to it, in the controller's namespace. The driver says which keys it holds. "
                          "For a service that serves models, the model gateway uses it, and agents never see it."),
-    "audience": string("For a gateway, or a code sandbox reached directly: the audience of the tokens it accepts; the provider's name here if none.",
+    "audience": string("For a gateway, or a code sandbox reached directly: the start of the audience of the tokens it accepts; the provider's name here if none. "
+                       "A gateway adds `-models` or `-tools`; a code sandbox adds nothing. No two providers may get the same audience.",
                        min_length=1, max_length=253),
     "config": free("The driver's own settings, checked against the schema the driver publishes. Never a secret."),
 }, required=("driver",), rules=[

@@ -1046,12 +1046,30 @@ func (r *round) token(m *member) (drivers.Token, bool, error) {
 	}
 	var t drivers.Token
 	if err := engine.Ask(r.ctx, askGateway, func(context.Context) (err error) {
-		t, err = d.Token(p, drivers.Org{Name: o.Name, UID: o.UID}, place, r.part)
+		t, err = d.Token(p, drivers.Org{Name: o.Name, UID: o.UID}, place, checks.Audience(r.provider, r.platform.Spec.Providers[r.provider].Audience, r.part))
 		return err
 	}); err != nil {
 		return stays(err)
 	}
+	if r.sharesAudience() && !slices.ContainsFunc([]*orgRules{m.part(r.part).Deploying, m.part(r.part).Live}, func(had *orgRules) bool {
+		return had != nil && had.Rules.Token.Audience == t.Audience
+	}) {
+		return drivers.Token{}, false, nil
+	}
 	return t, true, nil
+}
+
+// sharesAudience says whether another provider of the Platform gets this gateway's audience too. A token for one would then work at the other. The
+// Platform's `ConfigValid` says so. Meanwhile only an Org whose rules are here with this audience already gets rights here, as its policy says.
+func (r *round) sharesAudience() bool {
+	all := r.platform.Spec.Providers
+	mine := checks.Audience(r.provider, all[r.provider].Audience, r.part)
+	for name, p := range all {
+		if name != r.provider && slices.Contains(checks.Audiences(name, p.Audience, catalogue.Drivers().Drivers[p.Driver]), mine) {
+			return true
+		}
+	}
+	return false
 }
 
 // holds says whether a condition is True, for the resource's present spec.

@@ -311,7 +311,7 @@ type Provider struct {
 	URL string `json:"url,omitzero"`
 	// The Secret that signs in to it, in the controller's namespace. The driver says which keys it holds. For a service that serves models, the model gateway uses it, and agents never see it.
 	Credential *Secret `json:"credential,omitzero"`
-	// For a gateway, or a code sandbox reached directly: the audience of the tokens it accepts; the provider's name here if none.
+	// For a gateway, or a code sandbox reached directly: the start of the audience of the tokens it accepts; the provider's name here if none. A gateway adds `-models` or `-tools`; a code sandbox adds nothing. No two providers may get the same audience.
 	Audience string `json:"audience,omitzero"`
 	// The driver's own settings, checked against the schema the driver publishes. Never a secret.
 	Config map[string]any `json:"config,omitzero"`

@@ -76,8 +76,9 @@ spec:
                       - name
                     audience:
                       type: string
-                      description: 'For a gateway, or a code sandbox reached directly: the audience of the tokens
-                        it accepts; the provider''s name here if none.'
+                      description: 'For a gateway, or a code sandbox reached directly: the start of the audience
+                        of the tokens it accepts; the provider''s name here if none. A gateway adds `-models` or
+                        `-tools`; a code sandbox adds nothing. No two providers may get the same audience.'
                       maxLength: 253
                       minLength: 1
                     config:

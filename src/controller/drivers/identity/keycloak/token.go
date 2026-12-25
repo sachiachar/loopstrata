@@ -14,14 +14,12 @@ const (
 	rolesClaim = "realm_access.roles"
 )
 
-// Token says how a gateway of a part knows the tokens of an Org's realm. place is the Org's status.scopes.identity, which KeepOrg gave.
+// Token says how a gateway knows the tokens of an Org's realm. place is the Org's status.scopes.identity, which KeepOrg gave.
 // It calls nobody: the issuer and its keys are at fixed paths under the provider's url.
-//
-// The audience is `loopstrata-<part>`, the same in each realm. Provisional: the Platform's provider of a gateway has an `audience` of its
-// own, and this method isn't told that provider (docs/CONTROLLER.md#gateways).
-func (*Driver) Token(p drivers.Provider, o drivers.Org, place, part string) (drivers.Token, error) {
-	if part != "models" && part != "tools" {
-		return drivers.Token{}, &drivers.Error{Reason: "NotSupported", Message: "Keycloak's driver gives tokens for the parts models and tools only"}
+// The audience is the gateway's, as given, in each realm.
+func (*Driver) Token(p drivers.Provider, o drivers.Org, place, audience string) (drivers.Token, error) {
+	if audience == "" {
+		return drivers.Token{}, drivers.Refused("a gateway without an audience would accept the tokens for any other")
 	}
 	issuer, keys, err := issuerOf(p, o, place)
 	if err != nil {
@@ -30,7 +28,7 @@ func (*Driver) Token(p drivers.Provider, o drivers.Org, place, part string) (dri
 	return drivers.Token{
 		Issuer:   issuer,
 		Keys:     keys,
-		Audience: "loopstrata-" + part,
+		Audience: audience,
 		Agent:    agentClaim,
 		Roles:    rolesClaim,
 	}, nil

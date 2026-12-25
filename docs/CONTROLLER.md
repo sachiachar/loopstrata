@@ -341,6 +341,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `NotRepeatable` | `attempts` is more than 1, and a second run could repeat a change | Both |
 | `NotSupported` | The driver can't do what's asked | Both |
 | `OverLimit` | The Org has more Agents than [its limit](#the-limit-of-agents) | Both |
+| `SameAudience` | Two providers get [the same audience](#the-audience-of-a-gateway), so a token for one would work at the other | Both |
 | `SameModel` | An Eval is judged by a Model that the agent uses itself | Both |
 | `SharedProvider` | Two things that must be apart share a provider: Orgs' traces, or the audit record and the history | Both |
 | `TokensNotAccepted` | The Org's tokens have an issuer of their own, and a shared gateway or sandbox accepts only one | Both |
@@ -1120,6 +1121,21 @@ Each piece must be there and be the Org's own. If one isn't, the Org gets less, 
 
 Everything is put in order first, so the same input gives the same bytes.
 
+##### The audience of a gateway
+
+A token's audience says which gateway the token is for. The gateways' loop makes the name from the provider in the Platform, and gives it to the identity driver's `Token`:
+
+| The provider | Models | Tools |
+|---|---|---|
+| `agw`, without `audience` | `agw-models` | `agw-tools` |
+| `agw`, with `audience: shop` | `shop-models` | `shop-tools` |
+
+- **The part is always in the name,** also if the provider serves only one of them. So a token for the model gateway doesn't work at the tool gateway.
+- **A code sandbox that's reached directly** has its provider's `audience`, or its name, as it is.
+- **No two providers may get the same one.** If two do, the Platform's `ConfigValid` is `False`, with `SameAudience`, and the message names both. Until that's corrected, a gateway that already has an Org's rules with that audience continues to follow the Org's policy, also with what the policy takes away. At any other gateway with that audience, the Org gets no rights.
+- **A change of `audience` is deployed at once,** like [a right that's taken away](#a-right-thats-taken-away-at-a-gateway). Tokens for the old name are refused when the deploy is live. So calls fail until the callers ask for the new name.
+- **The identity broker must ask for the same name.** That isn't built.
+
 **Full, or removals only.** In each deploy, an Org gets either its accepted rules in full, or only its live rules less what the new ones take away. The second gives nothing new.
 
 ```mermaid
@@ -1169,7 +1185,6 @@ flowchart TD
 - In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. Acme moves to agentgateway once agentgateway's driver can enforce its limits and budgets ([issue 119](https://github.com/sachiachar/loopstrata/issues/119)) and serve its Tools (issue 84).
 - The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
-- The audience in a token. Keycloak's `Token` gives `loopstrata-models` or `loopstrata-tools`, but the schema says the gateway provider's `audience`. The interface doesn't give the driver that provider. The joint run showed that the gateway refuses the audience that the schema names. A maintainer decided on 25 Dec 2026: the schema is right, and models and tools get different names, such as `agw-models` and `agw-tools`. That isn't built yet: [issue 185](https://github.com/sachiachar/loopstrata/issues/185).
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
 - **How fast a right is taken away** was measured with Models only, on kind: with healthy copies, the last call allowed began 0.2 to 0.4 s after the change, in five rounds. With one copy cut off and a deploy open, the healthy copy refused another right after 0.2 s. For Tools, only a stand-in was tried. Not tried: many Orgs, whose routes take longer to ask, and a copy that gives no answer at all.
 - [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node.
