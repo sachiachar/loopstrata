@@ -110,6 +110,7 @@ type place struct {
 	router  *router
 	proxy   *Sandboxes
 	old     atomic.Bool // the view is too old
+	listing atomic.Bool // a round of lists is under way
 	sending sync.WaitGroup
 }
 
@@ -186,6 +187,7 @@ func newPlaceAt(t *testing.T, with times, at *Settings, atespace string, names .
 		}
 		return cluster.Look(f)
 	}
+	p.proxy.staysOld = func() bool { return p.old.Load() && !p.listing.Load() }
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { p.proxy.Run(ctx); close(ended) }()

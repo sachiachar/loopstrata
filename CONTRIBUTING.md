@@ -3,7 +3,7 @@
 # Contributing
 
 Loopstrata is at the design stage: the schema, its checks and a [console](src/console/README.md) over a simulated platform
-exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, and the reader. Of `agent-proxy`, [its view of the cluster, its checks of tokens and roles, its reading of a message, and its way to a sandbox](src/proxy/README.md) exist. The controller has parts of its first drivers, for Keycloak, Substrate and for model services. No agent runs. So comments on the design help as much as code does.
+exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, and the reader. Of `agent-proxy`, [its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, and its address for the controller](src/proxy/README.md) exist. The controller has parts of its first drivers, for Keycloak, Substrate and for model services. No agent runs. So comments on the design help as much as code does.
 
 ## Where help counts most
 

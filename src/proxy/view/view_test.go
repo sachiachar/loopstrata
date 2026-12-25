@@ -111,6 +111,7 @@ type wire struct {
 
 	mu    sync.Mutex
 	lists map[string]chan struct{} // the answers to lists of a resource wait here, after the API server gave them
+	held  int                      // how many of them have waited, or wait
 	watch chan struct{}            // what watches bring waits here
 	down  map[string]bool          // requests for a resource fail. "" is for all
 	slow  time.Duration            // what each list takes
@@ -144,7 +145,12 @@ func (w *wire) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.set(func() { w.seen.Write(b) })
+	w.set(func() {
+		w.seen.Write(b)
+		if gate != nil {
+			w.held++
+		}
+	})
 	a.Body = io.NopCloser(bytes.NewReader(b))
 	if err := wait(r.Context(), gate); err != nil {
 		return nil, err
@@ -498,15 +504,29 @@ func TestAnObjectThatIsGoneWhenItIsRead(t *testing.T) {
 	p := newPlace(t, "gone-when-read")
 	v, w := started(t, often)
 	p.is(t, v, allIsWell)
-	gate := make(chan struct{})
 	w.set(func() { w.watch = make(chan struct{}) }) // it brings nothing in this test
 	time.Sleep(300 * time.Millisecond)
+	// Two lists wait, one after the other. The first is from before the change. So the second is the first one that has it.
+	before, gate := make(chan struct{}), make(chan struct{})
+	waits := func(n int) {
+		eventually(t, func() (err error) {
+			w.set(func() {
+				if w.held < n {
+					err = fmt.Errorf("%d lists have waited, and not %d", w.held, n)
+				}
+			})
+			return err
+		})
+	}
+	w.set(func() { w.lists["agents"] = before })
+	waits(1)
 	p.agent.Labels = map[string]string{"changed": "yes"}
-	w.set(func() { w.lists["agents"] = gate })
 	if err := admin.Update(t.Context(), p.agent); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Second) // a list has it, and waits. One that began before the change can come first, and then the Agent is read as it is
+	w.set(func() { w.lists["agents"] = gate })
+	close(before)
+	waits(2)
 	remove(t, p.agent)
 	began := v.lastRound()
 	w.set(func() { w.down = map[string]bool{"agents": true} }) // no later list can show that it's gone
@@ -637,4 +657,29 @@ func TestTheProxyMayNotDoMore(t *testing.T) {
 			t.Errorf("it may %s: %v", what, err)
 		}
 	}
+}
+
+// After StaysOld, nothing is served before a list that began later is applied.
+func TestItStaysOldUntilANewRound(t *testing.T) {
+	v, w := started(t, times{every: 50 * time.Millisecond, atMost: 10 * time.Second, tooOld: 300 * time.Millisecond})
+	if v.StaysOld() {
+		t.Error("a fresh view stays old")
+	}
+	gate := make(chan struct{})
+	w.set(func() { w.lists["holds"] = gate })
+	eventually(t, func() error {
+		if !v.Old() {
+			return errors.New("the view isn't old")
+		}
+		return nil
+	})
+	never(t, "it stays old, while a round is under way that began earlier", v.StaysOld)
+	w.set(func() { w.lists["holds"], w.down[""] = nil, true })
+	close(gate)
+	eventually(t, func() error {
+		if !v.StaysOld() {
+			return errors.New("it doesn't stay old, though no round is under way")
+		}
+		return nil
+	})
 }
