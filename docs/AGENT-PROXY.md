@@ -191,11 +191,11 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 
 ## Choosing a sandbox
 
-**Where the names come from.** The Org's `status.scopes.sandboxes` gives the atespace. `status.revisions.current.sandboxes` **([new](#to-decide))** gives the names of the sandboxes that the controller has started and that answered `/readyz`. The proxy needs no list from `ateapi`.
+**Where the names come from.** The Org's `status.scopes.sandboxes` gives the atespace. `status.revisions.current.sandboxes` gives the names of the sandboxes that the controller has started and that answered `/readyz`. The proxy needs no list from `ateapi`.
 
 **It never makes the names from `replicas`.** Substrate creates a sandbox suspended, and the router starts it for the first request. A health check would then start a sandbox before the controller does: without a place in [the queue](CONTROLLER.md#who-goes-first), and perhaps before its egress policy is set.
 
-**How it reaches one.** Agents listen on a port of their own. So it opens a tunnel at the router's port 8444 with `CONNECT`, and names [the revision's port](#to-decide) there. The header `ate-target-actor: <atespace>/<sandbox>` goes on the `CONNECT`: Substrate ignores one inside the tunnel.
+**How it reaches one.** Agents listen on a port of their own. So it opens a tunnel at the router's port 8444 with `CONNECT`, and names the revision's port, `status.revisions.current.port`, there. **Without a port or a name in the status, it answers `NotReady`.** It never takes `spec.port` instead: while a release runs, that can be the next revision's. The header `ate-target-actor: <atespace>/<sandbox>` goes on the `CONNECT`: Substrate ignores one inside the tunnel.
 **It proves who it is with a pod certificate of its own namespace.** The router's `--ingress-allowed-spiffe-ids` must name its account, such as `spiffe://cluster.local/ns/<namespace>/sa/agent-proxy`. [On a cluster](../tests/cluster/README.md#agent-proxys-questions), the router then let it in, and refused another account of that namespace.
 Substrate checks nothing more: each account on that list can reach every sandbox of every Org. So only the proxy keeps the Orgs apart here, and the list must stay short.
 A tunnel is for one sandbox. It carries one request at a time, and is used again for the next.
@@ -406,7 +406,7 @@ It watches five things, and keeps them in memory:
 | It watches | For |
 |---|---|
 | Orgs | The atespace, the roles, whether there's an `audit`, `AuditReady`, deletion |
-| Agents | The uid, the audience, the template, [the port and the sandboxes](#to-decide), the card, deletion |
+| Agents | The uid, the audience, the template, the port and the sandboxes of its revisions, the card, deletion |
 | Holds | What to refuse |
 | `policy-<org>` | Who may use an agent |
 | `signin-<org>` | How to check a token |
@@ -678,7 +678,7 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 
 | # | Question | Recommendation | Because |
 |---|---|---|---|
-| 1 | **Which port does the current revision listen on, and which of its sandboxes are started?** `status.revisions` has neither. `spec.port` is already the new one while a release runs, and `spec.replicas` counts sandboxes that aren't started | Add `port` and `sandboxes`, a list of names, to the current revision and the candidate in the status. It's a change of the API, so it starts as an issue | Without `port`, a release that changes it stops the agent that serves. Without `sandboxes`, a health check starts one out of turn. **Step 4 can't be finished before this** |
+| 1 | **Which port does the current revision listen on, and which of its sandboxes are started?** `status.revisions` had neither. `spec.port` is already the new one while a release runs, and `spec.replicas` counts sandboxes that aren't started | Add `port` and `sandboxes`, a list of names, to the current revision and the candidate in the status. **Agreed, and in the schema** ([issue 35](https://github.com/sachiachar/loopstrata/issues/35)). The controller doesn't write them yet: its loop for Agents isn't built | Without `port`, a release that changes it stops the agent that serves. Without `sandboxes`, a health check starts one out of turn |
 | 2 | How does the proxy learn to check a token? | The identity driver gives it as data, in `signin-<org>`. **Agreed and built** ([issue 34](https://github.com/sachiachar/loopstrata/issues/34)) | Otherwise the proxy knows one identity product |
 | 3 | Is the id signed? | Yes, from the first format | Anyone with the public key could make one. It costs one more key |
 | 4 | Is there streaming to users in version 1? | No. Propose it for the contract, with a field in `card` | An agent isn't asked for it, and can't say that it has it |

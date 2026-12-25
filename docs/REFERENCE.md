@@ -539,20 +539,24 @@ Checked by the API server when the resource is applied (CEL).
 | status.revisions.current.number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
 | status.revisions.current.image | string |  |  | Its image. |
 | status.revisions.current.hash | string |  |  | The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. The number before the `-` says how it was made. |
-| status.revisions.current.template | string |  |  | The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one. |
+| status.revisions.current.template | string |  |  | The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. |
+| status.revisions.current.port | integer |  |  | Where it listens. `spec.port` can already be the next revision's. (1024–65535) |
+| status.revisions.current.sandboxes | list of name |  |  | `service`: its sandboxes that have started and are ready. `agent-proxy` sends nothing to any other, and without a `port` nothing at all. A name leaves the list before its sandbox is stopped. |
 | status.revisions.current.since | string |  |  | When it started serving (RFC 3339). |
 | status.revisions.current.returned | boolean |  |  | It served before and came back, without passing its Evals again. |
 | status.revisions.candidate | object |  |  | A revision being released, or the newest one that didn't pass. |
 | status.revisions.candidate.number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
 | status.revisions.candidate.image | string |  |  | Its image. |
 | status.revisions.candidate.hash | string |  |  | The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. The number before the `-` says how it was made. |
-| status.revisions.candidate.template | string |  |  | The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one. |
+| status.revisions.candidate.template | string |  |  | The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. |
+| status.revisions.candidate.port | integer |  |  | Where it listens. `spec.port` can already be the next revision's. (1024–65535) |
+| status.revisions.candidate.sandboxes | list of name |  |  | `service`: its sandboxes that have started and are ready. `agent-proxy` sends nothing to any other, and without a `port` nothing at all. A name leaves the list before its sandbox is stopped. |
 | status.revisions.candidate.gate | `Pending` \| `Running` \| `Passed` \| `Failed` \| `Errored` |  |  | The result of the Evals that block, together. |
 | status.revisions.history | list of object |  |  | The last ten, newest first. One that passed and served can return without passing again. |
 | status.revisions.history[].number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
 | status.revisions.history[].image | string |  |  | Its image. |
 | status.revisions.history[].hash | string |  |  | The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. The number before the `-` says how it was made. |
-| status.revisions.history[].template | string |  |  | The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one. |
+| status.revisions.history[].template | string |  |  | The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. |
 | status.revisions.history[].gate | `Pending` \| `Running` \| `Passed` \| `Failed` \| `Errored` |  |  | What the Evals that block said. |
 | status.revisions.history[].since | string |  |  | When it last started serving (RFC 3339). None if it never did. |
 | status.revisions.history[].until | string |  |  | When it last stopped serving (RFC 3339). |
