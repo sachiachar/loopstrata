@@ -183,12 +183,12 @@ func (d loginDriver) KeepOrg(ctx context.Context, _ drivers.Provider, o drivers.
 }
 
 // Token calls nobody, as Keycloak's driver doesn't. Only the place that KeepOrg gave the Org has an issuer.
-func (loginDriver) Token(_ drivers.Provider, o drivers.Org, place, part string) (drivers.Token, error) {
+func (loginDriver) Token(_ drivers.Provider, o drivers.Org, place, audience string) (drivers.Token, error) {
 	if place != "org/"+o.Name {
 		return drivers.Token{}, drivers.Refused("the Org %s has no place of its own yet", o.Name)
 	}
 	issuer := "https://auth.example.net/" + place
-	return drivers.Token{Issuer: issuer, Keys: issuer + "/keys", Audience: "loopstrata-" + part, Agent: "azp", Roles: "roles"}, nil
+	return drivers.Token{Issuer: issuer, Keys: issuer + "/keys", Audience: audience, Agent: "azp", Roles: "roles"}, nil
 }
 
 // SignIn is of the provider's address, so that another provider is another issuer.

@@ -1805,6 +1805,100 @@ func sentHasNoRights(g *gate) error {
 	return nil
 }
 
+// audiencesAre waits until the copies have a configuration in each part whose Orgs, and there are some, all have this audience.
+func audiencesAre(t *testing.T, g *gate, models, tools string) {
+	t.Helper()
+	testcluster.Eventually(t, func() error {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for part, want := range map[string]string{"models": models, "tools": tools} {
+			orgs := g.rendered[g.has[part]].Orgs
+			if len(orgs) == 0 {
+				return fmt.Errorf("the part %s has no Org", part)
+			}
+			for _, o := range orgs {
+				if o.Token.Audience != want {
+					return fmt.Errorf("the part %s takes tokens for %s, and not for %s", part, o.Token.Audience, want)
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// The audience of a gateway's tokens is its provider's `audience`, or its name if there's none, and the part. So a token for one works at no
+// other. A change of it is deployed at once, and gives nobody more.
+func TestTheAudienceOfAGatewaysTokens(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t, withGw2, func(p *v1alpha1.Platform) { p.Spec.Use.Models, p.Spec.Use.Tools = "gw2", "gw2" })
+	a, b := newGate(), newGate()
+	newWorldUsing(t, "gw-audience-a", &v1alpha1.OrgUse{Models: "gw", Tools: "gw"})
+	newWorld(t, "gw-audience-b")
+	cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+	audiencesAre(t, a, "gw-models", "gw-tools")
+	audiencesAre(t, b, "gw2-models", "gw2-tools")
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	platformOf(t, func(p *v1alpha1.Platform) {
+		gw := p.Spec.Providers["gw"]
+		gw.Audience = "shop"
+		p.Spec.Providers["gw"] = gw
+	})
+	audiencesAre(t, a, "shop-models", "shop-tools")
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	liveIs(t, a, map[string][]string{"gw-audience-a": {"helper:orders.get_order"}})
+	audiencesAre(t, b, "gw2-models", "gw2-tools")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for hash, in := range a.rendered {
+		for org, has := range allows(in) {
+			if org != "gw-audience-a" || (in.Part == "tools" && !slices.Equal(has, []string{"helper:orders.get_order"})) {
+				t.Errorf("the configuration %s gives %s %v", hash, org, has)
+			}
+		}
+	}
+}
+
+// Two gateways get one audience. The one that has it live keeps its Orgs' rights, and still loses those that are taken away. The other gives
+// nobody any, until one of them gets another audience.
+func TestTwoGatewaysWithOneAudience(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t, withGw2)
+	a, b := newGate(), newGate()
+	stays, moves := newWorld(t, "gw-shared-a"), newWorld(t, "gw-shared-b")
+	stays.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
+	cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+	liveIs(t, a, map[string][]string{"gw-shared-a": {"helper:orders.get_order,orders.issue_refund"}, "gw-shared-b": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	audience := func(is string) {
+		platformOf(t, func(p *v1alpha1.Platform) {
+			gw2 := p.Spec.Providers["gw2"]
+			gw2.Audience = is
+			p.Spec.Providers["gw2"] = gw2
+		})
+	}
+	audience("gw")
+	becomes(t, &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}}, "ConfigValid", "False", "SameAudience")
+	edit(t, moves.org, func(o *v1alpha1.Org) { o.Spec.Use = &v1alpha1.OrgUse{Models: "gw2", Tools: "gw2"} })
+	stays.grant(t, map[string][]string{"helper": {"orders.get_order"}})
+	liveIs(t, a, map[string][]string{"gw-shared-a": {"helper:orders.get_order"}})
+	time.Sleep(time.Second)
+	b.mu.Lock()
+	for hash, in := range b.rendered {
+		if len(in.Orgs) > 0 {
+			t.Errorf("the second gateway's configuration %s gives rights: %v", hash, allows(in))
+		}
+	}
+	b.mu.Unlock()
+
+	audience("shop")
+	audiencesAre(t, b, "shop-models", "shop-tools")
+	liveIs(t, b, map[string][]string{"gw-shared-b": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	audiencesAre(t, a, "gw-models", "gw-tools")
+}
+
 // An Org that moves to another gateway gets its rights there. The first gateway gets a configuration without them, and the Org's record of
 // it goes only when that's live.
 func TestAnOrgThatMovesToAnotherGateway(t *testing.T) {

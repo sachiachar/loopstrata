@@ -65,9 +65,10 @@ type Rules struct {
 type Tokens interface {
 	Identity
 
-	// Token is how a gateway of a part, models or tools, knows the Org's tokens. place is the Org's `status.scopes.identity`, which KeepOrg
-	// gave. It's the same for the same input, and calls the provider only if it must.
-	Token(p Provider, o Org, place, part string) (Token, error)
+	// Token is how a gateway knows the Org's tokens. place is the Org's `status.scopes.identity`, which KeepOrg gave. audience is the gateway's,
+	// `<the provider's audience or name>-<part>`: the loop makes it, so each driver gets the same. It's the same for the same input, and calls
+	// the provider only if it must.
+	Token(p Provider, o Org, place, audience string) (Token, error)
 }
 
 // Token is how the gateway knows an Org's tokens. The identity driver decides these: the gateway's driver knows no identity provider.

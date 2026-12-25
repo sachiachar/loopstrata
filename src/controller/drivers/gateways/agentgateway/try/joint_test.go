@@ -125,8 +125,9 @@ func (j *joint) token(org, id, audience string) string {
 	return v
 }
 
-// The audiences that a client may ask for: those of Keycloak's driver, and the one that the schema says, the provider's name.
-var audiences = []string{"loopstrata-models", "loopstrata-tools", "agw"}
+// The audiences that a client may ask for: the model gateway's first. It must refuse the others: the tool gateway's, the provider's name alone,
+// and the one from before issue 185.
+var audiences = []string{"agw-models", "agw-tools", "agw", "loopstrata-models"}
 
 func (j *joint) clients() {
 	for org, ids := range map[string][]string{"acme": {"agent-acme--a", "agent-acme--b", "agent-globex--a"}, "globex": {"agent-globex--a", "agent-globex--b"}} {
@@ -259,7 +260,7 @@ func (j *joint) underWay() (deploying string, sent bool, live string) {
 // --- calls ---
 
 func (j *joint) chat(ip, org, model, by, id string) int {
-	c, _ := chat(ip, org, model, j.token(by, id, "loopstrata-models"), "m")
+	c, _ := chat(ip, org, model, j.token(by, id, audiences[0]), "m")
 	return c
 }
 
@@ -405,7 +406,7 @@ func jointRights(j *joint) {
 	j.each("Globex's agent a at m3, which only Acme grants", 404, "globex", "m3", "globex", "agent-globex--a")
 	j.each("Globex's agent a at Acme's route of m3", 401, "acme", "m3", "globex", "agent-globex--a")
 	for _, ip := range j.copies() {
-		if c, s := chat(ip, "acme", "m1", j.token("acme", "agent-acme--a", "loopstrata-models"), "another"); c != 200 || !strings.HasPrefix(s, "model=made-up-1 key=right") {
+		if c, s := chat(ip, "acme", "m1", j.token("acme", "agent-acme--a", audiences[0]), "another"); c != 200 || !strings.HasPrefix(s, "model=made-up-1 key=right") {
 			t.Errorf("the model service got %d %s", c, s)
 		}
 		if c, _ := chat(ip, "acme", "m1", "", "m"); c != http.StatusUnauthorized {

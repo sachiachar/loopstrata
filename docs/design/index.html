@@ -298,6 +298,13 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
 <p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash.</p>
+<h2>A token for one gateway doesn't work at another</h2>
+<p>A token names its gateway in its audience. The name comes from the gateway's entry in the Platform: its <code>audience</code>, or its own name if none is set. The loop adds <code>-models</code> or <code>-tools</code>.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Entry in the Platform</th><th>Models</th><th>Tools</th></tr></thead><tbody>
+<tr><td><code>agw</code></td><td><code>agw-models</code></td><td><code>agw-tools</code></td></tr>
+<tr><td><code>agw</code>, with <code>audience: shop</code></td><td><code>shop-models</code></td><td><code>shop-tools</code></td></tr>
+</tbody></table></div>
+<p>If two entries give the same name, the Platform isn't <code>Ready</code>. A gateway that already uses the name keeps its rights, and the other gives nobody any.</p>
 <p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. Known limits at a large size are in issues 154 to 157.</p>
 <p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md.</p>
 </section>
@@ -386,7 +393,6 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Take a token's audience from the gateway's entry, as the schema says</td><td>185. Decided on 25 December</td></tr>
 <tr><td>Run two customers on a real cluster, with all products</td><td>None for the run. The hosting repository has the installs</td></tr>
 <tr><td>Serve OpenAPI Tools at the gateway</td><td>84</td></tr>
 <tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>

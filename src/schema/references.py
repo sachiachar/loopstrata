@@ -12,6 +12,12 @@ from checks import check_config
 from findings import Finding, about
 
 
+def audiences(name, p):
+    """The audiences of the tokens that a provider accepts: one for each part as a gateway, and its own if it's a code sandbox that's reached directly."""
+    d, start = drivers.DRIVERS.get(p["driver"]), p.get("audience", name)
+    return [f"{start}-{part}" for part in ("models", "tools") if part in d["parts"]] + [start] * ("direct" in d["features"]) if d else []
+
+
 def check_platform(platform):
     """The Platform's `DriversFound` and `ConfigValid`."""
     errors, ps, say = [], platform["spec"], about(platform)
@@ -27,6 +33,11 @@ def check_platform(platform):
         if not wrong and "credential" not in p and drivers.keys_of(p):
             sets = " or ".join(" + ".join(s) for s in drivers.keys_of(p))
             errors.append(say("ConfigValid", "CredentialMissing", f"provider {n}: needs a credential, a Secret with {sets}"))
+    first = {}
+    for n, p in sorted(ps["providers"].items()):
+        for audience in audiences(n, p):
+            if first.setdefault(audience, n) != n:
+                errors.append(say("ConfigValid", "SameAudience", f"providers {first[audience]} and {n} both get the audience {audience}, so a token for one works at the other: give one another `audience`"))
     return errors + check_use(say, "DriversFound", ps["use"], ps["providers"])
 
 
