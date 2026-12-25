@@ -162,8 +162,8 @@ type Loop func(ctrl.Manager, *Kit) error
 // Kubernetes' or an *Error of a driver.
 //
 // What wakes it: a change of the resource's spec, one of the spec of any resource of the kinds in `wokenBy`, and the time that it asked for.
-// The Platform's status counts as well, since it says which providers answer. For another status that a loop reads, there's Status, and for what
-// another loop wrote elsewhere, Called.
+// The Platform's status counts as well, since it says which providers answer. A loop that doesn't need that gives a Status that reads nothing of it.
+// For another status that a loop reads, there's Status, and for what another loop wrote elsewhere, Called.
 //
 // A resource that's being deleted isn't run, so nothing new is made for it. Nothing is cleaned up either: no resource has a finalizer before
 // step 9 of docs/CONTROLLER.md#the-order-to-build-it-in. What was made for it stays, with its owner's mark.

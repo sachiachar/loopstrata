@@ -194,7 +194,7 @@ flowchart LR
 | Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share every trace store) | 10 min |
 | EgressProfile | Platform, Agents, Orgs | 10 min |
 | Model | Platform and its status, Orgs | 10 min |
-| Tool | Platform, Org, AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
+| Tool | Platform, Orgs. For `Published` also the Platform's status and the AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
 | Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
 | AccessPolicy | Org, Platform, Tools, Models, Agents, EgressProfiles | 30 s, and 10 s until it's `Published`: its gateways going live wakes no loop |
 | Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents |
@@ -202,7 +202,7 @@ flowchart LR
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
 | A gateway | Everything in its configuration, but the Secrets | 1 s in the first 30 s of a deploy, then 10 s. Else 30 s |
 
-**In the loops that are built, a status wakes no other loop, with two exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
+**In the loops that are built, a status wakes no other loop, with two exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The loop that reads a Tool's document is woken by no status, so a deploy at a gateway doesn't have every document read again. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
 
 `ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
 
@@ -695,7 +695,7 @@ later, or the document itself, the Tool is removed from the next deploy.
 | An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
 | A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
 
-**`Published` has a loop of its own,** so the reader is still asked only every 10 minutes. The loop reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` backend:
+**`Published` has a loop of its own,** since what it reads changes more often than the document. It reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` backend. The other loop asks the reader every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes. A status, such as `GatewaysDeployed`, is no reason to ask.
 
 | `Published` | When |
 |---|---|
