@@ -9,7 +9,7 @@ Modules **gateways**, parts `models` and `tools`: [agentgateway.py](../../../src
 
 ## How it does its part
 
-**Built in part,** in Go: [the driver](../../../src/controller/drivers/gateways/agentgateway/agentgateway.go), against agentgateway **1.8.1**. It has the three steps that [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed. [The gateways' loop](../../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) calls them. It was tested with a stand-in for this driver, and the two haven't run together.
+**Built in part,** in Go: [the driver](../../../src/controller/drivers/gateways/agentgateway/agentgateway.go), against agentgateway **1.8.1**. It has the three steps that [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed. [The gateways' loop](../../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) calls them. The two [ran together](../../../tests/agentgateway/README.md#the-joint-run) on kind on 25 Dec 2026, for Models only.
 
 | Step | What the driver does |
 |---|---|
@@ -62,6 +62,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 - **A rule on the agent's name alone isn't enough.** Several issuers in one gateway only make a token valid: none is tied to a rule. A client that Acme's realm named `agent-globex--a` passed such a rule.
 - **Kubernetes' status isn't proof.** One copy, cut off from agentgateway's controller for a minute, allowed a removed right for 857 seconds. All that time the policy said `Accepted`, the Gateway `Programmed` and the pod `Ready`. Only that copy's own answer showed it. So never confirm from status.
+- **After an Org's first deploy, a copy can answer 401 for a moment.** In the joint run, a valid token was refused first, and allowed at a later try. We think that the copy hadn't fetched the realm's keys yet. That wasn't checked.
 - **Open calls go on.** A model's stream and a tool call that were open when a right was taken away ran to their end. New calls were refused at once.
 - **Never use `Deny`.** agentgateway's docs say a `Deny` whose expression fails allows the call. The driver uses `Allow` only. A missing claim makes an expression fail, and the call is refused.
 - **Only `Strict` for tokens.** The modes `Optional` and `Permissive` let a call without a token through.
@@ -77,7 +78,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 ## Not built or checked
 
-- **Run against the real product once,** on 18 Dec 2026, with a stand-in issuer and two copies: [the results](../../../tests/agentgateway/README.md#results). Not with Keycloak, TLS or more copies. What changed after that run wasn't run against the real product: the order of Deploy, the uid in the path of the hash route, and the limits on the addresses.
+- **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). Not with TLS or more than two copies.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked.
 - **The backend gets the caller's token as it came,** for the tool gateway's audience. So a backend could call the gateway as that user and agent. The driver takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists. That needs a decision: [still open](../../../docs/CONTROLLER.md#still-open).
@@ -91,7 +92,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, OpenAPI tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)), a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - The driver doesn't limit which hosts the gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
-- **With the gateways' loop,** read in the code of both on 19 Dec 2026, and not run:
+- **With the gateways' loop.** The joint run showed the second. The other two were read in the code on 19 Dec 2026, and not run:
   - The loop gives only Tools with an `openapi` backend, and this driver leaves those out. So no Tool reaches agentgateway until [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
   - The loop gives a Model of `anthropic` with no `url` an empty address, and this driver leaves it out with `NotSupported`. The loop has no way yet to pass the address that the model service's driver knows.
   - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.

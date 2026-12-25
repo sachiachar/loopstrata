@@ -14,12 +14,12 @@ How the controller itself works, and what its first version refuses, is in [CONT
 
 | Part | What it does today | Tested with |
 |---|---|---|
-| [The controller](../src/controller/README.md) | Its loops for Platform, Org, Model, EgressProfile, Tool and [AccessPolicy](CONTROLLER.md#accesspolicy), and [the gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now). An accepted AccessPolicy goes into `policy-<org>`, and the gateways' loop deploys its rights. No Org gets rights at a real gateway yet, and no Tool is published there | A real API server, and stand-ins for most products |
+| [The controller](../src/controller/README.md) | Its loops for Platform, Org, Model, EgressProfile, Tool and [AccessPolicy](CONTROLLER.md#accesspolicy), and [the gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now). An accepted AccessPolicy goes into `policy-<org>`, and the gateways' loop deploys its rights. No Tool is published at a real gateway yet | A real API server, and stand-ins for most products. For Models, [a real agentgateway and a real Keycloak](../tests/agentgateway/README.md#the-joint-run) |
 | [The reader](CONTROLLER.md#reading-what-an-org-points-to) | Opens a Tool's OpenAPI document. It can't read a Knowledge's sources yet | Servers of the tests' own. Its NetworkPolicy, [on kind](../tests/reader/README.md#results) |
 | The driver for Keycloak | What an Org needs for sign-in | [A real Keycloak](../tests/keycloak/README.md#results) |
 | The driver for Substrate | What an Org needs for sandboxes | [A real cluster](../tests/cluster/README.md#the-driver) |
 | The drivers for model services | Say [whether a service answers](CONTROLLER.md#model) | Test servers, and one call without a key to Anthropic and to OpenAI |
-| The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall, budgets, usage or approvals yet | [agentgateway on kind](../tests/agentgateway/README.md#results), but not together with the gateways' loop |
+| The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall, budgets, usage or approvals yet | [agentgateway on kind](../tests/agentgateway/README.md#results), also [together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) |
 | The driver for Langfuse | Checks [an Org's project and its key](CONTROLLER.md#the-key-for-traces). The controller then keeps the key for the Org's agents | A stand-in that answers as Langfuse did when it was tried by hand. Also [a real Langfuse](../tests/langfuse/README.md#results), which ran in a test cluster |
 
 `agent-proxy`, the identity broker and the services for audit, memory and code aren't built. [The build order](CONTROLLER.md#the-order-to-build-it-in) says what comes next.

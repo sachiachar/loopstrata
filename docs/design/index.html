@@ -58,7 +58,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <header class="side">
 <a class="brand" href="#overview"><svg viewBox="4 2 90 66" fill="none" stroke-width="6.4" aria-hidden="true"><g stroke="#3A5478"><path d="M19 36.3C25 34 32 34.5 38 38C52 46 58 58 73 58"/><path d="M19.5 36.1C14 38.25 10 43 10 50C10 58 16 63 25 63C46 63 50 26 70 26C81 26 88 33 88 42C88 49 84 58 72.5 58"/></g><g stroke="#2563EB"><path d="M19 27.3C25 25 32 25.5 38 29C52 37 58 49 73 49"/><path d="M19.5 27.1C14 29.25 10 34 10 41C10 49 16 54 25 54C46 54 50 17 70 17C81 17 88 24 88 33C88 40 84 49 72.5 49"/></g><g stroke="#2BD08E"><path d="M19 18.3C25 16 32 16.5 38 20C52 28 58 40 73 40"/><path d="M19.5 18.1C14 20.25 10 25 10 32C10 40 16 45 25 45C46 45 50 8 70 8C81 8 88 15 88 24C88 31 84 40 72.5 40"/></g></svg><span>Loopstrata</span></a>
 <nav id="menu" aria-label="Pages"></nav>
-<small>Describes <code style="color:inherit">main</code> at commit 1cfe741, on 25 December 2026.</small>
+<small>Describes <code style="color:inherit">main</code> on 25 December 2026.</small>
 </header>
 <main>
 
@@ -285,13 +285,14 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>Times</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>What</th><th>Time</th></tr></thead><tbody>
 <tr><td>A change waits for others, so they share a deploy</td><td>30 seconds</td></tr>
+<tr><td>A look while nothing is deployed. An accepted policy wakes no loop</td><td>30 seconds</td></tr>
 <tr><td>A look during a deploy</td><td>10 seconds</td></tr>
 <tr><td>A deploy that isn't live is reported as <code>NotLive</code></td><td>15 minutes</td></tr>
 <tr><td>The wait before another try, which doubles</td><td>30 seconds, up to 10 minutes</td></tr>
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
 <p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash.</p>
-<p class="note"><strong>The loop and this driver have not run together.</strong> The loop was tested with a stand-in driver. The driver ran alone with agentgateway 1.8.1 on kind. Known limits at a large size are in issues 154 to 157.</p>
+<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for about a minute. Issue 183 makes this faster. Known limits at a large size are in issues 154 to 157.</p>
 <p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md.</p>
 </section>
 
@@ -361,7 +362,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </section>
 
 <section class="page" id="status" data-t="Tests and gaps">
-<h1>The parts work alone. The whole has not run.</h1>
+<h1>Some parts ran together. The whole has not run.</h1>
 <p class="lead">Each part was tested, and most ran with the real product. Release 0.2.0 needs them to run together, for two customers.</p>
 <figure data-d="gap"><figcaption>The main path to the first full run. Dashed boxes and arrows have not been done. The table below has the other gaps.</figcaption></figure>
 <h2>What was tried with something real</h2>
@@ -370,13 +371,15 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Loops and Keycloak</td><td>Keycloak 26.8.3 in development mode</td><td>Passed on 17 December</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>Ran once, on 17 December</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
+<tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
 <tr><td>Reader's network limits</td><td>kind, Kubernetes 1.37.0</td><td>Passed on 18 December. Its newer answer with the trimmed copy wasn't tried there</td></tr>
 <tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Run the gateways' loop with agentgateway's driver</td><td>None found on 25 December</td></tr>
+<tr><td>Take a removed right away within 5 seconds. Now it takes about a minute</td><td>183</td></tr>
+<tr><td>Take a token's audience from the gateway's entry, as the schema says</td><td>185. Decided on 25 December</td></tr>
 <tr><td>Run two customers on a real cluster, with all products</td><td>None for the run. The hosting repository has the installs</td></tr>
 <tr><td>Serve OpenAPI Tools at the gateway</td><td>84</td></tr>
 <tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>
@@ -467,9 +470,9 @@ console:()=>graph('Browser talks to the console server, which uses real checks a
 request:()=>graph('Requesting an agent creates two changes, one for the team and one for the security owner.',[
  ['a',0,0,'Ana defines an agent','picks tools, a model'],['c',1,0,'Agent change','Ana merges it'],['r',1,1,'Rights change','Sam decides'],['w',2,0,'Agent waits','says for whom','no'],['l',3,0,'Release goes live','step by step','yes']],
  [['a','c',''],['a','r',''],['c','w',''],['w','l',''],['r','l','approved']]),
-gap:()=>graph('Controller with Keycloak and Langfuse has run. The loop with agentgateway and the two customer run have not.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['j',1,2,'Loop and driver','together','plan'],['t',2,2,'OpenAPI Tools','at the gateway','plan'],['a',2,1,'Two customers','on a real cluster','plan'],['r',3,1,'0.2.0','can be released','plan']],
- [['k','a','',{dash:1}],['l','a','all together',{dash:1}],['g','j','',{dash:1}],['j','t','',{dash:1}],['t','a','',{dash:1}],['a','r','',{dash:1}]])
+gap:()=>graph('The controller has run with Keycloak, Langfuse and agentgateway. The run with two customers on a real cluster has not.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['j',1,2,'Loop and driver','ran together, Models','yes'],['t',2,2,'OpenAPI Tools','at the gateway','plan'],['a',2,1,'Two customers','on a real cluster','plan'],['r',3,1,'0.2.0','can be released','plan']],
+ [['k','a','',{dash:1}],['l','a','all together',{dash:1}],['g','j',''],['j','t','',{dash:1}],['t','a','',{dash:1}],['a','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());
 for(const t of document.querySelectorAll('.stack')){const h=[...t.tHead.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i])}

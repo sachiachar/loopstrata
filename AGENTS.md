@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun. Keycloak's and Substrate's do what an Org needs. Those for model services say whether these answer. Langfuse's checks an Org's project and its key. The gateways' loop calls agentgateway's, but the two haven't run together. No agent runs. Never write as if one did.
+exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun. Keycloak's and Substrate's do what an Org needs. Those for model services say whether these answer. Langfuse's checks an Org's project and its key. The gateways' loop calls agentgateway's, and [the two ran together](tests/agentgateway/README.md#the-joint-run) on kind, for Models only. No agent runs. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
