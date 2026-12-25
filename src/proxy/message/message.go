@@ -1,0 +1,189 @@
+// Package message reads what a user sends to an agent, and writes it again. The agent and the audit service get the new text, never the
+// client's: two programs can read one JSON text in two ways. docs/AGENT-PROXY.md#the-message has the design.
+package message
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+)
+
+// The limits of a message, docs/AGENT-PROXY.md#limits.
+const (
+	maxSize   = 1 << 20
+	maxValues = 10_000 // what's left out counts too
+	maxDepth  = 100
+)
+
+// The answers to a message that isn't passed on.
+const (
+	BadMessage = "BadMessage"
+	TooLarge   = "TooLarge"
+)
+
+// Refused is the answer to a message that isn't passed on.
+type Refused struct {
+	Answer string // BadMessage or TooLarge
+	// Why is what's wrong, for a metric and for tests. It's one of a few fixed words, and holds nothing of the message.
+	Why string
+}
+
+func (r *Refused) Error() string { return r.Answer }
+
+func bad(why string) error   { return &Refused{BadMessage, why} }
+func large(why string) error { return &Refused{TooLarge, why} }
+
+// Read gives the message of a POST to /message:send, written again: only A2A 1.0's names, and each value once. The error is a *Refused.
+func Read(r *http.Request) ([]byte, error) {
+	if !isJSON(r.Header.Values("Content-Type")) {
+		return nil, bad("type")
+	}
+	if r.ContentLength > maxSize {
+		return nil, large("size")
+	}
+	text, err := io.ReadAll(io.LimitReader(r.Body, maxSize+1))
+	if len(text) > maxSize {
+		return nil, large("size")
+	}
+	if err != nil {
+		return nil, bad("broken off")
+	}
+	return rewrite(text)
+}
+
+func isJSON(headers []string) bool {
+	if len(headers) != 1 {
+		return false
+	}
+	kind, params, err := mime.ParseMediaType(headers[0])
+	if err != nil || kind != "application/json" && kind != "application/a2a+json" {
+		return false
+	}
+	charset, named := params["charset"]
+	return !named || strings.EqualFold(charset, "utf-8")
+}
+
+func rewrite(text []byte) ([]byte, error) {
+	var out bytes.Buffer
+	out.Grow(len(text))
+	// The decoder refuses a key that's there twice in an object, also in what's left out. It also refuses what isn't UTF-8.
+	w := &rewriter{in: jsontext.NewDecoder(bytes.NewBuffer(text)), out: jsontext.NewEncoder(&out)}
+	if err := request(w); err != nil {
+		return nil, err
+	}
+	if _, err := w.in.ReadToken(); err != io.EOF {
+		return nil, bad("json")
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+}
+
+// rewriter goes through the message once, value by value, and keeps only the new text.
+type rewriter struct {
+	in     *jsontext.Decoder
+	out    *jsontext.Encoder
+	values int
+}
+
+// next reads the start of a value. The token is valid until the next read.
+func (w *rewriter) next() (jsontext.Token, error) {
+	t, err := w.in.ReadToken()
+	if err != nil {
+		return t, bad("json") // the decoder's error can quote the message
+	}
+	if w.values++; w.values > maxValues {
+		return t, large("values")
+	}
+	if w.in.StackDepth() > maxDepth {
+		return t, large("depth")
+	}
+	return t, nil
+}
+
+// members reads the rest of an object, and calls each for every name. each must read the value.
+func (w *rewriter) members(each func(name string) error) error {
+	for {
+		t, err := w.in.ReadToken()
+		if err != nil {
+			return bad("json")
+		}
+		if t.Kind() == '}' {
+			return nil
+		}
+		if err := each(t.String()); err != nil {
+			return err
+		}
+	}
+}
+
+// elements reads the rest of an array, and calls each for every value. each must read the value.
+func (w *rewriter) elements(each func() error) error {
+	for w.in.PeekKind() != ']' {
+		if err := each(); err != nil {
+			return err
+		}
+	}
+	if _, err := w.in.ReadToken(); err != nil {
+		return bad("json")
+	}
+	return nil
+}
+
+func (w *rewriter) write(t jsontext.Token) error {
+	if err := w.out.WriteToken(t); err != nil {
+		return bad("json")
+	}
+	return nil
+}
+
+// copy passes on a value of any form.
+func (w *rewriter) copy() error {
+	t, err := w.next()
+	if err != nil {
+		return err
+	}
+	return w.rest(t)
+}
+
+// rest passes on a value whose start was read already.
+func (w *rewriter) rest(t jsontext.Token) error {
+	kind := t.Kind()
+	if err := w.write(t); err != nil {
+		return err
+	}
+	switch kind {
+	case '{':
+		if err := w.members(func(name string) error {
+			if err := w.write(jsontext.String(name)); err != nil {
+				return err
+			}
+			return w.copy()
+		}); err != nil {
+			return err
+		}
+		return w.write(jsontext.EndObject)
+	case '[':
+		if err := w.elements(w.copy); err != nil {
+			return err
+		}
+		return w.write(jsontext.EndArray)
+	}
+	return nil
+}
+
+// skip leaves out a value of any form. It counts all the same.
+func (w *rewriter) skip() error {
+	t, err := w.next()
+	if err != nil {
+		return err
+	}
+	switch t.Kind() {
+	case '{':
+		return w.members(func(string) error { return w.skip() })
+	case '[':
+		return w.elements(w.skip)
+	}
+	return nil
+}
