@@ -114,6 +114,7 @@ func (p *product) write(ctx context.Context, f *fuse, do func()) error {
 // --- identity ---
 
 type login struct {
+	noAgents
 	product
 	places map[string]place
 }
@@ -202,6 +203,27 @@ func (loginDriver) SignIn(p drivers.Provider, o drivers.Org, place string) (driv
 }
 
 var _ drivers.Tokens = loginDriver{}
+
+// noAgents is for what no loop calls yet: agents' clients.
+type noAgents struct{}
+
+var errNoAgents = drivers.Refused("the stand-in keeps no clients")
+
+func (noAgents) KeepAgent(context.Context, drivers.Provider, drivers.Org, string, drivers.Agent, []string, bool) (drivers.AgentClient, error) {
+	return drivers.AgentClient{}, errNoAgents
+}
+
+func (noAgents) RemoveAgent(context.Context, drivers.Provider, drivers.Org, string, drivers.Agent) error {
+	return errNoAgents
+}
+
+func (noAgents) Agents(context.Context, drivers.Provider, drivers.Org, string) ([]drivers.Agent, error) {
+	return nil, errNoAgents
+}
+
+func (noAgents) TokenRequests(drivers.Provider, drivers.Org, string, string) (drivers.TokenRequests, error) {
+	return drivers.TokenRequests{}, errNoAgents
+}
 
 // --- sandboxes ---
 

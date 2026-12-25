@@ -65,6 +65,63 @@ type Identity interface {
 	// SignIn is how `agent-proxy` checks a token of the Org's users. place is what KeepOrg gave. It calls nobody, and gives the same for the same
 	// input: the Org's loop asks it also while the provider is down. It gets the provider without its credential.
 	SignIn(p Provider, o Org, place string) (SignIn, error)
+
+	// KeepAgent gives an Agent its client, with the marks of the Org and of the Agent. The client can get tokens for exactly these audiences, those
+	// of the Org's gateways: any other goes. place is what KeepOrg gave.
+	//
+	// A client of an earlier Agent with the same name is deleted, and never used again: the new one has another id. So the caller must have read
+	// the Agent from the API server, since an old copy would delete the newer Agent's client. A client with another mark, or none, stays as it is:
+	// NotOurs. So does one that somebody switched off: Refused.
+	//
+	// renew makes a new secret, and the old one stops. Ask for it only if the Secret in the broker's namespace is gone. The secret can be another one
+	// without it too, if somebody changed the client: so compare it each time.
+	KeepAgent(ctx context.Context, p Provider, o Org, place string, a Agent, audiences []string, renew bool) (AgentClient, error)
+
+	// RemoveAgent deletes an Agent's client. It's nil if there's none. NotOurs as in KeepAgent.
+	RemoveAgent(ctx context.Context, p Provider, o Org, place string, a Agent) error
+
+	// Agents is whose clients are there, with the Org's mark. The caller finds those whose Agent is gone.
+	Agents(ctx context.Context, p Provider, o Org, place string) ([]Agent, error)
+
+	// TokenRequests is how the identity broker gets a token for one gateway. It calls nobody, and gets the provider without its credential.
+	TokenRequests(p Provider, o Org, place, audience string) (TokenRequests, error)
+}
+
+// Agent is whose client it is. A name can be used again, and a uid can't.
+type Agent struct {
+	Name string    `json:"name"`
+	UID  types.UID `json:"uid"`
+}
+
+// AgentClient is an Agent's account at the identity provider.
+type AgentClient struct {
+	ID       string     // for `status.identityClient`: a gateway knows the agent by it
+	Audience string     // for `status.audience`: a user's token for the agent has it
+	Secret   SecretText // for the broker's namespace, and nowhere else
+}
+
+// SecretText is a secret. Printed, logged or in JSON, it shows no value. Only string(s) gives it.
+type SecretText string
+
+func (SecretText) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "(a secret)") }
+
+func (SecretText) MarshalJSON() ([]byte, error) { return []byte(`"(a secret)"`), nil }
+
+// TokenRequests is two requests as data, so that the identity broker knows no product (docs/DRIVERS.md#token-requests).
+//
+// Each is a POST of a form to Address. The broker signs in with the agent's client, by HTTP Basic (client_secret_basic, RFC 6749, 2.3.1). The
+// answer is JSON, with `access_token` and `expires_in`.
+type TokenRequests struct {
+	Address string       `json:"address"`
+	User    TokenRequest `json:"user"`  // for a user, through this agent
+	Agent   TokenRequest `json:"agent"` // for the agent itself
+}
+
+// TokenRequest is one of them.
+type TokenRequest struct {
+	Form map[string]string `json:"form"`
+	// TokenIn is the field that the user's token goes in. It's empty if there's no user.
+	TokenIn string `json:"tokenIn,omitempty"`
 }
 
 // SignIn is how to check a user's token, as data, so that `agent-proxy` knows no product (docs/AGENT-PROXY.md#tokens). The JSON names are the

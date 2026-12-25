@@ -141,3 +141,19 @@ func TestAMarkedNameHasPartOfTheUID(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestASecretTextShowsNothing(t *testing.T) {
+	c := AgentClient{ID: "agent-acme--helper-11111111", Secret: "not-this"}
+	text, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shown := range []string{string(text), fmt.Sprint(c), fmt.Sprintf("%+v %#v %q %s", c, c, c.Secret, &c.Secret), fmt.Sprint([]any{c.Secret, &c})} {
+		if strings.Contains(shown, "not-this") || !strings.Contains(shown, "(a secret)") {
+			t.Error(shown)
+		}
+	}
+	if string(c.Secret) != "not-this" {
+		t.Error("the secret itself is gone")
+	}
+}

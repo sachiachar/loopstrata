@@ -315,7 +315,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <figure data-d="driver"><figcaption>A driver has two halves. The description says what it can do, and the checks use it before anything is applied. The code does the work.</figcaption></figure>
 <h2>The six drivers that have code</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Driver</th><th>What it does today</th><th>Ran with the real product</th></tr></thead><tbody>
-<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens</td><td>Yes: 26.8.3, on 25 December. The gateway's part has unit tests only</td></tr>
+<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Can keep a client for each agent, and says how to exchange a user's token. No loop or broker calls these two yet</td><td>Yes: 26.8.3, on 25 December. No gateway got an exchanged token yet</td></tr>
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
 <tr><td>agentgateway</td><td>Render, deploy and live, for models and <code>mcp</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop</td></tr>
@@ -382,8 +382,9 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>With</th><th>Result</th></tr></thead><tbody>
 <tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
 <tr><td>agent-proxy's view of the cluster</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. The connection was cut, delayed and silenced inside the test, and not in a real network</td></tr>
-<tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.3 in development mode, two Orgs</td><td>Passed on 25 December. The test set up the agent's audience itself. No agent has a client yet</td></tr>
-<tr><td>Loops and Keycloak</td><td>Keycloak 26.8.3 in development mode</td><td>Passed on 17 December</td></tr>
+<tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.3 in development mode, two Orgs</td><td>Passed on 25 December. The test set up the agent's audience itself. No loop makes agents' clients yet</td></tr>
+<tr><td>Loops and Keycloak</td><td>Keycloak 26.8.3 in development mode</td><td>Passed on 17 December, and again on 25 December</td></tr>
+<tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>Ran once, on 17 December</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
