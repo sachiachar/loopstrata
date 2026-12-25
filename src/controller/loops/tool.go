@@ -211,6 +211,11 @@ func toolPublished(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (status
 	case org.Live != nil && slices.ContainsFunc(org.Live.Rules.Tools, func(live drivers.Tool) bool { return hashOf(live) == want }):
 		// The record has what the driver was given. What it left out isn't at the gateway.
 		v = at.isLive()
+		for _, l := range org.Live.Down {
+			if l.What == "Tool "+o.Name+"/"+t.Name {
+				v = verdict{status.False, l.Reason, "it doesn't go live at the gateway, so nobody can use it"}
+			}
+		}
 		for _, l := range org.Live.Left {
 			if l.What == "Org "+o.Name || l.What == "Tool "+o.Name+"/"+t.Name {
 				v = verdict{status.False, l.Reason, "the gateway's driver can't enforce it, and left out " + l.What}

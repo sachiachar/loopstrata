@@ -815,8 +815,15 @@ func policyPublished(ctx context.Context, k *engine.Kit, platform *v1alpha1.Plat
 			v = at.stillThere(v)
 		case org.Live != nil && org.Live.Policy == ref && org.Live.Full: // if not, only what a change takes away was deployed
 			v = at.isLive()
+			var not []string
 			if left := org.Live.Left; len(left) > 0 {
-				v = verdict{status.False, left[0].Reason, "the gateway's driver can't enforce all of it, and left out " + leftNames(left)}
+				not = append(not, "the gateway's driver can't enforce all of it, and left out "+leftNames(left))
+			}
+			if down := org.Live.Down; len(down) > 0 {
+				not = append(not, "these don't go live at the gateway, so nobody can use them: "+leftNames(down))
+			}
+			if len(not) > 0 {
+				v = verdict{status.False, append(slices.Clone(org.Live.Left), org.Live.Down...)[0].Reason, strings.Join(not, ". ")}
 			}
 		}
 		said = append(said, at.about(v))

@@ -278,11 +278,12 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>What it does</th><th>Rule</th></tr></thead><tbody>
 <tr><td>Render</td><td>Makes the configuration and its hash</td><td>The same input gives the same bytes. What can't be enforced is left out, with the reason</td></tr>
 <tr><td>Deploy</td><td>Sends it, and doesn't wait</td><td>It changes only its own objects</td></tr>
-<tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code></td></tr>
+<tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool that doesn't go live</td></tr>
 </tbody></table></div>
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
 <h2>One customer can't block another</h2>
 <figure data-d="suspect"><figcaption>If a deploy fails, the loop finds whose change causes it. A right that was taken away is never held back, also for the Org that is refused.</figcaption></figure>
+<p>A single Tool can also fail to start at the gateway. The rest then goes live without it, and the loop looks at it again every 10 seconds. Nobody can use that Tool meanwhile, also not as it was before, and its policy isn't <code>Published</code>. This was tested with a stand-in: no driver names such a Tool yet.</p>
 <h2>A right that is taken away waits for nothing</h2>
 <figure data-d="removal"><figcaption>A copy that is cut off can keep a deploy open for a long time. So a deploy that takes a right away replaces it, and the healthy copies refuse at once.</figcaption></figure>
 <p>A copy can still have the deploy that was replaced. The record says so until a later deploy is live everywhere. Until then, the policy isn't <code>Published</code>.</p>

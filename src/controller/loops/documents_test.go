@@ -618,3 +618,141 @@ func TestADocumentAtTheGateway(t *testing.T) {
 		noCopy(t, w.tool.UID)
 	})
 }
+
+// One Org's Tool doesn't go live. Then the other Org's changes and removals still do. Nobody reaches the Tool, also not as it was before, and
+// neither it nor its policy is Published.
+func TestAToolThatDoesNotGoLive(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	withOpenAPI(t)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	r.gives("one", false)
+	g := newGate()
+	bad, good := policyWorld(t, "ap-down", nil), policyWorld(t, "ap-up", nil)
+	// The other Org's Tool has a document of its own, which stays as it is.
+	r.steady = "steady.example.net"
+	edit(t, good.tool, func(tl *v1alpha1.Tool) { tl.Spec.Backend.OpenAPI.URL = "https://steady.example.net/openapi.json" })
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	oneCopy(t, bad.tool, "one")
+	oneCopy(t, good.tool, "one")
+	badPolicy, goodPolicy := newPolicy(t, bad, granting(getOnly)), newPolicy(t, good, granting(getOnly))
+	isPublished(t, badPolicy)
+	isPublished(t, goodPolicy)
+	becomes(t, bad.tool, "Published", "True", "Published")
+
+	const what, get, all = "Tool ap-down/orders", "helper:orders.get_order", "helper:orders.get_order,orders.issue_refund"
+	fails := func(is bool) {
+		g.set(func(g *gate) {
+			if delete(g.fails, what); is {
+				g.fails[what] = "UnsafeDocument"
+			}
+		})
+	}
+	// isDown waits until the Tool, its policy and its record say that it isn't live.
+	isDown := func(t *testing.T) {
+		t.Helper()
+		if m := becomes(t, bad.tool, "Published", "False", "UnsafeDocument"); !strings.Contains(m, "doesn't go live") {
+			t.Error(m)
+		}
+		if m := becomes(t, badPolicy, "Published", "False", "UnsafeDocument"); !strings.Contains(m, what+" (UnsafeDocument)") {
+			t.Error(m)
+		}
+		gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools don't go live")
+		record, _ := recordOf(t, "live-ap-down--gw")
+		text := fmt.Sprint(record)
+		if down := fmt.Sprint(field(record, "parts", "tools", "live", "down")); down != "[map[reason:UnsafeDocument what:"+what+"]]" {
+			t.Errorf("the record says %s", down)
+		}
+		if strings.Contains(text, "own words") || strings.Contains(text, "openapi:3") || strings.Contains(text, "title") {
+			t.Errorf("the record has the driver's words or the document: %s", text)
+		}
+	}
+	holdsNothingBack := func(t *testing.T) {
+		t.Helper()
+		changePolicy(t, goodPolicy, granting(both))
+		liveIs(t, g, map[string][]string{"ap-down": {"helper:"}, "ap-up": {all}})
+		isPublished(t, goodPolicy)
+		changePolicy(t, goodPolicy, granting(getOnly))
+		liveIs(t, g, map[string][]string{"ap-down": {"helper:"}, "ap-up": {get}})
+		isPublished(t, goodPolicy)
+	}
+
+	t.Run("while its earlier document answers, the deploy isn't live", func(t *testing.T) {
+		before, _ := g.served("ap-down")
+		g.set(func(g *gate) { g.fails[what], g.clings = "UnsafeDocument", true })
+		r.gives("two", false) // with the same calls. For another call, a deploy without the Tool would have to be live first
+		wakeThroughOrg(t, "ap-down")
+		testcluster.Eventually(t, func() error {
+			if _, document := liveDocument(g, "ap-down"); !strings.Contains(document, `"title":"two"`) {
+				return fmt.Errorf("the configuration has the document %q", document)
+			}
+			return nil
+		})
+		looksAgain(t, g, 10)
+		if tl, is := g.served("ap-down"); !is || tl.API.Hash != before.API.Hash {
+			t.Fatalf("the test is wrong: %+v answers", tl.API)
+		}
+		gatewaysAre(t, "Unknown", "Deploying")
+		becomes(t, bad.tool, "Published", "Unknown", "Deploying")
+		record, _ := recordOf(t, "live--gw")
+		if field(record, "parts", "tools", "deploying") == nil {
+			t.Errorf("the deploy is taken as live: %v", record)
+		}
+	})
+
+	t.Run("once nobody reaches it, the rest is live", func(t *testing.T) {
+		g.set(func(g *gate) { g.clings = false })
+		liveIs(t, g, map[string][]string{"ap-down": {"helper:"}, "ap-up": {get}})
+		isDown(t)
+		if tl, is := g.served("ap-down"); is {
+			t.Errorf("%+v still answers", tl.API)
+		}
+		wakeThroughOrg(t, "ap-down")
+		oneCopy(t, bad.tool, "two") // no gateway has the earlier document any more
+		holdsNothingBack(t)
+		isDown(t)
+	})
+
+	t.Run("it goes live later, without another deploy", func(t *testing.T) {
+		n := g.deployed("tools")
+		fails(false)
+		becomes(t, bad.tool, "Published", "True", "Published")
+		isPublished(t, badPolicy)
+		liveIs(t, g, map[string][]string{"ap-down": {get}, "ap-up": {get}})
+		record, _ := recordOf(t, "live-ap-down--gw")
+		if down := field(record, "parts", "tools", "live", "down"); down != nil {
+			t.Errorf("the record still says %v", down)
+		}
+		if now := g.deployed("tools"); now != n {
+			t.Errorf("%d deploys more", now-n)
+		}
+	})
+
+	t.Run("it stops while nothing is deployed", func(t *testing.T) {
+		fails(true)
+		isDown(t)
+		holdsNothingBack(t)
+		fails(false)
+		isPublished(t, badPolicy)
+	})
+
+	t.Run("something that isn't in the deploy can't be named", func(t *testing.T) {
+		for _, name := range []string{"Tool ap-down/gone", "Org ap-down", "Agent ap-down/helper"} {
+			g.set(func(g *gate) { g.names = []drivers.Left{{What: name, Reason: "NotLive"}} })
+			gatewaysSay(t, "Unknown", "NoAnswer", name) // what's live already isn't seen as live
+			changePolicy(t, goodPolicy, granting(both))
+			gatewaysSay(t, "Unknown", "Deploying", name)
+			looksAgain(t, g, 5)
+			record, _ := recordOf(t, "live--gw")
+			if field(record, "parts", "tools", "deploying") == nil {
+				t.Errorf("%s: the deploy is taken as live: %v", name, record)
+			}
+			g.set(func(g *gate) { g.names = nil })
+			isPublished(t, goodPolicy)
+			changePolicy(t, goodPolicy, granting(getOnly))
+			isPublished(t, goodPolicy)
+			gatewaysAre(t, "True", "GatewaysDeployed")
+		}
+	})
+}

@@ -212,3 +212,58 @@ func TestADocumentThatIsLost(t *testing.T) {
 		})
 	}
 }
+
+// A gateway can say only of a Tool in the configuration that it doesn't go live. One that the driver left out isn't in it, and a gateway that can't
+// tell what it has says nothing of its Tools.
+func TestWhatDoesNotGoLive(t *testing.T) {
+	rules := func(org, hash string, out ...left) *orgRules {
+		return &orgRules{Hash: hash, Left: out, Rules: drivers.Rules{Org: drivers.Org{Name: org}, Tools: []drivers.Tool{{Name: "orders"}, {Name: "stock"}}}}
+	}
+	of := func(org string, p *orgPart) *member {
+		return &member{org: &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: org}}, held: held{rec: &orgRecord{Parts: map[string]*orgPart{"tools": p}}}}
+	}
+	before := []left{{"Tool one/orders", "Before"}}
+	world := func() *round {
+		r := &round{ctx: t.Context(), part: "tools", members: []*member{
+			of("one", &orgPart{Live: rules("one", "new", left{"Tool one/stock", "NotSupported"})}),
+			of("two", &orgPart{Live: rules("two", "old"), Deploying: rules("two", "new", left{"Org two", "NotSupported"})}),
+			of("old", &orgPart{Live: rules("old", "old")}),
+			of("none", nil),
+		}, leaving: []*held{{rec: &orgRecord{Parts: map[string]*orgPart{"tools": {Deploying: rules("left", "new")}}}}}}
+		r.members[0].rec.Parts["tools"].Live.Down = before
+		return r
+	}
+	for _, c := range []struct {
+		name, has string
+		names     []string
+		then      string
+		down      []left
+	}{
+		{"nothing", "all", nil, "all", nil},
+		{"a Tool", "all", []string{"Tool one/orders"}, "all", []left{{"Tool one/orders", "NotLive"}}},
+		{"twice", "all", []string{"Tool one/orders", "Tool one/orders"}, "all", []left{{"Tool one/orders", "NotLive"}}},
+		{"a Tool of an Org that leaves", "all", []string{"Tool left/orders"}, "all", nil},
+		{"one that the driver left out", "all", []string{"Tool one/stock"}, "some", before},
+		{"one of an Org that the driver left out", "all", []string{"Tool two/orders"}, "some", before},
+		{"one of another configuration", "all", []string{"Tool one/orders", "Tool old/orders"}, "some", before},
+		{"one that nobody has", "all", []string{"Tool one/gone"}, "some", before},
+		{"not each copy has the rest", "some", []string{"Tool one/orders"}, "some", before},
+		{"the driver can't tell", "unknown", []string{"Tool one/orders"}, "unknown", before},
+		{"it can't tell, and names what nobody has", "unknown", []string{"Tool one/gone"}, "unknown", before},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, l := world(), drivers.Live{Has: c.has}
+			for _, n := range c.names {
+				l.Left = append(l.Left, drivers.Left{What: n})
+			}
+			wrong := r.onlyTools(&l, "new")
+			r.setDown(l, "new")
+			if l.Has != c.then || (wrong != "") != (c.has == "all" && c.then == "some") {
+				t.Errorf("Has is %s, and the text %q", l.Has, wrong)
+			}
+			if got := r.members[0].rec.Parts["tools"].Live.Down; !slices.Equal(got, c.down) {
+				t.Errorf("the record says %v, and not %v", got, c.down)
+			}
+		})
+	}
+}

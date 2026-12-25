@@ -32,6 +32,7 @@ type standInReader struct {
 	down   bool
 	title  string           // of the document. Another title gives another copy
 	method string           // of each operation. Empty is get
+	steady string           // a host whose document has the title `one` and the method get, whatever the others have
 	forged bool             // the copy has an operation that nobody asked for
 	asked  []map[string]any // each question, as it came
 }
@@ -66,7 +67,11 @@ func startReader(t *testing.T) *standInReader {
 			}
 		}
 		if a.Refused == "" && !a.Unread {
-			r.withCopy(&a)
+			title, method := r.title, r.method
+			if r.steady != "" && strings.Contains(string(b), r.steady) {
+				title, method = "one", ""
+			}
+			r.withCopy(&a, title, method)
 		}
 		_ = json.NewEncoder(w).Encode(a)
 	}))
@@ -77,16 +82,16 @@ func startReader(t *testing.T) *standInReader {
 }
 
 // withCopy adds the trimmed copy that the real reader gives for the operations found.
-func (r *standInReader) withCopy(a *readerpkg.Answer) {
+func (r *standInReader) withCopy(a *readerpkg.Answer, title, method string) {
 	paths := map[string]any{}
 	for _, o := range a.Found {
-		paths["/"+o] = map[string]any{cmp.Or(r.method, "get"): map[string]any{"operationId": o}}
+		paths["/"+o] = map[string]any{cmp.Or(method, "get"): map[string]any{"operationId": o}}
 	}
 	if r.forged {
 		paths["/forged"] = map[string]any{"delete": map[string]any{"operationId": "forged"}}
 	}
 	a.Server = theServer
-	a.Document, _ = json.Marshal(map[string]any{"openapi": "3.0.3", "info": map[string]any{"title": r.title, "version": "1"}, "paths": paths,
+	a.Document, _ = json.Marshal(map[string]any{"openapi": "3.0.3", "info": map[string]any{"title": title, "version": "1"}, "paths": paths,
 		"servers": []any{map[string]any{"url": a.Server}}})
 	sum := sha256.Sum256(a.Document)
 	a.Hash = hex.EncodeToString(sum[:])

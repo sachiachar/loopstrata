@@ -463,6 +463,7 @@ parts:
         tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order },
           api: { hash: <the document's hash>, server: <address>, calls: { get_order: { method: GET, path: "/orders/{id}" } } } }]   # never the document's text
       left: [{ what: Tool acme/orders, reason: NotSupported }]   # which of these rules the driver left out
+      down: [{ what: Tool acme/stock, reason: NotLive }]   # only in live: which of these Tools don't go live, so nobody can use them
     refused: { inputs: <hash of the Org's rules in full>, policy: <the hash of their policy record>, reason: TooLarge, message: <text with the driver's reason> }   # reason: only if the loop refused them itself
     suspect: true
     replaced: true              # a copy can still have rights of the Org's that were taken away
@@ -548,7 +549,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 
 | `GatewaysDeployed` | When |
 |---|---|
-| `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess |
+| `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess. If a Tool [doesn't go live](#a-tool-that-doesnt-go-live), the message says how many |
 | `Unknown`, `Deploying` | A deploy is under way, or a change waits for the batch window. Or the provider got other settings, and the rights are taken away at the first place |
 | `Unknown`, `NotChecked` | The Platform's loop hasn't asked the gateway's provider yet |
 | `Unknown`, `NoAnswer` | Nothing is being deployed, but not each copy says that it has the live configuration. A copy that starts can do that |
@@ -846,12 +847,12 @@ A list in the status has 256 entries at most. The message or the last entry says
 
 | `Published` | When |
 |---|---|
-| `True` | Each gateway of the Org has the record live and in full, for both parts, and its driver left nothing out. If a driver can't tell what's live, the message says that it's a guess |
+| `True` | Each gateway of the Org has the record live and in full, for both parts, its driver left nothing out, and each Tool went live. If a driver can't tell what's live, the message says that it's a guess |
 | `Unknown`, `Deploying` | A gateway doesn't have it yet. Or the Org has no place at its identity provider |
 | `Unknown`, `Waiting` | This version isn't `Enforceable`. The version in force can still be live |
 | `False`, `DeployFailed` | A gateway refused the change. The message has only the driver's reason, since its words can name another Org |
 | `False`, `TooLarge` | The rules grew since the policy was accepted, and [don't fit in the gateway's record](#what-it-stores) |
-| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. The message names it |
+| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. Or one of its Tools [doesn't go live](#a-tool-that-doesnt-go-live). The message names it |
 | `False`, `NotLive` | A deploy isn't live after 15 minutes |
 | `False`, `WrongPart`, `DriverNotFound`, `NotFound` or `NotSupported` | No deploy can come: the provider isn't there, its driver isn't a gateway's, or the identity driver gives no `Token` |
 | `False`, another reason | The provider doesn't answer, or the gateway takes no configuration. The Platform's `GatewaysDeployed` says why |
@@ -1104,6 +1105,25 @@ What still takes longer:
 - A call that's open already runs to its end.
 
 Each replacement also begins the 15 minutes until `NotLive` again. So while rights are taken away again and again, `GatewaysDeployed` can stay `Unknown` for longer, although a copy is cut off.
+
+#### A Tool that doesn't go live
+
+A driver can serve each Tool with a process of its own. One that doesn't start, such as for a document that the product can't use, must not hold up every Org. So Live can say `all`, and name that Tool in `Left`, with a reason. No driver does that yet: it was tested with a stand-in.
+
+```mermaid
+flowchart TD
+    A[Live says all,<br/>and names a Tool in Left] --> B{is the Tool in<br/>this deploy?}
+    B -- no --> C[the deploy isn't live:<br/>it may be a removal that didn't happen]
+    B -- yes --> D[everything else is live.<br/>The record names the Tool in down]
+    D --> E[look again every 10 s]
+    E -- it went live --> F[the Tool is Published,<br/>without another deploy]
+    E -- not yet --> E
+```
+
+- **It gives nobody a right.** The driver may name a Tool only once no copy lets anybody reach it, also not through an earlier document. That document may not be approved any more. Until then, Live says `some`. The loop can't check this: it's [the driver's duty](DRIVERS.md#what-a-driver-must-do).
+- **Neither the Tool nor its AccessPolicy is `Published`.** Both have the driver's reason. The driver's words go to the log only.
+- **A removal is never left out.** `Left` can name only a Tool that the deploy has. If it names anything else, the loop takes the deploy as not live, and `GatewaysDeployed` says what was named.
+- **A Tool that was live can stop too.** The loop sees that at its next look, and says it in the same way.
 
 #### What an Org gets at a gateway
 

@@ -52,11 +52,15 @@ type gate struct {
 	refuseAll bool                        // Deploy fails for each configuration
 	again     int                         // Deploy says "try again" this many more times
 	down      bool                        // Check fails: the provider isn't ready
+	fails     map[string]string           // the Tools that don't go live, as `Tool <org>/<tool>`, with the reason. Nobody reaches one
+	clings    bool                        // such a Tool still answers as it did before, so the driver can't name it yet
+	names     []drivers.Left              // what Live names besides, whether it's right or not
+	serves    map[string]drivers.Tool     // what answers for each Tool, as each has a process of its own
 	leaves    bool                        // Render leaves out each Tool, as agentgateway's driver does with openapi Tools, and hashes only the rest
 }
 
 func newGate() *gate {
-	return &gate{rendered: map[string]drivers.Accepted{}, sent: map[string]string{}, has: map[string]string{}}
+	return &gate{rendered: map[string]drivers.Accepted{}, sent: map[string]string{}, has: map[string]string{}, fails: map[string]string{}, serves: map[string]drivers.Tool{}}
 }
 
 func (g *gate) set(change func(*gate)) {
@@ -82,7 +86,48 @@ func (g *gate) refusedIn(part string) []drivers.Accepted {
 func (g *gate) live() map[string][]string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return allows(g.rendered[g.has["tools"]])
+	out := allows(g.rendered[g.has["tools"]])
+	for org, agents := range out {
+		for i, a := range agents {
+			name, ops, _ := strings.Cut(a, ":")
+			agents[i] = name + ":" + strings.Join(slices.DeleteFunc(strings.Split(ops, ","), func(op string) bool {
+				tool, _, _ := strings.Cut(op, ".")
+				what := "Tool " + org + "/" + tool
+				_, answers := g.serves[what]
+				return g.fails[what] != "" && !answers
+			}), ",")
+		}
+	}
+	return out
+}
+
+// starts gives each Tool of the part tools the process that the copies' configuration asks for. One that fails has none, or still its earlier one.
+// It says which Tools don't go live, and whether one of them still answers. Call it with the lock.
+func (g *gate) starts() (left []drivers.Left, still bool) {
+	now := map[string]drivers.Tool{}
+	for _, o := range g.rendered[g.has["tools"]].Orgs {
+		for _, tl := range o.Tools {
+			what := "Tool " + o.Org.Name + "/" + tl.Name
+			if g.fails[what] == "" {
+				now[what] = tl
+				continue
+			}
+			if was, there := g.serves[what]; there && g.clings {
+				now[what], still = was, true
+			}
+			left = append(left, drivers.Left{What: what, Reason: g.fails[what], Message: "the stand-in's own words"})
+		}
+	}
+	g.serves = now
+	return append(left, g.names...), still
+}
+
+// served is what answers for an Org's Tool orders.
+func (g *gate) served(org string) (drivers.Tool, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	tl, is := g.serves["Tool "+org+"/orders"]
+	return tl, is
 }
 
 // allows is what a configuration allows: for each Org, each agent and its operations.
@@ -234,6 +279,12 @@ func (d gateDriver) Live(ctx context.Context, _ drivers.Provider, want drivers.R
 	l := drivers.Live{Has: "all", Copies: []drivers.Copy{{Name: "one", Hash: d.has[want.Part]}, {Name: "two", Hash: other}}}
 	for _, c := range l.Copies {
 		if c.Hash != want.Hash {
+			l.Has = "some"
+		}
+	}
+	if want.Part == "tools" {
+		left, still := d.starts()
+		if l.Left = left; still {
 			l.Has = "some"
 		}
 	}
@@ -1603,6 +1654,15 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 		return nil
 	}
 
+	// downIsKnown says whether the first Org's record says that its Tool isn't live.
+	downIsKnown := func(t *testing.T, ws []world) error {
+		r, _ := recordOf(t, "live-"+ws[0].org.Name+"--gw")
+		if down, _ := field(r, "parts", "tools", "live", "down").([]any); len(down) != 1 {
+			return fmt.Errorf("the record doesn't say that the Tool isn't live: %v", r)
+		}
+		return nil
+	}
+
 	for _, s := range []struct {
 		name string
 		orgs []string
@@ -1610,7 +1670,9 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 		before func(t *testing.T, g *gate, ws []world)
 		// settled says whether the end has come.
 		settled func(t *testing.T, g *gate, ws []world) error
-		least   int // writes, at least
+		// always must be so wherever the controller is killed, before the next one starts.
+		always func(t *testing.T, ws []world) error
+		least  int // writes, at least
 	}{
 		{name: "first", orgs: []string{"x"}, settled: func(t *testing.T, g *gate, ws []world) error {
 			return errors.Join(gatewaysTrue(t), allowIs(g, map[string][]string{ws[0].org.Name: {"helper:orders.get_order"}}), recordsSettled(t, ws))
@@ -1661,6 +1723,32 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 			return errors.Join(gatewaysTrue(t), recordsSettled(t, ws),
 				allowIs(g, map[string][]string{ws[0].org.Name: {"helper:orders.get_order"}, ws[1].org.Name: {"helper:orders.get_order"}}))
 		}, least: 4},
+		// One Org's Tool doesn't go live with its change. The other Org's change does.
+		{name: "down", orgs: []string{"a", "b"}, before: func(t *testing.T, g *gate, ws []world) {
+			t.Run("before", func(t *testing.T) {
+				cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+				liveIs(t, g, map[string][]string{ws[0].org.Name: {"helper:orders.get_order"}, ws[1].org.Name: {"helper:orders.get_order"}})
+				gatewaysAre(t, "True", "GatewaysDeployed")
+				testcluster.Eventually(t, func() error { return recordsSettled(t, ws) })
+			})
+			g.set(func(g *gate) { g.fails["Tool "+ws[0].org.Name+"/orders"] = "UnsafeDocument" })
+			for _, w := range ws {
+				w.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
+			}
+		}, settled: func(t *testing.T, g *gate, ws []world) error {
+			if err := errors.Join(gatewaysTrue(t), recordsSettled(t, ws),
+				allowIs(g, map[string][]string{ws[0].org.Name: {"helper:"}, ws[1].org.Name: {"helper:orders.get_order,orders.issue_refund"}})); err != nil {
+				return err
+			}
+			return downIsKnown(t, ws)
+		}, always: func(t *testing.T, ws []world) error {
+			// The new rules are never there as live without it, not even between two writes. Else the Tool would be Published for a moment.
+			r, _ := recordOf(t, "live-"+ws[0].org.Name+"--gw")
+			if !strings.Contains(fmt.Sprint(field(r, "parts", "tools", "live", "rules", "agents")), "orders.issue_refund") {
+				return nil
+			}
+			return downIsKnown(t, ws)
+		}, least: 6},
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			run := func(name string, writes int) (killed bool, is string) {
@@ -1689,6 +1777,11 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 							return nil
 						})
 					})
+					if killed && s.always != nil {
+						if err := s.always(t, ws); err != nil {
+							t.Errorf("at the stop: %v", err)
+						}
+					}
 					if killed {
 						t.Run("next", func(t *testing.T) {
 							cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)

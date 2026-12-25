@@ -92,7 +92,8 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, OpenAPI tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)), a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - The driver doesn't limit which hosts the gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
-- **With the gateways' loop.** The joint run showed the second. The other two were read in the code on 19 Dec 2026, and not run:
+- **With the gateways' loop.** The joint run showed the one on `anthropic`. The others were read in the code on 19 Dec 2026, and not run:
   - The loop gives only Tools with an `openapi` backend, and this driver leaves those out. So no Tool reaches agentgateway until [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
+  - Live never names a Tool in `Left`. A small gateway for each Tool will need it ([issue 197](https://github.com/sachiachar/loopstrata/issues/197)). It may then name a Tool only [once nobody can reach it](../../../docs/CONTROLLER.md#a-tool-that-doesnt-go-live).
   - The loop gives a Model of `anthropic` with no `url` an empty address, and this driver leaves it out with `NotSupported`. The loop has no way yet to pass the address that the model service's driver knows.
   - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.
