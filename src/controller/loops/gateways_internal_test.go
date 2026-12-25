@@ -139,6 +139,10 @@ func TestWhatStaysOfAToolWithADocument(t *testing.T) {
 			if ops := slices.Sorted(maps.Keys(got.Operations)); !slices.Equal(ops, c.want) {
 				t.Errorf("it keeps %v, and not %v", ops, c.want)
 			}
+			// What goes elsewhere now is taken away at once. A new description of the same calls waits for the batch.
+			if at, all := takes(&orgRules{Rules: rules(c.live)}, rules(c.now)), len(c.want) == 2; at == all {
+				t.Errorf("it's deployed at once: %v", at)
+			}
 			if c.live == nil {
 				return
 			}

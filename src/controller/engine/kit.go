@@ -18,6 +18,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/catalogue"
@@ -41,6 +42,17 @@ type Kit struct {
 	Namespace string // the controller's own
 	// Documents opens what an Org's team points to, through the reader. The controller never opens such an address itself.
 	Documents *reader.Client
+
+	calls chan event.GenericEvent // for the loop with Called
+}
+
+// Call wakes the loop that has Called. Call it after what that loop must see is written. It never waits: if a call is on its way already, that
+// one does it.
+func (k *Kit) Call() {
+	select {
+	case k.calls <- event.GenericEvent{Object: &v1alpha1.Platform{}}:
+	default:
+	}
 }
 
 // --- what's wrong ---

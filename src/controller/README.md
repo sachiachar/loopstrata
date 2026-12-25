@@ -91,7 +91,7 @@ When all is well, the Platform and the Org are still not `Ready`:
 
 The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last, as [Argo CD's waves](../../docs/CONTROLLER.md#with-argo-cd) do. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 
-To see the gateways' loop alone, run `go test -count=1 -run '^Test(AGateway|GatewaysDeployed|OneDeploy|OneOrgs|ARefused|AConfiguration|OnlyWhat|ARestart|ADeployThat|TheGateways)' -v ./loops` in this folder. Its tests move the loop's clock, so they don't wait 15 minutes.
+To see the gateways' loop alone, run `go test -count=1 -run '^Test(AGateway|GatewaysDeployed|OneDeploy|OneOrgs|ARefused|AConfiguration|OnlyWhat|ARestart|ADeployThat|TheGateways|ARemoval|WhatIsTakenAway|AnOrgThatNeverStops)' -v ./loops` in this folder. Its tests move the loop's clock, so they don't wait 15 minutes.
 
 To see the AccessPolicies' loop alone, run `go test -count=1 -run '(Policy|MadeAgainGets|AppearsLater|LostRecord|RecordThat|RulesDoNotFit|AToolIsPublished|AnEffect|CopyInMemory)' -v ./loops`. It works with the gateways' loop there, and the same stand-in.
 

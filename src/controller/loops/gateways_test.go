@@ -42,6 +42,9 @@ type gate struct {
 	asked     int                         // the calls to Live
 	lag       bool                        // the copies keep what they had
 	slow      string                      // the copies keep what they had in this part
+	salt      string                      // Render makes another configuration of the same input, as another version of a driver can
+	hangs     time.Duration               // Live takes this long
+	cut       string                      // copy two is cut off, and keeps this configuration of the part tools. Copy one goes on
 	unknown   time.Duration               // if not 0, the driver can't tell what a copy uses, and says to wait this long
 	foreign   string                      // a configuration of the part tools that one copy uses, and the controller didn't deploy. A deploy replaces it
 	refuses   string                      // Deploy fails for a configuration that grants an agent of this name
@@ -170,7 +173,7 @@ func (d gateDriver) Render(_ drivers.Provider, in drivers.Accepted) (drivers.Ren
 	if err != nil {
 		return drivers.Rendered{}, err
 	}
-	sum := sha256.Sum256(b)
+	sum := sha256.Sum256(append(b, d.salt...))
 	r := drivers.Rendered{Part: in.Part, Config: b, Hash: "1-" + hex.EncodeToString(sum[:8]), Left: left}
 	d.rendered[r.Hash] = in
 	return r, nil
@@ -201,7 +204,17 @@ func (d gateDriver) Deploy(_ context.Context, _ drivers.Provider, r drivers.Rend
 	return nil
 }
 
-func (d gateDriver) Live(_ context.Context, _ drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
+func (d gateDriver) Live(ctx context.Context, _ drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
+	d.mu.Lock()
+	hangs := d.hangs
+	d.mu.Unlock()
+	if hangs > 0 {
+		select {
+		case <-time.After(hangs):
+		case <-ctx.Done():
+			return drivers.Live{}, ctx.Err()
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.fuse.isBurnt() {
@@ -216,7 +229,7 @@ func (d gateDriver) Live(_ context.Context, _ drivers.Provider, want drivers.Ren
 	}
 	other := d.has[want.Part]
 	if want.Part == "tools" {
-		other = cmp.Or(d.foreign, other)
+		other = cmp.Or(d.foreign, d.cut, other)
 	}
 	l := drivers.Live{Has: "all", Copies: []drivers.Copy{{Name: "one", Hash: d.has[want.Part]}, {Name: "two", Hash: other}}}
 	for _, c := range l.Copies {
@@ -614,7 +627,8 @@ func TestGatewaysDeployedIsUnknownWhileACopyLags(t *testing.T) {
 	liveIs(t, g, map[string][]string{"gw-lags": {"helper:orders.get_order,orders.issue_refund"}})
 }
 
-// One deploy at a time. Changes that come together share one, and those that come during a deploy go into the next.
+// One deploy at a time. Changes that come together share one, and those that come during a deploy go into the next. It's another matter for a
+// change that takes a right away: TestARemovalReplacesAnOpenDeploy.
 func TestOneDeployAtATime(t *testing.T) {
 	loops.QuickGateways(t, 2*time.Second)
 	gatewayPlatform(t)
@@ -636,14 +650,14 @@ func TestOneDeployAtATime(t *testing.T) {
 	g.set(func(g *gate) { g.lag = true })
 	a.grant(t, map[string][]string{"helper": {"orders.get_order"}})
 	deploysAre(t, g, first+2)
-	b.grant(t, map[string][]string{"helper": {"orders.get_order"}})
+	b.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}, "rogue": {"orders.get_order"}})
 	time.Sleep(3 * time.Second) // longer than the batch
 	looksAgain(t, g, 3)
 	if n := g.deployed("tools"); n != first+2 {
 		t.Errorf("%d deploys while one wasn't live", n-first-1)
 	}
 	g.set(func(g *gate) { g.lag = false })
-	liveIs(t, g, map[string][]string{"gw-one-a": {"helper:orders.get_order"}, "gw-one-b": {"helper:orders.get_order"}})
+	liveIs(t, g, map[string][]string{"gw-one-a": {"helper:orders.get_order"}, "gw-one-b": {"helper:orders.get_order,orders.issue_refund", "rogue:orders.get_order"}})
 	gatewaysAre(t, "True", "GatewaysDeployed")
 	if n := g.deployed("tools"); n != first+3 {
 		t.Errorf("%d deploys for one change that waited", n-first-2)
@@ -658,25 +672,21 @@ func TestOneOrgsBadChangeHoldsBackNoOther(t *testing.T) {
 		{"the good one first", "gw-bad-d", "gw-bad-c"},
 	} {
 		t.Run(order.name, func(t *testing.T) {
-			loops.QuickGateways(t, time.Second)
+			loops.QuickGateways(t, 3*time.Second)
 			gatewayPlatform(t)
 			g := newGate()
 			bad, good := newWorld(t, order.bad), newWorld(t, order.good)
 			both := map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}}
 			bad.grant(t, both)
-			good.grant(t, both)
 			cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
-			liveIs(t, g, map[string][]string{order.bad: {"helper:orders.get_order,orders.issue_refund"}, order.good: {"helper:orders.get_order,orders.issue_refund"}})
+			liveIs(t, g, map[string][]string{order.bad: {"helper:orders.get_order,orders.issue_refund"}, order.good: {"helper:orders.get_order"}})
 			gatewaysAre(t, "True", "GatewaysDeployed")
 
-			// A deploy is under way while both changes come, so they share the next one.
-			g.set(func(g *gate) { g.lag, g.refuses = true, "rogue" })
+			// The good change waits for the batch. The bad one takes a right away too, so it's deployed at once, and the good one with it.
+			g.set(func(g *gate) { g.refuses = "rogue" })
 			n := g.deployed("tools")
-			good.grant(t, map[string][]string{"helper": {"orders.get_order"}})
-			deploysAre(t, g, n+1)
-			bad.grant(t, map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}})
 			good.grant(t, both)
-			g.set(func(g *gate) { g.lag = false })
+			bad.grant(t, map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}})
 			liveIs(t, g, map[string][]string{order.bad: {"helper:orders.get_order"}, order.good: {"helper:orders.get_order,orders.issue_refund"}})
 			gatewaysAre(t, "True", "GatewaysDeployed")
 
@@ -696,8 +706,8 @@ func TestOneOrgsBadChangeHoldsBackNoOther(t *testing.T) {
 			if a := allows(refused[1]); !slices.Contains(a[order.bad], rogue) || !slices.Equal(a[order.good], goodThen) {
 				t.Errorf("the second configuration that was refused: %v", a)
 			}
-			if got := g.deployed("tools") - n; got != 2 {
-				t.Errorf("%d deploys went out, and not 2: the one under way, and the good change", got)
+			if got := g.deployed("tools") - n; got != 1 {
+				t.Errorf("%d deploys went out, and not only the one with the good change", got)
 			}
 
 			// The bad Org's record has the reason, and not the gateway's words: they're about the whole configuration.
@@ -1203,32 +1213,43 @@ func recordIsGone(t *testing.T, name string) {
 	})
 }
 
-// An Org that's deleted during a deploy still has its rules in that deploy. Its record says so until a deploy without it is live.
+// An Org that's deleted during a deploy still has its rules in that deploy. If the copies take it, the Org's record says so until a deploy
+// without it is live.
 func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
-	loops.QuickGateways(t, 0)
+	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
 	g := newGate()
 	stays, leaves := newWorld(t, "gw-leave-a"), newWorld(t, "gw-leave-b")
+	loops.RemovalGap(t, time.Minute) // so the copies take the deploy before another replaces it
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
-	liveIs(t, g, map[string][]string{"gw-leave-a": {"helper:orders.get_order"}, "gw-leave-b": {"helper:orders.get_order"}})
+	both := map[string][]string{"gw-leave-a": {"helper:orders.get_order"}, "gw-leave-b": {"helper:orders.get_order"}}
+	eventually(t, func() bool {
+		forward(time.Minute)
+		return maps.EqualFunc(g.live(), both, slices.Equal)
+	}, "the copies don't have both Orgs")
 	gatewaysAre(t, "True", "GatewaysDeployed")
 
 	g.set(func(g *gate) { g.lag = true })
 	n := g.deployed("tools")
+	forward(time.Minute)
 	stays.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
 	deploysAre(t, g, n+1)
 	removeOrg(t, leaves.org)
 	// The copies take the deploy that still has the Org that left. They don't take the next one.
 	var first string
 	g.set(func(g *gate) { first = g.sent["tools"]; g.has["tools"] = first })
-	deploysAre(t, g, n+2)
-	r, labels := recordOf(t, "live-gw-leave-b--gw")
-	if field(r, "parts", "tools", "live", "hash") != first || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
-		t.Errorf("the record of the Org that left doesn't say that its rules are live: %v", r)
+	says := func() bool {
+		r, labels := recordOf(t, "live-gw-leave-b--gw")
+		return field(r, "parts", "tools", "live", "hash") == first && labels["loopstrata.org/owner"] == string(leaves.org.UID)
 	}
-	g.mu.Lock()
-	a := allows(g.rendered[first])
-	g.mu.Unlock()
+	eventually(t, says, "the record of the Org that left doesn't say that its rules are live")
+	forward(time.Minute)
+	deploysAre(t, g, n+2)
+	if !says() {
+		t.Error("the record of the Org that left no longer says that its rules are live, during the deploy without it")
+	}
+	var a map[string][]string
+	g.set(func(g *gate) { a = allows(g.rendered[first]) })
 	if a["gw-leave-b"] == nil {
 		t.Fatalf("the live configuration doesn't have the Org that left: %v", a)
 	}
@@ -1239,21 +1260,59 @@ func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
 	recordIsGone(t, "live-gw-leave-b--gw")
 }
 
+// If a deploy without the Org replaces that deploy first, a copy can still take the older one. So the Org's record names it until the later
+// deploy is live.
+func TestAnOrgThatLeavesReplacesAnOpenDeploy(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	stays, leaves := newWorld(t, "gw-leave-c"), newWorld(t, "gw-leave-d")
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+	liveIs(t, g, map[string][]string{"gw-leave-c": {"helper:orders.get_order"}, "gw-leave-d": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	g.set(func(g *gate) { g.lag = true })
+	n := g.deployed("tools")
+	stays.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
+	deploysAre(t, g, n+1)
+	var first string
+	g.set(func(g *gate) { first = g.sent["tools"] })
+	removeOrg(t, leaves.org)
+	deploysAre(t, g, n+2)
+	g.set(func(g *gate) { g.has["tools"] = first }) // a slow copy takes it only now
+	time.Sleep(time.Second)
+	r, labels := recordOf(t, "live-gw-leave-d--gw")
+	if field(r, "parts", "tools", "deploying", "hash") != first || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
+		t.Errorf("the record of the Org that left doesn't name the deploy that a copy has: %v", r)
+	}
+	var a map[string][]string
+	g.set(func(g *gate) { a = allows(g.rendered[first]) })
+	if a["gw-leave-d"] == nil {
+		t.Fatalf("the configuration that was replaced doesn't have the Org that left: %v", a)
+	}
+	gatewaysAre(t, "Unknown", "Deploying")
+
+	g.set(func(g *gate) { g.lag = false })
+	liveIs(t, g, map[string][]string{"gw-leave-c": {"helper:orders.get_order,orders.issue_refund"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	recordIsGone(t, "live-gw-leave-d--gw")
+}
+
 // A deploy that's late, while what the loop renders changed, isn't sent again: the records don't name it. What's accepted now is deployed
 // instead, and the records name that.
 func TestALateDeployWhoseInputChanged(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
 	g := newGate()
-	stays, leaves := newWorld(t, "gw-late-a"), newWorld(t, "gw-late-b")
+	stays := newWorld(t, "gw-late-a")
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
-	liveIs(t, g, map[string][]string{"gw-late-a": {"helper:orders.get_order"}, "gw-late-b": {"helper:orders.get_order"}})
+	liveIs(t, g, map[string][]string{"gw-late-a": {"helper:orders.get_order"}})
 
 	g.set(func(g *gate) { g.lag = true })
 	n := g.deployed("tools")
 	stays.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
 	deploysAre(t, g, n+1)
-	removeOrg(t, leaves.org)
+	g.set(func(g *gate) { g.salt = "another version" })
 	looksAgain(t, g, 5)
 	if got := g.deployed("tools"); got != n+1 {
 		t.Errorf("%d deploys: it deployed again before the deploy was late", got-n)
@@ -1274,7 +1333,6 @@ func TestALateDeployWhoseInputChanged(t *testing.T) {
 	g.set(func(g *gate) { g.lag = false })
 	gatewaysAre(t, "True", "GatewaysDeployed")
 	liveIs(t, g, map[string][]string{"gw-late-a": {"helper:orders.get_order,orders.issue_refund"}})
-	recordIsGone(t, "live-gw-late-b--gw")
 }
 
 // An Org that's made again, with the name of one that's gone, gets none of the first one's record. While that record is there, the new Org
@@ -1522,7 +1580,7 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 			if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: name}, cm); err != nil {
 				return err
 			}
-			if r := cm.Data["record"]; strings.Contains(r, `"deploying"`) || strings.Contains(r, `"suspect"`) {
+			if r := cm.Data["record"]; strings.Contains(r, `"deploying"`) || strings.Contains(r, `"suspect"`) || strings.Contains(r, `"replaced"`) {
 				return fmt.Errorf("%s isn't settled: %s", name, r)
 			}
 		}
@@ -1581,6 +1639,28 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 			}
 			return nil
 		}, least: 15},
+		// A deploy is open, since a copy is cut off. A right that it gives is taken away, and it's replaced.
+		{name: "replaced", orgs: []string{"a", "b"}, before: func(t *testing.T, g *gate, ws []world) {
+			t.Run("before", func(t *testing.T) {
+				cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+				liveIs(t, g, map[string][]string{ws[0].org.Name: {"helper:orders.get_order"}, ws[1].org.Name: {"helper:orders.get_order"}})
+				gatewaysAre(t, "True", "GatewaysDeployed")
+				testcluster.Eventually(t, func() error { return recordsSettled(t, ws) })
+				cutsOff(g)
+				ws[0].grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
+				liveIs(t, g, map[string][]string{ws[0].org.Name: {"helper:orders.get_order,orders.issue_refund"}, ws[1].org.Name: {"helper:orders.get_order"}})
+			})
+			ws[0].grant(t, map[string][]string{"helper": {"orders.get_order"}}) // as it's live
+			g.set(func(g *gate) { g.cut, g.lag = "", true })                    // copy one keeps the refund until the next deploy
+		}, settled: func(t *testing.T, g *gate, ws []world) error {
+			g.set(func(g *gate) { // the copies take what comes after the first deploy
+				if len(g.deploys) > 0 && g.sent["tools"] != g.has["tools"] {
+					g.lag = false
+				}
+			})
+			return errors.Join(gatewaysTrue(t), recordsSettled(t, ws),
+				allowIs(g, map[string][]string{ws[0].org.Name: {"helper:orders.get_order"}, ws[1].org.Name: {"helper:orders.get_order"}}))
+		}, least: 4},
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			run := func(name string, writes int) (killed bool, is string) {

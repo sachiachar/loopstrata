@@ -200,9 +200,9 @@ flowchart LR
 | Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents |
 | Eval | Its ConfigMap, Org, Agents | 10 min |
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
-| A gateway | Everything in its configuration | 10 s while deploying, else 1 min |
+| A gateway | Everything in its configuration, but the Secrets | 1 s in the first 30 s of a deploy, then 10 s. Else 30 s |
 
-**In the loops that are built, a status wakes no other loop, except the Platform's.** Each write of a status would otherwise make the controller call products again, for every Org. A later step adds the statuses that its loops read.
+**In the loops that are built, a status wakes no other loop, with two exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
 
 `ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
 
@@ -409,8 +409,8 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
 | ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host, server and `actsAs`, and [what each of its operations does](#tool). [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
-| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
-| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
+| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), whether its change is a suspect, and `replaced`: whether a copy can still have rights of the Org's that were taken away |
+| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. In the part `models`, both have each Model's uid and a hash of it. Also `replaced`, if a copy can have [a deploy that was replaced](#a-right-thats-taken-away-at-a-gateway). Also the tries after a failure, and when the next one is |
 | ConfigMap `openapi-<uid>-<hash>`, in the controller's namespace | [The trimmed copy](#the-trimmed-copy) of a Tool's OpenAPI document, with the Tool's uid and the copy's hash in the name |
 
 **Why the ConfigMaps for policies and gateways.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
@@ -433,7 +433,7 @@ An Org's name can't be empty either, so no Org's record is called `live--<provid
 
 **How they're kept:**
 - Each record has the label `loopstrata.org/gateway`, with the provider's name. An Org's record also has [the owner mark](#the-owner-mark). The controller doesn't use or change a record with another mark, or none.
-- The records are written before each deploy: the Orgs' records first, and then the gateway's. So after a restart, the controller knows that a deploy is under way.
+- The records are written before each deploy: the Orgs' records first, and then the gateway's. So after a restart, the controller knows that a deploy is under way. A deploy that replaces another one first writes `replaced` in the gateway's record.
 - Each write gives the version that was read. A write that another one overtook fails, and the loop runs again.
 - The record of an Org that left the gateway is deleted only when a configuration without it is live.
 
@@ -464,6 +464,7 @@ parts:
       left: [{ what: Tool acme/orders, reason: NotSupported }]   # which of these rules the driver left out
     refused: { inputs: <hash of the Org's rules in full>, policy: <the hash of their policy record>, reason: TooLarge, message: <text with the driver's reason> }   # reason: only if the loop refused them itself
     suspect: true
+    replaced: true              # a copy can still have rights of the Org's that were taken away
 ---
 # live--<provider>
 format: 1
@@ -471,8 +472,9 @@ provider: <the provider's name>
 parts:
   tools:
     target: { driver: agentgateway, url: <url>, credential: <the Secret's name>, config: <with the driver's defaults> }   # where the last deploy went
-    live: { hash: <hash>, guess: true }      # guess: the driver couldn't tell
-    deploying: { hash: <hash>, since: <time>, trying: <org>, sent: true }
+    live: { hash: <hash>, guess: true, models: { <model>: <uid and hash> } }   # guess: the driver couldn't tell. models: only in the part models
+    deploying: { hash: <hash>, since: <time>, trying: <org>, sent: true, models: { <model>: <uid and hash> } }
+    replaced: true              # a copy can have a deploy that was given up, so the hash in live isn't what each copy has
     attempts: 2
     next: <time of the next try>
     failed: { input: <hash>, reason: <reason>, message: <text> }
@@ -1021,10 +1023,10 @@ sequenceDiagram
     alt the live gateway reports this hash
         G->>R: what's live
     else another
-        G->>G: wait for the rest of the batch window
+        G->>G: a right is taken away: go on. Else wait for the rest of the batch window
         G->>R: what's being deployed
         G->>D: deploy
-        loop every 10 s
+        loop every second, and every 10 s after half a minute
             G->>D: which hash is live?
         end
         G->>R: what's live
@@ -1036,6 +1038,7 @@ sequenceDiagram
   change, and never reaches the gateway.
 - **The same input gives the same configuration, byte for byte.** The hash covers it, and the version of each Secret it uses, but no secret: the hash is public, in a response header.
 - **One deploy at a time.** What changes meanwhile goes into the next.
+- **A right that's taken away waits for nothing.** It's deployed at once, and [replaces a deploy that isn't live yet](#a-right-thats-taken-away-at-a-gateway).
 - **`Published` and `GatewaysReady` come from the live gateway,** never from a deploy that was accepted. A gateway can have many nodes, and a deploy reaches them one after the other. The hash is live only when
   **each node** has it. One answer with the new hash doesn't show that: a node with the old configuration can still allow a call that was taken away. The driver says how it knows.
   [agentgateway's](../.claude/skills/driver-agentgateway/SKILL.md) asks each copy at its own address, and never Kubernetes' status.
@@ -1046,7 +1049,7 @@ sequenceDiagram
 - **Rights taken away are never left out.** When the controller leaves out an Org's change, it still takes away the rights that the change removes.
 - **A hash it doesn't know** means someone else deployed. It deploys its own again, and says so.
 
-**Taking a right away takes a whole deploy.** Until then the gateway still allows the call. When it can't wait, create a [Hold](API.md#hold).
+**Taking a right away takes a whole deploy,** which begins at once. Until it's live the gateway still allows the call. When it can't wait, create a [Hold](API.md#hold).
 
 ### What the gateways' loop does now
 
@@ -1058,15 +1061,52 @@ sequenceDiagram
 
 | What | Time |
 |---|---|
-| The batch window: a change waits for others, from the first that the loop sees | 30 s |
-| A look while nothing is deployed. Statuses and `policy-<org>` wake no loop, so this is how it sees them | 30 s |
-| A look while a deploy is under way | 10 s |
+| The batch window: a change that only adds rights waits for others, from the first that the loop sees | 30 s |
+| The least time between two deploys of one part, also for a right that's taken away | 2 s |
+| A look while nothing is deployed. This is how it sees a new value in a Secret, which wakes no loop | 30 s |
+| A look while a deploy is under way | 1 s in its first 30 s, then 10 s |
+| The wait for the copies' answers in one run. Later answers count in the next run | 0.5 s |
 | A deploy that isn't live after this is `NotLive` | 15 min |
 | The wait before a try again, after a failure or `NotLive`. It doubles each time | 30 s, up to 10 min |
 
 A new controller starts the batch window again, and the 15 minutes for copies that don't answer.
 
-**What an Org gets.** Each piece must be there and be the Org's own. If one isn't, the Org gets less, and never more:
+#### A right that's taken away at a gateway
+
+A change that takes a right away is deployed at once. If another deploy isn't live yet, this one replaces it.
+
+```mermaid
+flowchart TD
+    A[what is accepted changes] --> B{does it take away what<br/>the last deploy gives?}
+    B -- no --> C[wait for the batch window,<br/>and for the deploy under way]
+    B -- yes --> D{2 s since the last deploy?}
+    D -- no --> E[wait for the rest of it] --> F
+    D -- yes --> F{is a deploy under way?}
+    F -- no --> H[deploy what is accepted now]
+    F -- yes --> G[write replaced: true<br/>in live--provider] --> H
+    H --> I[live at each copy:<br/>remove the mark]
+```
+
+- **These count as taking a right away:** an operation, a Model, a role or an agent less, one more feature that the policy needs, another token, and an Org that left. Also a Tool with another address, an operation whose method, path or server is another in its document, and a Model with another service, address or key.
+- **A product that gives no answer takes nothing away.** If a Tool's document or a Model's service doesn't answer, that Tool or Model goes with the next batch. So a short fault doesn't take it out at once, and back only 30 s later.
+- **Changes that wait go with it.** The deploy has everything that's accepted by then. If the gateway refuses it, the loop finds whose change that is, as below.
+- **A replaced deploy can be at some copies.** `replaced` in `live--<provider>` says so, from before the next deploy until one is live. Meanwhile the loop always deploys, even if the configuration is the one that was live before.
+- **`Published` waits for that too.** An example is a policy that goes back to the version that's live. A copy can still have the version in between, so `Published` is `Unknown` until each copy has lost it. The mark in the Org's own record is also `replaced`.
+- **One Org can't hold back the others.** Without the 2 s, an Org that changes its policy without end would replace each deploy before it's live.
+- **A copy that doesn't answer holds nothing back.** The question goes on beside the loop.
+
+What still takes longer:
+- A copy that's cut off from agentgateway's controller keeps the old rules until it's back. To replace it, the controller needs more rights: [issue 55](https://github.com/sachiachar/loopstrata/issues/55).
+- A new policy that [waits for a document](#waiting-for-a-document) can wait a minute, also with what it takes away.
+- When a Tool's document changes at its address, the reader sees that after 10 minutes at most.
+- If another gateway or the API server answers slowly, the loop waits for it: it handles one gateway after the other.
+- A call that's open already runs to its end.
+
+Each replacement also begins the 15 minutes until `NotLive` again. So while rights are taken away again and again, `GatewaysDeployed` can stay `Unknown` for longer, although a copy is cut off.
+
+#### What an Org gets at a gateway
+
+Each piece must be there and be the Org's own. If one isn't, the Org gets less, and never more:
 
 | Piece | Comes from | If it's missing or wrong |
 |---|---|---|
@@ -1104,9 +1144,9 @@ flowchart TD
 - New rules can give the configuration that's live already. The record then names the new rules, and nothing is deployed.
 - An Org's rules that [don't fit in its record](#what-it-stores) are refused as if the gateway did, with `TooLarge`. The loop judges that again at each look.
 - Live can say `unknown`. The loop then takes the deploy as live after the driver's wait, and the message says it's a guess.
-- When a deploy is under way after a restart, the loop waits for it. It doesn't send a second one.
-- A deploy that was sent is waited for, even when what's accepted changed meanwhile. But the loop never sends a configuration that its records don't name. If the deploy is late, and the input changed, the loop deploys what's accepted now.
-- An Org that left the gateway during a deploy has its rules in that deploy. Its record then says that they're live. It's deleted when a deploy without the Org is live.
+- When a deploy is under way after a restart, the loop waits for it. It doesn't send a second one, unless a right was taken away.
+- A deploy that was sent is waited for, when what's accepted has only more rights since. But the loop never sends a configuration that its records don't name. If the deploy is late, and the input changed, the loop deploys what's accepted now.
+- An Org that left the gateway during a deploy has its rules in that deploy, so another deploy replaces it. The Org's record is deleted when a deploy without the Org is live.
 - A gateway that no Org uses any more gets a configuration without rights. When that's live, its record goes.
 - An Org that moves to another gateway gets its rights there. Its first gateway gets a configuration without them. The Org's record there goes when that's live.
 - A gateway keeps its configuration when the Platform no longer uses it, or when its provider gets another driver or other settings. The loop continues to deploy to that gateway until a configuration without rights is live there. Then its records go:
@@ -1131,7 +1171,7 @@ flowchart TD
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - The audience in a token. Keycloak's `Token` gives `loopstrata-models` or `loopstrata-tools`, but the schema says the gateway provider's `audience`. The interface doesn't give the driver that provider. The joint run showed that the gateway refuses the audience that the schema names. A maintainer decided on 25 Dec 2026: the schema is right, and models and tools get different names, such as `agw-models` and `agw-tools`. That isn't built yet: [issue 185](https://github.com/sachiachar/loopstrata/issues/185).
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
-- **A right that's taken away works for about a minute more,** also with healthy copies: a look and the batch window, 30 s each. For the first half of that minute, `GatewaysDeployed` still says `True`. The policy's own `Published` doesn't. [Issue 183](https://github.com/sachiachar/loopstrata/issues/183) makes removals faster.
+- **How fast a right is taken away** was measured with Models only, on kind: with healthy copies, the last call allowed began 0.2 to 0.4 s after the change, in five rounds. With one copy cut off and a deploy open, the healthy copy refused another right after 0.2 s. For Tools, only a stand-in was tried. Not tried: many Orgs, whose routes take longer to ask, and a copy that gives no answer at all.
 - [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node.
 
 ## Releasing

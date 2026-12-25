@@ -67,7 +67,6 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 
 **Left:**
 - Run the controller on a real cluster, with two customers, and with Keycloak, agentgateway and Langfuse together.
-- Take a removed right away within 5 seconds. Now it takes about a minute: [issue 183](https://github.com/sachiachar/loopstrata/issues/183).
 - Move Acme's own gateways from `akamai-ai-api-manager` to agentgateway: [issue 84](https://github.com/sachiachar/loopstrata/issues/84) and [issue 119](https://github.com/sachiachar/loopstrata/issues/119).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 

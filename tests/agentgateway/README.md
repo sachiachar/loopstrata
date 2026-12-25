@@ -77,12 +77,12 @@ Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a ba
 
 **It passed on 25 Dec 2026,** with agentgateway 1.8.1, Keycloak 26.8.3 in its development mode over http, the Gateway API 1.7.0 and Kubernetes 1.37.0, on kind with one node. There was one Gateway with two copies.
 
-The program was built from `main` at commit `b098ab7`. The step `rights` ran again with commit `a8fa5e0`, and passed.
+All six steps ran again later that day, after the change for [issue 183](https://github.com/sachiachar/loopstrata/issues/183), on `main` at commit `e1f540d`. They passed. The table has the results of that run.
 
 | Step | Tried | Result |
 |---|---|---|
 | `rights` | An agent whose Agent has no identity client in status | 404: it gets no route |
-| | The time from the identity clients in status until both Orgs' agents are allowed | 61 s |
+| | The time from the identity clients in status until both Orgs' agents are allowed | 32 s: a change that only adds rights waits 30 s for others |
 | | Both AccessPolicies' `Published`, and the Platform's `GatewaysDeployed` | `True` |
 | | Each Org's agent at its own Model | 200 |
 | | Each Org's agent at the other Org's route | 401 |
@@ -90,17 +90,17 @@ The program was built from `main` at commit `b098ab7`. The step `rights` ran aga
 | | An agent at a Model of its Org that isn't granted to it | 403 |
 | | A token for `loopstrata-tools`, and one for the provider's name, `agw`, at the model gateway | 401 |
 | | 70 s without a change | None of 19 objects at the gateway was written |
-| `remove` | A Model taken away from Acme's agent, three times, with calls at both copies all the time | The last call allowed began 61 to 66 s after the change. `Published` became `True` 0.4 s after that call. No other call of Acme or Globex was refused |
-| `restart` | One copy cut off, a deploy sent, and both replicas killed with SIGKILL. The copy gets its network back 40 s later | A new leader took over and continued the same deploy. `Published` was `True` 154 s after the kill. No copy allowed the removed Model after that, and an agent without the grant was never allowed |
+| `remove` | A Model taken away from Acme's agent, five times, with calls at both copies all the time | The last call allowed began 0.2 to 0.4 s after the change. Before issue 183, it was 61 to 66 s. `Published` became `True` 0.3 to 0.4 s after that call. `GatewaysDeployed` stopped saying `True` 0.3 to 0.5 s after the change. No other call of Acme or Globex was refused |
+| `restart` | One copy cut off, a deploy sent, and both replicas killed with SIGKILL. The copy gets its network back 40 s later | A new leader took over and continued the same deploy. `Published` was `True` 180 s after the kill. No copy allowed the removed Model after that, and an agent without the grant was never allowed |
 | `left` | Globex grants a Model of the driver `anthropic`, with no `url` | Globex's policy: `False`, `NotSupported`, with the Model's name. Acme's change in the same deploy went live |
-| `cut` | A Model taken away, with one copy cut off from agentgateway's controller | The healthy copy refused after 64 s. The other still allowed it after 150 s. All that time, Acme's `Published` was `Unknown`, `Deploying` |
-| `heal` | The copy's network given back | `Published` and `GatewaysDeployed` were `True` 26 s later, and both copies refused |
+| `cut` | A Model taken away, with one copy cut off from agentgateway's controller | The healthy copy's last call allowed began 0.3 s after the change. The other copy still allowed it after 150 s. All that time, Acme's `Published` was `Unknown`, `Deploying` |
+| | Then another Model taken away, while that deploy was still open | The healthy copy's last call allowed began 0.2 s after the change. The other copy still allowed it after 20 s |
+| `heal` | The copy's network given back | `Published` and `GatewaysDeployed` were `True` 5 s later, and both copies refused |
 
 Except for Substrate, which isn't there, the controller logged no error since its last start, and nothing that its rights forbid.
 
 **What the run found:**
-- **A removed right works for about a minute more.** The loop sees an accepted policy at its next look, up to 30 s later. Then the change waits 30 s for others. [Issue 183](https://github.com/sachiachar/loopstrata/issues/183) makes removals faster.
-- **`GatewaysDeployed` says `True` for about the first 30 s of that minute.** The policy's own `Published` doesn't.
+- **A removed right worked for about a minute more,** and `GatewaysDeployed` said `True` for half of it. [Issue 183](https://github.com/sachiachar/loopstrata/issues/183) corrected both.
 - **The gateway refuses the audience that the schema names.** That's the provider's `audience`, or its name if none. It takes the one of Keycloak's driver, `loopstrata-models`. A maintainer decided to follow the schema, with different names for models and tools. That isn't built: [issue 185](https://github.com/sachiachar/loopstrata/issues/185).
 - **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules.
 

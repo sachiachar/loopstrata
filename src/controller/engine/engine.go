@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -30,6 +31,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
@@ -103,7 +105,7 @@ func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loop
 		}
 	}
 	kit := &Kit{Reader: mgr.GetCache(), Live: mgr.GetAPIReader(), Writer: mgr.GetClient(), status: mgr.GetClient().Status(), Drivers: set, Namespace: s.Namespace,
-		Documents: reader.NewClient(s.Reader)}
+		Documents: reader.NewClient(s.Reader), calls: make(chan event.GenericEvent, 1)}
 	for _, loop := range loops {
 		if err := loop(mgr, kit); err != nil {
 			return nil, err
@@ -129,6 +131,25 @@ var news = builder.WithPredicates(predicate.Funcs{UpdateFunc: func(e event.Updat
 	return e.ObjectOld.GetUID() != e.ObjectNew.GetUID() || e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration()
 }})
 
+// Status is one of For's `wokenBy`: resources that also wake the loop when a part of their status changed that it reads. `Reads` gives that part.
+type Status struct {
+	client.Object
+	Reads func(client.Object) any
+}
+
+func (s Status) news() builder.WatchesOption {
+	return builder.WithPredicates(predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+		return e.ObjectOld.GetUID() != e.ObjectNew.GetUID() || e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration() ||
+			!equality.Semantic.DeepEqual(s.Reads(e.ObjectOld), s.Reads(e.ObjectNew))
+	}})
+}
+
+// Called is one of For's `wokenBy`: another loop wakes this one with Kit.Call. It's for what no watch shows, such as our own ConfigMaps. One loop
+// at most can have it.
+var Called client.Object = called{}
+
+type called struct{ client.Object }
+
 // Loop is the work for one kind. For makes it, and New takes it.
 type Loop func(ctrl.Manager, *Kit) error
 
@@ -141,7 +162,8 @@ type Loop func(ctrl.Manager, *Kit) error
 // Kubernetes' or an *Error of a driver.
 //
 // What wakes it: a change of the resource's spec, one of the spec of any resource of the kinds in `wokenBy`, and the time that it asked for.
-// The Platform's status counts as well, since it says which providers answer. If a loop reads another status, that must count here too.
+// The Platform's status counts as well, since it says which providers answer. For another status that a loop reads, there's Status, and for what
+// another loop wrote elsewhere, Called.
 //
 // A resource that's being deleted isn't run, so nothing new is made for it. Nothing is cleaned up either: no resource has a finalizer before
 // step 9 of docs/CONTROLLER.md#the-order-to-build-it-in. What was made for it stays, with its owner's mark.
@@ -153,11 +175,17 @@ func For[T v1alpha1.Object](run func(context.Context, *Kit, T) (again time.Durat
 			For(kind.Object, news).
 			WithOptions(controller.Options{RateLimiter: withChance{workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](firstRetry, lastRetry)}})
 		for _, other := range wokenBy {
-			only := []builder.WatchesOption{news}
-			if _, is := other.(*v1alpha1.Platform); is {
-				only = nil
+			all := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request { return k.every(ctx, kind) })
+			switch o := other.(type) {
+			case called:
+				b = b.WatchesRawSource(source.Channel(k.calls, all))
+			case Status:
+				b = b.Watches(o.Object, all, o.news())
+			case *v1alpha1.Platform:
+				b = b.Watches(o, all)
+			default:
+				b = b.Watches(o, all, news)
 			}
-			b = b.Watches(other, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request { return k.every(ctx, kind) }), only...)
 		}
 		return b.Complete(reconcile.Func(func(ctx context.Context, r reconcile.Request) (reconcile.Result, error) {
 			found := kind.Object.DeepCopyObject().(T)

@@ -113,6 +113,7 @@ func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) 
 			if cm, err = keep(ctx, k, cm, policyName(o.Name), labels, held); err != nil {
 				return 0, err
 			}
+			k.Call() // the gateways' loop
 			inForce = decodePolicy(cm.Data[recordKey])
 		}
 	}
@@ -138,6 +139,7 @@ func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) 
 		} else if cm, err = keep(ctx, k, cm, policyName(o.Name), labels, record); err != nil {
 			return 0, err
 		} else {
+			k.Call() // the gateways' loop: a right that's taken away must go at once
 			inForce = record
 		}
 	}
@@ -808,6 +810,9 @@ func policyPublished(ctx context.Context, k *engine.Kit, platform *v1alpha1.Plat
 			v = *at.wrong
 		case org.Refused != nil && org.Refused.Policy == ref && !again:
 			v = org.Refused.verdict()
+		case org.Replaced || (org.Deploying != nil && org.Deploying.Policy != ref && org.Live != nil && org.Live.Policy == ref):
+			// It's live, but another version was sent after it. A copy that has that one can give more than this one does.
+			v = at.stillThere(v)
 		case org.Live != nil && org.Live.Policy == ref && org.Live.Full: // if not, only what a change takes away was deployed
 			v = at.isLive()
 			if left := org.Live.Left; len(left) > 0 {
@@ -939,6 +944,14 @@ func (at *orgAt) waiting(platform *v1alpha1.Platform) verdict {
 		return verdict{status.False, e.Reason, e.Message}
 	}
 	return deployingMessage("the live configuration doesn't have it yet")
+}
+
+// stillThere is the verdict while a copy can have a configuration that was replaced. v is what waiting says.
+func (at *orgAt) stillThere(v verdict) verdict {
+	if v.status == status.Unknown {
+		return deployingMessage("a copy of the gateway can still have a version that was taken back")
+	}
+	return v
 }
 
 // about names the gateway in a verdict's message, if it has one.
