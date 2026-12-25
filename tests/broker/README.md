@@ -9,6 +9,7 @@ A small program that finds out whether [the identity broker's design](../../docs
 | `broker` | Checks Substrate's proof and the sealed id, then forwards `/model` and `/mcp` |
 | `upstream` | Plays a model and an MCP server that can be slow |
 | `agent` | Runs the tests from inside a sandbox, and says what passed |
+| `through` | Sends requests to a sandbox as [`agent-proxy`](../../docs/AGENT-PROXY.md#choosing-a-sandbox) will: through a tunnel at Substrate's router, with its pod's own certificate. It never sends one again |
 | `keys`, `seal` | Make the broker's keys, and an id like [`agent-proxy`'s](../../docs/AGENT-PROXY.md#the-requests-id), but in a simpler form and not signed |
 
 ## On this computer

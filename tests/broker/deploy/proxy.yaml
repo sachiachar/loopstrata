@@ -1,0 +1,72 @@
+# A pod that reaches sandboxes as agent-proxy will: from a namespace of its own, with a certificate of its own. For tests only.
+# It serves nothing of use: `kubectl exec` runs `broker through` in it. IMAGE is replaced by your image, with its digest.
+apiVersion: v1
+kind: Namespace
+metadata: { name: loopstrata-proxy }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: agent-proxy, namespace: loopstrata-proxy }
+---
+# The same, but nobody put it on the router's list.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: stranger, namespace: loopstrata-proxy }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: agent-proxy, namespace: loopstrata-proxy }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: agent-proxy } }
+  template:
+    metadata: { labels: { app: agent-proxy } }
+    spec:
+      serviceAccountName: agent-proxy
+      automountServiceAccountToken: false
+      containers:
+        - name: client
+          image: IMAGE
+          args: [upstream, -listen=:8080]
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+          volumeMounts: [{ name: client, mountPath: /run/client, readOnly: true }]
+      securityContext: { fsGroup: 65532 }
+      volumes:
+        - name: client
+          projected:
+            sources:
+              - podCertificate: { signerName: podidentity.podcert.ate.dev/identity, keyType: ECDSAP256, credentialBundlePath: credential-bundle.pem }
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
+                  path: router-ca.pem
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: stranger, namespace: loopstrata-proxy }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: stranger } }
+  template:
+    metadata: { labels: { app: stranger } }
+    spec:
+      serviceAccountName: stranger
+      automountServiceAccountToken: false
+      containers:
+        - name: client
+          image: IMAGE
+          args: [upstream, -listen=:8080]
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+          volumeMounts: [{ name: client, mountPath: /run/client, readOnly: true }]
+      securityContext: { fsGroup: 65532 }
+      volumes:
+        - name: client
+          projected:
+            sources:
+              - podCertificate: { signerName: podidentity.podcert.ate.dev/identity, keyType: ECDSAP256, credentialBundlePath: credential-bundle.pem }
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
+                  path: router-ca.pem

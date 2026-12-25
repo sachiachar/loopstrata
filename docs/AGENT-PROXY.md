@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design.** Nothing of the proxy is built. The controller writes one record for it, [`signin-<org>`](#what-the-controller-gives-it). Only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. Numbers marked **(guess)** aren't measured.
+**Status: design.** Nothing of the proxy is built. The controller writes one record for it, [`signin-<org>`](#what-the-controller-gives-it). Only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -193,6 +193,8 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 **It never makes the names from `replicas`.** Substrate creates a sandbox suspended, and the router starts it for the first request. A health check would then start a sandbox before the controller does: without a place in [the queue](CONTROLLER.md#who-goes-first), and perhaps before its egress policy is set.
 
 **How it reaches one.** Agents listen on a port of their own. So it opens a tunnel at the router's port 8444 with `CONNECT`, and names [the revision's port](#to-decide) there. The header `ate-target-actor: <atespace>/<sandbox>` goes on the `CONNECT`: Substrate ignores one inside the tunnel.
+**It proves who it is with a pod certificate of its own namespace.** The router's `--ingress-allowed-spiffe-ids` must name its account, such as `spiffe://cluster.local/ns/<namespace>/sa/agent-proxy`. [On a cluster](../tests/cluster/README.md#agent-proxys-questions), the router then let it in, and refused another account of that namespace.
+Substrate checks nothing more: each account on that list can reach every sandbox of every Org. So only the proxy keeps the Orgs apart here, and the list must stay short.
 A tunnel is for one sandbox. It carries one request at a time, and is used again for the next.
 
 **Which one:**
@@ -206,6 +208,9 @@ A tunnel is for one sandbox. It carries one request at a time, and is used again
 ### Never twice
 
 **Once the first byte of a message is written to a tunnel, no other sandbox gets it.** If the answer doesn't come, the user gets `Interrupted`, and decides. The agent may have acted.
+
+**A sandbox that dies in the middle can give no error.** On a cluster we killed the worker of a sandbox that had a message. The message wasn't sent again. But the connection stayed open without a word, until the client gave up after 5 minutes. Meanwhile, a new `/healthz` to the same sandbox failed after some seconds at most.
+So the proxy must not only wait for the reply. [Question 12](#to-decide) says what else it could do.
 
 **It doesn't use Go's `http.Client` for sandboxes.** That client opens connections, repeats requests and follows redirects by itself. After a 302 it sends `Loopstrata-Request` to the host that the agent chose: we ran this with Go 1.27.5. The proxy writes to the tunnel with `Request.Write`, and reads with `ReadResponse`. **Only a 200 is a good answer.**
 
@@ -255,6 +260,7 @@ Both binary parts are base64url without padding. Go has all of this in its stand
 **Why it's signed.** A public key isn't a secret, so anyone who has the broker's could seal an id. An agent could then choose its own trace's id or `eval`, with a token that a user gave it. The audit record would be wrong. With the signature, only the proxy can make an id.
 
 **How large it is.** A token of 8 KiB gives about 11.5 KiB. Some web servers accept 16 KiB for all headers together, so the token's limit must not grow.
+On 25 Dec 2026 we sent a header of 11.5 KiB to eleven web servers with their default settings. [Four refused it](../tests/cluster/README.md#long-headers): Gunicorn, Tomcat, Jetty and nginx. They took 7 KiB. An agent on one of these must raise its limit. The tokens of Keycloak in our tests were about 1.3 KB, which gives a header far below that.
 
 **A new key for the broker:**
 1. Give the broker the new private key, beside the old one.
@@ -354,7 +360,7 @@ Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-erro
 | Silence that the edge and load balancers must allow | The longest request. A reply can come after minutes without a byte |
 
 **With Substrate 1.0.1, the longest request can't be more than 5 minutes.** The router also ends a `CONNECT` tunnel after 5 minutes without a byte. That's Envoy's default, no flag of the router changes it, and `--route-timeout` is only for what's inside the tunnel. Without streaming, silence is normal.
-The agent would have acted, and the user would get `Interrupted`. So the proxy doesn't start with a longer setting. 1.1.0 has the same limit. The limit of the tunnel was read in the code, and [not run](#to-try-first).
+The agent would have acted, and the user would get `Interrupted`. So the proxy doesn't start with a longer setting. 1.1.0 has the same limit. On a cluster, a silent request ended after 301 seconds, also with `--route-timeout` at 10 minutes.
 
 When the time is over, or the client goes away, it closes the request to the sandbox. The agent may still finish its work. The audit record gets [the result](#the-audit-record) all the same.
 
@@ -416,7 +422,8 @@ Each request looks at the age itself, at step 1 and at [the last look](#the-last
 4. Only then does it tell the controller that it refuses for this Hold. After that, this replica sends nothing more to the sandboxes that the Hold stops.
 
 **That isn't enough to keep them asleep.** The router goes on with a start after the proxy has closed its request or stopped waiting for `/healthz`. It tries again for 5 seconds (`--parked-request-budget`), and never cancels its last try. Such a late try can wake a sandbox that the controller has just suspended. So the controller
-[looks twice](CONTROLLER.md#holds) before it says `Stopped`. This was read in Substrate's code, and [not run](#to-try-first).
+[looks twice](CONTROLLER.md#holds) before it says `Stopped`, and goes on looking while the Hold is there.
+We saw it on a cluster on 25 Dec 2026. One of the two replicas of `ateapi` stood still. A `/healthz` was closed after 2 seconds, and the sandbox was suspended through the other replica. The first replica went on 18 seconds after the close, and the sandbox woke at once. **So it can also be later than 15 seconds:** as long as a replica can stand still.
 
 The watch brings a Hold at once. If the watch is broken, the next list does, after 15 seconds at most.
 
@@ -508,8 +515,8 @@ When a replica gets `SIGTERM`:
 
 So set `terminationGracePeriodSeconds` to the longest request and 30 seconds. Run at least two replicas on different nodes, with a PodDisruptionBudget of one away.
 
-**Substrate's router isn't so patient.** When 1.0.1 replaces a router, it cuts a request that's still open about 28 seconds later: 13 seconds of `--drain-delay`, then a window of 15 seconds that no flag changes. [Its manifest](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install/atenet-router.yaml) has one replica by default. At installation, use two or more, and raise `--drain-timeout` and `terminationGracePeriodSeconds` together, as its manifest says.
-In its code, `--drain-timeout` makes only the step after that window longer. So whether that's enough [isn't tried](#to-try-first).
+**Substrate's router isn't so patient.** When 1.0.1 replaces a router, it cuts a request that's still open about 28 seconds later: 13 seconds of `--drain-delay`, then a window of 15 seconds that no flag changes. [Its manifest](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install/atenet-router.yaml) has one replica by default. At installation, use two or more, so that new requests find one. Its manifest also advises to raise `--drain-timeout` and `terminationGracePeriodSeconds` together. **That doesn't help.** In its code, `--drain-timeout` makes only the step after that window longer.
+On a cluster, requests were cut 34 to 35 seconds after the replacement began, and after 35 and 43 seconds with `--drain-timeout` at 6 minutes. So a Substrate upgrade cuts each request that takes longer. The user gets `Interrupted`. Do it when few people ask.
 
 ## Records, logs and metrics
 
@@ -625,16 +632,23 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 - A request to port 8080 wakes the sandbox when it's suspended.
 - With the default `--route-timeout`, the router ends a request after 300 seconds.
 
+**Tried on 25 Dec 2026,** with a client in a namespace of its own. [How, and all numbers](../tests/cluster/README.md#agent-proxys-questions):
+
+| Question | Answer | What follows |
+|---|---|---|
+| Does `CONNECT` through the router work with a pod certificate of another namespace? | Yes, if the router's list has its account | [How it reaches one](#choosing-a-sandbox) |
+| Is a message delivered once at most when its worker dies in the middle? | Yes, in two tries. But the client got no error in 5 minutes | [Question 12](#to-decide) |
+| Does a reply arrive after 4 minutes and 50 seconds of silence? What comes after 6 minutes, with `--route-timeout` at 10? | The first arrives. The second is cut at 5 minutes | [The longest request](#streaming-and-time) stays at 5 minutes |
+| Can the router wake a sandbox that was just suspended? | Yes, 19 seconds after the request was closed | [Holds](#holds) |
+| How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | At once, or after some seconds without an answer. To ask costs 6 to 7 ms in an open tunnel, for half of the calls | The 2 seconds stay. A try needs [its limit](#health-checks-of-agents) |
+| Does a request survive the router's replacement, with a longer `--drain-timeout`? | No. It's cut after about 35 to 45 seconds | [Replacing it](#replacing-it) |
+| Do common web servers accept a header of 11.5 KiB? | Seven of eleven do. [Gunicorn, Tomcat, Jetty and nginx refuse it](../tests/cluster/README.md#long-headers) by default | [The guide](AGENT-GUIDE.md) says so. The limit of the token stays |
+
+**Still open:**
+
 | Question | If not |
 |---|---|
-| Does `CONNECT` through the router work with a pod certificate of another namespace? | `agent-proxy` needs another way to prove who it is |
-| Is a message delivered once at most when its worker dies in the middle? | Find which part repeats it |
-| Does a reply arrive after 4 minutes and 50 seconds of silence? What comes after 6 minutes, with `--route-timeout` at 10? We expect a cut at 5 | If the first fails, a shorter longest request, or something that keeps it open. If the second arrives, longer requests are possible |
-| Can the router wake a sandbox that was just suspended? Close a `/healthz` while `ateapi` doesn't answer, then suspend | If not, one look would do. If it's later than 15 seconds, the controller must wait longer |
-| How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | Another time than 2 seconds |
-| Does a request survive the router's replacement, with a longer `--drain-timeout`? | Say in [CONTROLLER.md](CONTROLLER.md#when-something-is-down) that a Substrate upgrade cuts requests |
 | What is in Keycloak's token for an agent's audience? No agent has a client yet. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
-| Do common web servers accept a header of 11.5 KiB? | A smaller limit for the token |
 
 ## To decide
 
@@ -653,6 +667,7 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 | 9 | The names of the new headers | As above. They join [the contract's proposals](CONTROLLER.md#proposals-to-settle) | — |
 | 10 | Does the audit record have the requests that the proxy refuses before step 7? | No: the decision log has those about a right | All Orgs share the audit service. Otherwise one user's refusals could slow it for everyone |
 | 11 | Is a user's token refused if it lives for more than an hour? | Yes, unless set | Otherwise a role that's taken away could count for days |
+| 12 | Does a request end when its sandbox dies? | Yes, with `Interrupted`: as soon as the sandbox's name leaves `current.sandboxes` because it crashed, or after [three failed health checks](#health-checks-of-agents) | Otherwise the user waits for the whole longest request, 5 minutes, and learns nothing. The health checks run already |
 
 ## Not designed
 

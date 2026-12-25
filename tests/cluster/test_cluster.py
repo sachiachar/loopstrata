@@ -140,7 +140,7 @@ def test_the_token_goes_to_linode_only(made):
 def test_a_trace_does_not_show_the_token(s, how):
     for tool in ("go", "git"):
         s.put(tool, "exit 1")
-    for script in ("up.sh", "create.sh", "cost.sh", "preflight.sh", "network-check.sh", "install.sh", "image.sh", "broker-tests.sh", "questions.sh", "destroy.sh"):
+    for script in ("up.sh", "create.sh", "cost.sh", "preflight.sh", "network-check.sh", "install.sh", "image.sh", "broker-tests.sh", "questions.sh", "proxy-questions.sh", "destroy.sh"):
         assert "set +x" in s.run(script, **how).stderr                          # it was traced. run() looks for the token
 
 
@@ -710,6 +710,7 @@ def tests(made):
         path.chmod(0o755)
     made.change(image="localhost:5001/broker-test@sha256:" + "a" * 64)
     made.proxies = lambda: subprocess.run(["pgrep", "-f", f"{made.dir}/bin/kubectl-ate"], capture_output=True, text=True).stdout
+    made.ok_kubectl = lambda *args: subprocess.run([made.bin / "kubectl", *args], env={"LOOPSTRATA_CLUSTER_DIR": str(made.dir), "PATH": os.environ["PATH"]}, capture_output=True, text=True, check=True).stdout
     made.results = lambda: "".join(p.read_text() for p in sorted((made.dir / "results").iterdir()))
     return made
 
@@ -837,3 +838,32 @@ def test_each_question_gets_its_answer(tests, question, plays, answer):
         assert "stopped after 1 tries, within " in out and "word for it: FAIL  the placeholder gets my own name: saw 403" in out
         policy = json.loads((tests.dir / "fake.json").read_text())["policies"]["one"]
         assert len(policy["rules"]) == 2                                       # and it's put back
+
+
+@pytest.mark.parametrize("question,plays,answer", [
+    ("identity", "", "opens a tunnel: YES, if the router's list has its account, and only then"),
+    ("identity", "never-lets-in", "opens a tunnel: NO"),
+    ("identity", "lets-all-in", "the router lets in accounts that aren't on its list"),
+    ("once", "", "dies in the middle: YES"),
+    ("once", "repeats", "dies in the middle: NO, 2 times"),
+    ("dead", "", "without an answer for up to 0 s"),
+    ("dead", "hangs", "without an answer for up to 0.1 s"),
+    ("late", "wakes", "that was just suspended: YES"),
+    ("late", "", "that was just suspended: not seen in 6 tries"),
+    ("late", "answers-anyway", "that was just suspended: not seen in 6 tries"),
+    ("replaced", "", "with a longer --drain-timeout: NO"),
+    ("replaced", "obeys", "with a longer --drain-timeout: YES"),
+    ("silence", "", "after 4 min 50 s of silence: YES. After 6 min: NO"),
+    ("longer", "", "after 4 min 50 s of silence: YES. After 6 min: NO"),
+    ("longer", "obeys", "after 4 min 50 s of silence: YES. After 6 min: YES"),
+])
+def test_each_question_of_the_proxy_gets_its_answer(tests, question, plays, answer):
+    before = json.loads(tests.ok_kubectl("-n", "ate-system", "get", "deployment", "atenet-router"))["spec"]
+    out = tests.ok("proxy-questions.sh", question, FAKE=plays, WAITS="0")
+    assert answer in out and answer in tests.results()
+    assert json.loads(tests.ok_kubectl("-n", "ate-system", "get", "deployment", "atenet-router"))["spec"] == before      # the router's flags are as they were
+
+
+def test_a_client_that_is_cut_off_is_no_answer(tests):
+    got = tests.run("proxy-questions.sh", "longer", FAKE="cut-off", WAITS="0")
+    assert got.returncode != 0 and "NO ANSWER  a long silence" in got.stdout and "\nANSWER" not in got.stdout, got.stdout + got.stderr

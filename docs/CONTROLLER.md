@@ -1277,7 +1277,7 @@ While another Org waits, one Org has at most half of the places. A release's own
 2. The controller asks each running replica of the proxy which Holds it refuses for. It also asks those that aren't ready, since they can still serve on open connections. Once all have this one, or say that they refuse everything (`refusesAll`): `InForce`, and `status.since`.
 3. It takes the sandboxes' names off `current.sandboxes`, and suspends them, returning only once the snapshot is stored. If the status can't be written, it suspends them all the same.
 4. **It looks again.** Substrate's router [can still wake one](AGENT-PROXY.md#holds) for some seconds, for a request that the proxy has ended. A sandbox that runs or starts is suspended again. After `InForce`, two lists at least 15 seconds apart must show none. Then `Stopped`, and `status.sandboxes`.
-   Each later list checks this too, as long as the Hold is there.
+   Each later list checks this too, as long as the Hold is there. On a cluster, a sandbox [woke 19 seconds after the proxy had closed its request](AGENT-PROXY.md#holds). So `Stopped` can be true and then `False` again, until the sandbox is suspended once more.
 5. At `until`, it deletes the Hold.
 6. Once no Hold is left, it resumes them, and puts each on the list when it answers. The proxy then sends it requests again.
 

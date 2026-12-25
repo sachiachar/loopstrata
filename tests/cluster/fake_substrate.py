@@ -1,4 +1,4 @@
-"""A stand-in for `kubectl`, `kubectl-ate`, the test broker and `crane`, under whose names it's started: enough to run broker-tests.sh and questions.sh.
+"""A stand-in for `kubectl`, `kubectl-ate`, the test broker and `crane`, under whose names it's started: enough to run broker-tests.sh, questions.sh and proxy-questions.sh.
 
 It shows that the scripts work, and nothing about Substrate. What FAKE says changes what it plays: words such as wakes, cuts, refuses.
 """
@@ -34,7 +34,7 @@ def turn(d, name, state, why):
 
 def ate(args):
     d = load()
-    actor = lambda n: {"metadata": {"name": n, "atespace": "broker-test"}, "status": {"state": d["actors"][n], "assignedNode": "node-1"}}
+    actor = lambda n: {"metadata": {"name": n, "atespace": "broker-test"}, "status": {"state": d["actors"][n], "assignedNode": "node-1", "workerAssignment": {"workerPod": f"worker-of-{n}"}}}
     match args:
         case ["get", "actors", *_]:
             print(json.dumps({"actors": [actor(a) for a in d["actors"]]}))
@@ -70,6 +70,9 @@ def ate(args):
             turn(d, n, "ACTOR_STATE_RUNNING", "resume")
         case ["suspend", "actor", n, *_]:
             turn(d, n, "ACTOR_STATE_SUSPENDED", "suspend")
+        case ["revert", "actor", n, *_]:
+            assert d["actors"][n] != "ACTOR_STATE_SUSPENDED"
+            turn(d, n, "ACTOR_STATE_SUSPENDED", "revert")
         case ["delete", "actor", n, *_]:
             assert d["actors"].pop(n) == "ACTOR_STATE_SUSPENDED"
             d["policies"].pop(n)
@@ -132,8 +135,74 @@ def serve(name, port, its_port):
     server.serve_forever()
 
 
+OURS = "spiffe://cluster.local/ns/loopstrata-proxy/sa/agent-proxy"
+ROUTER = {"metadata": {"name": "atenet-router", "resourceVersion": "1"}, "spec": {"replicas": 1, "template": {"spec": {"containers": [
+    {"name": "atenet-router", "args": ["router", "--ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client"]}, {"name": "envoy"}]}}}}
+SERVERS = [{"metadata": {"name": f"ateapi-{i}", "uid": f"uid-{i}"}, "spec": {"nodeName": f"node-{i}"}} for i in (1, 2)]
+
+
+def through(who, args):
+    """What `broker through` would say, in the pod that plays agent-proxy."""
+    d = load()
+    router, ask = d.get("router", ROUTER), dict(zip(args[::2], args[1::2]))
+    flags = dict(a.split("=", 1) for a in router["spec"]["template"]["spec"]["containers"][0]["args"] if "=" in a)
+    name, path = ask["-sandbox"].removeprefix("broker-test/"), urlparse(ask.get("-path", "/healthz"))
+    query = {k: v[0] for k, v in parse_qs(path.query).items()}
+    say = lambda at, status, failed="", body="": print(json.dumps({"at": at, "took": 0.1, "opening": 0, "status": status} | ({"failed": failed, "error": failed} if failed else {}) | ({"body": body} if body else {})))
+    allowed = OURS in flags["--ingress-allowed-spiffe-ids"].split(",") and who == "agent-proxy"
+    if "never-lets-in" in PLAYS or not allowed and "lets-all-in" not in PLAYS:
+        return say(0, 0, "connect")
+    if "-for" in ask and ask["-for"] != "3s":
+        return say(0, 200), say(1, 0 if "hangs" in PLAYS else 503, "request" if "hangs" in PLAYS else ""), say(2, 503)
+    if path.path == "/message":
+        if "cut-off" in PLAYS:
+            sys.exit("error: the connection was lost")
+        d.setdefault("arrived", {})[query["id"]] = 2 if "repeats" in PLAYS and "-header" in args else 1
+        save(d)
+        seconds = {"4m50s": 290, "6m": 360}.get(query["silence"]) or int(query["silence"][:-1])
+        longer = "obeys" in PLAYS
+        lasts = seconds < 300 or longer and flags.get("--route-timeout") == "10m"
+        if query["silence"] in ("60s", "180s", "20s") and ask["-limit"] == "5m" and "-" in query["id"]:
+            lasts = seconds < 30 or longer and "--drain-timeout" in flags
+        return say(0, 200) if lasts else say(0, 0, "request")
+    if path.path == "/arrived":
+        return say(0, 200, body=json.dumps({"arrived": d.get("arrived", {}).get(query["id"], 0)}))
+    if d.get("stopped") and "answers-anyway" not in PLAYS:
+        if "wakes" in PLAYS:
+            d["late"] = name
+            save(d)
+        return say(0, 0, "request")
+    say(0, 200)
+
+
 def kubectl(args):
     match args:
+        case ["-n", "loopstrata-proxy", "exec", who, "--", "/broker", "through", *ask]:
+            through(who.removeprefix("deployment/"), ask)
+        case ["-n", "ate-system", "get", "deployment", "atenet-router", *_]:
+            print(json.dumps(load().get("router", ROUTER)))
+        case ["replace", "-f", path]:
+            d, new = load(), json.loads(pathlib.Path(path).read_text())
+            assert "resourceVersion" not in new["metadata"], "the cluster changes a Deployment too, so this can be refused"
+            save(d | {"router": new})
+        case ["-n", "ate-system", "get", "pods", "-l", "app=atenet-router", *_]:
+            print(*(f"pod/router-{i}" for i in range(load().get("router", ROUTER)["spec"]["replicas"])), sep="\n")
+        case ["-n", "ate-system", "get", "pods", "-l", "app=ate-api-server", *_]:
+            print(json.dumps({"items": SERVERS}))
+        case ["-n", "ate-system", "get", "pod", name, *_]:
+            print(json.dumps({"status": {"conditions": [{"type": "Ready", "status": "False" if name in load().get("stopped", []) else "True"}]}}))
+        case ["-n", "broker-test", "exec", freezer, "--", "sh", "-c", _, "sh", what, _, _]:
+            d, name = load(), "ateapi-" + freezer[-1]
+            d["stopped"] = [n for n in d.get("stopped", []) if n != name] + [name] * (what == "STOP")
+            if not d["stopped"] and d.get("late"):
+                turn(d, d.pop("late"), "ACTOR_STATE_RUNNING", "resume")
+            save(d)
+        case ["-n", "broker-test-workers", "delete", "pod", name, "--grace-period=0", "--force"]:
+            d = load()
+            turn(d, name.removeprefix("worker-of-"), "ACTOR_STATE_CRASHED", "crash")
+            save(d)
+        case ["-n", "broker-test", "wait", *_]:
+            pass
         case ["version", "--client", *_]:
             print(json.dumps({"clientVersion": {"major": "1", "minor": "37"}}))
         case ["version", *_]:

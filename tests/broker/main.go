@@ -16,9 +16,9 @@ import (
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
-	commands := map[string]func([]string) error{"keys": keys, "seal": seal, "broker": serveBroker, "upstream": serveUpstream, "agent": serveAgent}
+	commands := map[string]func([]string) error{"keys": keys, "seal": seal, "broker": serveBroker, "upstream": serveUpstream, "agent": serveAgent, "through": through}
 	if len(os.Args) < 2 || commands[os.Args[1]] == nil {
-		fmt.Fprintln(os.Stderr, "usage: broker keys|seal|broker|upstream|agent [flags]. -h after a command shows its flags")
+		fmt.Fprintln(os.Stderr, "usage: broker keys|seal|broker|upstream|agent|through [flags]. -h after a command shows its flags")
 		os.Exit(2)
 	}
 	if err := commands[os.Args[1]](os.Args[2:]); err != nil {

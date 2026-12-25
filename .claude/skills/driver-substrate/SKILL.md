@@ -44,10 +44,13 @@ the credential provider's list and restarts the provider. Try a change on a clus
 - **A sandbox has the name of its template,** `<agent>--v<n>-<hash>`. Which one serves is in `status.revisions.current.template`: don't derive it.
 - **A template can't be changed,** and has no labels. Make another, under another name.
 - There's no watch: list the actors of an atespace.
-- **The router wakes a suspended sandbox for any request,** `/healthz` too, and starts one that was never started. On a cluster, `/healthz` got a 200 from a suspended sandbox, which then ran. It goes on with a start after the caller has left.
-- **It accepts a `CONNECT` tunnel before it looks for the sandbox,** so an open tunnel proves nothing. It ends a tunnel after 5 minutes without a byte, and no flag changes that: read, not run.
-- **The router ends a request after 5 minutes,** the default of `--route-timeout`. It counts the whole request, and not its silence. On a cluster we ran into it at 300 seconds. Envoy's log then has the flag `UT`. A longer setting wasn't tried.
-- **An agent may listen on another port than 80.** `CONNECT` through the router reached one on 8080, also when it was suspended. Port 80 of that sandbox gave 503. Only Substrate's own client was tried, and no pod certificate of another namespace.
+- **The router wakes a suspended sandbox for any request,** `/healthz` too, and starts one that was never started. On a cluster, `/healthz` got a 200 from a suspended sandbox, which then ran. It goes on with a start after the caller has left. On a cluster that woke a sandbox 19 seconds later, after it had been suspended: a replica of `ateapi` had stood still meanwhile.
+- **It accepts a `CONNECT` tunnel before it looks for the sandbox,** so an open tunnel proves nothing. It ends a tunnel after 5 minutes without a byte, and no flag changes that. On a cluster, a silent request ended after 301 seconds, also with `--route-timeout=10m`.
+- **The router ends a request after 5 minutes,** the default of `--route-timeout`. It counts the whole request, and not its silence. On a cluster we ran into it at 300 seconds. Envoy's log then has the flag `UT`.
+- **A new router cuts long requests.** On a cluster this came 34 to 43 seconds after the replacement began, also with a longer `--drain-timeout`.
+- **An agent may listen on another port than 80.** `CONNECT` through the router reached one on 8080, also when it was suspended. Port 80 of that sandbox gave 503.
+- **The router lets in only the accounts on `--ingress-allowed-spiffe-ids`,** from any namespace. On a cluster it refused all others with a TLS alert. An account on that list reaches every sandbox of every Org.
+- **A request whose worker dies can stay open without an error.** On a cluster it did so for 5 minutes, until the client gave up. The router didn't send it again, not even with `x-envoy-retry-on`. A new request to that sandbox gets 503, after some seconds at most.
 - **Its certificate comes from the signer `servicedns`,** and a client's from `podidentity`. Each has a trust bundle of its own, and lives for 24 hours at most. This was read in the code of 1.0.1 and not run: [what `agent-proxy` does about them](../../../docs/AGENT-PROXY.md#choosing-a-sandbox).
 - **Everything an agent prints goes to its worker pod's log, unchanged.** Substrate hides nothing in it.
 - **A sandbox that dies is reported** (`CRASHED`, with a reason), by the gVisor worker too. The observability guide of 1.0.1 and 1.1.0 still says that it isn't: the code is right.
