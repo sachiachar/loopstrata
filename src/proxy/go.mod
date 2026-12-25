@@ -6,7 +6,7 @@ go 1.27.0
 replace loopstrata.org/controller => ../controller
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	k8s.io/api v0.37.4
