@@ -318,9 +318,7 @@ func gatewayTool(t *testing.T, o *v1alpha1.Org) *v1alpha1.Tool {
 	t.Helper()
 	tl := newTool(o.Name, "orders", "https://orders.example.net/openapi.json")
 	put(t, cluster.Git, tl)
-	tl.Status = v1alpha1.ToolStatus{Found: []string{"get_order", "issue_refund"}, StatusHead: v1alpha1.StatusHead{ObservedGeneration: tl.Generation, Conditions: []status.Condition{
-		{Type: "OperationsFound", Status: status.True, Reason: "OperationsFound", ObservedGeneration: tl.Generation, LastTransitionTime: time.Now().UTC().Format(time.RFC3339)}}}}
-	writeStatus(t, tl)
+	toolStatus(t, tl, []string{"get_order", "issue_refund"}, true)
 	return tl
 }
 
@@ -348,10 +346,11 @@ func policy(t *testing.T, o *v1alpha1.Org, tl *v1alpha1.Tool, agents []*v1alpha1
 	}
 	operations := map[string]any{}
 	for op, about := range tl.Spec.Operations {
-		operations[op] = map[string]any{"effect": about.Effect, "backendName": cmp.Or(about.BackendName, op)}
+		name := cmp.Or(about.BackendName, op)
+		operations[op] = map[string]any{"effect": about.Effect, "backendName": name, "method": "GET", "path": "/" + name}
 	}
 	record := map[string]any{"format": 1, "orgUid": o.UID, "hash": "1-0000000000000000", "agents": uids,
-		"tools": map[string]any{tl.Name: map[string]any{"uid": tl.UID, "host": "orders.example.net", "actsAs": cmp.Or(tl.Spec.ActsAs, "user"), "operations": operations}}, "spec": spec}
+		"tools": map[string]any{tl.Name: map[string]any{"uid": tl.UID, "host": "orders.example.net", "server": theServer, "actsAs": cmp.Or(tl.Spec.ActsAs, "user"), "operations": operations}}, "spec": spec}
 	if change != nil {
 		change(record)
 	}
@@ -799,7 +798,8 @@ func summary(g *gate, org string) string {
 	return strings.Join(out, "; ")
 }
 
-// toolStatus writes the Tool's status for its present spec: what was found, and whether OperationsFound is True.
+// toolStatus writes the Tool's status for its present spec: what was found, and whether OperationsFound is True. As the Tool's loop does, it
+// keeps a copy of the document first, where each operation is a GET.
 func toolStatus(t *testing.T, tl *v1alpha1.Tool, found []string, ok bool) {
 	t.Helper()
 	if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(tl), tl); err != nil {
@@ -809,6 +809,14 @@ func toolStatus(t *testing.T, tl *v1alpha1.Tool, found []string, ok bool) {
 	if !ok {
 		is = status.False
 	}
+	calls := map[string]string{}
+	for _, op := range found {
+		if about, there := tl.Spec.Operations[op]; there {
+			name := cmp.Or(about.BackendName, op)
+			calls[name] = "get /" + name
+		}
+	}
+	onlyCopy(t, tl, theServer, calls)
 	tl.Status = v1alpha1.ToolStatus{Found: found, StatusHead: v1alpha1.StatusHead{ObservedGeneration: tl.Generation, Conditions: []status.Condition{
 		{Type: "OperationsFound", Status: is, Reason: "OperationsFound", ObservedGeneration: tl.Generation, LastTransitionTime: time.Now().UTC().Format(time.RFC3339)}}}}
 	writeStatus(t, tl)
@@ -842,7 +850,14 @@ func TestWhatIsLeftOut(t *testing.T) {
 	}
 	const tool = "tool orders https://orders.example.net/openapi.json get_order=get_order,issue_refund=refunds.issue"
 	const helper, bare = "agent helper orders.get_order", "agent helper "
-	get, refund := map[string]any{"effect": "read", "backendName": "get_order"}, map[string]any{"effect": "irreversible", "backendName": "refunds.issue"}
+	get := map[string]any{"effect": "read", "backendName": "get_order", "method": "GET", "path": "/get_order"}
+	refund := map[string]any{"effect": "irreversible", "backendName": "refunds.issue", "method": "GET", "path": "/refunds.issue"}
+	// but is get_order, accepted with another value in one field.
+	but := func(field string, value any) map[string]any {
+		other := maps.Clone(get)
+		other[field] = value
+		return map[string]any{"get_order": other, "issue_refund": refund}
+	}
 	accepted := func(t *testing.T, field string, value any) {
 		t.Helper()
 		policy(t, w.org, w.tool, w.agents, map[string]any{"agents": map[string]any{"helper": map[string]any{"tools": []string{"orders.get_order"}}},
@@ -868,11 +883,34 @@ func TestWhatIsLeftOut(t *testing.T) {
 			accepted(t, "operations", nil)
 		}, want: bare},
 		{name: "an operation that was accepted with another effect", change: func(t *testing.T) {
-			accepted(t, "operations", map[string]any{"get_order": map[string]any{"effect": "reversible", "backendName": "get_order"}, "issue_refund": refund})
+			accepted(t, "operations", but("effect", "reversible"))
 		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
 		{name: "an operation that was accepted with another name at the backend", change: func(t *testing.T) {
-			accepted(t, "operations", map[string]any{"get_order": map[string]any{"effect": "read", "backendName": "orders.get"}, "issue_refund": refund})
+			accepted(t, "operations", but("backendName", "orders.get"))
 		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
+		{name: "an operation that was accepted with another method", change: func(t *testing.T) {
+			accepted(t, "operations", but("method", "DELETE"))
+		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
+		{name: "an operation that was accepted with another path", change: func(t *testing.T) {
+			accepted(t, "operations", but("path", "/get_order/all"))
+		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
+		{name: "an operation that was accepted before anybody read what it calls", change: func(t *testing.T) {
+			other := maps.Clone(get)
+			delete(other, "method")
+			delete(other, "path")
+			accepted(t, "operations", map[string]any{"get_order": other, "issue_refund": refund})
+		}, want: "tool orders https://orders.example.net/openapi.json issue_refund=refunds.issue; " + bare},
+		{name: "a Tool whose document named another server", change: func(t *testing.T) {
+			accepted(t, "server", "https://api.example.net/v2")
+		}, want: bare},
+		{name: "a Tool without a kept copy", change: func(t *testing.T) {
+			dropsCopies(t, w.tool)
+		}, want: bare, undo: func(t *testing.T) { toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true) }},
+		{name: "nobody read what the operations call, neither then nor now", change: func(t *testing.T) {
+			accepted(t, "operations", map[string]any{"get_order": map[string]any{"effect": "read", "backendName": "get_order"},
+				"issue_refund": map[string]any{"effect": "irreversible", "backendName": "refunds.issue"}})
+			dropsCopies(t, w.tool)
+		}, want: bare, undo: func(t *testing.T) { toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true) }},
 		{name: "an operation that wasn't accepted", change: func(t *testing.T) {
 			accepted(t, "operations", map[string]any{"get_order": get})
 		}, want: "tool orders https://orders.example.net/openapi.json get_order=get_order; " + helper},

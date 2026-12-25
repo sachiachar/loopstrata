@@ -147,10 +147,11 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
     "orders": {
       "uid": "c1d2e3f4-...",
       "host": "orders.acme.svc",
+      "server": "http://orders.acme.svc/v1",
       "actsAs": "user",
       "operations": {
-        "get_order": { "effect": "read", "backendName": "get_order" },
-        "issue_refund": { "effect": "irreversible", "backendName": "refunds.issue" }
+        "get_order": { "effect": "read", "backendName": "get_order", "method": "GET", "path": "/orders/{id}" },
+        "issue_refund": { "effect": "irreversible", "backendName": "refunds.issue", "method": "POST", "path": "/refunds" }
       }
     }
   },
@@ -158,7 +159,7 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 }
 ```
 
-`actsAs` and `operations` are [whose identity the Tool's backend sees, and each operation's effect and name at the backend](CONTROLLER.md#tool). Each is as it was when the policy was accepted.
+`actsAs` and `operations` are [whose identity the Tool's backend sees, and what each operation does](CONTROLLER.md#tool): its effect, its name at the backend, and the method and path of its call. `server` is where the calls go. Each is as it was when the policy was accepted. Only a Tool with an `openapi` backend has `server`, `method` and `path`. They're missing if its document wasn't read by then.
 
 | The policy in force has | Who may use it |
 |---|---|

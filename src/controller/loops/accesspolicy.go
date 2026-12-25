@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,16 +22,20 @@ import (
 	"loopstrata.org/controller/checks"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 )
 
 // AccessPolicy accepts a version of an Org's policy if the gateways can enforce all of it, and keeps it in policy-<org>. That's the policy in
 // force: everything else reads the record, and never the AccessPolicy. docs/CONTROLLER.md#accesspolicy.
 //
-// The record has the uid of each Agent and Tool that the version names, the host and actsAs of each Tool, and the effect and the backend's name
-// of each of its operations. It changes only when the spec of the policy changes. So an object that's made again, or made later, gets no right
-// until the security owner changes the policy. Nor does an operation that's added later, or that changes its effect or its name at the backend.
-// Nor does a Tool whose actsAs changes: it decides whose data a call reaches.
+// The record has the uid of each Agent and Tool that the version names, the host, the server and actsAs of each Tool, and the effect, the
+// backend's name, the method and the path of each of its operations. It changes only when the spec of the policy changes. So an object that's
+// made again, or made later, gets no right until the security owner changes the policy. Nor does an operation that's added later, or that
+// changes in one of these. Nor does a Tool whose actsAs changes: it decides whose data a call reaches.
+//
+// The server, the methods and the paths come from the kept copy of the Tool's document. So a version that names a Tool whose document isn't
+// read yet waits for it, a minute at most. The version before stays in force meanwhile.
 //
 // The gateways' records and the statuses of Tools and Agents wake no loop. So it looks again every 30 s, and every 10 s until the version is
 // Published.
@@ -43,6 +48,11 @@ const (
 	mostRecord = 1<<20 - 64<<10
 	// mostListed is the longest list in a status: the schema's maxItems.
 	mostListed = 256
+	// mostWait is how long a version waits for the documents of the Tools that it names. An Org's team decides if its document can be read, so
+	// it mustn't hold back for longer what takes a right away. waitLooks is how often the loop looks meanwhile.
+	mostWait, waitLooks = time.Minute, 2 * time.Second
+	// mostShown is how much of a path a message shows, in characters. An Org's team wrote it.
+	mostShown = 100
 )
 
 func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) (time.Duration, error) {
@@ -108,18 +118,24 @@ func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) 
 		}
 	}
 	published := publishedIn(world, o.Name)
+	var unread []string // the Tools whose documents this version still waits for
 	if _, wrong := judged["Enforceable"]; !wrong && (inForce == nil || hashOf(inForce.Spec) != hashOf(spec)) {
 		// A stale copy in memory must write nothing: an Org that's gone, or a policy that's changed since.
 		if same, err := isCurrent(ctx, k, o, p); err != nil || !same {
 			return time.Second, err
 		}
-		record, tools, err := accepted(ctx, k, o, p, spec)
+		record, tools, apis, err := accepted(ctx, k, o, p, spec)
 		if err != nil {
 			return 0, err
 		}
-		if needs := recordSize(o, record, tools, published); needs > mostRecord {
+		if unread = unreadOf(tools, apis); waitedFor(p) >= mostWait {
+			unread = nil
+		}
+		if needs := recordSize(o, record, tools, apis, published); needs > mostRecord {
 			judged.False("Enforceable", "TooLarge", fmt.Sprintf("the policy and its rules, with each set written out for each agent, need up to %d KiB in a gateway's record, and may need %d KiB",
 				(needs+1023)>>10, mostRecord>>10))
+		} else if len(unread) > 0 {
+			// Nothing is written: the version before stays in force.
 		} else if cm, err = keep(ctx, k, cm, policyName(o.Name), labels, record); err != nil {
 			return 0, err
 		} else {
@@ -147,6 +163,16 @@ func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) 
 		}
 		return deployLooks, k.WriteStatus(ctx, p, after, judged)
 	}
+	if len(unread) > 0 {
+		message := fmt.Sprintf("waits for the controller to read the documents of these Tools, a minute at most: %s. ", strings.Join(unread, ", "))
+		if inForce == nil {
+			message += "No version is in force, so nothing is granted"
+		} else {
+			message += "The version that was accepted before stays in force: its hash is " + inForce.Hash
+		}
+		judged["Enforceable"] = status.Judged{Status: status.Unknown, Reason: waiting, Message: message}
+		return waitLooks, k.WriteStatus(ctx, p, after, judged)
+	}
 	judged["Enforceable"] = status.Judged{Status: status.True, Reason: "Enforceable", Message: strings.Join(notes, "; ")}
 
 	if judged["Published"], err = policyPublished(ctx, k, platform, o, policyRef(cm)); err != nil {
@@ -158,6 +184,42 @@ func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) 
 		again = idleLooks
 	}
 	return again, k.WriteStatus(ctx, p, after, judged)
+}
+
+// waiting is the reason of Enforceable while a version waits.
+const waiting = "Waiting"
+
+// waitedFor is how long the policy has waited already, as its own status says. So a restart begins no new wait, and neither does another change
+// of the policy, or of a Tool.
+func waitedFor(p *v1alpha1.AccessPolicy) time.Duration {
+	for _, c := range p.Status.Conditions {
+		if c.Type == "Enforceable" && c.Status == status.Unknown && c.Reason == waiting {
+			if since, err := time.Parse(time.RFC3339, c.LastTransitionTime); err == nil {
+				return now().Sub(since)
+			}
+			return mostWait
+		}
+	}
+	return 0
+}
+
+// unreadOf is the Tools whose document may still come: the Tool's loop didn't judge the present spec yet, or got no answer. It leaves out one
+// whose document was refused, or has none of its operations. To wait for that helps nobody.
+func unreadOf(tools []v1alpha1.Tool, apis map[types.UID]reader.API) []string {
+	var out []string
+	for _, t := range tools {
+		if t.Spec.Backend.OpenAPI == nil {
+			continue
+		}
+		_, kept := apis[t.UID]
+		final := slices.ContainsFunc(t.Status.Conditions, func(c status.Condition) bool {
+			return c.Type == "OperationsFound" && c.Status == status.False && c.Reason != "NoAnswer" && c.Reason != "NoPlatform"
+		})
+		if t.Status.ObservedGeneration != t.Generation || !kept && !final {
+			out = append(out, t.Name)
+		}
+	}
+	return listed(out)
 }
 
 // --- the record ---
@@ -174,10 +236,12 @@ type policyRecord struct {
 }
 
 // acceptedTool is a Tool as the security owner approved it: its backend's host, whose identity the backend sees, and each operation that it
-// had. The host is empty for a backend without an address, such as a Knowledge's. Without actsAs or operations, none is granted.
+// had. The host is empty for a backend without an address, such as a Knowledge's. Without actsAs or operations, none is granted. The host is
+// that of the document's address. The server is what the document names, where the calls go: only an openapi backend has one.
 type acceptedTool struct {
 	UID        types.UID                    `json:"uid"`
 	Host       string                       `json:"host"`
+	Server     string                       `json:"server,omitempty"`
 	ActsAs     string                       `json:"actsAs"`
 	Operations map[string]acceptedOperation `json:"operations"`
 }
@@ -201,15 +265,47 @@ func movedFrom(t *v1alpha1.Tool, host string) bool {
 	return !strings.EqualFold(hostOf(addressOf(t)), host)
 }
 
-// acceptedOperation is what an operation did when the security owner approved it: its effect, and its name at the backend. Its owner writes
-// both. With either changed, the same grant would do something else.
+// acceptedOperation is what an operation did when the security owner approved it: its effect, its name at the backend, and the method and path
+// of its call. The Tool's owner writes the first two, and the backend's owner the document that has the others. With one of them changed, the
+// same grant would do something else. Only an openapi backend has a method and a path, and there an operation without them is granted to nobody.
 type acceptedOperation struct {
 	Effect      string `json:"effect"`
 	BackendName string `json:"backendName"`
+	Method      string `json:"method,omitempty"`
+	Path        string `json:"path,omitempty"`
 }
 
-func operationOf(name string, about v1alpha1.ToolOperation) acceptedOperation {
-	return acceptedOperation{Effect: about.Effect, BackendName: cmp.Or(about.BackendName, name)}
+// operationOf is a Tool's operation as it is now. The method and the path are empty if no kept copy has them.
+func operationOf(t *v1alpha1.Tool, name string, api reader.API) acceptedOperation {
+	about := t.Spec.Operations[name]
+	out := acceptedOperation{Effect: about.Effect, BackendName: cmp.Or(about.BackendName, name)}
+	if t.Spec.Backend.OpenAPI != nil {
+		call := api.Calls[out.BackendName]
+		out.Method, out.Path = call.Method, call.Path
+	}
+	return out
+}
+
+// unknownCall says whether nobody knows what a call of the operation does.
+func (o acceptedOperation) unknownCall(t *v1alpha1.Tool) bool {
+	return t.Spec.Backend.OpenAPI != nil && (o.Method == "" || o.Path == "")
+}
+
+// call is the method and the path for a message. An Org's team wrote the path, so it's quoted and cut.
+func (o acceptedOperation) call() string {
+	path := []rune(o.Path)
+	if len(path) > mostShown {
+		path = append(path[:mostShown:mostShown], '…')
+	}
+	return o.Method + " " + strconv.QuoteToGraphic(string(path))
+}
+
+// serverChange says how the server changed, for a message. What follows its host can be a token, so that isn't shown.
+func serverChange(was, is string) string {
+	if from, to := checks.Shown(was), checks.Shown(is); from != to {
+		return from + ", and is " + to
+	}
+	return checks.Shown(was) + ", and has another path there"
 }
 
 func policyName(org string) string { return "policy-" + org }
@@ -280,10 +376,14 @@ func isCurrent(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.
 
 // accepted is the record of a version that's accepted now, and its Tools. A name that leads nowhere isn't in it, and isn't added later. The
 // API server is asked, and not the copy in memory, so that a uid is never one of an object that's gone.
-func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.AccessPolicy, spec map[string]any) (*policyRecord, []v1alpha1.Tool, error) {
+func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.AccessPolicy, spec map[string]any) (*policyRecord, []v1alpha1.Tool, map[types.UID]reader.API, error) {
 	agents, tools := &v1alpha1.AgentList{}, &v1alpha1.ToolList{}
 	if err := errors.Join(k.Live.List(ctx, agents, client.InNamespace(o.Name)), k.Live.List(ctx, tools, client.InNamespace(o.Name))); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	apis, err := apisOf(ctx, k, o.Name, tools.Items)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	r := &policyRecord{Format: 1, OrgUID: o.UID, Agents: map[string]types.UID{}, Tools: map[string]acceptedTool{}, Spec: spec}
 	for _, a := range agents.Items {
@@ -297,14 +397,14 @@ func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.A
 			continue
 		}
 		operations := map[string]acceptedOperation{}
-		for op, about := range t.Spec.Operations {
-			operations[op] = operationOf(op, about)
+		for op := range t.Spec.Operations {
+			operations[op] = operationOf(&t, op, apis[t.UID])
 		}
-		r.Tools[t.Name] = acceptedTool{UID: t.UID, Host: hostOf(addressOf(&t)), ActsAs: actsAsOf(&t), Operations: operations}
+		r.Tools[t.Name] = acceptedTool{UID: t.UID, Host: hostOf(addressOf(&t)), Server: apis[t.UID].Server, ActsAs: actsAsOf(&t), Operations: operations}
 		approved = append(approved, t)
 	}
 	r.Hash = hashOf(map[string]any{"spec": r.Spec, "agents": r.Agents, "tools": r.Tools})
-	return r, approved, nil
+	return r, approved, apis, nil
 }
 
 // toolsNamed is each Tool that a policy names anywhere. An operation is `<tool>.<operation>`, and neither has a dot.
@@ -344,8 +444,8 @@ func operationsNamed(s v1alpha1.AccessPolicySpec) map[string]bool {
 
 // recordSize is how much an Org's record at a gateway may need for a version: live-<org>--<provider> holds a policy twice, and the rules of each
 // part twice. A set of few bytes can be written out for each of many agents. A record that doesn't fit would stop that gateway for every Org.
-func recordSize(o *v1alpha1.Org, r *policyRecord, tools []v1alpha1.Tool, published map[string]string) int {
-	forModels, forTools, effects := drivers.Rules{}, drivers.Rules{}, r.effects(tools, published)
+func recordSize(o *v1alpha1.Org, r *policyRecord, tools []v1alpha1.Tool, apis map[types.UID]reader.API, published map[string]string) int {
+	forModels, forTools, effects := drivers.Rules{}, drivers.Rules{}, r.effects(tools, apis, published)
 	for name, uid := range r.Agents {
 		rights := r.rightsOf(name, effects)
 		id := string(o.UID) + string(uid) // the client's id isn't known yet
@@ -409,8 +509,9 @@ func heldPolicy(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, spec map[st
 }
 
 // approves says whether the policy in force approved a Tool as it is now. If not, it gives the reason of the Tool's Published. The message names
-// each cause: another host, and another actsAs.
-func (r *policyRecord) approves(t *v1alpha1.Tool) (reason, message string) {
+// each cause: another host, another server, and another actsAs. `api` is what the kept copy says. Without one, no operation counts: unaccepted
+// says so.
+func (r *policyRecord) approves(t *v1alpha1.Tool, api reader.API) (reason, message string) {
 	const so = "The security owner approves it by changing the AccessPolicy"
 	want, named := r.Tools[t.Name]
 	switch {
@@ -423,6 +524,9 @@ func (r *policyRecord) approves(t *v1alpha1.Tool) (reason, message string) {
 	if movedFrom(t, want.Host) {
 		why = append(why, fmt.Sprintf("the AccessPolicy in force approved the host %q, and the Tool has another", want.Host))
 	}
+	if otherServer(want, api) {
+		why = append(why, "when the AccessPolicy in force was accepted, the server in the Tool's document was "+serverChange(want.Server, api.Server))
+	}
 	if want.ActsAs == "" {
 		why = append(why, "the AccessPolicy in force was accepted without whose identity the Tool's backend sees")
 	} else if want.ActsAs != actsAsOf(t) {
@@ -434,13 +538,18 @@ func (r *policyRecord) approves(t *v1alpha1.Tool) (reason, message string) {
 	return "NotApproved", strings.Join(why, ". ") + ". Nobody gets its operations. " + so
 }
 
+// otherServer says whether the document names another server than the one that was accepted.
+func otherServer(was acceptedTool, api reader.API) bool {
+	return was.Server != "" && api.Server != "" && was.Server != api.Server
+}
+
 // unaccepted is the operations of a Tool that nobody gets, each with why: the version in force was accepted without it, or with another effect or
-// name at the backend. Its owner could otherwise widen a grant: a set grants `read`, and not `irreversible`, and a `read` operation could call
-// another one of the backend.
-func (r *policyRecord) unaccepted(t *v1alpha1.Tool) []string {
+// name at the backend, or another method or path. Its owner could otherwise widen a grant: a set grants `read`, and not `irreversible`, and a
+// `read` operation could call another one of the backend. So could the owner of the document: a `GET` could become a `DELETE`.
+func (r *policyRecord) unaccepted(t *v1alpha1.Tool, api reader.API) []string {
 	var out []string
 	for _, op := range slices.Sorted(maps.Keys(t.Spec.Operations)) {
-		was, now := r.Tools[t.Name].Operations[op], operationOf(op, t.Spec.Operations[op])
+		was, now := r.Tools[t.Name].Operations[op], operationOf(t, op, api)
 		if was.Effect == "" {
 			out = append(out, op+" (it wasn't there)")
 			continue
@@ -451,6 +560,8 @@ func (r *policyRecord) unaccepted(t *v1alpha1.Tool) []string {
 		}
 		if was.BackendName != now.BackendName {
 			why = append(why, "its name at the backend was "+was.BackendName+", and is "+now.BackendName)
+		} else if wrong := callChange(t, was, now); wrong != "" {
+			why = append(why, wrong)
 		}
 		if len(why) > 0 {
 			out = append(out, op+" ("+strings.Join(why, "; ")+")")
@@ -459,16 +570,29 @@ func (r *policyRecord) unaccepted(t *v1alpha1.Tool) []string {
 	return out
 }
 
+// callChange says why an operation's call isn't the accepted one. It's empty if it is.
+func callChange(t *v1alpha1.Tool, was, now acceptedOperation) string {
+	switch {
+	case now.unknownCall(t):
+		return "the controller has no copy of the document that says what it calls"
+	case was.unknownCall(t):
+		return "its document wasn't read yet when the policy was accepted"
+	case was.Method != now.Method || was.Path != now.Path:
+		return "its call was " + was.call() + ", and is " + now.call()
+	}
+	return ""
+}
+
 // effects is each operation that counts for the version in force, with its effect. Its Tool is the one that was approved, and the operation has
-// the effect and the backend's name that were accepted. Those in `published`, of a Knowledge and a Memory, are fixed, so the record needs none.
-func (r *policyRecord) effects(tools []v1alpha1.Tool, published map[string]string) map[string]string {
+// the effect, the backend's name, the method and the path that were accepted. Those in `published`, of a Knowledge and a Memory, are fixed, so the record needs none.
+func (r *policyRecord) effects(tools []v1alpha1.Tool, apis map[types.UID]reader.API, published map[string]string) map[string]string {
 	out := map[string]string{}
 	for _, t := range tools {
-		if wrong, _ := r.approves(&t); wrong != "" {
+		if wrong, _ := r.approves(&t, apis[t.UID]); wrong != "" {
 			continue
 		}
-		for op, about := range t.Spec.Operations {
-			if was := r.Tools[t.Name].Operations[op]; was.Effect != "" && was == operationOf(op, about) {
+		for op := range t.Spec.Operations {
+			if was := r.Tools[t.Name].Operations[op]; was.Effect != "" && !was.unknownCall(&t) && was == operationOf(&t, op, apis[t.UID]) {
 				out[t.Name+"."+op] = was.Effect
 			}
 		}
@@ -532,8 +656,12 @@ func describe(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, r *policyReco
 	if err := errors.Join(k.List(ctx, agents, client.InNamespace(o.Name)), k.List(ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return nil, err
 	}
-	effects := r.effects(tools.Items, published)
-	if notes, err = r.notGranted(agents.Items, tools.Items, published); err != nil {
+	apis, err := apisOf(ctx, k, o.Name, tools.Items)
+	if err != nil {
+		return nil, err
+	}
+	effects := r.effects(tools.Items, apis, published)
+	if notes, err = r.notGranted(agents.Items, tools.Items, apis, published); err != nil {
 		return nil, err
 	}
 	out.Hash = r.Hash
@@ -576,7 +704,7 @@ func describe(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, r *policyReco
 
 // notGranted names each Agent, Tool and operation that the version in force names, and that gets nothing until the policy changes: it wasn't
 // there when the version was accepted, or it isn't as it was. One that appeared since is named too: `status.unknown` doesn't have it any more.
-func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool, published map[string]string) (notes []string, err error) {
+func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]reader.API, published map[string]string) (notes []string, err error) {
 	b, err := json.Marshal(r.Spec)
 	if err != nil {
 		return nil, err
@@ -593,7 +721,7 @@ func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool
 	const missing, again = " weren't there when the policy was accepted", " were made again after the policy was accepted"
 	const nothing, nobody = ", and get nothing", ", and nobody gets them"
 
-	var noAgents, newAgents, noTools, newTools, moved, actsAs, noOps, changed, renamed []string
+	var noAgents, newAgents, noTools, newTools, moved, servers, actsAs, noOps, changed, renamed, calls []string
 	for name := range spec.Agents {
 		if _, there := r.Agents[name]; !there {
 			noAgents = append(noAgents, name)
@@ -625,22 +753,27 @@ func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool
 		if !there || t == nil {
 			continue
 		}
-		if reason, _ := r.approves(t); reason == "NewOwner" {
+		if reason, _ := r.approves(t, apis[t.UID]); reason == "NewOwner" {
 			newTools = append(newTools, tool)
 		} else if reason != "" {
 			if movedFrom(t, was.Host) {
 				moved = append(moved, tool)
 			}
+			if otherServer(was, apis[t.UID]) {
+				servers = append(servers, tool+" (was "+serverChange(was.Server, apis[t.UID].Server)+")")
+			}
 			if was.ActsAs != actsAsOf(t) {
 				actsAs = append(actsAs, fmt.Sprintf("%s (was %s, is %s)", tool, cmp.Or(was.ActsAs, "not recorded"), actsAsOf(t)))
 			}
-		} else if about, is := t.Spec.Operations[name]; is && before.Effect != "" {
-			after := operationOf(name, about)
+		} else if _, is := t.Spec.Operations[name]; is && before.Effect != "" {
+			after := operationOf(t, name, apis[t.UID])
 			if after.Effect != before.Effect {
 				changed = append(changed, op+" (was "+before.Effect+", is "+after.Effect+")")
 			}
 			if after.BackendName != before.BackendName {
 				renamed = append(renamed, op+" (was "+before.BackendName+", is "+after.BackendName+")")
+			} else if wrong := callChange(t, before, after); wrong != "" {
+				calls = append(calls, op+" ("+wrong+")")
 			}
 		}
 	}
@@ -649,10 +782,12 @@ func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool
 	note("these Tools"+missing, nobody, noTools)
 	note("these Tools"+again, nobody, newTools)
 	note("these Tools have another host than the policy was accepted with", nobody, moved)
+	note("the documents of these Tools name another server than the policy was accepted with", nobody, servers)
 	note("these Tools have another actsAs than the policy was accepted with", nobody, actsAs)
 	note("these operations"+missing, nobody, noOps)
 	note("these operations have another effect than the policy was accepted with", nobody, changed)
 	note("these operations have another name at the backend than the policy was accepted with", nobody, renamed)
+	note("these operations don't have the call that the policy was accepted with", nobody, calls)
 	return notes, nil
 }
 

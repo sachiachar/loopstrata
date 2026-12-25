@@ -234,6 +234,12 @@ func (w *world) read(address string, operations ...string) Answer {
 	if a.Refused == "" && !a.Unread && !recheck(context.Background(), a.Document, a.Server, "acme", a.Found) {
 		w.t.Errorf("%s: the copy doesn't pass the controller's check: %s", address, a.Document)
 	}
+	if a.Refused == "" && !a.Unread {
+		api, err := APIOf(context.Background(), a.Document)
+		if err != nil || api.Server != a.Server || len(api.Calls) != len(a.Found) {
+			w.t.Errorf("%s: the copy says %+v, %v", address, api, err)
+		}
+	}
 	return a
 }
 

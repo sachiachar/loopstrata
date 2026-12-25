@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -35,6 +36,55 @@ func copiesOf(t *testing.T, tool types.UID) []corev1.ConfigMap {
 		t.Fatal(err)
 	}
 	return list.Items
+}
+
+// theServer is the one server in the documents of these tests.
+const theServer = "https://api.example.net/v1"
+
+// putCopy keeps a copy for a Tool as its loop does. It stays after a subtest, since the next one can need it. calls has each operationId, with its method and path: `get /orders`.
+func putCopy(t *testing.T, tl *v1alpha1.Tool, server, title string, calls map[string]string) *corev1.ConfigMap {
+	t.Helper()
+	paths := map[string]map[string]any{}
+	for id, call := range calls {
+		method, path, _ := strings.Cut(call, " ")
+		if paths[path] == nil {
+			paths[path] = map[string]any{}
+		}
+		paths[path][method] = map[string]any{"operationId": id}
+	}
+	document, err := json.Marshal(map[string]any{"openapi": "3.0.3", "info": map[string]any{"title": title, "version": "1"}, "paths": paths, "servers": []any{map[string]any{"url": server}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(document)
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "openapi-" + string(tl.UID) + "-" + hex.EncodeToString(sum[:]), Namespace: testcluster.Namespace,
+			Labels: map[string]string{engine.OwnerLabel: string(tl.UID), engine.OrgLabel: tl.Namespace, documentLabel: "openapi-1"}},
+		Immutable: new(true),
+		Data:      map[string]string{"openapi.json": string(document)},
+	}
+	if err := client.IgnoreAlreadyExists(cluster.Admin.Create(t.Context(), cm)); err != nil {
+		t.Fatal(err)
+	}
+	return cm
+}
+
+// onlyCopy is putCopy, and then the Tool has no other copy.
+func onlyCopy(t *testing.T, tl *v1alpha1.Tool, server string, calls map[string]string) {
+	t.Helper()
+	dropsCopies(t, tl, putCopy(t, tl, server, "", calls).Name)
+}
+
+// dropsCopies deletes a Tool's copies, but those with these names.
+func dropsCopies(t *testing.T, tl *v1alpha1.Tool, but ...string) {
+	t.Helper()
+	for _, cm := range copiesOf(t, tl.UID) {
+		if !slices.Contains(but, cm.Name) {
+			if err := client.IgnoreNotFound(cluster.Admin.Delete(t.Context(), &cm)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // oneCopy waits until a Tool has one copy, whose document has this title, and gives it.

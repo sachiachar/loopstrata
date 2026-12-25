@@ -2,9 +2,13 @@ package loops
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -48,7 +52,7 @@ func keepCopy(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool, read reader.
 			return err
 		}
 		if there.Immutable != nil && *there.Immutable && len(there.Data) == 1 && there.Data[documentKey] == string(read.Document) &&
-			there.Labels[documentLabel] == documentFormat && there.DeletionTimestamp.IsZero() {
+			there.Labels[documentLabel] == documentFormat && there.Labels[engine.OrgLabel] == t.Namespace && there.DeletionTimestamp.IsZero() {
 			return nil
 		}
 		err = k.Delete(ctx, there, client.Preconditions{UID: &there.UID, ResourceVersion: &there.ResourceVersion})
@@ -58,7 +62,7 @@ func keepCopy(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool, read reader.
 	}
 	return k.Create(ctx, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: k.Namespace,
-			Labels:      map[string]string{engine.OwnerLabel: string(t.UID), documentLabel: documentFormat},
+			Labels:      map[string]string{engine.OwnerLabel: string(t.UID), engine.OrgLabel: t.Namespace, documentLabel: documentFormat},
 			Annotations: map[string]string{toolAnnotation: t.Namespace + "/" + t.Name}},
 		Immutable: new(true),
 		Data:      map[string]string{documentKey: string(read.Document)},
@@ -142,8 +146,86 @@ func copiesOf(ctx context.Context, k *engine.Kit, only ...client.ListOption) ([]
 func dropCopy(ctx context.Context, k *engine.Kit, c *metav1.PartialObjectMetadata) error {
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: c.Name, Namespace: c.Namespace}}
 	err := k.Delete(ctx, cm, client.Preconditions{UID: &c.UID, ResourceVersion: &c.ResourceVersion})
+	if client.IgnoreNotFound(err) == nil {
+		apis.Delete(c.UID)
+	}
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
 	return err
+}
+
+// apis has, by its ConfigMap's uid, what each copy says that the operations do. A copy is immutable, so it's read only once.
+var apis sync.Map
+
+// apisOf is what the kept copies say that each Tool's operations do, by the Tool's uid, for the Tools of one Org. A Tool has two copies for a
+// moment, when its document changed. Then only what both say counts. One without a copy, or whose copy can't be used, isn't there: nobody
+// knows what a call of it does.
+func apisOf(ctx context.Context, k *engine.Kit, org string, tools []v1alpha1.Tool) (map[types.UID]reader.API, error) {
+	out := map[types.UID]reader.API{}
+	if !slices.ContainsFunc(tools, func(t v1alpha1.Tool) bool { return t.Spec.Backend.OpenAPI != nil }) {
+		return out, nil
+	}
+	copies, err := copiesOf(ctx, k, client.MatchingLabels{engine.OrgLabel: org})
+	if err != nil {
+		return nil, err
+	}
+	unusable := map[types.UID]bool{}
+	for i := range copies {
+		tool := types.UID(copies[i].Labels[engine.OwnerLabel])
+		if !slices.ContainsFunc(tools, func(t v1alpha1.Tool) bool { return t.UID == tool && t.Spec.Backend.OpenAPI != nil }) {
+			continue
+		}
+		api, err := apiIn(ctx, k, &copies[i])
+		if apierrors.IsNotFound(err) {
+			continue // it was deleted since
+		} else if err != nil {
+			return nil, err
+		}
+		if before, two := out[tool]; two {
+			api = both(before, api)
+		}
+		out[tool] = api
+		unusable[tool] = unusable[tool] || api.Server == ""
+	}
+	maps.DeleteFunc(out, func(tool types.UID, _ reader.API) bool { return unusable[tool] })
+	return out, nil
+}
+
+// both is what two copies of one Tool agree on. If they have another server, that's nothing.
+func both(a, b reader.API) reader.API {
+	if a.Server != b.Server {
+		return reader.API{}
+	}
+	calls := maps.Clone(a.Calls)
+	maps.DeleteFunc(calls, func(id string, c reader.Call) bool { return b.Calls[id] != c })
+	return reader.API{Server: a.Server, Calls: calls}
+}
+
+// apiIn reads one copy. Its result is empty if the ConfigMap isn't as keepCopy writes it: only the API server's own rules protect it.
+func apiIn(ctx context.Context, k *engine.Kit, c *metav1.PartialObjectMetadata) (reader.API, error) {
+	if api, known := apis.Load(c.UID); known {
+		return api.(reader.API), nil
+	}
+	cm := &corev1.ConfigMap{}
+	if err := k.Live.Get(ctx, client.ObjectKeyFromObject(c), cm); err != nil {
+		return reader.API{}, err
+	}
+	if cm.UID != c.UID {
+		return reader.API{}, apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, c.Name)
+	}
+	document := []byte(cm.Data[documentKey])
+	sum := sha256.Sum256(document)
+	if cm.Immutable == nil || !*cm.Immutable || cm.Labels[documentLabel] != documentFormat ||
+		cm.Name != copyName(types.UID(cm.Labels[engine.OwnerLabel]), hex.EncodeToString(sum[:])) {
+		return reader.API{}, nil // not remembered: it can still change
+	}
+	api, err := reader.APIOf(ctx, document)
+	if ctx.Err() != nil {
+		return reader.API{}, ctx.Err()
+	} else if err != nil {
+		api = reader.API{}
+	}
+	apis.Store(cm.UID, api)
+	return api, nil
 }
