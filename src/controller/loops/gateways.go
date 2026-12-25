@@ -207,6 +207,8 @@ type orgRules struct {
 	// Rules is what the driver was given. Left is what it left out of them.
 	Rules drivers.Rules `json:"rules"`
 	Left  []left        `json:"left,omitempty"`
+	// Down is each Tool that the driver didn't leave out, but that doesn't go live: Live.Left. Nobody can use it. Only live rules have it.
+	Down []left `json:"down,omitempty"`
 	// Full is true if these are the Org's accepted rules, and not only what they take away.
 	Full bool `json:"full,omitempty"`
 }
@@ -251,7 +253,92 @@ func (r *round) leftOut(p *orgPart, from drivers.Rendered, rules drivers.Rules) 
 	return out
 }
 
-// leftRoom is the most that an Org's `left` can need in its record, for these rules: an entry for each thing that can be left out.
+// toolsIn is each Tool that the configuration with this hash has, as the Orgs' records say, by `Tool <org>/<tool>`. What the driver left out
+// isn't in it.
+func (r *round) toolsIn(hash string) map[string]bool {
+	out := map[string]bool{}
+	add := func(p *orgPart) {
+		if p == nil {
+			return
+		}
+		for _, given := range []*orgRules{p.Deploying, p.Live} {
+			if given == nil || given.Hash != hash {
+				continue
+			}
+			org := given.Rules.Org.Name
+			gone := func(what string) bool {
+				return slices.ContainsFunc(given.Left, func(l left) bool { return l.What == what })
+			}
+			for _, t := range given.Rules.Tools {
+				if what := "Tool " + org + "/" + t.Name; !gone(what) && !gone("Org "+org) {
+					out[what] = true
+				}
+			}
+			return
+		}
+	}
+	for _, m := range r.members {
+		if !m.blocked {
+			add(m.rec.Parts[r.part])
+		}
+	}
+	for _, h := range r.leaving {
+		add(h.rec.Parts[r.part])
+	}
+	return out
+}
+
+// onlyTools checks what the gateway says doesn't go live. It can name only Tools of the configuration that was asked about. Anything else could be
+// something that was taken away and is still there, so then the copies don't have the configuration. The text says so.
+func (r *round) onlyTools(l *drivers.Live, hash string) string {
+	if l.Has != "all" || len(l.Left) == 0 {
+		l.Left = nil
+		return ""
+	}
+	in := r.toolsIn(hash)
+	for _, x := range l.Left {
+		if !in[x.What] {
+			l.Has, l.Left = "some", nil
+			return ". The gateway says that " + x.What + " isn't live, but this configuration doesn't have it. So it may still be there"
+		}
+	}
+	return ""
+}
+
+// setDown puts what doesn't go live in the rules that are live, for each Org with this configuration. The driver's words go only to the log, once.
+func (r *round) setDown(l drivers.Live, hash string) {
+	if l.Has != "all" {
+		return // the driver didn't say
+	}
+	for _, m := range r.members {
+		if m.blocked {
+			continue
+		}
+		p := m.rec.Parts[r.part]
+		if p == nil || p.Live == nil || p.Live.Hash != hash {
+			continue
+		}
+		var down []left
+		for _, x := range l.Left {
+			if !strings.HasPrefix(x.What, "Tool "+m.org.Name+"/") {
+				continue
+			}
+			one := left{x.What, cmp.Or(x.Reason, "NotLive")}
+			down = append(down, one)
+			if !slices.Contains(p.Live.Down, one) {
+				ctrl.LoggerFrom(r.ctx).Info("a Tool doesn't go live at the gateway, so nobody can use it", "provider", r.provider, "part", r.part,
+					"org", m.org.Name, "what", one.What, "reason", one.Reason, "message", x.Message)
+			}
+		}
+		slices.SortFunc(down, func(a, b left) int {
+			return cmp.Or(strings.Compare(a.What, b.What), strings.Compare(a.Reason, b.Reason))
+		})
+		p.Live.Down = slices.CompactFunc(down, func(a, b left) bool { return a.What == b.What })
+	}
+}
+
+// leftRoom is the most that an Org's `left` and `down` can need in its record, for these rules: an entry for each thing that can be left out. A Tool
+// is in one of the two at most.
 func leftRoom(rules drivers.Rules) int {
 	const entry = 200 // two names of 63 characters, a reason and the JSON around them
 	models := map[string]bool{}
@@ -1524,6 +1611,9 @@ func (r *round) samePolicy(live drivers.Rendered) error {
 		if m.chosen.Full && m.chosen.Policy == m.policyHash && (p.Live != nil || !nothing(m.chosen.Rules)) {
 			given := *m.chosen
 			given.Hash, given.Left = live.Hash, r.leftOut(p, live, given.Rules)
+			if p.Live != nil && p.Live.Hash == live.Hash {
+				given.Down = p.Live.Down
+			}
 			another := p.Live == nil || p.Live.Policy != given.Policy
 			p.Live, p.Refused = &given, nil
 			if another {
@@ -1571,9 +1661,14 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		e := asError(err)
 		return lagging(e.Reason, "the gateway doesn't say which configuration it uses: "+e.Message)
 	}
+	wrong := r.onlyTools(&l, want.Hash)
 	switch l.Has {
 	case "all", "unknown":
 		r.g.forget(quiet)
+		r.setDown(l, want.Hash)
+		if err := r.writeMembers(); err != nil {
+			return verdict{}, 0, err
+		}
 		if err := r.forgetLeaving(want.Hash); err != nil {
 			return verdict{}, 0, err
 		}
@@ -1582,6 +1677,10 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		}
 		if l.Has == "unknown" {
 			return verdict{status.True, gatewaysDeployed, "the driver can't tell which configuration each copy uses, so this is a guess"}, idleLooks, nil
+		}
+		if n := len(l.Left); n > 0 {
+			// The Tool can go live without another deploy, such as once its own process has started.
+			return verdict{status.True, gatewaysDeployed, fmt.Sprintf("%d of the Orgs' Tools don't go live. Each one's Published says why", n)}, deployLooks, nil
 		}
 		return verdict{status.True, gatewaysDeployed, ""}, idleLooks, nil
 	}
@@ -1595,7 +1694,7 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 			return r.deploy(want, "copy "+c.Name+" had the configuration "+c.Hash+", which the controller didn't deploy. It deploys its own again. ")
 		}
 	}
-	return lagging("NoAnswer", copiesMessage(l, want.Hash))
+	return lagging("NoAnswer", copiesMessage(l, want.Hash)+wrong)
 }
 
 // unused forgets the part of a gateway that no Org uses, once a configuration without rights is live there. Its record goes when it has no
@@ -1876,15 +1975,19 @@ func (r *round) waitFor(d *deploying) (verdict, time.Duration, error) {
 		want.Hash = d.Hash
 	}
 	l, answered, asked := r.copies(want)
+	wrong := ""
+	if answered && asked == nil {
+		wrong = r.onlyTools(&l, d.Hash)
+	}
 	switch {
 	case !answered && since < notLiveAfter:
 		return deployingMessage("it waits until each copy of the gateway has the configuration " + d.Hash), quickLooks, nil
 	case !answered:
 		return r.overdue("the copies haven't all said yet which configuration they have", resend)
 	case asked == nil && l.Has == "all":
-		return r.commit(false)
+		return r.commit(l, false)
 	case asked == nil && l.Has == "unknown" && since >= l.Wait:
-		return r.commit(true)
+		return r.commit(l, true)
 	case asked == nil && l.Has == "unknown":
 		return deployingMessage(fmt.Sprintf("the driver can't tell which configuration each copy uses. It's taken as live %s after the deploy", l.Wait)),
 			min(looks, l.Wait-since), nil
@@ -1893,7 +1996,7 @@ func (r *round) waitFor(d *deploying) (verdict, time.Duration, error) {
 	if asked != nil {
 		text = "the gateway doesn't say which configuration it uses: " + asError(asked).Message
 	} else {
-		text = copiesMessage(l, d.Hash)
+		text = copiesMessage(l, d.Hash) + wrong
 	}
 	if since < notLiveAfter {
 		return deployingMessage(text), looks, nil
@@ -1930,8 +2033,8 @@ func (r *round) overdue(text string, resend *drivers.Rendered) (verdict, time.Du
 }
 
 // commit records that a deploy is live, in each Org's record and then in the gateway's. A stop between two writes leaves the deploy under
-// way, and the next step commits again.
-func (r *round) commit(guess bool) (verdict, time.Duration, error) {
+// way, and the next step commits again. What doesn't go live is written with the rules, so that no record ever says that it's live.
+func (r *round) commit(l drivers.Live, guess bool) (verdict, time.Duration, error) {
 	state := r.state()
 	d := state.Deploying
 	for _, m := range r.members {
@@ -1959,6 +2062,7 @@ func (r *round) commit(guess bool) (verdict, time.Duration, error) {
 			p.Live, p.Deploying = nil, nil
 		}
 	}
+	r.setDown(l, d.Hash)
 	if err := r.writeMembers(); err != nil {
 		return verdict{}, 0, err
 	}
