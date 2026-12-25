@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"time"
 
@@ -43,7 +42,7 @@ var whys = map[string]string{
 	"alias":   "is a Service that's an alias (ExternalName) of another name",
 }
 
-// Read is what the reader read: the operations found, and the trimmed copy of the document with only those.
+// Read is what the reader read: the operations found, and the trimmed copy of the document with only those. The controller checked it again.
 type Read struct {
 	Operations []string
 	Document   []byte // JSON, which the reader wrote again
@@ -55,7 +54,8 @@ type Read struct {
 // *drivers.Error:
 //   - HostNotAllowed, if the address, or a server in the document, is refused;
 //   - UnsafeDocument, if no gateway can serve the document safely, and TooLarge if the copy doesn't fit in a ConfigMap;
-//   - NoAnswer, if the document can't be read, or the reader gives no answer. Its message never says what answered at the address.
+//   - NoAnswer, if the document can't be read, or the reader gives no answer, or one that doesn't pass the controller's own check.
+//     Its message never says what answered at the address.
 func (c *Client) Operations(ctx context.Context, address, org string, operations []string) (Read, error) {
 	none := Read{}
 	if c == nil || c.address == "" {
@@ -102,18 +102,15 @@ func (c *Client) Operations(ctx context.Context, address, org string, operations
 		}
 		return none, &drivers.Error{Reason: "HostNotAllowed", Message: "openapi " + shown + " " + why}
 	}
-	for _, f := range a.Found { // only what was asked
-		if !slices.Contains(operations, f) {
+	for i, f := range a.Found { // only what was asked, and each once
+		if i >= len(operations) || !slices.Contains(operations, f) || slices.Contains(a.Found[:i], f) {
 			return none, unreadable
 		}
 	}
-	// The copy goes with its hash and its server. The Tool loop checks the copy itself again before it keeps it (step 2 of issue 84).
-	if len(a.Document) > 0 || a.Hash != "" || a.Server != "" {
-		sum := sha256.Sum256(a.Document)
-		u, err := url.Parse(a.Server)
-		if a.Hash != hex.EncodeToString(sum[:]) || len(a.Document) > mostCopy || err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
-			return none, unreadable
-		}
+	// Nothing here trusts the reader. An answer needs its copy, with its hash and its server, and the copy must be one that trim makes.
+	sum := sha256.Sum256(a.Document)
+	if a.Hash != hex.EncodeToString(sum[:]) || !recheck(ctx, a.Document, a.Server, org, a.Found) {
+		return none, drivers.TryAgain("the reader's answer isn't used: its copy of the document doesn't pass the controller's own check")
 	}
 	return Read{Operations: a.Found, Document: a.Document, Hash: a.Hash, Server: a.Server}, nil
 }

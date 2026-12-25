@@ -411,8 +411,9 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
 | ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), and whether its change is a suspect |
 | ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Also the tries after a failure, and when the next one is |
+| ConfigMap `openapi-<uid>-<hash>`, in the controller's namespace | [The trimmed copy](#the-trimmed-copy) of a Tool's OpenAPI document, with the Tool's uid and the copy's hash in the name |
 
-**Why the ConfigMaps.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
+**Why the ConfigMaps for policies and gateways.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
 And a deploy takes minutes: after a restart in the middle of one, the controller must still know what the live configuration allows.
 
 **They have a limit.** A ConfigMap holds at most 1 MiB. So an AccessPolicy of more than 400 KiB isn't `Enforceable`, with the reason `TooLarge`.
@@ -513,6 +514,7 @@ it makes. This is the **owner mark**.
 |---|---|---|
 | An Org's namespace | Org | The label `loopstrata.org/owner` |
 | A Secret that the controller makes | Org or Agent | The label `loopstrata.org/owner` |
+| [The copy of a Tool's OpenAPI document](#keeping-the-copy) | Tool | The label `loopstrata.org/owner`, and in its name |
 | An atespace | Org | In its name |
 | The Org's place at the identity provider and the trace store, and its datasets | Org | The driver decides |
 | An agent's identity client | Org and Agent | The driver decides |
@@ -666,7 +668,8 @@ later, or the document itself, the Tool is removed from the next deploy.
 |---|---|---|
 | The document has every operation in `operations`, by `backendName` where it has one | `True` | The Tool's names for them |
 | It lacks one or more | `False`, `NotFound`, with their names | Those that it has |
-| The document can't be read, or the reader gives no answer | `False`, `NoAnswer`. The loop tries again | As before, if the Tool's spec is the same as when they were found. Empty if the spec changed, such as its address: nobody read the new one |
+| The document can't be read, or the reader gives no answer. Or its copy is missing, or fails [the controller's own check](#keeping-the-copy) | `False`, `NoAnswer`. The loop tries again | As before, if the Tool's spec is the same as when they were found. Empty if the spec changed, such as its address: nobody read the new one |
+| A ConfigMap with the copy's name has another [owner mark](#the-owner-mark), or none | `False`, `NotOurs` | Empty |
 | The address, or a server in the document, is refused | `False`, `HostNotAllowed` | Empty |
 | No gateway can serve the document safely, such as with a header that a model could set ([the rules](#the-trimmed-copy)) | `False`, `UnsafeDocument`. The message names the rule, and the operation if one breaks it | Empty |
 | The trimmed copy of the document has more than 960 KiB | `False`, `TooLarge` | Empty |
@@ -926,6 +929,7 @@ test user is asking, and answer differently. What protects users is the grants, 
 - No resource has a finalizer, so a deleted one is gone at once.
 - If something else holds it, no loop runs for it. So the controller makes nothing new for it.
 - What was made for it stays, with its [owner mark](#the-owner-mark): an Org's namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. A new Org of the same name gets `NotOurs`, until a person removes them.
+- One thing goes: [the copies of the documents](#the-trimmed-copy) of a Tool that's gone.
 
 [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
 
@@ -1405,16 +1409,16 @@ A gateway needs the OpenAPI document of a Tool, not only the names of its operat
 | The copy | JSON that the reader writes again, never the bytes that it read. It has the operations that the controller asked for and the document has. It also has their path's parameters, one server and the components that they reference. It has the title and the version of `info`. Each operation loses its `servers`, `security` and `callbacks`: the gateway sets the server and the credential itself |
 | The same document | Gives the same bytes, in JSON or in YAML, in any order of its keys. Numbers are written again in a short form: `1.50` becomes `1.5`, and `1e3` becomes `1000` |
 | Its hash | The copy's sha256, in hex. The controller checks it against the copy |
-| Its server | The address of the one server, with each variable's default. The reader checked it, as each server in the document |
+| Its server | The address of the one server, with each variable's default. The reader checked it, as each server in the document. It has nothing of the query in the document's own address, which can be a token |
 
-**Why the copy is safe to give back:** it has only the operations that the Tool names, and the components that they reference. Each operation is whole, except its servers, security and callbacks. So the copy can still hold descriptions, examples and `x-` extensions that the Org's team wrote. It goes only to the controller.
+**Why the copy is safe to give back:** it has only the operations that the Tool names, and the components that they reference. Each operation is whole, except its servers, security and callbacks. So the copy can still hold descriptions, examples and `x-` extensions that the Org's team wrote. It goes only to the controller, and to [a ConfigMap](#keeping-the-copy) in the controller's namespace. A [Platform admin](ARCHITECTURE.md#three-admins) can read it there. So could [`agent-proxy`](AGENT-PROXY.md#rights), once it's built.
 
 **The reader refuses a document that no gateway can serve safely.** The Tool's `OperationsFound` is then `False`:
 
 | The document has | Reason | Why |
 |---|---|---|
 | A path item that is a `$ref`, also inside the document | `UnsafeDocument` | It could hold an operation that nothing checks |
-| Two operations with an `operationId` that the Tool names | `UnsafeDocument` | Nobody could tell which one was approved. Two operations with an id that the Tool doesn't name are allowed: neither is copied |
+| Two operations with an `operationId` that the Tool names | `UnsafeDocument` | Nobody could tell which one was approved. Two operations with an id that the Tool doesn't name are allowed: neither is copied. Only the exact key counts, as at a gateway: `operationid` is another key |
 | More than one host, or more than one address with the variables' defaults, in the servers of the Tool's operations | `UnsafeDocument` | A gateway sends a Tool's calls to one server. An operation's own servers come first, then its path's, then the document's. A host is the scheme, the name and the port. Each value of a variable counts |
 | A `$ref` that isn't to `#/components/…` of the same document, that leads to nothing, or that leads into a loop of `$ref`s | `UnsafeDocument` | The reader follows no reference to another document. It follows each JSON pointer to its end. It copies each component that the copy references, and each that those reference. The values of a discriminator's `mapping` count as references too |
 | Where a parameter goes, a `$ref` that isn't to `#/components/parameters/<name>`, such as one to a part of a component | `UnsafeDocument` | The reader can then check each parameter that a gateway could reach |
@@ -1423,9 +1427,40 @@ A gateway needs the OpenAPI document of a Tool, not only the names of its operat
 
 Only the operations that the Tool names are checked for the `$ref` and header rules. If a document breaks more than one rule, the refusal names the first in the order of the table. The two rules for parameters are checked together, one parameter after the other. The message names the rule, and the operation if one breaks it. For a header, it names the header of the list. For each header that starts with `X-Forwarded-`, it says `x-forwarded-*`. So a refusal never repeats a name that the document wrote, and "not read" says nothing of what answered.
 
-**Not built yet:** nothing keeps the copy. The Tool loop ignores it until step 2. Step 2 checks it again and keeps it in a ConfigMap. Some documents only agentgateway can't load, such as those with an operation without an `operationId`, or OpenAPI 3.1. Its driver refuses them, in step 5. No gateway has loaded a copy yet. The reader's new answer hasn't been tried on a kind cluster.
+**Not built yet:** no gateway gets the copy. Some documents only agentgateway can't load, such as those with an operation without an `operationId`, or OpenAPI 3.1. Its driver refuses them, in step 5. No gateway has loaded a copy yet. The reader's new answer hasn't been tried on a kind cluster.
 
 **Tested** in Go: each rule with a document that must be refused, and one close to it that must not. For headers, also through a long chain of `$ref`s, beside a `$ref`, and through a pointer to a part of a component. Also the order of the refusals, the copy itself, its bytes from JSON and from YAML, and the limit. **Known limits:** a `$ref` in an example value counts as a `$ref` too. The reader decodes the operations and the components that it copies before it checks the size. A large document thus takes more of the reader's memory.
+
+##### Keeping the copy
+
+**The controller checks the copy again.** The reader opens what an Org's team wrote, so it's the part that's most open to attack. Somebody who takes it over can answer anything, with a hash that fits. So the controller applies the same rules to the copy, and must get the same bytes back. It also checks the server's address by its name, as CI does. If the copy fails, or there's none, the Tool gets `NoAnswer`.
+
+**What this can't find:** a copy that keeps to the rules, but isn't what the Org's document says. Only the reader saw that document. The approval of each operation's method and path will limit this. That's step 3 of [issue 84](https://github.com/sachiachar/loopstrata/issues/84), and isn't built.
+
+**The Tool loop keeps it in a ConfigMap,** `openapi-<uid>-<hash>`, in the controller's namespace. An Org's team can't write there.
+
+| Part | Is |
+|---|---|
+| Its name | Has the Tool's uid and the copy's whole hash. So two Tools never share one, and a changed document gets a new one |
+| Its data | The key `openapi.json`. The ConfigMap is `immutable`: Kubernetes refuses a change of its data |
+| Its labels | [The owner mark](#the-owner-mark), with the Tool's uid, and `loopstrata.org/document: openapi-1`. The controller doesn't use or delete one with another mark, or none |
+| When it's written | Before the status. So each operation that a read adds to `status.found` has a copy behind it |
+
+| When | Then |
+|---|---|
+| The document changes | The new copy is kept, and then the old one is deleted. No gateway uses a copy yet |
+| The document can't be read later, and the Tool's spec is the same | The copy stays, as `status.found` does |
+| `status.found` becomes empty, such as after a refusal. Or the backend isn't `openapi` any more | Every copy of the Tool is deleted |
+| Somebody deletes the copy | The loop makes it again when it next reads the document, within about 10 minutes |
+| The controller stops between two of these steps | Two copies can stay until the document is read again. Then the older one is deleted |
+| The Tool is deleted | Its copies are deleted at once, or within about 10 minutes. While there's no Platform, they stay. A Tool that's made again under the same name has another uid, and gets nothing of the first one's |
+
+**Tested** on a real API server, with a stand-in for the reader:
+- each row of the second table, but not a change to a `knowledge` backend, nor a cluster without a Platform;
+- a copy of almost 960 KiB, and a ConfigMap with another mark;
+- a controller that's killed after each write, and an API server that takes no copy.
+
+The check itself is tested in Go. Each copy that the reader's tests make passes it. Copies with one fault each don't.
 
 ### Network and logs
 

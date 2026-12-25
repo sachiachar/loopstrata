@@ -230,7 +230,11 @@ func (w *world) dials() []string {
 
 func (w *world) read(address string, operations ...string) Answer {
 	w.t.Helper()
-	return w.reader.Read(context.Background(), Question{Address: address, Org: "acme", Operations: operations})
+	a := w.reader.Read(context.Background(), Question{Address: address, Org: "acme", Operations: operations})
+	if a.Refused == "" && !a.Unread && !recheck(context.Background(), a.Document, a.Server, "acme", a.Found) {
+		w.t.Errorf("%s: the copy doesn't pass the controller's check: %s", address, a.Document)
+	}
+	return a
 }
 
 // openapi is an OpenAPI document with these operations, and more parts if given.
@@ -643,7 +647,7 @@ func TestTheClientSaysOnlyWhatItKnows(t *testing.T) {
 	for _, c := range []struct {
 		answer, reason, says string
 	}{
-		{`{"found": ["x"]}`, "", ""},
+		{`{"found": ["x"]}`, "NoAnswer", "its copy of the document doesn't pass"},
 		{`{"unread": true}`, "NoAnswer", "openapi https://docs.example.net: the document could not be read"},
 		{`{"refused": "address", "why": "private"}`, "HostNotAllowed", "openapi https://docs.example.net leads to an address inside the cluster or in a private network"},
 		{`{"refused": "server", "why": "alias"}`, "HostNotAllowed", "a server that the document names is a Service"},
@@ -666,10 +670,6 @@ func TestTheClientSaysOnlyWhatItKnows(t *testing.T) {
 		{`{"refused": "document", "why": "hosts", "operation": "x"}`, "NoAnswer", "the reader's answer can't be read"},
 		{`{"refused": "document", "why": "size"}`, "TooLarge", "more than 960 KiB"},
 		{`{"refused": "document", "why": "the kubelet said hello"}`, "NoAnswer", "the reader's answer can't be read"},
-		// The copy goes with its hash and its server.
-		{`{"found": ["x"], "document": "e30=", "hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", "server": "https://api.example.net/v1"}`, "", ""},
-		{`{"found": ["x"], "document": "e30=", "hash": "0000", "server": "https://api.example.net/v1"}`, "NoAnswer", "the reader's answer can't be read"},
-		{`{"found": ["x"], "document": "e30=", "hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", "server": "/v1"}`, "NoAnswer", "the reader's answer can't be read"},
 	} {
 		s := httptest.NewServer(text(c.answer))
 		found, err := NewClient(s.URL).Operations(t.Context(), "https://docs.example.net/openapi.json?token=secret", "acme", []string{"x"})

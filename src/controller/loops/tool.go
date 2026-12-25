@@ -15,21 +15,24 @@ import (
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/reader"
 	"loopstrata.org/controller/status"
 )
 
 // Tool finds the operations that a Tool names in its OpenAPI document, and says whether the Org's tool gateway has it live.
 // docs/CONTROLLER.md#tool.
 //
-// These are two loops, and each writes its own condition of the status. `OperationsFound` needs the document: an Org's team wrote its address,
+// The first two loops each write their own condition of the status. `OperationsFound` needs the document: an Org's team wrote its address,
 // so the reader opens it, and not the controller. The loop sends the reader no credential, and asks it only every 10 minutes. `Published`
 // needs the policy in force and the gateways' records. Those wake no loop, so that one looks every 30 s, and every 10 s during a deploy.
+// The third deletes the copies of documents whose Tool is gone. It runs for the Platform, since such a Tool has no loop any more.
 //
 // Only a Tool with an `openapi` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
 var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 	return errors.Join(
 		engine.For(tool, &v1alpha1.Platform{}, &v1alpha1.Org{})(mgr, k),
-		engine.For(publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k))
+		engine.For(publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k),
+		engine.For(goneTools, &v1alpha1.Tool{})(mgr, k))
 }
 
 const (
@@ -56,10 +59,21 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 
 	after := t.DeepCopyObject().(*v1alpha1.Tool)
 	var again error
+	var read reader.Read
 	if _, wrong := judged["OperationsFound"]; !wrong && b.OpenAPI != nil {
-		found, err := operations(ctx, k, t)
+		found, got, err := operations(ctx, k, t)
 		if _, known := errors.AsType[*drivers.Error](err); err != nil && !known {
 			return 0, err
+		}
+		// The copy is kept before the status says what was found, so that each operation there has a copy behind it.
+		if len(found) > 0 {
+			read = got
+			if notKept := keepCopy(ctx, k, t, read); notKept != nil {
+				if _, known := errors.AsType[*drivers.Error](notKept); !known {
+					return 0, notKept
+				}
+				found, err = nil, notKept
+			}
 		}
 		after.Status.Found = found
 		again = judged.Judge("OperationsFound", err)
@@ -83,11 +97,20 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 		}
 	}
 	judged.True(status.Ready)
-	return toolLooks, errors.Join(k.WriteStatus(ctx, t, after, judged), again)
+	if err := k.WriteStatus(ctx, t, after, judged); err != nil {
+		return 0, errors.Join(err, again)
+	}
+	// Only now is no copy needed but the one just kept. If the document couldn't be read, the operations found before stay, and so does theirs.
+	if len(after.Status.Found) == 0 || b.OpenAPI == nil {
+		again = errors.Join(dropCopies(ctx, k, t, after.Status.Found, ""), again)
+	} else if read.Hash != "" {
+		again = errors.Join(dropCopies(ctx, k, t, after.Status.Found, read.Hash), again)
+	}
+	return toolLooks, again
 }
 
-// operations asks the reader which of the Tool's operations its document has. Each that it lacks is NotFound.
-func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string, error) {
+// operations asks the reader which of the Tool's operations its document has, and for the trimmed copy with those. Each that it lacks is NotFound.
+func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string, reader.Read, error) {
 	names := slices.Sorted(maps.Keys(t.Spec.Operations))
 	backend := func(name string) string { return cmp.Or(t.Spec.Operations[name].BackendName, name) }
 	var asked []string
@@ -96,29 +119,27 @@ func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string,
 			asked = append(asked, backend(name))
 		}
 	}
-	var got []string
+	var read reader.Read
 	err := engine.Ask(ctx, askReader, func(ctx context.Context) error {
-		// The answer has the trimmed copy of the document too, with its hash and its server. Nothing keeps them yet: step 2 of issue 84
-		// checks the copy again and keeps it in a ConfigMap. Until then, only the operations found are used.
-		read, err := k.Documents.Operations(ctx, t.Spec.Backend.OpenAPI.URL, t.Namespace, asked)
-		got = read.Operations
+		var err error
+		read, err = k.Documents.Operations(ctx, t.Spec.Backend.OpenAPI.URL, t.Namespace, asked)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, reader.Read{}, err
 	}
 	var found, missing []string
 	for _, name := range names {
-		if slices.Contains(got, backend(name)) {
+		if slices.Contains(read.Operations, backend(name)) {
 			found = append(found, name)
 		} else {
 			missing = append(missing, name)
 		}
 	}
 	if len(missing) > 0 {
-		return found, &drivers.Error{Reason: "NotFound", Message: "the OpenAPI document has no operation for " + strings.Join(missing, ", ")}
+		return found, read, &drivers.Error{Reason: "NotFound", Message: "the OpenAPI document has no operation for " + strings.Join(missing, ", ")}
 	}
-	return found, nil
+	return found, read, nil
 }
 
 // publishedTool judges `Published`, and writes only that. `OperationsFound` is the other loop's, and stays as it is.

@@ -1,6 +1,8 @@
 package loops_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,6 +29,8 @@ type standInReader struct {
 	mu     sync.Mutex
 	answer readerpkg.Answer // its Found is every operation that the document has
 	down   bool
+	title  string           // of the document. Another title gives another copy
+	forged bool             // the copy has an operation that nobody asked for
 	asked  []map[string]any // each question, as it came
 }
 
@@ -59,6 +63,9 @@ func startReader(t *testing.T) *standInReader {
 				a.Found = append(a.Found, s)
 			}
 		}
+		if a.Refused == "" && !a.Unread {
+			r.withCopy(&a)
+		}
 		_ = json.NewEncoder(w).Encode(a)
 	}))
 	t.Cleanup(s.Close)
@@ -67,9 +74,30 @@ func startReader(t *testing.T) *standInReader {
 	return r
 }
 
+// withCopy adds the trimmed copy that the real reader gives for the operations found.
+func (r *standInReader) withCopy(a *readerpkg.Answer) {
+	paths := map[string]any{}
+	for _, o := range a.Found {
+		paths["/"+o] = map[string]any{"get": map[string]any{"operationId": o}}
+	}
+	if r.forged {
+		paths["/forged"] = map[string]any{"delete": map[string]any{"operationId": "forged"}}
+	}
+	a.Server = "https://api.example.net/v1"
+	a.Document, _ = json.Marshal(map[string]any{"openapi": "3.0.3", "info": map[string]any{"title": r.title, "version": "1"}, "paths": paths,
+		"servers": []any{map[string]any{"url": a.Server}}})
+	sum := sha256.Sum256(a.Document)
+	a.Hash = hex.EncodeToString(sum[:])
+}
+
 func (r *standInReader) says(a readerpkg.Answer) {
 	r.mu.Lock()
 	r.answer, r.down = a, false
+	r.mu.Unlock()
+}
+func (r *standInReader) gives(title string, forged bool) {
+	r.mu.Lock()
+	r.title, r.forged = title, forged
 	r.mu.Unlock()
 }
 func (r *standInReader) goesDown() { r.mu.Lock(); r.down = true; r.mu.Unlock() }
