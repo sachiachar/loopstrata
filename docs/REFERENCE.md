@@ -41,7 +41,7 @@ The providers this platform uses, and which one it uses for what. One, named `de
 | spec.providers.<key>.url | URL |  |  | Its address, if the driver can't know it: https, or http for a Service in the cluster. (≤ 2048 characters) |
 | spec.providers.<key>.credential | object |  |  | The Secret that signs in to it, in the controller's namespace. The driver says which keys it holds. For a service that serves models, the model gateway uses it, and agents never see it. |
 | spec.providers.<key>.credential.name | string | yes |  | The Secret's name. (≤ 253 characters; `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`) |
-| spec.providers.<key>.audience | string |  |  | For a gateway, or a code sandbox reached directly: the audience of the tokens it accepts; the provider's name here if none. (≤ 253 characters) |
+| spec.providers.<key>.audience | string |  |  | For a gateway, or a code sandbox reached directly: the start of the audience of the tokens it accepts; the provider's name here if none. A gateway adds `-models` or `-tools`; a code sandbox adds nothing. No two providers may get the same audience. (≤ 253 characters) |
 | spec.providers.<key>.config | object (free-form) |  |  | The driver's own settings, checked against the schema the driver publishes. Never a secret. |
 | spec.use | object | yes |  | Which provider is used for what. One may serve several; leave out what you don't need. |
 | spec.use.identity | name | yes |  | The identity provider users sign in with. |

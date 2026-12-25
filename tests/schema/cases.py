@@ -51,6 +51,7 @@ MORE = [
     ("an Org's own identity provider stops no other Org at the shared gateway", lambda ds: (own_identity(ds), second_org(ds))),
     ("a gateway that two Orgs of one issuer share", lambda ds: (spec(ds, "Platform", "default")["providers"].update(second=copy.deepcopy(provider(ds, "mcp-gateway"))),
                                                                 spec(ds, "Org", "acme").update(use={"tools": "second"}), second_org(ds, tools="second"))),
+    ("a gateway with an audience of its own", lambda ds: provider(ds, "ai-gateway").update(audience="shop")),
     ("no audit record", lambda ds: (spec(ds, "Org", "acme").pop("audit"), spec(ds, "Platform", "default")["use"].pop("audit"))),
 ]
 

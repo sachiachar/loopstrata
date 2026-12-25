@@ -147,7 +147,7 @@ spec:
 ```
 
 **Every provider has the same shape:** `driver`, `url`, `credential` and `config`, with an `audience`
-for gateways. Name a provider by its role (`tracing`, not `langfuse`): changing products then changes only
+for gateways ([how it names one in a token](CONTROLLER.md#the-audience-of-a-gateway)). Name a provider by its role (`tracing`, not `langfuse`): changing products then changes only
 its own entry. `driver` is an open name, so a new product needs a new driver, not a new version of this
 API. `config` belongs to the driver, which publishes a schema for it.
 

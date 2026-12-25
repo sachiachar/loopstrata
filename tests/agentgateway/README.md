@@ -79,6 +79,8 @@ Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a ba
 
 All six steps ran again later that day, after the change for [issue 183](https://github.com/sachiachar/loopstrata/issues/183), on `main` at commit `e1f540d`. They passed. The table has the results of that run.
 
+They ran once more that day, after the change for [issue 185](https://github.com/sachiachar/loopstrata/issues/185), with `main` at commit `ba9c713`. They passed. The row about audiences has the results of that run. The healthy copies' last allowed call began 0.2 to 0.3 s after each change.
+
 | Step | Tried | Result |
 |---|---|---|
 | `rights` | An agent whose Agent has no identity client in status | 404: it gets no route |
@@ -88,7 +90,8 @@ All six steps ran again later that day, after the change for [issue 183](https:/
 | | Each Org's agent at the other Org's route | 401 |
 | | A client named `agent-globex--a` in Acme's realm, at Globex's route, and at Acme's | 401, and 403 |
 | | An agent at a Model of its Org that isn't granted to it | 403 |
-| | A token for `loopstrata-tools`, and one for the provider's name, `agw`, at the model gateway | 401 |
+| | A token for the model gateway's audience, `agw-models` | 200 |
+| | A token for `agw-tools`, for the provider's name alone, `agw`, and for `loopstrata-models`, at the model gateway | 401 |
 | | 70 s without a change | None of 19 objects at the gateway was written |
 | `remove` | A Model taken away from Acme's agent, five times, with calls at both copies all the time | The last call allowed began 0.2 to 0.4 s after the change. Before issue 183, it was 61 to 66 s. `Published` became `True` 0.3 to 0.4 s after that call. `GatewaysDeployed` stopped saying `True` 0.3 to 0.5 s after the change. No other call of Acme or Globex was refused |
 | `restart` | One copy cut off, a deploy sent, and both replicas killed with SIGKILL. The copy gets its network back 40 s later | A new leader took over and continued the same deploy. `Published` was `True` 180 s after the kill. No copy allowed the removed Model after that, and an agent without the grant was never allowed |
@@ -101,7 +104,7 @@ Except for Substrate, which isn't there, the controller logged no error since it
 
 **What the run found:**
 - **A removed right worked for about a minute more,** and `GatewaysDeployed` said `True` for half of it. [Issue 183](https://github.com/sachiachar/loopstrata/issues/183) corrected both.
-- **The gateway refuses the audience that the schema names.** That's the provider's `audience`, or its name if none. It takes the one of Keycloak's driver, `loopstrata-models`. A maintainer decided to follow the schema, with different names for models and tools. That isn't built: [issue 185](https://github.com/sachiachar/loopstrata/issues/185).
+- **The gateway refused the audience that the schema names.** It took a fixed name of Keycloak's driver. [Issue 185](https://github.com/sachiachar/loopstrata/issues/185) corrected that: [the audience of a gateway](../../docs/CONTROLLER.md#the-audience-of-a-gateway).
 - **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules.
 
 **Not tried:** Tools, roles and limits: the loop gives a gateway only `openapi` Tools, and the driver serves only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
