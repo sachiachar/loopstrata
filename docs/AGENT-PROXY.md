@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design.** Nothing of the proxy is built. The controller writes one record for it, [`signin-<org>`](#what-the-controller-gives-it). Only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and its first part.** Only [its view of the cluster](#its-view-of-the-cluster) is built, in [src/proxy/](../src/proxy/README.md). No program uses it yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -102,8 +102,8 @@ One lock covers this look and the writing of the first byte, which may take 1 se
 }
 ```
 
-The expressions are CEL, as drivers' rules are. The ones here are Keycloak's, and the addresses are made up. **The controller writes this record** at the step [`IdentityReady`](CONTROLLER.md#org) of an Org. No program reads it yet.
-A [fixed record](../tests/fixtures/signin-record.json) shows if the format changes.
+The expressions are CEL, as drivers' rules are. The ones here are Keycloak's, and the addresses are made up. **The controller writes this record** at the step [`IdentityReady`](CONTROLLER.md#org) of an Org. The view reads it, and nothing checks a token with it yet.
+A [fixed record](../tests/fixtures/signin-record.json) shows if the format changes. The tests of both sides use it.
 
 On 25 Dec 2026, [a test](../tests/keycloak/README.md#results) checked tokens of a real Keycloak with this record: the signature, the issuer, the Org, the user, the roles and the person. The audience wasn't checked, since no agent has a client yet.
 
@@ -162,7 +162,7 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 }
 ```
 
-`actsAs` and `operations` are [whose identity the Tool's backend sees, and what each operation does](CONTROLLER.md#tool): its effect, its name at the backend, and the method and path of its call. `server` is where the calls go. Each is as it was when the policy was accepted. Only a Tool with an `openapi` backend has `server`, `method` and `path`. They're missing if its document wasn't read by then.
+`actsAs` and `operations` are [whose identity the Tool's backend sees, and what each operation does](CONTROLLER.md#tool): its effect, its name at the backend, and the method and path of its call. `server` is where the calls go. Each is as it was when the policy was accepted. Only a Tool with an `openapi` backend has `server`, `method` and `path`. They're missing if its document wasn't read by then. This record has [a fixed one](../tests/fixtures/policy-record.json) too.
 
 | The policy in force has | Who may use it |
 |---|---|
@@ -383,6 +383,8 @@ All agents share one host. So a cookie or a web page from one agent could harm a
 
 ## Its view of the cluster
 
+**Built,** in [src/proxy/view/](../src/proxy/view/), and tested on a real API server with [the proxy's own rights](#rights). What a request does with it isn't built.
+
 It watches five things, and keeps them in memory:
 
 | It watches | For |
@@ -395,15 +397,18 @@ It watches five things, and keeps them in memory:
 
 **A watch doesn't prove that it's up to date.** It can be silent because nothing changed, or because it's broken. So every 10 seconds the proxy also asks for a list, with a timeout of 5 seconds:
 - all Holds, in full. There are few;
-- the metadata only of the other four. It reads again each object whose `resourceVersion` isn't the one it has.
+- the metadata only of the other four. It reads again each object whose `resourceVersion` isn't the one it has. Only the first list has the objects in full.
 
 Each list is a consistent read: it leaves out `resourceVersion`, so the API server answers with its newest state.
 
 **The view never goes back.** A slow list can arrive after the watch brought a newer Hold, and a late event after a newer list. So the proxy [compares each `resourceVersion`](https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions), within one kind:
 - It ignores an event that's older than the last list, or than the object that it has.
 - A list doesn't remove, replace or bring back what a newer event changed or deleted. So the proxy remembers a deletion until a newer list is applied.
+- **A list that's older than the one before fails the round.** That can happen if the API server is restored from a backup. The proxy then refuses everything until its replicas are restarted.
 
-**The age of the view is the time since the last complete round of lists began.** A round is complete when all of it is read and applied. Its *beginning* counts, since a Hold can be created while it runs.
+**What it can't read is never a yes.** A Hold that it can't read stops the whole Org. An Org, an Agent or a record that it can't read counts as missing.
+
+**The age of the view is the time since the last complete round of lists began.** A round is complete when all of it is read and applied. Its *beginning* counts, since a Hold can be created while it runs. Two clocks measure it, and the longer time counts: Go's own can stand still while a computer sleeps, and the one on the wall can be set back.
 
 | The age | Then |
 |---|---|
@@ -471,7 +476,7 @@ The controller checks the certificate before it sends its token. A network polic
 
 ## Rights
 
-**In Kubernetes.** Its service account is `agent-proxy`, in a namespace of its own, `loopstrata-proxy`. It writes nothing.
+**In Kubernetes.** Its service account is `agent-proxy`, in a namespace of its own, `loopstrata-proxy`. It writes nothing. [policies/agent-proxy-rights.yaml](../policies/agent-proxy-rights.yaml) has these rights:
 
 | Where | It may |
 |---|---|
@@ -594,12 +599,12 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 - **Go,** as for [the controller](CONTROLLER.md#why-go) and the test broker. An HTTP server, HPKE and Ed25519 are in the standard library.
 - **Three dependencies:** client-go, cel-go and [go-jose](https://github.com/go-jose/go-jose) 4. Go-jose has the Apache 2.0 licence, checked on 16 Dec 2026. Check the others' when they're added.
-- **It imports nothing of the controller's** except the generated types of our kinds.
+- **It imports nothing of the controller's** except the generated types of our kinds, and the two small packages that these need: `status` and `catalogue`. A test checks this.
 - **`src/requestid/` is one package for both programs,** so they can't disagree about the format. A fixed id with its keys, and one of each [record](#what-the-controller-gives-it), in `tests/fixtures/` show if a format changes.
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Freshness*, for the view alone. That an open connection is refused too comes with the path of a request.
 
 | Test | Passes if |
 |---|---|
