@@ -35,6 +35,8 @@ const (
 	toolLabel  = "loopstrata.org/tool"
 	// callsAnnotation is on a small gateway's Deployment: a hash of each call that it makes, with its server, method and path.
 	callsAnnotation = "loopstrata.org/calls"
+	// toolAnnotation is there too: the Tool, as `<org>/<tool>`. Live names it so.
+	toolAnnotation = "loopstrata.org/tool"
 
 	smallHashPath = "/.loopstrata/hash"
 	smallFiles    = "/etc/gateway" // where its two files are, in its container
@@ -403,7 +405,7 @@ func smallObjects(s smallSettings, provider string, org drivers.Org, t drivers.T
 		}),
 	}
 	out[1]["immutable"] = true // a small gateway never gets another document
-	out[3]["metadata"].(map[string]any)["annotations"] = map[string]any{callsAnnotation: calls}
+	out[3]["metadata"].(map[string]any)["annotations"] = map[string]any{callsAnnotation: calls, toolAnnotation: org.Name + "/" + t.Name}
 	return out
 }
 

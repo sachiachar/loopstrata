@@ -1069,7 +1069,7 @@ sequenceDiagram
 | A look while a deploy is under way | 1 s in its first 30 s, then 10 s |
 | The wait for the copies' answers in one run. Later answers count in the next run | 0.5 s |
 | A deploy that isn't live after this is `NotLive` | 15 min |
-| The wait before a try again, after a failure or `NotLive`. It doubles each time | 30 s, up to 10 min |
+| The wait before a try again, after a failure or `NotLive`, or while [a Tool doesn't go live](#a-tool-that-doesnt-go-live). It doubles each time | 30 s, up to 10 min |
 
 A new controller starts the batch window again, and the 15 minutes for copies that don't answer.
 
@@ -1108,7 +1108,7 @@ Each replacement also begins the 15 minutes until `NotLive` again. So while righ
 
 #### A Tool that doesn't go live
 
-A driver can serve each Tool with a process of its own. One that doesn't start, such as for a document that the product can't use, must not hold up every Org. So Live can say `all`, and name that Tool in `Left`, with a reason. No driver does that yet: it was tested with a stand-in.
+A driver can serve each Tool with a process of its own. One that doesn't start, such as for a document that the product can't use, must not hold up every Org. So Live can say `all`, and name that Tool in `Left`, with a reason. agentgateway's driver does that for `openapi` Tools, but no provider can switch it on yet ([issue 197](https://github.com/sachiachar/loopstrata/issues/197)).
 
 ```mermaid
 flowchart TD
@@ -1117,13 +1117,15 @@ flowchart TD
     B -- yes --> D[everything else is live.<br/>The record names the Tool in down]
     D --> E[look again every 10 s]
     E -- it went live --> F[the Tool is Published,<br/>without another deploy]
-    E -- not yet --> E
+    E -- not yet --> G[from time to time:<br/>the same deploy again]
+    G --> E
 ```
 
-- **It gives nobody a right.** The driver may name a Tool only once no copy lets anybody reach it, also not through an earlier document. That document may not be approved any more. Until then, Live says `some`. The loop can't check this: it's [the driver's duty](DRIVERS.md#what-a-driver-must-do).
+- **It gives nobody a right.** The driver may name a Tool only once nobody reaches more of it than this deploy gives, also not through an earlier document. That document may not be approved any more. A process that runs and is silent can still answer agents, but then only with what this deploy gives. Until then, Live says `some`. The loop can't check this: it's [the driver's duty](DRIVERS.md#what-a-driver-must-do).
 - **Neither the Tool nor its AccessPolicy is `Published`.** Both have the driver's reason. The driver's words go to the log only.
 - **A removal is never left out.** `Left` can name only a Tool that the deploy has. If it names anything else, the loop takes the deploy as not live, and `GatewaysDeployed` says what was named.
 - **A Tool that was live can stop too.** The loop sees that at its next look, and says it in the same way.
+- **The loop sends the same deploy again,** since a process that somebody deleted doesn't come back by waiting. The first time is after 30 seconds, and each wait is twice as long as the last, up to 10 minutes. Another Tool that stops starts the waits again. No record changes, so what's `Published` stays so. If the gateway doesn't take it, only the log says so.
 
 #### What an Org gets at a gateway
 

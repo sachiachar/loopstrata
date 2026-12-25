@@ -22,7 +22,7 @@ import (
 // rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
 //
 // A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
-// controller, doesn't. So Live says `all` only when each copy that runs said so itself.
+// controller, doesn't. So Live says `all` only when each copy that runs said so itself. Then it asks the small gateways (smalllive.go).
 func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -75,6 +75,9 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		out.Has, out.Wait = "unknown", stale
 	case len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }):
 		out.Has = "all"
+		if out.Left, err = d.silent(ctx, s, p.Name, objects); err != nil {
+			return drivers.Live{}, err
+		}
 	}
 	return out, nil
 }
@@ -97,6 +100,14 @@ func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash,
 
 // hashAt is the hash that one route of a copy answers with, or nothing.
 func (d *Driver) hashAt(ctx context.Context, address string) string {
+	if text := d.textAt(ctx, address); hashForm(text) {
+		return text
+	}
+	return ""
+}
+
+// textAt is the short text that an address answers with, or nothing.
+func (d *Driver) textAt(ctx context.Context, address string) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return ""
@@ -107,7 +118,7 @@ func (d *Driver) hashAt(ctx context.Context, address string) string {
 	}
 	defer answer.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(answer.Body, 64))
-	if err != nil || answer.StatusCode != http.StatusOK || !hashForm(string(body)) {
+	if err != nil || answer.StatusCode != http.StatusOK {
 		return ""
 	}
 	return string(body)

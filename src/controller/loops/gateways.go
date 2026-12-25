@@ -47,7 +47,7 @@ import (
 // What wakes it is what it reads: the resources, the parts of their status below, and the AccessPolicies' loop, once it wrote policy-<org>. For
 // all else, such as a Secret, it looks again every 30 s.
 var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
-	g := &gateways{seen: map[string]time.Time{}, sent: map[string]time.Time{}, said: map[string]verdict{}, asked: map[string]*question{}}
+	g := &gateways{seen: map[string]time.Time{}, sent: map[string]time.Time{}, said: map[string]verdict{}, asked: map[string]*question{}, repairs: map[string]*repair{}}
 	return engine.For(g.run, engine.Called, &v1alpha1.Platform{}, &v1alpha1.AccessPolicy{},
 		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Org).Status.Scopes["identity"] }},
 		engine.Status{Object: &v1alpha1.Agent{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Agent).Status.IdentityClient }},
@@ -105,6 +105,16 @@ type gateways struct {
 	sent  map[string]time.Time // when the last deploy began
 	said  map[string]verdict   // what the last look at a live configuration said
 	asked map[string]*question // the question to the copies that's under way
+	// repairs is the tries to get Tools live that are left, for a configuration that is.
+	repairs map[string]*repair
+}
+
+// repair is a configuration that's live but for some Tools: the loop sends it again, later and later.
+type repair struct {
+	hash  string
+	tools map[string]bool // each that was left since the last time that none was
+	tries int
+	next  time.Time
 }
 
 // question is one call of Live. It goes on when the run that began it ends. Once done is closed, live and err are the answer.
@@ -145,6 +155,36 @@ func (g *gateways) deploys(key string) {
 		q.stop()
 		delete(g.asked, key)
 	}
+}
+
+// repairDue says which try to repair is due now, or 0. The first waits for retryFirst, since a new process needs a moment, and each other twice as long
+// as the one before. A Tool that wasn't left before starts that again.
+func (g *gateways) repairDue(key, hash string, tools []drivers.Left) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	s := g.repairs[key]
+	if s == nil || s.hash != hash {
+		s = &repair{hash: hash, tools: map[string]bool{}}
+		g.repairs[key] = s
+	}
+	for _, t := range tools {
+		if !s.tools[t.What] {
+			s.tools[t.What] = true
+			s.tries, s.next = 0, now().Add(retryFirst)
+		}
+	}
+	if now().Before(s.next) {
+		return 0
+	}
+	s.tries++
+	s.next = now().Add(retryAfter(s.tries))
+	return s.tries
+}
+
+func (g *gateways) repaired(key string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.repairs, key)
 }
 
 func (g *gateways) says(key string, v verdict) {
@@ -1680,8 +1720,10 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		}
 		if n := len(l.Left); n > 0 {
 			// The Tool can go live without another deploy, such as once its own process has started.
+			r.repair(want, l.Left)
 			return verdict{status.True, gatewaysDeployed, fmt.Sprintf("%d of the Orgs' Tools don't go live. Each one's Published says why", n)}, deployLooks, nil
 		}
+		r.g.repaired(r.key())
 		return verdict{status.True, gatewaysDeployed, ""}, idleLooks, nil
 	}
 	for _, c := range l.Copies {
@@ -1695,6 +1737,23 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		}
 	}
 	return lagging("NoAnswer", copiesMessage(l, want.Hash)+wrong)
+}
+
+// repair sends the configuration that's live again, from time to time, while a Tool of it isn't. Its own process may have been deleted, or not been written
+// in full, and then waiting doesn't help. It gives nobody a right: each copy has this configuration already, and the records say so. So they stay as they
+// are, and no Org's Published changes. A failure is only logged: everything else is live.
+func (r *round) repair(want drivers.Rendered, tools []drivers.Left) {
+	try := r.g.repairDue(r.key(), want.Hash, tools)
+	if try == 0 {
+		return
+	}
+	err := engine.Ask(r.ctx, askGateway, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, want) })
+	log := ctrl.LoggerFrom(r.ctx).WithValues("provider", r.provider, "part", r.part, "hash", want.Hash, "tools", len(tools), "try", try)
+	if err != nil {
+		log.Info("the configuration was sent again for Tools that aren't live, and the gateway didn't take it", "message", asError(err).Message)
+		return
+	}
+	log.Info("the configuration was sent again for Tools that aren't live")
 }
 
 // unused forgets the part of a gateway that no Org uses, once a configuration without rights is live there. Its record goes when it has no

@@ -177,9 +177,9 @@ type Live struct {
 	// Left is each Tool of the configuration that doesn't go live, as `Tool <org>/<tool>`, with the reason. It counts only with `all`, which then
 	// means that each copy has everything else. So one Tool, such as one whose document the product can't use, doesn't hold up the others.
 	//
-	// What's here gives nobody a right. A driver may name a Tool only once no copy lets anybody reach it, also not through an earlier
-	// configuration or document, which may not be approved any more. Until then, or if it can't tell, Has is `some`. A Tool that isn't in the
-	// configuration can't be here: that would hide that something wasn't taken away, so the loop then takes the deploy as not live.
+	// What's here gives nobody a right. A driver may name a Tool only once no copy lets anybody reach more of it than this configuration gives, also
+	// not through an earlier configuration or document, which may not be approved any more. Until then, or if it can't tell, Has is `some`. A Tool
+	// that isn't in the configuration can't be here: that would hide that something wasn't taken away, so the loop then takes the deploy as not live.
 	Left []Left
 }
 
