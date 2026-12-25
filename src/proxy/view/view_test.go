@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -426,11 +427,13 @@ func TestASlowListUndoesNothing(t *testing.T) {
 	w.set(func() {
 		w.down = map[string]bool{"orgs": true, "agents": true, "holds": true, "configmaps": true}
 	})
-	list := v.holdsList()
+	lists := v.applied()
 	close(gate)
 	eventually(t, func() error {
-		if v.holdsList() == list {
-			return errors.New("the slow list isn't applied")
+		for kind, list := range v.applied() {
+			if list == lists[kind] {
+				return fmt.Errorf("the slow list of %s isn't applied", kind)
+			}
 		}
 		return nil
 	})
@@ -440,7 +443,14 @@ func TestASlowListUndoesNothing(t *testing.T) {
 	}
 }
 
-func (v *View) holdsList() version { v.mu.RLock(); defer v.mu.RUnlock(); return v.holds.table.list }
+// applied changes for a kind when a list is applied, also one with the same version as the list before: if nobody writes anything, the API
+// server's version stays. Each list makes a new map, and an event doesn't.
+func (v *View) applied() map[string]uintptr {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	at := func(entries any) uintptr { return reflect.ValueOf(entries).Pointer() }
+	return map[string]uintptr{"Orgs": at(v.orgs.table.entries), "Agents": at(v.agents.table.entries), "Holds": at(v.holds.table.entries), "records": at(v.records.table.entries)}
+}
 
 func (v *View) heldNow(org string) (by string) {
 	v.Look(func(n Now) error {
