@@ -234,7 +234,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>A trimmed copy of more than 960 KiB</td><td>It must fit in one ConfigMap</td></tr>
 </tbody></table></div>
 <h2>When a Tool is Published</h2>
-<p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so the document is still read only every 10 minutes.</p>
+<p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so a deploy at a gateway doesn't have the document read again. It's read every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes.</p>
 <p>With agentgateway, no Tool is <code>Published</code> yet. The controller passes on only <code>openapi</code> Tools, and that driver serves only <code>mcp</code> Tools. Issue 84 closes this gap.</p>
 <p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
 </section>
