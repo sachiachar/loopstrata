@@ -1226,7 +1226,10 @@ func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
 	if field(r, "parts", "tools", "live", "hash") != first || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
 		t.Errorf("the record of the Org that left doesn't say that its rules are live: %v", r)
 	}
-	if a := allows(g.rendered[first]); a["gw-leave-b"] == nil {
+	g.mu.Lock()
+	a := allows(g.rendered[first])
+	g.mu.Unlock()
+	if a["gw-leave-b"] == nil {
 		t.Fatalf("the live configuration doesn't have the Org that left: %v", a)
 	}
 
