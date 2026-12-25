@@ -4,7 +4,7 @@
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
 Of step 3, [the reader](#reading-what-an-org-points-to), the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), and [the gateways' loop](#what-the-gateways-loop-does-now) are built. These were tested with a stand-in for the gateway, and for Models [with a real one](../tests/agentgateway/README.md#the-joint-run).
-**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's can also keep [an agent's client](DRIVERS.md#token-requests), but no loop calls that yet. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's can also keep [an agent's client](DRIVERS.md#token-requests), but no loop calls that yet. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
@@ -194,7 +194,7 @@ flowchart LR
 | Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share every trace store) | 10 min |
 | EgressProfile | Platform, Agents, Orgs | 10 min |
 | Model | Platform and its status, Orgs | 10 min |
-| Tool | Platform, Org, AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
+| Tool | Platform, Orgs. For `Published` also the Platform's status and the AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
 | Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
 | AccessPolicy | Org, Platform, Tools, Models, Agents, EgressProfiles | 30 s, and 10 s until it's `Published`: its gateways going live wakes no loop |
 | Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents |
@@ -202,7 +202,7 @@ flowchart LR
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
 | A gateway | Everything in its configuration, but the Secrets | 1 s in the first 30 s of a deploy, then 10 s. Else 30 s |
 
-**In the loops that are built, a status wakes no other loop, with two exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
+**In the loops that are built, a status wakes no other loop, with two exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The loop that reads a Tool's document is woken by no status, so a deploy at a gateway doesn't have every document read again. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
 
 `ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
 
@@ -695,7 +695,7 @@ later, or the document itself, the Tool is removed from the next deploy.
 | An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
 | A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
 
-**`Published` has a loop of its own,** so the reader is still asked only every 10 minutes. The loop reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` backend:
+**`Published` has a loop of its own,** since what it reads changes more often than the document. It reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` backend. The other loop asks the reader every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes. A status, such as `GatewaysDeployed`, is no reason to ask.
 
 | `Published` | When |
 |---|---|
@@ -1055,7 +1055,7 @@ sequenceDiagram
 
 ### What the gateways' loop does now
 
-[The loop](../src/controller/loops/gateways.go) runs on the Platform `default`. It was tested on an API server, with a stand-in for the gateway. It also ran [with a real agentgateway and a real Keycloak](../tests/agentgateway/README.md#the-joint-run), for Models only.
+[The loop](../src/controller/loops/gateways.go) runs on the Platform `default`. It was tested on an API server, with a stand-in for the gateway. It also ran [with a real agentgateway and a real Keycloak](../tests/agentgateway/README.md#the-joint-run), and [on a real cluster with two Orgs' users](../tests/two-customers/README.md#results), for Models only.
 
 **A gateway is a provider and a part,** `models` or `tools`. The Platform's `use` names it, and an Org's own `use` replaces that for the Org. A gateway that still has a configuration from before is handled too, so that its rights can go.
 
@@ -1208,8 +1208,8 @@ flowchart TD
 - The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
-- **How fast a right is taken away** was measured with Models only, on kind: with healthy copies, the last call allowed began 0.2 to 0.4 s after the change, in five rounds. With one copy cut off and a deploy open, the healthy copy refused another right after 0.2 s. For Tools, only a stand-in was tried. Not tried: many Orgs, whose routes take longer to ask, and a copy that gives no answer at all.
-- [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node.
+- **How fast a right is taken away** was measured with Models only, on kind and on LKE: with healthy copies, the last call allowed began 0.2 to 0.4 s after the change, in five rounds each. With one copy cut off and a deploy open, the healthy copy refused another right after 0.2 s. For Tools, only a stand-in was tried. Not tried: many Orgs, whose routes take longer to ask, and a copy that gives no answer at all.
+- [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node. [The run on LKE](../tests/two-customers/README.md) had none of these either, and a copy on each of two nodes.
 
 ## Releasing
 
@@ -1244,7 +1244,7 @@ sequenceDiagram
 
 **Step 7 is the switch:** one write, which either happened or didn't. `agent-proxy` follows `status.revisions.current`, so there's no moment with no revision serving.
 
-**`current.sandboxes` and `candidate.sandboxes` have the names of the sandboxes that have started** ([a proposal](#proposals-to-settle)). The controller adds a name when the sandbox answers `/readyz`. It takes the name off before it suspends, deletes or makes that sandbox again. The proxy sends nothing to a sandbox that isn't there,
+**`current.sandboxes` and `candidate.sandboxes` have the names of the sandboxes that have started,** for a `service`. `port` beside them is where that revision listens: `spec.port` can already be the next one's. The fields exist ([issue 35](https://github.com/sachiachar/loopstrata/issues/35)), and nothing writes them yet. The controller adds a name when the sandbox answers `/readyz`. It takes the name off before it suspends, deletes or makes that sandbox again. The proxy sends nothing to a sandbox that isn't there,
 since [any request would start it](AGENT-PROXY.md#choosing-a-sandbox).
 
 **Step 8 waits for the proxy, and not only for a time.** A replica of the proxy can see the switch later than another. So the controller asks each running replica where it sends that agent's requests. Only when all say
@@ -1861,9 +1861,9 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | Step | Build | Settle first |
 |---|---|---|
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
-| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer. [Langfuse's](#the-key-for-traces) checks the Org's project and its key. It [ran with a real Langfuse](../tests/langfuse/README.md#results) | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
-| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results). There it also [ran with the loops](../tests/agentgateway/README.md#the-joint-run), for Models only | Questions: the tunnel, what a backend receives |
-| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
+| 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They [ran together](../tests/two-customers/README.md#results) on 25 Dec 2026. The drivers for [model services](#model) say whether these answer. [Langfuse's](#the-key-for-traces) checks the Org's project and its key. It [ran with a real Langfuse](../tests/langfuse/README.md#results) | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
+| 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results). There it also [ran with the loops](../tests/agentgateway/README.md#the-joint-run), and later [on LKE](../tests/two-customers/README.md#results), for Models only | Questions: the tunnel, what a backend receives |
+| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, and the sandboxes to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
 | 7 | Holds | Nothing more |
@@ -1977,7 +1977,6 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |
 | The format of `golden.yaml` and `redteam.yaml`, written down ([issue 40](https://github.com/sachiachar/loopstrata/issues/40)) | No document describes it, so nobody can write these files |
 | **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
-| `port` and `sandboxes` in the current revision and the candidate, in an Agent's status | While a release changes the port, [the proxy can't know](AGENT-PROXY.md#to-decide) where the one that serves listens. And it must not ask a sandbox that isn't started, since that starts it |
 | `replacing` in the current revision, in an Agent's status: the sandboxes that must go after something was taken away, and since when | Once the new policy is applied, nothing else shows [which sandboxes can have old connections](#connections-that-stay-open). Without it, a restart of the controller forgets them |
 | Streaming to users: `/message:stream` in the contract, and a field in `card` | The contract has only `/message:send`, so [version 1 doesn't stream](AGENT-PROXY.md#streaming-and-time) to users |
 | A field for the Evals that the security owner requires of an agent, which its team can't remove | Today the team that the gate checks can remove the gate |

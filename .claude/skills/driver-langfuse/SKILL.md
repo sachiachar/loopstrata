@@ -48,6 +48,7 @@ The Org comes first, since the project's id has its uid.
 - The address and the plain headers that an agent needs, such as `x-langfuse-ingestion-version`. They come with the step that builds agents.
 - A collector for a key that can read. Until then, such a key is refused.
 - The key with which METIS reads traces for an Eval. It can't be the driver's.
-- Not tried: Langfuse's Helm chart, two servers that share their stores, and one behind a real proxy. The driver [ran with a real Langfuse](../../../tests/langfuse/README.md#results) 4.101.0 in a cluster, on 22 Dec 2026. Its unit tests use a stand-in that answers as that version did.
+- **An Org gets no key for traces before its sandboxes are ready.** [Its loop](../../../src/controller/loops/org.go) goes step by step. So if Substrate doesn't answer, or doesn't know the controller, `TracesReady` stays `Unknown`, `Waiting`.
+- Not tried: Langfuse's Helm chart, two servers that share their stores, and one behind a real proxy. The driver [ran with a real Langfuse](../../../tests/langfuse/README.md#results) 4.101.0 in a cluster, on 22 Dec 2026, and [with the other products](../../../tests/two-customers/README.md#results) on 25 Dec. There, a project in the same Langfuse for each of two Orgs was tried: each trace came in its own only. Its unit tests use a stand-in that answers as that version did.
 - That no page of Langfuse changes a project's id was read in the code of 4.101.0, not tried.
 - [COMPATIBILITY.md](../../../docs/COMPATIBILITY.md#recommended) has the versions that were tested.

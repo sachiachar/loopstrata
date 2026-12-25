@@ -11,6 +11,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
@@ -23,17 +24,22 @@ import (
 // docs/CONTROLLER.md#tool.
 //
 // The first two loops each write their own condition of the status. `OperationsFound` needs the document: an Org's team wrote its address,
-// so the reader opens it, and not the controller. The loop sends the reader no credential, and asks it only every 10 minutes. `Published`
-// needs the policy in force and the gateways' records. Those wake no loop, so that one looks every 30 s, and every 10 s during a deploy.
+// so the reader opens it, and not the controller. The loop sends the reader no credential. It asks every 10 minutes, sooner after a fault, and
+// when the spec of the Tool, an Org or the Platform changes. `Published` needs the policy in force and the gateways' records. Those wake no
+// loop, so that one looks every 30 s, and every 10 s during a deploy.
 // The third deletes the copies of documents whose Tool is gone. It runs for the Platform, since such a Tool has no loop any more.
 //
 // Only a Tool with an `openapi` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
 var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 	return errors.Join(
-		engine.For(tool, &v1alpha1.Platform{}, &v1alpha1.Org{})(mgr, k),
+		engine.For(tool, specOnly, &v1alpha1.Org{})(mgr, k),
 		engine.For(publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k),
 		engine.For(goneTools, &v1alpha1.Tool{})(mgr, k))
 }
+
+// specOnly is the Platform without its status. That changes with each deploy at a gateway, and each run of the first loop has the reader open the
+// document again, for every Tool of every Org.
+var specOnly = engine.Status{Object: &v1alpha1.Platform{}, Reads: func(client.Object) any { return nil }}
 
 const (
 	// toolLooks is how often the document is read again: it can change at any time.

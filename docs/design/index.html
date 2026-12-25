@@ -75,7 +75,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
-<tr><td>agent-proxy</td><td><span class="p">Two parts</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. It answers no request yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
+<tr><td>agent-proxy</td><td><span class="p">Four parts</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. Chooses a sandbox, asks if it answers, and sends the message once. If the sandbox dies, the request ends. This was tried with a real Substrate. It answers no request yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
 <tr><td>Identity broker, audit service</td><td><span class="d">Design only</span></td><td>Nothing. A small test broker ran on a cluster</td></tr>
 </tbody></table></div>
 <h2>Five words to know</h2>
@@ -234,7 +234,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>A trimmed copy of more than 960 KiB</td><td>It must fit in one ConfigMap</td></tr>
 </tbody></table></div>
 <h2>When a Tool is Published</h2>
-<p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so the document is still read only every 10 minutes.</p>
+<p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so a deploy at a gateway doesn't have the document read again. It's read every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes.</p>
 <p>With agentgateway, that needs the setting <code>openapi</code> in its provider's <code>config</code>. Without it, the Tool isn't <code>Published</code>, and the reason says so. The controller doesn't pass on <code>mcp</code> Tools yet (issue 142).</p>
 <p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
 </section>
@@ -315,8 +315,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><code>agw</code>, with <code>audience: shop</code></td><td><code>shop-models</code></td><td><code>shop-tools</code></td></tr>
 </tbody></table></div>
 <p>If two entries give the same name, the Platform isn't <code>Ready</code>. A gateway that already uses the name keeps its rights, and the other gives nobody any.</p>
-<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. Known limits at a large size are in issues 154 to 157.</p>
-<p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md.</p>
+<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. That day, they also ran on a real cluster, with users of two Orgs. Known limits at a large size are in issues 154 to 157.</p>
+<p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md, tests/two-customers/README.md.</p>
 </section>
 
 <section class="page" id="drivers" data-t="Drivers">
@@ -385,26 +385,28 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </section>
 
 <section class="page" id="status" data-t="Tests and gaps">
-<h1>Some parts ran together. The whole has not run.</h1>
-<p class="lead">Each part was tested, and most ran with the real product. Release 0.2.0 needs them to run together, for two customers.</p>
+<h1>Two customers ran on a real cluster, with models only.</h1>
+<p class="lead">The controller ran with Keycloak, agentgateway, Langfuse and Substrate together. Release 0.2.0 also needs tools in that run. No agent has run.</p>
 <figure data-d="gap"><figcaption>The main path to the first full run. Dashed boxes and arrows have not been done. The table below has the other gaps.</figcaption></figure>
 <h2>What was tried with something real</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>With</th><th>Result</th></tr></thead><tbody>
 <tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
 <tr><td>agent-proxy's view of the cluster</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. The connection was cut, delayed and silenced inside the test, and not in a real network</td></tr>
 <tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.3 in development mode, two Orgs</td><td>Passed on 25 December. The test set up the agent's audience itself. No loop makes agents' clients yet</td></tr>
+<tr><td>agent-proxy's way to a sandbox</td><td>Substrate 1.0.1 on a cluster, with test agents</td><td>Passed on 25 December. When a sandbox died, its request ended after 39 to 43 seconds. The test wrote the Agent's status itself: no loop does yet</td></tr>
 <tr><td>Loops and Keycloak</td><td>Keycloak 26.8.3 in development mode</td><td>Passed on 17 December, and again on 25 December</td></tr>
 <tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
-<tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>Ran once, on 17 December</td></tr>
+<tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>First ran on 17 December, by hand</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
+<tr><td>The controller with all four products</td><td>An LKE cluster, two Orgs with users, Models only</td><td>Passed on 25 December. One Org's users and traces never reached the other's. The test did the part of the identity broker, and made the projects in Langfuse</td></tr>
 <tr><td>Reader's network limits</td><td>kind, Kubernetes 1.37.0</td><td>Passed on 18 December. Its newer answer with the trimmed copy wasn't tried there</td></tr>
 <tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Run two customers on a real cluster, with all products</td><td>None for the run. The hosting repository has the installs</td></tr>
+<tr><td>Run two customers on a real cluster with Tools too</td><td>210. Models passed</td></tr>
 <tr><td>OpenAPI Tools: the policies for the small gateways' namespace, and a run of the whole path</td><td>84</td></tr>
 <tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>
 <tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
@@ -500,9 +502,9 @@ request:()=>graph('Requesting an agent creates two changes, one for the team and
 small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
  ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
  [['a','f',''],['f','s','allowed'],['s','p','']]),
-gap:()=>graph('The controller has run with Keycloak, Langfuse and agentgateway. The run with two customers on a real cluster has not.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['j',1,2,'Loop and driver','ran together, Models','yes'],['t',2,2,'OpenAPI Tools','loop and gateway','plan'],['a',2,1,'Two customers','on a real cluster','plan'],['r',3,1,'0.2.0','can be released','plan']],
- [['k','a','',{dash:1}],['l','a','all together',{dash:1}],['g','j',''],['j','t','',{dash:1}],['t','a','',{dash:1}],['a','r','',{dash:1}]])
+gap:()=>graph('The controller has run for two customers on a real cluster, with Models. The same run with Tools has not been done.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI Tools','loop and gateway','plan'],['b',2,1,'Two customers','with Tools too','plan'],['r',3,1,'0.2.0','can be released','plan']],
+ [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b','',{dash:1}],['t','b','',{dash:1}],['b','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());
 for(const t of document.querySelectorAll('.stack')){const h=[...t.tHead.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i])}

@@ -25,6 +25,7 @@ import (
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
 	readerpkg "loopstrata.org/controller/reader"
+	"loopstrata.org/controller/status"
 	"loopstrata.org/controller/testcluster"
 )
 
@@ -177,6 +178,23 @@ func TestACopyIsKept(t *testing.T) {
 			return nil
 		})
 		stays(t, tool.UID, first)
+	})
+
+	// Each deploy at a gateway changes the Platform's status. That must not open every Tool's document again.
+	t.Run("the Platform's status changes: nobody opens the document", func(t *testing.T) {
+		asked, p := len(r.questions()), &v1alpha1.Platform{}
+		for _, reason := range []string{"Deploying", "GatewaysDeployed", "Deploying"} {
+			if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Name: "default"}, p); err != nil {
+				t.Fatal(err)
+			}
+			p.Status.Conditions = []status.Condition{{Type: "GatewaysDeployed", Status: status.Unknown, Reason: reason, ObservedGeneration: p.Generation,
+				LastTransitionTime: time.Now().UTC().Format(time.RFC3339)}}
+			writeStatus(t, p)
+			time.Sleep(500 * time.Millisecond)
+		}
+		if n := len(r.questions()); n != asked {
+			t.Errorf("it asked %d more times", n-asked)
+		}
 	})
 
 	t.Run("it can't be read: the copy stays", func(t *testing.T) {
@@ -577,9 +595,13 @@ func TestADocumentAtTheGateway(t *testing.T) {
 	})
 
 	t.Run("somebody deletes the copy: only that Tool goes, until it's read again", func(t *testing.T) {
+		asked := len(r.questions())
 		dropsCopies(t, w.tool)
 		liveIs(t, g, map[string][]string{"ap-docs": {"helper:"}})
 		gatewaysAre(t, "True", "GatewaysDeployed")
+		if n := len(r.questions()); n != asked { // else the copy could be back before the gateway sees that it's gone
+			t.Errorf("the document was read %d more times, and nothing in a spec changed", n-asked)
+		}
 		wakeThroughOrg(t, "ap-docs")
 		uses(t, "three", "DELETE")
 		liveIs(t, g, map[string][]string{"ap-docs": {"helper:orders.get_order"}})

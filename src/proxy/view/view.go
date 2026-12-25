@@ -8,6 +8,7 @@ package view
 import (
 	"context"
 	"errors"
+	"iter"
 	"log/slog"
 	"math"
 	"slices"
@@ -198,6 +199,17 @@ func (n Now) Org(name string) *v1alpha1.Org {
 // Agent is nil if there's none.
 func (n Now) Agent(org, name string) *v1alpha1.Agent {
 	return n.v.agents.table.get(types.NamespacedName{Namespace: org, Name: name})
+}
+
+// Agents is every Agent, in no order.
+func (n Now) Agents() iter.Seq[*v1alpha1.Agent] {
+	return func(yield func(*v1alpha1.Agent) bool) {
+		for _, e := range n.v.agents.table.entries {
+			if e.object != nil && !yield(e.object) {
+				return
+			}
+		}
+	}
 }
 
 // SignIn is how to check a token for the Org. It's nil if there's no good record: none, one of another Org's uid, or an unknown format.

@@ -47,6 +47,8 @@ type joint struct {
 	status client.Client // writes an Agent's status, as said above
 	mu     sync.Mutex
 	tokens map[string]heldToken
+	// ask gives a token in the place of a client's own: two_customers_test.go has users.
+	ask func(org, id, audience string) string
 }
 
 type heldToken struct {
@@ -120,7 +122,12 @@ func (j *joint) token(org, id, audience string) string {
 	if h := j.tokens[key]; h.value != "" && time.Since(h.got) < time.Minute {
 		return h.value
 	}
-	v := j.form(org, url.Values{"grant_type": {"client_credentials"}, "client_id": {id}, "client_secret": {os.Getenv("CLIENT_SECRET")}, "scope": {"for-" + audience}})
+	var v string
+	if j.ask != nil {
+		v = j.ask(org, id, audience)
+	} else {
+		v = j.form(org, url.Values{"grant_type": {"client_credentials"}, "client_id": {id}, "client_secret": {os.Getenv("CLIENT_SECRET")}, "scope": {"for-" + audience}})
+	}
 	j.tokens[key] = heldToken{v, time.Now()}
 	return v
 }

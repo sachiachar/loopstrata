@@ -13,7 +13,7 @@ import yaml
 import drivers
 import model
 import references
-from checks import KINDS, check_config, check_resource, revision_hash
+from checks import KINDS, check_config, check_resource, check_status, revision_hash
 from generate import ROOT, resources_in_docs, rules_of
 from references import address_error
 
@@ -254,6 +254,43 @@ def test_only_some_changes_make_a_revision():
     assert revision_hash({**agent, "replicas": 3, "needs": {}}) == before
     assert revision_hash({k: v for k, v in agent.items() if k != "port"}) == before     # 8080 is the default
     assert revision_hash({**agent, "settings": {"model": "qwen3-14b-awq"}}) != before
+
+
+# Where agent-proxy may send a message: a part of a revision in an Agent's status, and whether it's accepted. test_apiserver.py uses it too.
+WHERE = [
+    ({"port": 8080, "sandboxes": ["service-agent--v1-a1b2c3", "service-agent--v1-a1b2c3-2"]}, True),
+    ({"port": 1024, "sandboxes": [f"a--v1-a1b2c3-{n}" for n in range(20)]}, True),       # as many as spec.replicas allows
+    ({"port": 65535, "sandboxes": []}, True),                                             # none is ready
+    ({"port": 1023}, False),
+    ({"port": 65536}, False),
+    ({"port": "8080"}, False),
+    ({"sandboxes": [f"a--v1-a1b2c3-{n}" for n in range(21)]}, False),
+    ({"sandboxes": ["other-org/a--v1-a1b2c3"]}, False),                                   # the atespace comes from the Org
+    ({"sandboxes": ["a" * 64]}, False),
+    ({"sandboxes": [""]}, False),
+    ({"sandboxes": "a--v1-a1b2c3"}, False),
+]
+
+
+@pytest.mark.parametrize("revision", ["current", "candidate"])
+@pytest.mark.parametrize("where,accepted", WHERE)
+def test_where_a_revision_is_reached(revision, where, accepted):
+    doc = {**example("Agent", "service-agent"), "status": {"revisions": {revision: {"number": 1, **where}}}}
+    assert (check_status(doc) == []) == accepted
+
+
+def test_an_old_revision_is_not_reached():
+    """No message goes there, so its status says no place."""
+    for where in ({"port": 8080}, {"sandboxes": ["a--v1-a1b2c3"]}):
+        assert check_status({**example("Agent", "service-agent"), "status": {"revisions": {"history": [{"number": 1, **where}]}}})
+
+
+def test_as_many_sandboxes_as_replicas():
+    agent = KINDS["Agent"]
+    revisions = agent["status"]["properties"]["revisions"]["properties"]
+    for r in ("current", "candidate"):
+        assert revisions[r]["properties"]["sandboxes"]["maxItems"] == agent["spec"]["properties"]["replicas"]["maximum"]
+        assert all(revisions[r]["properties"]["port"][k] == agent["spec"]["properties"]["port"][k] for k in ("minimum", "maximum"))
 
 
 def test_a_revisions_hash_stays_what_it_was():
