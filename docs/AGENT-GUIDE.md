@@ -106,7 +106,7 @@ The resource that runs it is in [API.md](API.md#agent). Its `needs` must name ea
 |---|---|
 | `GET /healthz` | Answers 200 while the process works. Don't call a model or a tool here |
 | `GET /readyz` | Answers 200 when your agent can take a message |
-| The header `Loopstrata-Request` **(new)** | Copy it to each call to `MODEL_URL` and `MCP_URL`. It tells the [identity broker](IDENTITY-BROKER.md) for whom the call is. Don't read it, keep it or log it. It's of no use outside your sandbox |
+| The header `Loopstrata-Request` **(new)** | Copy it to each call to `MODEL_URL` and `MCP_URL`. It tells the [identity broker](IDENTITY-BROKER.md) for whom the call is. Don't read it, keep it or log it. It's of no use outside your sandbox. It can have 11.5 KiB, so your web server must accept that. By default, Gunicorn, Tomcat, Jetty and nginx [refuse it](../tests/cluster/README.md#long-headers) |
 | The header `traceparent` **(new)** | The trace that your traces for this request belong to. OpenTelemetry's libraries for web servers continue it by themselves. It comes from the platform, never from the user |
 | The header `Authorization: Bearer none` **(new)** | Send it with each of these calls, exactly so. The platform replaces it with proof of which sandbox calls. If your library wants an API key, give it the key `none`, and check that it sends this header |
 | A refusal, such as 403 or 429 | Tell the user that you can't do it. Don't try again at once, and don't look for another way |

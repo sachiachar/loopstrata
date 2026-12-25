@@ -47,6 +47,17 @@ func (a *agent) handler() http.Handler {
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 	mux.HandleFunc("GET /healthz", ok)
 	mux.HandleFunc("GET /readyz", ok)
+	mux.HandleFunc("POST /message", a.message)
+	mux.HandleFunc("POST /exit", func(http.ResponseWriter, *http.Request) { os.Exit(1) }) // an agent that crashes
+	// For through.go: the count, asked from outside.
+	mux.HandleFunc("GET /arrived", func(w http.ResponseWriter, r *http.Request) {
+		status, body, err := a.call("GET", a.direct+"/arrived?"+r.URL.RawQuery, "")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		answer(w, status, body)
+	})
 	for path, test := range map[string]func(*report, url.Values){"/proof": a.proof, "/streams": a.streams, "/load": a.load} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -56,6 +67,20 @@ func (a *agent) handler() http.Handler {
 		})
 	}
 	return mux
+}
+
+// message plays an agent's work: it counts the message outside the sandbox, is silent, and then replies.
+func (a *agent) message(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if status, _, err := a.call("POST", a.direct+"/arrived?id="+url.QueryEscape(q.Get("id")), ""); err != nil || status != 200 {
+		http.Error(w, fmt.Sprintf("not counted: %d %v", status, err), http.StatusBadGateway)
+		return
+	}
+	select {
+	case <-time.After(duration(q, "silence", 0)):
+		answer(w, 200, map[string]any{"done": q.Get("id")})
+	case <-r.Context().Done():
+	}
 }
 
 // report writes each result as soon as it's known.

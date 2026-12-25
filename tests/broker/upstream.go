@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -55,6 +56,18 @@ func upstream() http.Handler {
 		}
 		sort.Strings(names)
 		answer(w, 200, map[string]any{"headers": names})
+	})
+	// How often a message arrived at an agent. The count is here, since the sandbox that got it can die.
+	var mu sync.Mutex
+	arrived := map[string]int{}
+	mux.HandleFunc("/arrived", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		id := r.URL.Query().Get("id")
+		if r.Method == http.MethodPost {
+			arrived[id]++
+		}
+		answer(w, 200, map[string]any{"arrived": arrived[id]})
 	})
 	return mux
 }

@@ -100,6 +100,7 @@ You can set these before `up.sh`:
 ```sh
 tests/cluster/broker-tests.sh           # proof, streams, load: about 15 minutes
 tests/cluster/questions.sh              # cold, warm, healthz, policy, usage, port: about 18 minutes
+tests/cluster/proxy-questions.sh        # identity, once, dead, late, replaced, silence, longer: about 45 minutes
 ```
 
 ### The driver
@@ -152,6 +153,19 @@ A question has an answer, and neither answer is an error. `NO ANSWER` means that
 | `policy` | Two silent streams must last 90 seconds. Then two more are open while a new policy removes their host | They stay open: [replace the sandboxes](../../docs/CONTROLLER.md#connections-that-stay-open) when a profile is taken away |
 | `usage` | Counts the usage records that a worker writes, and those that reach the collector. The changes of state must arrive too. The installer's `--kind` profile sends both, and its base settings send neither | None arrive: ARCHITECTURE.md says what can't be seen |
 | `port` | An agent listens on 8080 only. One `/healthz` goes to 8080 and one to 80, through the router. Then one goes to 8080 while the sandbox is suspended | No: every agent must listen on port 80 |
+
+`proxy-questions.sh` has the questions of [`agent-proxy`](../../docs/AGENT-PROXY.md#to-try-first). It changes the flags of Substrate's router, and sets them back at its end:
+
+| Question | How it's tried |
+|---|---|
+| `identity` | A pod asks through the router with a certificate of its own namespace: before its account is on the router's list, and after. A second account never gets on it |
+| `once` | A message is under way for 60 seconds. Its worker is killed, and the sandbox starts again. The arrivals are counted outside the sandbox. Then once more, with the headers that make Envoy repeat a request |
+| `dead` | `/healthz` is asked five times a second, in one tunnel and in new ones, while the worker is killed. Then while the agent's process ends |
+| `late` | Both replicas of `ateapi` are stopped with `SIGSTOP`, and a `/healthz` is closed. One goes on, and suspends the sandbox. Then the other goes on. It needs a privileged pod on each node |
+| `replaced` | Answers come after 20, 60 and 180 seconds, while the router is replaced. Then again with a longer `--drain-timeout` |
+| `silence`, `longer` | Replies come after 4 minutes 50 and after 6 minutes of silence. `longer` sets `--route-timeout` to 10 minutes |
+
+These take long, so don't let the computer sleep meanwhile: a script that stops halfway leaves a wrong time behind.
 
 To use the cluster by hand, with `kubectl ate` too:
 
@@ -244,10 +258,36 @@ The streams that hung did so for more than 3 minutes, until the test closed them
 After this run, the scripts and the test's agent got stricter: they count the checks that ran, and limit how long a stream may take to open. These changes ran on one computer only.
 
 Not tried:
-- a longer `--route-timeout`;
-- a reply after almost 5 minutes of silence;
-- the replacement of a router;
-- a sandbox that wakes late [after a Hold](../../docs/AGENT-PROXY.md#holds).
+- a request of more than 5 minutes that isn't silent;
+
+[What `agent-proxy` asked next](#agent-proxys-questions) was tried on 25 Dec 2026.
+
+### agent-proxy's questions
+
+`proxy-questions.sh` ran on 25 Dec 2026, on LKE with Kubernetes 1.37.4, kernel 6.12.118 and Substrate 1.0.1 with Envoy. A pod in the namespace `loopstrata-proxy` took [`agent-proxy`'s part](../../docs/AGENT-PROXY.md#to-try-first).
+
+| Question | Answer |
+|---|---|
+| `identity` | **Yes.** A certificate of another namespace opens a tunnel, if the router's `--ingress-allowed-spiffe-ids` has its account. Without that, and for another account of the same namespace, the router ended the connection with a TLS alert |
+| `once` | **Yes, once at most,** in two tries. One had the headers that make Envoy repeat a request. **But no error came:** the client waited until its own limit of 5 minutes |
+| `dead` | After a worker died, `/healthz` gave 503 at once, or first gave no answer for a while. That was 1 second or less in three tries with a limit of 1 second. In an earlier try, one request got no answer in its 5 seconds. The sandbox became `CRASHED`, and stayed so. When only the agent's process ended, `/healthz` gave 503 at once, and the sandbox stayed `RUNNING` |
+| The cost to ask first | In an open tunnel, half within 6 to 7 ms and 99 of 100 within 11 to 15 ms. In a new tunnel, half within 11 to 12 ms and 99 of 100 within 19 to 20 ms |
+| `late` | **Yes, the router can wake a sandbox that was just suspended:** 19 seconds after the request was closed, in the second of two tries. One replica of `ateapi` stood still for 18 seconds. It then did what the router had asked for before |
+| `replaced` | **No, a long request doesn't survive.** With the default flags, an answer after 20 seconds arrived. Those after 60 and 180 seconds were cut 34 to 35 seconds after the replacement began. With two replicas, `--drain-timeout=360s` and a grace period of 420 seconds, they were cut after 35 and 43 seconds |
+| `silence` | With the default flags, a reply after 4 minutes 50 of silence arrived. One after 6 minutes was cut at 301 seconds |
+| `longer` | The same with `--route-timeout=10m`: the reply after 6 minutes was cut at 301 seconds. So the flag doesn't help against silence |
+
+The first runs were started from a Mac that went to sleep. What they measured then doesn't count, and those questions ran again from a pod in the cluster. The times come from the client in the cluster.
+
+### Long headers
+
+On 25 Dec 2026, each web server ran in a container with its default settings, and got one header of each size. This needs no cluster, and there's no script for it.
+
+| Web server | 7 KiB | 11.5 KiB | 15 KiB | 31 KiB |
+|---|---|---|---|---|
+| Uvicorn 0.58.0 (h11 and httptools), Hypercorn 0.18.0, Puma 8.2.1, Kestrel (.NET), Go 1.27 | Yes | Yes | Yes | Yes |
+| Node.js 24.24.0 | Yes | Yes | Yes | No |
+| Gunicorn 27.0.1, Tomcat 11.0.30, Jetty 12.1.16, nginx 1.29 | Yes | **No** | No | No |
 
 ## Why it's made this way
 
