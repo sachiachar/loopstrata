@@ -1,7 +1,10 @@
 package keycloak
 
 import (
+	"slices"
 	"testing"
+
+	"cel.dev/cel-go/cel"
 
 	"loopstrata.org/controller/drivers"
 )
@@ -69,4 +72,69 @@ func TestNoIssuerFromAnAddressThatCantBeOne(t *testing.T) {
 			t.Errorf("%q gives %+v", address, got)
 		}
 	}
+}
+
+// --- how agent-proxy checks a user's token ---
+
+// evaluate runs an expression of the record, as agent-proxy must.
+func evaluate(t *testing.T, expression string, claims map[string]any) (any, error) {
+	t.Helper()
+	env, err := cel.NewEnv(cel.Variable("claims", cel.MapType(cel.StringType, cel.DynType)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ast, issues := env.Compile(expression)
+	if issues.Err() != nil {
+		t.Fatal(issues.Err())
+	}
+	program, err := env.Program(ast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := program.Eval(map[string]any{"claims": claims})
+	if err != nil {
+		return nil, err
+	}
+	return out.Value(), nil
+}
+
+func TestHowToCheckATokenOfTheOrgsUsers(t *testing.T) {
+	how, err := New().SignIn(drivers.Provider{URL: "https://login.example.net/auth/"}, acme, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuer = "https://login.example.net/auth/realms/acme"
+	if how.Issuer != issuer || how.Keys != issuer+"/protocol/openid-connect/certs" || !slices.Equal(how.Algorithms, []string{"RS256"}) || how.Org.Is != issuer {
+		t.Errorf("%+v", how)
+	}
+	ada := map[string]any{"iss": issuer, "sub": "1b2c", "preferred_username": "ada", "realm_access": map[string]any{"roles": []any{"customer"}}}
+	for expression, want := range map[string]any{how.Org.From: issuer, how.User: "1b2c", how.Person: true} {
+		if got, err := evaluate(t, expression, ada); err != nil || got != want {
+			t.Errorf("%s gives %v, %v, and not %v", expression, got, err, want)
+		}
+	}
+	if got, err := evaluate(t, how.Roles+" == ['customer']", ada); err != nil || got != true {
+		t.Errorf("%s: %v, %v", how.Roles, got, err)
+	}
+	if got, err := evaluate(t, how.Person, map[string]any{"preferred_username": "service-account-agent-helper"}); err != nil || got != false {
+		t.Errorf("an agent's own token is a person's: %v, %v", got, err)
+	}
+	// What's missing never counts as a yes.
+	for _, expression := range []string{how.Org.From, how.User, how.Roles, how.Person} {
+		if got, err := evaluate(t, expression, map[string]any{}); err == nil {
+			t.Errorf("%s gives %v for a token without the claim", expression, got)
+		}
+	}
+}
+
+func TestNoSignInForARealmThatIsntTheOrgs(t *testing.T) {
+	for _, place := range []string{"", "globex", "master", "../acme"} {
+		got, err := New().SignIn(drivers.Provider{URL: "https://login.example.net"}, acme, place)
+		is(t, err, "Refused", false, "acme has no realm of its own")
+		if got.Issuer != "" {
+			t.Errorf("%q gives %+v", place, got)
+		}
+	}
+	_, err := New().SignIn(drivers.Provider{URL: "https://user:words@login.example.net"}, acme, "acme")
+	is(t, err, "Refused", false, "can't be used as the start of an issuer")
 }

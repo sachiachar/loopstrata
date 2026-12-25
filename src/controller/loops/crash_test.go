@@ -72,10 +72,10 @@ func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
 		least   int // writes, so that the test notices if it kills nothing
 		prepare func(products, *v1alpha1.Org)
 	}{
-		// Namespace, RoleBinding, place, two roles, space, the list, the status while it waits, the restart, the key for traces, the status.
-		"new": {11, func(products, *v1alpha1.Org) {}},
+		// Namespace, RoleBinding, place, two roles, how to check a token, space, the list, the status while it waits, the restart, the key for traces, the status.
+		"new": {12, func(products, *v1alpha1.Org) {}},
 		// It has a place already, with one role too many and one too few. So it needs one write less.
-		"known": {10, func(p products, o *v1alpha1.Org) { p.login.put(o.Name, place{o.UID, []string{"old", "b"}}) }},
+		"known": {11, func(p products, o *v1alpha1.Org) { p.login.put(o.Name, place{o.UID, []string{"old", "b"}}) }},
 	} {
 		t.Run(what, func(t *testing.T) {
 			// end is all that's there in the end, without what differs between two Orgs.
@@ -91,7 +91,11 @@ func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
 				if key == nil {
 					t.Fatal("it has no key for its traces")
 				}
-				all := fmt.Sprintf("%v\n%v %v\n%v %v %s\n%v\n%v %v %v %v\n%+v", ns.Labels, b.RoleRef, b.Subjects, key.Labels, key.Annotations, key.Data, p.login.get(o.Name), p.ate.spaces, p.ate.readers, p.ate.inForce, p.ate.changed.IsZero(), o.Status)
+				signIn := signInOf(t, o.Name)
+				if signIn == nil {
+					t.Fatal("nothing says how to check its tokens")
+				}
+				all := fmt.Sprintf("%v %v\n%v\n%v %v\n%v %v %s\n%v\n%v %v %v %v\n%+v", signIn.Labels, signIn.Data, ns.Labels, b.RoleRef, b.Subjects, key.Labels, key.Annotations, key.Data, p.login.get(o.Name), p.ate.spaces, p.ate.readers, p.ate.inForce, p.ate.changed.IsZero(), o.Status)
 				return strings.NewReplacer(string(o.UID), "<uid>", string(o.UID[:8]), "<uid8>", o.Name, "<org>").Replace(all)
 			}
 			// A run is a test of its own, so that its Org is gone before the next: a new controller would do the work for that one too.

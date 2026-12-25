@@ -21,7 +21,7 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 
 ## Results
 
-**It passed on 17 Dec 2026,** with `quay.io/keycloak/keycloak:26.8.3` in its development mode, and an API server of Kubernetes 1.37.0.
+**It passed on 17 Dec 2026, and again on 25 Dec,** with `quay.io/keycloak/keycloak:26.8.3` in its development mode, and an API server of Kubernetes 1.37.0.
 
 | Tried | Result |
 |---|---|
@@ -29,6 +29,7 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | A Secret that doesn't name Keycloak's host | `ConfigValid` is `False`, `HostNotAllowed`. No realm was made |
 | A certificate that isn't trusted | `Refused`. All else here runs with the driver as the program makes it, and with the test's certificate in the place of the system's authorities |
 | An Org | `IdentityReady` is `True`. The realm has the Org's uid, its roles, and the settings of the driver |
+| The record `signin-acme`, with tokens of a user, of a client for itself, and of a user named `service-account-ben` | Keycloak's own description has the same issuer and address of the keys. Each token is signed by one of those keys. Only the first is a person's, and has the user's role. Tried on 25 Dec 2026 |
 | The Org's roles change, and somebody adds one by hand | The realm has the Org's roles and Keycloak's own, and no others. A setting that the realm's admin changed stays |
 | A realm that another admin made | `NotOurs`. Nothing in it changed |
 | The same realm, once a person gives it to the Org | `NotOurs` with the mark alone. The message says what else is needed. `True` once the controller has rights there too |
@@ -42,4 +43,4 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | Two calls at the same time make a realm, and then change its roles, for 25 Orgs | One realm for each Org, with exactly its roles. A call that comes second can be told to try again |
 | 130 roles, then 120 | All are there, then 10 are gone |
 
-Not tried: the program in a cluster, a Keycloak with a database of its own, users, and agents.
+Not tried: the program in a cluster, a Keycloak with a database of its own, a user who signs in with a browser, and agents.

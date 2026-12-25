@@ -64,6 +64,9 @@ func (standIn) Check(context.Context, drivers.Provider) error { return nil }
 func (standIn) KeepOrg(_ context.Context, _ drivers.Provider, o drivers.Org, _ []string) (string, error) {
 	return o.Name, nil
 }
+func (standIn) SignIn(drivers.Provider, drivers.Org, string) (drivers.SignIn, error) {
+	return drivers.SignIn{Issuer: "https://login.example.net"}, nil
+}
 func (standIn) KeepSpace(_ context.Context, _ drivers.Provider, o drivers.Org) (string, error) {
 	return o.Marked(), nil
 }

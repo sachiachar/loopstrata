@@ -569,7 +569,7 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 | Condition | True when |
 |---|---|
 | `NamespaceReady` | The namespace exists, is labelled `loopstrata.org/org: <org>`, has the Org's [mark](#the-owner-mark) and has the controller's RoleBinding |
-| `IdentityReady` | The identity provider has its organization, with its mark, and its roles |
+| `IdentityReady` | The identity provider has its organization, with its mark, and its roles. The record [`signin-<org>`](#how-a-users-token-is-checked) is written |
 | `SandboxesReady` | It has an atespace, and that may read the namespace's labelled Secrets |
 | `TracesReady` | The trace store has [the Org's project](#the-key-for-traces), its key only writes, and that key is in the Secret `traces`. True at once without a trace store |
 | `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. True at once without an `audit`. While it's `False`, `agent-proxy` refuses the Org's requests |
@@ -594,6 +594,20 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
   The controller can't see a change that was also taken back before it looked.
 - **Only the Org's own atespace may be on that list for its namespace.** An entry of an earlier Org with that name would let the old sandboxes read the new Org's Secrets.
   The new Org then gets `NotOurs`, until a person removes the entry.
+
+#### How a user's token is checked
+
+The identity driver says how to check a token, as data. The controller writes it to the ConfigMap `signin-<org>`, for [`agent-proxy`](AGENT-PROXY.md#what-the-controller-gives-it). Whoever fits the record can sign in, so the controller is strict with it:
+
+| What happens | The record |
+|---|---|
+| The identity provider gives no answer | Stays. The Org's users go on |
+| The Org or the Platform names another provider, or the provider gets another address | Goes at once, before all other steps. The new one comes when the new provider has the Org's place |
+| The place at the provider isn't the Org's: `NotOurs` | Goes. If the API server doesn't remove it, `IdentityReady` is `NoAnswer`, and the controller tries again soon |
+| It's lost, or somebody changed it | Is made again when the Org's loop next runs, within about 10 minutes |
+| A ConfigMap of that name has another mark, or none | Stays as it is. `IdentityReady` is `NotOurs` |
+
+The last row also holds for an Org that's deleted and made again under its name. Deleting isn't built, so a person removes the earlier Org's record.
 
 #### The key for traces
 
@@ -1731,7 +1745,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They haven't run together. The drivers for [model services](#model) say whether these answer. [Langfuse's](#the-key-for-traces) checks the Org's project and its key. It [ran with a real Langfuse](../tests/langfuse/README.md#results) | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), all with a stand-in for the gateway, and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results) | Questions: the tunnel, what a backend receives |
-| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, how a token is checked, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
+| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, a revision's port and sandboxes, and those to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
 | 7 | Holds | Nothing more |
@@ -1846,7 +1860,6 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |
 | The format of `golden.yaml` and `redteam.yaml`, written down ([issue 40](https://github.com/sachiachar/loopstrata/issues/40)) | No document describes it, so nobody can write these files |
 | **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
-| **identity** says how `agent-proxy` checks a token: the issuer, its keys, and where the Org, the user, the roles and the kind of caller are | [The proxy](AGENT-PROXY.md#tokens) must know no product |
 | `port` and `sandboxes` in the current revision and the candidate, in an Agent's status | While a release changes the port, [the proxy can't know](AGENT-PROXY.md#to-decide) where the one that serves listens. And it must not ask a sandbox that isn't started, since that starts it |
 | `replacing` in the current revision, in an Agent's status: the sandboxes that must go after something was taken away, and since when | Once the new policy is applied, nothing else shows [which sandboxes can have old connections](#connections-that-stay-open). Without it, a restart of the controller forgets them |
 | Streaming to users: `/message:stream` in the contract, and a field in `card` | The contract has only `/message:send`, so [version 1 doesn't stream](AGENT-PROXY.md#streaming-and-time) to users |

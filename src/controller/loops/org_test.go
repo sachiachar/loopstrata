@@ -316,6 +316,10 @@ func TestAnOrgMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 		t.Errorf("the first one's place: %+v", got)
 	}
 	p.login.set(func() { delete(p.login.places, first.Name) })
+	notOurs("IdentityReady") // the record of how to check a token is still the first one's
+	if err := cluster.Admin.Delete(t.Context(), signInOf(t, first.Name)); err != nil {
+		t.Fatal(err)
+	}
 	notOurs("SandboxesReady") // the first one's sandboxes could read the second one's Secrets
 	p.ate.set(func() { clear(p.ate.readers); clear(p.ate.inForce) })
 	lookAgain(t, second)

@@ -26,6 +26,17 @@ Module **identity**: [keycloak.py](../../../src/drivers/identity/keycloak.py). [
 | Roles | `realm_access.roles` | The Org's roles are realm roles |
 | Audience | `loopstrata-models` or `loopstrata-tools` | Provisional, see below |
 
+**`agent-proxy` will know a user's token from the same file,** with `SignIn`. It gives [the record](../../../docs/AGENT-PROXY.md#what-the-controller-gives-it) `signin-<org>`. We tried it with real tokens on 25 Dec 2026:
+
+| It says | Value | Why |
+|---|---|---|
+| Algorithms | `RS256` | A realm's default. If a realm's admin chooses another, nobody can sign in |
+| Org | `claims.iss` is the issuer | Each Org has a realm |
+| Person | `!claims.preferred_username.startsWith('service-account-')` | A client's own token has the name `service-account-<client>`. Keycloak lets an admin give a person such a name, and that person is then refused |
+
+- A token without `preferred_username` is refused. It comes from the client scope `profile`, so a front end's client must have that scope. It's a default one.
+- A token had about 1.3 KB with one role, and lived for 5 minutes.
+
 **Set up the controller's client,** in the realm `master`. [run.sh](../../../tests/keycloak/run.sh) has the commands.
 
 | Setting | Why |
@@ -67,7 +78,7 @@ The realm gets three settings when it's made. The driver never changes them late
 
 - **Agents' clients, and the token requests for them, aren't built.** In our tests of 17 Dec 2026, one client could exchange a user's token for an audience, if the user's token named that client and the request had a `scope`.
 - **The audience in a gateway's Token is provisional.** The Platform's gateway provider has an `audience`, or its name if none. The driver isn't told that provider, so it gives `loopstrata-<part>`. The broker must ask for the same audience. That isn't settled.
-- **Not checked against a real Keycloak:** the issuer, the claims, and the audience of an exchanged token. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
+- **Not checked against a real Keycloak:** the claim `azp`, and the audience of an exchanged token. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
   Keycloak may also need a client with the audience's name in each realm.
 - **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.
 - Not built: deleting a realm, users, and the link to an Org's own accounts.

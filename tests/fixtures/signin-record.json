@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "orgUid": "3f9c21ab-0000-4000-8000-000000000001",
+  "issuer": "https://login.example.net/realms/acme",
+  "keys": "https://login.example.net/realms/acme/protocol/openid-connect/certs",
+  "algorithms": [
+    "RS256"
+  ],
+  "org": {
+    "from": "claims.iss",
+    "is": "https://login.example.net/realms/acme"
+  },
+  "user": "claims.sub",
+  "roles": "claims.realm_access.roles",
+  "person": "!claims.preferred_username.startsWith('service-account-')"
+}

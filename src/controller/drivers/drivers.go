@@ -61,6 +61,30 @@ type Identity interface {
 	// A place that's there with another mark, or none, stays as it is: NotOurs. So the place and its mark must come in one write: after a stop
 	// between two, the place would be nobody's.
 	KeepOrg(ctx context.Context, p Provider, o Org, roles []string) (place string, err error)
+
+	// SignIn is how `agent-proxy` checks a token of the Org's users. place is what KeepOrg gave. It calls nobody, and gives the same for the same
+	// input: the Org's loop asks it also while the provider is down. It gets the provider without its credential.
+	SignIn(p Provider, o Org, place string) (SignIn, error)
+}
+
+// SignIn is how to check a user's token, as data, so that `agent-proxy` knows no product (docs/AGENT-PROXY.md#tokens). The JSON names are the
+// format of the record signin-<org>.
+//
+// From, User, Roles and Person are expressions in CEL, and `claims` is the token's content. One that fails refuses the token.
+type SignIn struct {
+	Issuer     string   `json:"issuer"`     // the claim iss
+	Keys       string   `json:"keys"`       // the address of the issuer's keys (JWKS)
+	Algorithms []string `json:"algorithms"` // that a token may be signed with. Never `none`, and none with a shared secret
+	Org        SignInOf `json:"org"`        // Orgs can share an issuer, so the issuer alone isn't enough
+	User       string   `json:"user"`       // gives the user's id
+	Roles      string   `json:"roles"`      // gives the list of the user's roles
+	Person     string   `json:"person"`     // true for a person, and not for a program that got the token for itself
+}
+
+// SignInOf says that a token is the Org's if From gives Is.
+type SignInOf struct {
+	From string `json:"from"`
+	Is   string `json:"is"`
 }
 
 // Sandboxes is the part `sandboxes`.
