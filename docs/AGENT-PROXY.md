@@ -107,7 +107,7 @@ One lock covers this look and the writing of the first byte, which may take 1 se
 The expressions are CEL, as drivers' rules are. The ones here are Keycloak's, and the addresses are made up. **The controller writes this record** at the step [`IdentityReady`](CONTROLLER.md#org) of an Org. The proxy's checks use it.
 A [fixed record](../tests/fixtures/signin-record.json) shows if the format changes. The tests of both sides use it.
 
-On 25 Dec 2026, [a test](../tests/keycloak/README.md#results) checked tokens of a real Keycloak with this record: the signature, the issuer, the Org, the user, the roles and the person. The audience wasn't checked there, since no agent has a client yet. The proxy's own checks were [then tried](../tests/keycloak/README.md#results) with an audience that the test set up.
+On 25 Dec 2026, [a test](../tests/keycloak/README.md#results) checked tokens of a real Keycloak with this record: the signature, the issuer, the Org, the user, the roles and the person. The audience wasn't checked there. The proxy's own checks were [then tried](../tests/keycloak/README.md#results) with an audience that the test set up.
 
 **A missing record refuses the Org. So does one with another Org's uid, or with a `format` that the proxy doesn't know.** This holds for `policy-<org>` too.
 
@@ -670,7 +670,7 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 
 | Question | If not |
 |---|---|
-| What is in Keycloak's token for an agent's audience? No agent has a client yet. With a client and an audience that a test set up, a token had about 1.1 KB, and [the proxy's checks](../tests/keycloak/README.md#results) took it. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
+| What is in Keycloak's token for an agent's audience? [Agents' clients](DRIVERS.md#token-requests) exist in the driver only, and no loop makes them yet. With a client and an audience that a test set up, a token had about 1.1 KB, and [the proxy's checks](../tests/keycloak/README.md#results) took it. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
 
 ## To decide
 

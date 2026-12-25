@@ -41,9 +41,20 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | A realm imported with a role whose id is `../../cedar` | `Refused`, and the realm of the Org `cedar` stays. Once a person has removed that role, the Org gets its roles |
 | The realm's default role gets the name of one of the Org's roles | `Refused` |
 | Two calls at the same time make a realm, and then change its roles, for 25 Orgs | One realm for each Org, with exactly its roles. A call that comes second can be told to try again |
+| [An agent's client](../../src/controller/drivers/identity/keycloak/try/agents_test.go), with a user's token for that agent | Exchanged for a token for the model gateway, and for the tool gateway. The issuer, the audience, the agent and the roles are those that the driver's `Token` says. The token has 970 bytes |
+| The same client asks for another agent, for a gateway that isn't in its list, for rights over Keycloak, or for a token for later | Refused: 400 |
+| It signs in to another Org's realm, or a client there brings this Org's user | Refused: 401, and 400 |
+| Another agent brings the user's token | Refused: 403 |
+| A user with all rights over the realm calls the agent, and the exchanged token goes to the admin API | Refused: 401 |
+| An Agent is deleted and made again | A client with another id. The old client, the old secret and users' tokens for the old agent are refused |
+| A new secret; a gateway that the Org no longer has | The old secret is refused at once. So is a token for that gateway |
+| Somebody changes the client and a client scope by hand | All is put back. A second run changes nothing |
+| A client that somebody else made with that name | `NotOurs`. Nothing in it changed |
+| A client that somebody switched off | `Refused`, and it stays off |
+| Two calls at the same time make a client, for 110 agents | One client for each, and all are listed |
 | 130 roles, then 120 | All are there, then 10 are gone |
 
-**`agent-proxy`'s token checks passed on 25 Dec 2026,** with the record that the driver gives. The test made the clients and the audience itself, since the controller makes no agent's client yet.
+**`agent-proxy`'s token checks passed on 25 Dec 2026,** with the record that the driver gives. The test made the clients and the audience itself, since no loop makes agents' clients yet.
 
 | Tried | Result |
 |---|---|
@@ -53,4 +64,4 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | A client that asked for itself, and a user named `service-account-ben` | Refused: not a person |
 | Keycloak gets a new key | The first token with it is refused. After 10 seconds, the new key counts, and the old one still does |
 
-Not tried: the program in a cluster, a Keycloak with a database of its own, a user who signs in with a browser, and agents.
+Not tried: the program in a cluster, a Keycloak with a database of its own, a user who signs in with a browser, an exchanged token at a real gateway, and the identity broker, which isn't built.

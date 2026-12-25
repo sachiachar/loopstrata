@@ -4,7 +4,7 @@
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
 Of step 3, [the reader](#reading-what-an-org-points-to), the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), and [the gateways' loop](#what-the-gateways-loop-does-now) are built. These were tested with a stand-in for the gateway, and for Models [with a real one](../tests/agentgateway/README.md#the-joint-run).
-**The program has these drivers:** for Keycloak and Substrate, only [what an Org needs of them](#org), and for [model services](#model), whether they answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's can also keep [an agent's client](DRIVERS.md#token-requests), but no loop calls that yet. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
@@ -530,7 +530,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 |---|---|
 | The owner's | Continues |
 | Missing, or another Org's | Changes nothing and deletes nothing. The condition is `False` with the reason `NotOurs`, and the message gives the uid that it expects |
-| This Org's, on the client of an earlier Agent with the same name | Deletes that client, and makes one with a new id and a new credential. It never enables the old one |
+| This Org's, on the client of an earlier Agent with the same name | Deletes that client, and makes one with a new id and a new credential. It never enables the old one. Before this, it reads the Agent from the API server: an old copy would delete the newer Agent's client |
 
 - **To use a place that exists already,** a person writes the Org's uid there as the mark. An example is an identity organization that has users. The controller never does this by itself. It can also need rights over that place: the driver's skill says which, such as [Keycloak's](../.claude/skills/driver-keycloak/SKILL.md#watch-out-for).
 - **If a product can't keep a mark,** the driver puts the first 8 characters of the uid in the object's name. If it can't do that either, the product can't be used for that part.
@@ -989,7 +989,7 @@ test user is asking, and answer differently. What protects users is the grants, 
 
 | Deleting | Steps, in order |
 |---|---|
-| **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The controller deletes the sandboxes, then the templates. It disables the client, and deletes its Secret at the broker. Its rights leave the gateways with the next deploy |
+| **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The controller deletes the sandboxes, then the templates. It deletes the client, and its Secret at the broker. Its rights leave the gateways with the next deploy |
 | **An Org** | 1. Wait until the Org holds none of our resources.<br/>2. Deploy the gateways without it, and wait until that's live.<br/>3. Delete its atespace, and its entry in the credential provider's list.<br/>4. Delete its place at each provider.<br/>5. Delete its namespace.<br/>6. Delete `policy-<org>`, `signin-<org>`, its `live-…` records and its `routes-<org>` |
 | **A Tool or a Knowledge** | Deploy the gateway without it, and wait until that's live. Then delete the dataset. The Tool goes first, so no search meets a missing dataset |
 
@@ -1753,7 +1753,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 1. **One controller for each gateway configuration.** A controller takes a hash it doesn't know for someone else's deploy, and [deploys its own again](#gateways). Two that share a
    configuration would replace each other's without end, and agents would lose their rights and get them back each time.
-2. **One cluster for each Org,** and no two Orgs of the same name where clusters share a provider. An Org's place there, and its agents' clients (`agent-<org>--<agent>`), are named
+2. **One cluster for each Org,** and no two Orgs of the same name where clusters share a provider. An Org's place there, and its agents' clients (`agent-<org>--<agent>-<part of the uid>`), are named
    after the Org and not the cluster. The second Org has another uid, so its controller refuses the place, and the first one's stays as it is.
 
 | Shared between clusters | With each Org in one cluster |
@@ -1907,15 +1907,14 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 | Question | If not |
 |---|---|
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
-| What else does Keycloak allow a client with that credential? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), it was refused each admin call that we tried | Limit it there. Only the broker has that credential, so this is a second line of defence |
-| Where can RAGFlow and an agent's client at Keycloak keep [an owner mark](#the-owner-mark), and can an Org admin change it there? Can they change an agent's client? For a realm, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md) has the answer | Part of the uid in the name |
+| What else does Keycloak allow a client with that credential? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), it was refused each admin call that we tried. [The driver's test](../tests/keycloak/README.md#results) showed the same with the token of a user who has all rights over the realm | Limit it there. Only the broker has that credential, so this is a second line of defence |
+| Where can RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? For a realm and an agent's client, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md#watch-out-for) has the answer | Part of the uid in the name |
 | Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.0.1 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
 | Does a suspend end a sandbox's open connections? The code of 1.0.1 closes them | After 15 minutes, delete the old sandboxes, also if no new one serves |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |
 | Can Keycloak sign in a test user with a password, for one audience? | Another way to get test users' tokens |
-| Can Keycloak limit the audiences for which a client may exchange a token? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), yes. The driver doesn't build it yet | Only the broker's own code limits them: say so, and test it |
 | Can Keycloak mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
 | What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval. agentgateway's driver sends the token for the gateway's own audience. So it takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists |
 | When a tool acts as the agent, how does the gateway see which user asked, to check the role? | It can't check the role for those tools. Say so in API.md: the grant alone decides |

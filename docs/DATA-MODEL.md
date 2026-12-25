@@ -239,7 +239,7 @@ The controller derives these names, so it never stores a mapping:
 |---|---|---|
 | Namespace, and the Org's place at each provider | The Org's name; `status.scopes` has what each provider calls it | `acme` |
 | Its atespace, on Substrate | `<org>-<first 8 characters of the Org's uid>`, since [a name mustn't be used twice](CONTROLLER.md#org): `status.scopes.sandboxes` | `acme-3f9c21ab` |
-| An agent's identity client | `agent-<org>--<agent>`. Its id and audience are the provider's to choose: `status.identityClient`, `status.audience` | `agent-acme--my-agent` |
+| An agent's identity client | The driver chooses its id and audience: `status.identityClient`, `status.audience`. Keycloak's uses `agent-<org>--<agent>-<first 8 characters of the Agent's uid>`, so an Agent that's made again gets another | `agent-acme--my-agent-5d20fe91` |
 | After version 1: an Org's client for the models that [an Eval's framework](ARCHITECTURE.md#running-an-eval) calls, and its Secret in the broker's namespace | `service-<org>--eval-runner` | `service-acme--eval-runner` |
 | Its client credential's Secret | `<org>--<agent>`, in [the broker's namespace](IDENTITY-BROKER.md#how-its-guarded) | `acme--my-agent` |
 | Its endpoint | `https://<agent-proxy's host>/<org>/<agent>` | `https://agents.example.net/acme/my-agent` |
@@ -265,7 +265,7 @@ list, which would have to change with every memory. A memory has a new id each t
 writes can meet. `_memory` keeps it apart from a history in the same bucket: no Org's name starts with `_`.
 
 The name limits come from these: an Org's name is at most 25 characters and an Agent's at most 30, so
-`agent-<org>--<agent>` stays within 63. Neither may contain `--`, so no two agents share a client:
+`agent-<org>--<agent>` stays within 63, and within 72 with the part of the uid. Neither may contain `--`, so no two agents share a client:
 with a single hyphen, agent `a-b` of Org `c` and agent `a` of Org `b-c` would. A Knowledge's name is at most 46 and a Memory's 47, so
 `knowledge-<name>__search` and `memory-<name>__remember` stay within the 64 characters model APIs take.
 

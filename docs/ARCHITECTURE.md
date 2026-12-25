@@ -16,7 +16,7 @@ How the controller itself works, and what its first version refuses, is in [CONT
 |---|---|---|
 | [The controller](../src/controller/README.md) | Its loops for Platform, Org, Model, EgressProfile, Tool and [AccessPolicy](CONTROLLER.md#accesspolicy), and [the gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now). An accepted AccessPolicy goes into `policy-<org>`, and the gateways' loop deploys its rights. No Tool is published at a real gateway yet | A real API server, and stand-ins for most products. For Models, [a real agentgateway and a real Keycloak](../tests/agentgateway/README.md#the-joint-run) |
 | [The reader](CONTROLLER.md#reading-what-an-org-points-to) | Opens a Tool's OpenAPI document. It can't read a Knowledge's sources yet | Servers of the tests' own. Its NetworkPolicy, [on kind](../tests/reader/README.md#results) |
-| The driver for Keycloak | What an Org needs for sign-in | [A real Keycloak](../tests/keycloak/README.md#results) |
+| The driver for Keycloak | What an Org needs for sign-in. It can also keep a client for each agent, but no loop calls that yet | [A real Keycloak](../tests/keycloak/README.md#results) |
 | The driver for Substrate | What an Org needs for sandboxes | [A real cluster](../tests/cluster/README.md#the-driver) |
 | The drivers for model services | Say [whether a service answers](CONTROLLER.md#model) | Test servers, and one call without a key to Anthropic and to OpenAI |
 | The driver for agentgateway | Deploys the gateways' rules, and asks each copy which it uses. It has no masking, firewall, budgets, usage or approvals yet | [agentgateway on kind](../tests/agentgateway/README.md#results), also [together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) |
@@ -678,7 +678,7 @@ waiting for them, how an agent learns that it must make the call again, how a we
 ## Starting a session
 
 1. A message arrives at `agent-proxy` with the user's token and a session id. The proxy checks the
-   token (issuer, audience `agent-<org>--<agent>`, expiry) and that the user's role may use the agent.
+   token (issuer, the agent's audience, expiry) and that the user's role may use the agent.
 2. It computes the actor name from the user and session. If the actor doesn't exist, it creates it
    from the agent's warm snapshot tag, so the agent doesn't start cold. That took [about 0.6 seconds](CONTROLLER.md#answered) with a small test image.
 3. It records the message in `history`, then forwards it through the router. A suspended actor is woken first. The

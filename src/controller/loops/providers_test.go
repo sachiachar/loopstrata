@@ -134,7 +134,10 @@ func hostOf(address string) string {
 }
 
 // identity is a caller that keeps Orgs too.
-type identity struct{ caller }
+type identity struct {
+	noAgents
+	caller
+}
 
 func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org, roles []string) (string, error) {
 	if err := i.Check(ctx, p); err != nil { // each call signs in
@@ -161,7 +164,7 @@ func (s store) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Or
 func acmes() (*network, drivers.Set) {
 	n := &network{products: newProducts(), how: map[string]string{}, asked: map[string]int{}, got: map[string][]string{}}
 	return n, drivers.Set{
-		"keycloak":              identity{caller{network: n, key: "client-secret"}},
+		"keycloak":              identity{caller: caller{network: n, key: "client-secret"}},
 		"agentgateway":          caller{network: n}, // it needs no credential
 		"akamai-ai-api-manager": caller{network: n, key: "deploy-key"},
 		"ragflow":               caller{network: n, key: "api-key"},

@@ -521,6 +521,12 @@ func TestWithARealKeycloak(t *testing.T) {
 		t.Log(err)
 	}
 
+	step("agents' clients", func(t *testing.T) {
+		cedar := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "cedar"}}
+		is(t, cedar, "IdentityReady", "True", "IdentityReady")
+		agents(t, with(controller), drivers.Org{Name: "acme", UID: acme.UID}, drivers.Org{Name: "cedar", UID: cedar.UID})
+	})
+
 	step("a client without the scope or the role", func(t *testing.T) {
 		limitedClient(t, "no-scope", true, false)
 		refused(t, d.Check(ctx, with("no-scope")), "kc-admin-api")

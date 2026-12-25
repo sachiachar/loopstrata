@@ -804,7 +804,7 @@ The **runtime images** meet it for the common frameworks, so an agent built on o
    `status.endpoint`. → `Ready`
 
 Deleting an
-Agent deletes its sandboxes and its Secret, and disables its identity client.
+Agent deletes its sandboxes, its Secret and its identity client.
 
 ### Going back
 

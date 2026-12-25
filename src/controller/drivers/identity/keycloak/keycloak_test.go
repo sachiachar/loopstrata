@@ -50,6 +50,7 @@ type place struct {
 	roles []string
 	// others is a realm that the controller didn't make.
 	others bool
+	accounts
 }
 
 func (s *standIn) set(change func()) { s.mu.Lock(); defer s.mu.Unlock(); change() }
@@ -125,6 +126,7 @@ func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"defaultRole": role{ID: idOf("default-roles-" + parts[0])}})
 	case p.others:
 		answer(403, words)
+	case p.accounts.serve(answer, r, parts[1:]):
 	case parts[1] == "roles" && r.Method == http.MethodGet:
 		all := []role{}
 		for _, n := range p.roles {
