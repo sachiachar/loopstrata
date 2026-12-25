@@ -2,14 +2,15 @@
 
 # The driver with a real agentgateway
 
-[The driver for agentgateway](../../src/controller/drivers/gateways/agentgateway/agentgateway.go) is tested in two ways:
+[The driver for agentgateway](../../src/controller/drivers/gateways/agentgateway/agentgateway.go) is tested in three ways:
 
 | Test | Real | Stand-in |
 |---|---|---|
 | [Its own tests](../../src/controller/drivers/gateways/agentgateway/) | The API server, with the admission policies and the controller's own rights | agentgateway's kinds and those of the Gateway API, which take any spec. The copies of the gateway |
 | [A run on a cluster](#run-it), on a computer | agentgateway, Kubernetes, the controller's rights and the admission policies | The issuer of tokens, the model service and the MCP servers |
+| [The joint run](#the-joint-run) on a cluster, on a computer | The same, and the controller as it is, with its loops, and Keycloak | The model service. The test writes each Agent's identity client, since no loop does |
 
-The first shows what the controller may do, and what the driver writes and removes. Only the second shows what agentgateway enforces.
+The first shows what the controller may do, and what the driver writes and removes. Only the other two show what agentgateway enforces. Only the third shows that the rights come from the AccessPolicies.
 
 ## Results
 
@@ -68,6 +69,43 @@ The first shows what the controller may do, and what the driver writes and remov
 
 Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a backend inside the cluster, streaming from Anthropic, a tool that acts as the agent, OpenAPI tools, a copy that has the new hash but an old rule elsewhere, more than two copies, load, changed keys of an issuer, and the identity broker in front. The open calls of 17 Dec weren't tried again.
 
+**Run again on 25 Dec 2026,** with the setup that it now shares with the joint run: each step passed. With the network given back to the copy that was cut off, Live said `all` 117 s later.
+
+## The joint run
+
+[joint.sh](joint.sh) runs the controller's program, unchanged, with a real agentgateway and a real Keycloak. Two replicas run with the controller's own rights and the admission policies. The rights come from two Orgs' AccessPolicies.
+
+**It passed on 25 Dec 2026,** with agentgateway 1.8.1, Keycloak 26.8.3 in its development mode over http, the Gateway API 1.7.0 and Kubernetes 1.37.0, on kind with one node. There was one Gateway with two copies.
+
+The program was built from `main` at commit `b098ab7`. The step `rights` ran again with commit `a8fa5e0`, and passed.
+
+| Step | Tried | Result |
+|---|---|---|
+| `rights` | An agent whose Agent has no identity client in status | 404: it gets no route |
+| | The time from the identity clients in status until both Orgs' agents are allowed | 61 s |
+| | Both AccessPolicies' `Published`, and the Platform's `GatewaysDeployed` | `True` |
+| | Each Org's agent at its own Model | 200 |
+| | Each Org's agent at the other Org's route | 401 |
+| | A client named `agent-globex--a` in Acme's realm, at Globex's route, and at Acme's | 401, and 403 |
+| | An agent at a Model of its Org that isn't granted to it | 403 |
+| | A token for `loopstrata-tools`, and one for the provider's name, `agw`, at the model gateway | 401 |
+| | 70 s without a change | None of 19 objects at the gateway was written |
+| `remove` | A Model taken away from Acme's agent, three times, with calls at both copies all the time | The last call allowed began 61 to 66 s after the change. `Published` became `True` 0.4 s after that call. No other call of Acme or Globex was refused |
+| `restart` | One copy cut off, a deploy sent, and both replicas killed with SIGKILL. The copy gets its network back 40 s later | A new leader took over and continued the same deploy. `Published` was `True` 154 s after the kill. No copy allowed the removed Model after that, and an agent without the grant was never allowed |
+| `left` | Globex grants a Model of the driver `anthropic`, with no `url` | Globex's policy: `False`, `NotSupported`, with the Model's name. Acme's change in the same deploy went live |
+| `cut` | A Model taken away, with one copy cut off from agentgateway's controller | The healthy copy refused after 64 s. The other still allowed it after 150 s. All that time, Acme's `Published` was `Unknown`, `Deploying` |
+| `heal` | The copy's network given back | `Published` and `GatewaysDeployed` were `True` 26 s later, and both copies refused |
+
+Except for Substrate, which isn't there, the controller logged no error since its last start, and nothing that its rights forbid.
+
+**What the run found:**
+- **A removed right works for about a minute more.** The loop sees an accepted policy at its next look, up to 30 s later. Then the change waits 30 s for others. [Issue 183](https://github.com/sachiachar/loopstrata/issues/183) makes removals faster.
+- **`GatewaysDeployed` says `True` for about the first 30 s of that minute.** The policy's own `Published` doesn't.
+- **The gateway refuses the audience that the schema names.** That's the provider's `audience`, or its name if none. It takes the one of Keycloak's driver, `loopstrata-models`. A maintainer decided to follow the schema, with different names for models and tools. That isn't built: [issue 185](https://github.com/sachiachar/loopstrata/issues/185).
+- **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules.
+
+**Not tried:** Tools, roles and limits: the loop gives a gateway only `openapi` Tools, and the driver serves only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
+
 ## Run it
 
 You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 8 minutes, most of it the wait for the copy that was cut off:
@@ -79,3 +117,11 @@ tests/agentgateway/run.sh          # KEEP=1 tests/agentgateway/run.sh keeps the 
 [run.sh](run.sh) makes the kind cluster `lt-62-agw` and installs agentgateway as [the skill](../../.claude/skills/driver-agentgateway/SKILL.md) says. It builds [the test](../../src/controller/drivers/gateways/agentgateway/try/try_test.go) into an image, which is both the stand-ins and the runner. It runs four steps, each in a pod, as the controller's service account. Between them it cuts one copy off from agentgateway's controller, and gives the network back. It deletes the cluster at the end. The key of the model service is made up for the run, and never printed.
 
 With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs the step `external` after `rights`. That sends four short requests to Anthropic, with `claude-haiku-5-5` and at most 16 tokens each. The key goes into a Secret in the cluster, and isn't printed. `ONLY_EXTERNAL=1` stops after that step. Without the script, `go test` skips the test.
+
+**The joint run** needs the same programs, and takes about 20 minutes:
+
+```sh
+tests/agentgateway/joint.sh        # STEPS="rights remove" tests/agentgateway/joint.sh runs only these steps
+```
+
+It makes the kind cluster `lt-171-joint`, and deletes it at the end. The controller asks Anthropic's address whether it answers, without a key. Keep the computer awake: a computer that sleeps makes the times wrong. [cluster.sh](cluster.sh) has what the two scripts share, and [joint_test.go](../../src/controller/drivers/gateways/agentgateway/try/joint_test.go) the steps.
