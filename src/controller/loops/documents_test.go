@@ -495,7 +495,6 @@ func liveDocument(g *gate, org string) (drivers.Tool, string) {
 // for nothing else.
 func TestADocumentAtTheGateway(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
@@ -645,7 +644,7 @@ func TestADocumentAtTheGateway(t *testing.T) {
 // neither it nor its policy is Published.
 func TestAToolThatDoesNotGoLive(t *testing.T) {
 	loops.QuickGateways(t, 0)
-	withOpenAPI(t)
+	loops.SlowRetries(t, time.Hour, time.Hour) // nothing is sent again meanwhile: TestAToolThatIsDownIsDeployedAgain
 	gatewayPlatform(t)
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
@@ -777,4 +776,84 @@ func TestAToolThatDoesNotGoLive(t *testing.T) {
 			gatewaysAre(t, "True", "GatewaysDeployed")
 		}
 	})
+}
+
+// While a Tool isn't live, the same configuration is sent again, later and later. Nobody else notices: no record changes, and what's Published stays so.
+func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	loops.SlowRetries(t, time.Minute, 4*time.Minute)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	r.gives("one", false)
+	g := newGate()
+	bad, good := policyWorld(t, "ap-mended", nil), policyWorld(t, "ap-calm", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	oneCopy(t, bad.tool, "one")
+	oneCopy(t, good.tool, "one")
+	badPolicy, goodPolicy := newPolicy(t, bad, granting(getOnly)), newPolicy(t, good, granting(getOnly))
+	isPublished(t, badPolicy)
+	isPublished(t, goodPolicy)
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	n := g.deployed("tools")
+	// is waits until this many were sent again, and sees that no more follow.
+	is := func(t *testing.T, more int) {
+		t.Helper()
+		deploysAre(t, g, n+more)
+		looksAgain(t, g, 5)
+		deploysAre(t, g, n+more)
+	}
+	fails := func(names ...string) {
+		g.set(func(g *gate) {
+			g.fails = map[string]string{}
+			for _, name := range names {
+				g.fails["Tool "+name+"/orders"] = "NotLive"
+			}
+		})
+	}
+	before, _ := recordOf(t, "live--gw")
+	fails("ap-mended")
+	becomes(t, badPolicy, "Published", "False", "NotLive")
+	is(t, 0)
+	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 4 * time.Minute} {
+		forward(wait - 10*time.Second)
+		is(t, i)
+		forward(11 * time.Second)
+		is(t, i+1)
+	}
+	if after, _ := recordOf(t, "live--gw"); fmt.Sprint(before) != fmt.Sprint(after) {
+		t.Errorf("the gateway's record changed: %v and %v", before, after)
+	}
+	gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools don't go live")
+	isPublished(t, goodPolicy)
+
+	// Another Tool fails too. It doesn't wait as long as the first does by now.
+	fails("ap-mended", "ap-calm")
+	becomes(t, goodPolicy, "Published", "False", "NotLive")
+	forward(61 * time.Second)
+	is(t, 5)
+
+	// The gateway doesn't take it. What's live stays as it is, and the next try comes.
+	g.set(func(g *gate) { g.refuseAll = true })
+	forward(121 * time.Second)
+	eventually(t, func() bool { return len(g.refusedIn("tools")) == 1 }, "it isn't sent again")
+	looksAgain(t, g, 5)
+	gatewaysSay(t, "True", "GatewaysDeployed", "2 of the Orgs' Tools don't go live")
+	g.set(func(g *gate) { g.refuseAll = false })
+	forward(4*time.Minute + time.Second)
+	is(t, 6)
+
+	fails()
+	isPublished(t, badPolicy)
+	isPublished(t, goodPolicy)
+	forward(time.Hour)
+	is(t, 6)
+
+	// It fails again: the waits start again.
+	fails("ap-mended")
+	becomes(t, badPolicy, "Published", "False", "NotLive")
+	is(t, 6)
+	forward(61 * time.Second)
+	is(t, 7)
 }

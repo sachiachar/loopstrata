@@ -752,7 +752,7 @@ module asks of a driver and how to add one.
 | Module | `use` | Driver | Provider | Features | Its Secret holds |
 |---|---|---|---|---|---|
 | identity | `identity` | [keycloak](../src/drivers/identity/keycloak.py) | Keycloak. An open-source identity provider. Each Org gets a realm, with an issuer of its own. | — | `client-id` and `client-secret` |
-| gateways | `models`, `tools` | [agentgateway](../src/drivers/gateways/agentgateway.py) | agentgateway. An open-source gateway for models and MCP tools, in the cluster. Its rules are Kubernetes resources, and each copy reports which it uses. | `org-issuers` | none |
+| gateways | `models`, `tools` | [agentgateway](../src/drivers/gateways/agentgateway.py) | agentgateway. An open-source gateway for models and MCP tools, in the cluster. Its rules are Kubernetes resources, and each copy reports which it uses. | `openapi`, `org-issuers` | none |
 | gateways | `models`, `tools` | [akamai-ai-api-manager](../src/drivers/gateways/akamai_ai_api_manager.py) | Akamai AI API Manager. AI Gateway for models and MCP Gateway for tools, with Firewall for AI. | `rate-limits`, `budgets`, `cost-budgets`, `usage`, `fallback`, `openapi`, `approvals` | `deploy-key`, `tunnel-token` too, if it reaches backends through a tunnel |
 | model_services | — | [anthropic](../src/drivers/model_services/anthropic.py) | Anthropic. The Claude models, at Anthropic's API. | — | `api-key` |
 | model_services | — | [openai-compatible](../src/drivers/model_services/openai_compatible.py) | Any OpenAI-compatible service. Anything that speaks OpenAI's API, such as vLLM. | — | With `auth: api-key`, `api-key`. With `auth: oauth`, `client-id` and `client-secret`; or `client-id` and `username` and `password`. With `auth: none`, none |
@@ -776,6 +776,10 @@ Settings, in its provider's `config`:
 | config.namespace | name |  | `loopstrata-gateways` | The namespace of its Gateway. The driver writes its routes and policies there, and the controller needs rights there. |
 | config.gateway | name |  | `gateway` | The name of its Gateway, of the class `agentgateway`. |
 | config.port | integer |  | `80` | The port of the Gateway's listener, on each copy. (1–65535) |
+| config.openapi | object |  |  | For Tools with an `openapi` backend. Each gets a small gateway of its own, which turns the calls into calls of its API. Without this setting, the driver leaves these Tools out. |
+| config.openapi.namespace | name | yes |  | A namespace for the small gateways only. It holds no Secrets, and isn't an Org's or the Gateway's. The controller needs rights there. |
+| config.openapi.image | string | yes |  | The image of agentgateway, with its digest, in the version that the Gateway runs: `<image>@sha256:<digest>`. Another image gives each Tool a new small gateway. (≤ 512 characters; `^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$`) |
+| config.openapi.toolsPerOrg | integer |  | `20` | The most `openapi` Tools that one Org can have here, since all Orgs share the namespace. Of more, the first by name are served. (1–1000) |
 
 ### gateways: akamai-ai-api-manager
 

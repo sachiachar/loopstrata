@@ -1,6 +1,7 @@
 package loops
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,7 +13,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
@@ -87,7 +90,7 @@ func TestAnOrgWhoseRulesDoNotFit(t *testing.T) {
 						Parts: map[string]*orgPart{"tools": {Live: &orgRules{Hash: "1-0", Policy: "p", Rules: live, Full: true}}}}}}
 			}
 			big, other := one("big", c.live, c.full), one("other", rules("other", 1, "a"), rules("other", 1, "a", "b"))
-			r := &round{ctx: t.Context(), part: "tools", members: []*member{big, other}}
+			r := &round{ctx: t.Context(), g: &gateways{documents: map[string]map[types.UID][]byte{}}, part: "tools", members: []*member{big, other}}
 			for range 2 { // a second look judges the same
 				if _, err := r.plan(); err != nil {
 					t.Fatal(err)
@@ -171,11 +174,19 @@ func TestADocumentThatIsLost(t *testing.T) {
 	sum := sha256.Sum256([]byte(text))
 	hash := hex.EncodeToString(sum[:])
 	copyOf := func(tool, mark, data string) *corev1.ConfigMap {
-		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: copyName(types.UID(tool), hash), Namespace: "ours",
-			Labels: map[string]string{engine.OwnerLabel: mark}}, Data: map[string]string{documentKey: data}}
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: copyName(types.UID(tool), hash), Namespace: "ours", UID: types.UID("copy-" + tool),
+			Labels: map[string]string{engine.OwnerLabel: mark, documentLabel: documentFormat}}, Immutable: new(true), Data: map[string]string{documentKey: data}}
 	}
-	k := &engine.Kit{Namespace: "ours", Live: fake.NewClientBuilder().WithObjects(copyOf("good", "good", text), copyOf("next", "next", text),
-		copyOf("changed", "changed", text+" "), copyOf("marked", "good", text)).Build()}
+	loose := copyOf("loose", "loose", text)
+	loose.Immutable = nil
+	reads := map[string]int{}
+	kube := fake.NewClientBuilder().WithObjects(copyOf("good", "good", text), copyOf("next", "next", text),
+		copyOf("changed", "changed", text+" "), copyOf("marked", "good", text), loose).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			reads[key.Name]++
+			return c.Get(ctx, key, o, opts...)
+		}}).Build()
+	k := &engine.Kit{Namespace: "ours", Live: kube}
 	tool := func(name string) drivers.Tool {
 		return drivers.Tool{Name: name, UID: types.UID(name), Backend: "openapi", Operations: map[string]string{"get": "get"}, API: &drivers.API{Hash: hash}}
 	}
@@ -187,11 +198,11 @@ func TestADocumentThatIsLost(t *testing.T) {
 		}
 		return &member{chosen: &orgRules{Rules: normal(r), Full: true}}
 	}
-	for _, lost := range []string{"gone", "changed", "marked"} {
+	for _, lost := range []string{"gone", "changed", "marked", "loose"} {
 		t.Run(lost, func(t *testing.T) {
 			one, other := org("one", "good", lost), org("other", "next")
 			before := one.chosen
-			r := &round{ctx: t.Context(), k: k, members: []*member{one, other}}
+			r := &round{ctx: t.Context(), k: k, g: &gateways{documents: map[string]map[types.UID][]byte{}}, members: []*member{one, other}}
 			documents, err := r.withDocuments()
 			if err != nil {
 				t.Fatal(err)
@@ -211,6 +222,41 @@ func TestADocumentThatIsLost(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a copy is read once, and is looked for each time", func(t *testing.T) {
+		clear(reads)
+		g := &gateways{documents: map[string]map[types.UID][]byte{}}
+		look := func(tools ...string) (map[string][]byte, *orgRules) {
+			one := org("one", tools...)
+			r := &round{ctx: t.Context(), k: k, g: g, provider: "gw", part: "tools", members: []*member{one}}
+			documents, err := r.withDocuments()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return documents, one.chosen
+		}
+		for range 3 {
+			if documents, chosen := look("good", "next"); string(documents[hash]) != text || !chosen.Full {
+				t.Errorf("the driver gets %q for %+v", documents, chosen)
+			}
+		}
+		if good, next := reads[copyName("good", hash)], reads[copyName("next", hash)]; good != 1 || next != 1 {
+			t.Errorf("it read the copies %d and %d times", good, next)
+		}
+		// Somebody deletes a copy that was read.
+		if err := kube.Delete(t.Context(), copyOf("next", "next", text)); err != nil {
+			t.Fatal(err)
+		}
+		if _, chosen := look("good", "next"); chosen.Full || len(chosen.Rules.Tools) != 1 {
+			t.Errorf("without the copy, the Org gets %+v", chosen)
+		}
+		if n := len(g.documents["gw/tools"]); n != 1 {
+			t.Errorf("it keeps %d documents, and uses 1", n)
+		}
+		if look(); len(g.documents) != 0 {
+			t.Errorf("it keeps documents that nothing uses: %d", len(g.documents))
+		}
+	})
 }
 
 // A gateway can say only of a Tool in the configuration that it doesn't go live. One that the driver left out isn't in it, and a gateway that can't

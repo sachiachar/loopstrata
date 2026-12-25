@@ -1,6 +1,7 @@
 package agentgateway
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -38,7 +39,11 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 		return &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
 	}
 	for _, o := range objects {
-		if _, known := rank[o.GetKind()]; !known || o.GetNamespace() != s.namespace || !ours(o.GetLabels(), p.Name, r.Part, "") {
+		namespace := s.namespace
+		if isSmall(o) {
+			namespace = cmp.Or(s.small.namespace, "-")
+		}
+		if _, known := rank[o.GetKind()]; !known || o.GetNamespace() != namespace || (isSmall(o) && o.GetLabels()[smallLabel] != o.GetName()) || !ours(o.GetLabels(), p.Name, r.Part, "") {
 			return &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered for this provider and part"}
 		}
 	}
@@ -62,7 +67,20 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			note(string(k.Owner), err)
 		}
 	}
+	// The small gateways come before the calls to them. A Tool whose small gateway can't be written loses its route: prune removes what isn't in
+	// `objects` any more. Nothing else of the Org's is touched.
+	broken, again := d.putSmall(ctx, objects)
+	first = cmp.Or(first, again)
+	deployments, wanted := map[string]*unstructured.Unstructured{}, map[string]bool{}
+	for _, o := range objects {
+		if o.GetKind() == "Deployment" && !broken[o.GetName()] {
+			deployments[o.GetName()], wanted[o.GetName()] = o, true
+		}
+	}
+	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool { return isSmall(o) || broken[o.GetLabels()[smallLabel]] })
+
 	var probes []*unstructured.Unstructured
+	var later []*unstructured.Unstructured // backends that wait until their new small gateway has started
 	for _, o := range objects {
 		owner := o.GetLabels()[ownerLabel]
 		if o.GetLabels()[probeLabel] == "true" {
@@ -75,11 +93,30 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 		if o.GetKind() == "HTTPRoute" && (failed[owner] || slices.ContainsFunc(backendsOf(o), func(b string) bool { return keyless[b] })) {
 			continue
 		}
+		if n := o.GetLabels()[smallLabel]; o.GetKind() == "AgentgatewayBackend" && n != "" && d.canWait(ctx, s, o, deployments[n]) {
+			later = append(later, o)
+			continue
+		}
 		note(owner, d.put(ctx, o))
 	}
 	// Removing takes rights away, so it's done also when something wasn't written. A route goes before its policy.
 	if err := d.prune(ctx, s, p.Name, r, objects); first == nil {
 		first = err
+	}
+	// A new small gateway that doesn't start in time gets the calls all the same: its document may be bad, and the old one isn't approved any more.
+	if len(later) > 0 {
+		if d.waits.until(ctx, d.waits.ready, func() bool {
+			return !slices.ContainsFunc(later, func(o *unstructured.Unstructured) bool { return !d.ready(ctx, s, o.GetLabels()[smallLabel]) })
+		}) {
+			d.waits.until(ctx, d.waits.reach, func() bool { return false })
+		}
+		for _, o := range later {
+			note(o.GetLabels()[ownerLabel], d.put(ctx, o))
+		}
+	}
+	// The old small gateways go last, and only if the first gateway has all that was written: until then it can still send calls to them.
+	if first == nil && r.Part == "tools" && s.small.namespace != "" {
+		first = d.pruneSmall(ctx, s, p.Name, wanted)
 	}
 	if first != nil {
 		return first // the hash stays the one before

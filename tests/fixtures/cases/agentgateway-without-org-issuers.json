@@ -242,22 +242,6 @@
    "condition": "IdentityReady",
    "reason": "TokensNotAccepted",
    "message": "its tokens have an issuer of their own, and the shared tools gateway accepts only one: give the Org its own in use.tools"
-  },
-  {
-   "kind": "Tool",
-   "org": "acme",
-   "name": "orders",
-   "condition": "Published",
-   "reason": "NotSupported",
-   "message": "the tool gateway's driver can't serve an openapi backend"
-  },
-  {
-   "kind": "Tool",
-   "org": "acme",
-   "name": "refunds",
-   "condition": "Published",
-   "reason": "NotSupported",
-   "message": "the tool gateway's driver can't serve an openapi backend"
   }
  ]
 }

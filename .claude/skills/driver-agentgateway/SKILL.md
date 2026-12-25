@@ -14,7 +14,7 @@ Modules **gateways**, parts `models` and `tools`: [agentgateway.py](../../../src
 | Step | What the driver does |
 |---|---|
 | **Render** | Makes the rules of one part as Kubernetes objects, in one JSON list. The same input gives the same bytes. The hash covers them and the version of each Secret, but no secret |
-| **Deploy** | Writes them in the Gateway's namespace, and removes its own objects that the list doesn't have. The routes that answer with the hash come last, and only if every other write and removal succeeded. It doesn't wait |
+| **Deploy** | Writes them in the Gateway's namespace, and removes its own objects that the list doesn't have. The routes that answer with the hash come last, and only if every other write and removal succeeded. It doesn't wait for the copies. It does wait some seconds for a new [small gateway](#openapi-tools) |
 | **Live** | Asks each copy of the gateway, at the pod's own address, which configuration it uses. It says `all` only when each running copy answered with the new hash |
 
 For each Org that uses the provider, it writes:
@@ -40,8 +40,9 @@ For each Org that uses the provider, it writes:
 2. Make a Gateway of the class `agentgateway`, with one HTTP listener, which takes routes from its own namespace only.
 3. Make the policy below, with the Gateway's name. The driver's `Check` refuses the provider without it.
 4. Apply [controller-agentgateway.yaml](../../../policies/controller-agentgateway.yaml), with the namespace changed if you use another.
-5. Keep the Gateway's certificates and agentgateway's own Secrets in another namespace. The controller can get any Secret in this one by name.
-6. Don't let Orgs' teams create Services. An `ExternalName` Service in an Org's namespace could send its Tool's calls to another Org.
+5. For Tools with an `openapi` backend, [set up their namespace](#openapi-tools) too.
+6. Keep the Gateway's certificates and agentgateway's own Secrets in another namespace. The controller can get any Secret in this one by name.
+7. Don't let Orgs' teams create Services. An `ExternalName` Service in an Org's namespace could send its Tool's calls to another Org.
 
 **To move to another namespace or Gateway,** keep the first Gateway and the controller's rights there. The loop takes the rights away there first, with the settings of the last deploy ([how](../../../docs/CONTROLLER.md#what-the-gateways-loop-does-now)). Remove them when `GatewaysDeployed` is `True`.
 
@@ -55,6 +56,51 @@ spec:
   traffic:
     authorization: { action: Allow, policy: { matchExpressions: ["false"] } }
 ```
+
+## OpenAPI Tools
+
+agentgateway 1.8.1 reads an OpenAPI document only from a file, and its Kubernetes kinds can't name one. So each Tool with an `openapi` backend gets a small gateway of its own: the same image, in standalone mode, behind the first gateway.
+
+```
+agent --> first gateway --------------> small gateway -------------> the Tool's API,
+          the token, the agent's        one for each Tool and        a Service in the
+          grant, the user's role        document, in a namespace     Org's own namespace
+          (as for every Tool)           without Secrets
+```
+
+**To switch it on,** set `openapi` in the provider's `config` ([its fields](../../../docs/REFERENCE.md#gateways-agentgateway)). Without it, the driver leaves each `openapi` Tool out with `NotSupported`, and says that the setting is missing.
+1. Make a namespace for the small gateways only. Put no Secret in it, and give no Org's team rights there.
+2. Give it a quota. Each small gateway asks for 32 MiB and 10 millicores. While documents change, the old and the new ones run together.
+3. Give the controller the rights below. The repository has no policy file for them yet: that's step 6 of [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
+4. Set `image` to the first gateway's version, with its digest. Another image starts every small gateway again.
+5. Close the first gateway's statistics port, 15020, with a NetworkPolicy. By default, any pod can read it.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: loopstrata-controller, namespace: loopstrata-openapi }   # the namespace in `openapi`
+rules:
+  - { apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [get, list, create, update, delete] }
+  - { apiGroups: [apps], resources: [deployments], verbs: [get, list, create, update, delete] }
+  - { apiGroups: [""], resources: [configmaps, services], verbs: [get, list, create, delete] }
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: loopstrata-controller, namespace: loopstrata-openapi }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: loopstrata-controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
+```
+
+**How it works:**
+- **A small gateway never changes.** Its name is a hash of all that's in it. A new document gets a new small gateway, since a running agentgateway keeps its old document when it can't load a new one.
+- **Its file has only what was approved:** each approved operation at its approved method and path, and the API's host from the approval. A rule refuses arguments that the document doesn't have. It passes on only an allow-list of headers.
+- **Deploy** writes the new small gateways, waits 6 s at most for them to start, and then sends them the calls. It removes the old ones last. A right that's taken away doesn't wait for this.
+- **Live** asks every small gateway at the same time, on port 3001. It names each Tool that doesn't answer in `Left`, with `NotLive`. The other Tools and Orgs go on.
+- **`toolsPerOrg`** limits the `openapi` Tools of one Org. Of more, the first by name are served, and the others are left out with `NotSupported`. So a new Tool can push out one with a later name.
+- **To switch it off,** first take the Tools out of the AccessPolicies. Without the setting, the driver doesn't know the namespace any more, and removes nothing there.
+
+**Left out, with a reason:** an API over TLS, or outside the Org's own namespace; a document that isn't OpenAPI 3.0; an operation with a cookie parameter, or a parameter given as `content`; a body that isn't `application/json` with a schema or `application/octet-stream`; a document that's too large for a ConfigMap with its rules.
 
 ## Watch out for
 
@@ -75,10 +121,15 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **agentgateway's controller writes each object's status,** also when a policy's route goes. So a delete with the `resourceVersion` that a list gave can fail. Deploy reads the object again, and removes it only if it's still the driver's.
 - **A copy cut off from the controller for a minute** needed about 115 s after its network came back to get the new rules, on 18 Dec. On 17 Dec, one needed 796 s.
 - The admin port, 15000, listens on the pod's loopback only. The driver doesn't use it.
+- **In standalone mode, 1.8.1 starts with a plain OpenAPI 3.1.0 document,** and stops with others of 3.1. The driver refuses all of 3.1 itself.
+- **A wrong expression in `transformations` passes on every header,** and says nothing. So a test must look at what the API gets.
+- **A rule for MCP tools can't see a call's arguments.** 1.8.1 sends each query parameter that the model gives, also one that the document doesn't have. The rule that refuses it is on the route, and reads the body.
+- **Without a wait after a new pod is ready,** 4 to 6 of 900 calls failed at a switch to a new small gateway. Deploy now waits 1.5 s.
+- **Live can say `all` while calls to a new small gateway still fail for a moment.** Seen just after the first start, three times on 25 Dec. How long it lasts wasn't measured.
 
 ## Not built or checked
 
-- **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. Not with TLS or more than two copies.
+- **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools). Not with TLS or more than two copies.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked.
 - **The backend gets the caller's token as it came,** for the tool gateway's audience. So a backend could call the gateway as that user and agent. The driver takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists. That needs a decision: [still open](../../../docs/CONTROLLER.md#still-open).
@@ -86,14 +137,19 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **A copy that stays behind isn't replaced,** though [issue 55](https://github.com/sachiachar/loopstrata/issues/55) agreed it. It needs rights on the gateway's pods, which need a decision. Until then, use a Hold, as [issue 33](https://github.com/sachiachar/loopstrata/issues/33) says.
 - **Without an Org, Live says `unknown`.** No route then answers with the hash, so a copy cut off from agentgateway's controller can keep the last Org's routes. A route of the provider's own needs an owner mark, such as the Platform's uid, which the driver isn't given.
 - **A model's key is found by its backend's name.** The controller can't list Secrets. If somebody else deletes the backend first, the key stays.
-- Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature such as limits or budgets; Tools with another backend than `mcp`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
+- Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature such as limits or budgets; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
-- Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, OpenAPI tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)), a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
+- Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
-- The driver doesn't limit which hosts the gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
+- **The small gateways aren't finished** ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)):
+  - No admission policy limits what the controller does in their namespace.
+  - Their NetworkPolicy lets them reach the Org's whole namespace, and not only the API: it can't see which pods are behind a Service.
+  - Each has one copy. While its pod moves to another node, the Tool doesn't answer.
+  - `Check` looks for the namespace, and whether the controller may list there. It can't see whether the controller may write, or whether a Secret is there.
+  - Not tried: many of them at once, a slow API, a long run, and the whole path with an agent and a real sign-in.
+- The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
 - **With the gateways' loop.** The joint run showed the one on `anthropic`. The others were read in the code on 19 Dec 2026, and not run:
-  - The loop gives only Tools with an `openapi` backend, and this driver leaves those out. So no Tool reaches agentgateway until [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
-  - Live never names a Tool in `Left`. A small gateway for each Tool will need it ([issue 197](https://github.com/sachiachar/loopstrata/issues/197)). It may then name a Tool only [once nobody can reach it](../../../docs/CONTROLLER.md#a-tool-that-doesnt-go-live).
+  - The loop gives only Tools with an `openapi` backend. So no `mcp` Tool reaches agentgateway yet ([issue 142](https://github.com/sachiachar/loopstrata/issues/142)).
   - The loop gives a Model of `anthropic` with no `url` an empty address, and this driver leaves it out with `NotSupported`. The loop has no way yet to pass the address that the model service's driver knows.
   - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.

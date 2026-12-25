@@ -223,7 +223,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><div><strong>The controller checks the copy again</strong> with the same rules, and keeps it in a ConfigMap of its own namespace. It doesn't trust the reader.</div></li>
 <li><div><strong>The Tool's loop writes the operations found</strong> in <code>status.found</code>, and judges <code>OperationsFound</code>.</div></li>
 </ol>
-<p class="note"><strong>No real gateway serves the trimmed copy yet.</strong> The gateways' loop gives it to the driver, and agentgateway's driver still leaves the Tool out. That's a later step of issue 84. An old copy stays while a gateway may still use it. Only the present copy counts for the policy: the <a href="#access">access policy</a> fixes the server, the method and the path that it names.</p>
+<p class="note"><strong>The gateways' loop gives the trimmed copy to the driver.</strong> agentgateway's driver puts the approved operations in a <a href="#gateways">small gateway</a> for the Tool. The loop and a real small gateway haven't run together yet: that's a later step of issue 84. An old copy stays while a gateway may still use it. Only the present copy counts for the policy: the <a href="#access">access policy</a> fixes the server, the method and the path that it names.</p>
 <h2>What the reader refuses</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>The document has</th><th>Why it's refused</th></tr></thead><tbody>
 <tr><td>A path that is a reference</td><td>It could hide an operation that nothing checked</td></tr>
@@ -235,7 +235,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>When a Tool is Published</h2>
 <p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so a deploy at a gateway doesn't have the document read again. It's read every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes.</p>
-<p>With agentgateway, no Tool is <code>Published</code> yet. The controller passes on only <code>openapi</code> Tools, and that driver serves only <code>mcp</code> Tools. Issue 84 closes this gap.</p>
+<p>With agentgateway, that needs the setting <code>openapi</code> in its provider's <code>config</code>. Without it, the Tool isn't <code>Published</code>, and the reason says so. The controller doesn't pass on <code>mcp</code> Tools yet (issue 142).</p>
 <p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
 </section>
 
@@ -277,7 +277,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>The three steps of a gateway driver</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>What it does</th><th>Rule</th></tr></thead><tbody>
 <tr><td>Render</td><td>Makes the configuration and its hash</td><td>The same input gives the same bytes. What can't be enforced is left out, with the reason</td></tr>
-<tr><td>Deploy</td><td>Sends it, and doesn't wait</td><td>It changes only its own objects</td></tr>
+<tr><td>Deploy</td><td>Sends it, and doesn't wait for the copies</td><td>It changes only its own objects</td></tr>
 <tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool that doesn't go live</td></tr>
 </tbody></table></div>
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
@@ -299,6 +299,15 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
 <p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash.</p>
+<h2>Each OpenAPI Tool gets a small gateway</h2>
+<figure data-d="small"><figcaption>The first gateway makes every check. The small one turns the call into a call of the Tool's API, and has only the approved operations.</figcaption></figure>
+<p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
+<tr><td>The document changes</td><td>A new small gateway starts, gets the calls, and then the old one goes. One that runs is never changed</td></tr>
+<tr><td>A small gateway doesn't answer</td><td>Only its Tool isn't <code>Published</code>. The loop sends the same configuration again, after 30 seconds and then later and later</td></tr>
+<tr><td>An Org has more Tools than the provider's limit</td><td>The first by name are served. The others are left out, with the reason</td></tr>
+</tbody></table></div>
+<p class="note"><strong>The driver's small gateways ran on 25 December</strong> with the real agentgateway, without the loops and without an agent. Both gateways together added about 1 to 2 milliseconds to half of the calls. The admission policies for their namespace aren't built (issue 84).</p>
 <h2>A token for one gateway doesn't work at another</h2>
 <p>A token names its gateway in its audience. The name comes from the gateway's entry in the Platform: its <code>audience</code>, or its own name if none is set. The loop adds <code>-models</code> or <code>-tools</code>.</p>
 <div class="scroll"><table class="stack"><thead><tr><th>Entry in the Platform</th><th>Models</th><th>Tools</th></tr></thead><tbody>
@@ -319,7 +328,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Can keep a client for each agent, and says how to exchange a user's token. No loop or broker calls these two yet</td><td>Yes: 26.8.3, on 25 December. No gateway got an exchanged token yet</td></tr>
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
-<tr><td>agentgateway</td><td>Render, deploy and live, for models and <code>mcp</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop</td></tr>
+<tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop</td></tr>
 <tr><td>anthropic, openai-compatible</td><td>Say whether the address answers</td><td>Unit and loop tests only, as far as the documents say</td></tr>
 </tbody></table></div>
 <p>The catalogue also describes products that have no code in the controller yet, such as RAGFlow, METIS, S3 and PostgreSQL. The checks and the console use those descriptions.</p>
@@ -398,8 +407,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Run two customers on a real cluster with Tools too</td><td>210. Models passed. Tools wait for 197</td></tr>
-<tr><td>Serve OpenAPI Tools at the gateway</td><td>84</td></tr>
+<tr><td>Run two customers on a real cluster with Tools too</td><td>210. Models passed</td></tr>
+<tr><td>OpenAPI Tools: the policies for the small gateways' namespace, and a run of the whole path</td><td>84</td></tr>
 <tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>
 <tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>154 to 158</td></tr>
@@ -491,8 +500,11 @@ console:()=>graph('Browser talks to the console server, which uses real checks a
 request:()=>graph('Requesting an agent creates two changes, one for the team and one for the security owner.',[
  ['a',0,0,'Ana defines an agent','picks tools, a model'],['c',1,0,'Agent change','Ana merges it'],['r',1,1,'Rights change','Sam decides'],['w',2,0,'Agent waits','says for whom','no'],['l',3,0,'Release goes live','step by step','yes']],
  [['a','c',''],['a','r',''],['c','w',''],['w','l',''],['r','l','approved']]),
+small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
+ ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
+ [['a','f',''],['f','s','allowed'],['s','p','']]),
 gap:()=>graph('The controller has run for two customers on a real cluster, with Models. The same run with Tools has not been done.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI Tools','at the gateway','plan'],['b',2,1,'Two customers','with Tools too','plan'],['r',3,1,'0.2.0','can be released','plan']],
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI Tools','loop and gateway','plan'],['b',2,1,'Two customers','with Tools too','plan'],['r',3,1,'0.2.0','can be released','plan']],
  [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b','',{dash:1}],['t','b','',{dash:1}],['b','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());
