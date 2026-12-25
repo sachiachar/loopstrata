@@ -216,20 +216,56 @@ func (n Now) Policy(org string) *Policy {
 	return nil
 }
 
+// SignIns is every Org's good record. An old view has ErrOld.
+func (v *View) SignIns() (out []*SignIn, err error) {
+	err = v.Look(func(n Now) error {
+		for key := range n.v.orgs.table.entries {
+			if s := n.SignIn(key.Name); s != nil {
+				out = append(out, s)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (n Now) record(name string) *record {
 	return n.v.records.table.get(types.NamespacedName{Namespace: n.v.namespace, Name: name})
 }
 
-// Refusal is why an agent gets no request now, whoever asks.
+// Refusal is why a request doesn't reach an agent.
 type Refusal struct {
-	Answer string         // Held or NotReady. docs/AGENT-PROXY.md#what-it-answers-when-it-refuses
+	Answer string         // one of the names below. docs/AGENT-PROXY.md#what-it-answers-when-it-refuses
 	Hold   *v1alpha1.Hold // for Held
 }
 
 const (
-	Held     = "Held"
-	NotReady = "NotReady"
+	Held        = "Held"
+	NotReady    = "NotReady"
+	NotGranted  = "NotGranted"
+	RoleMissing = "RoleMissing"
 )
+
+// Denied says why a user with these roles may not use the agent: NotReady, NotGranted or RoleMissing. It's nil if the user may. The policy in
+// force decides, and only for the Agent that it was accepted for: one that was made again under the same name gets nobody in.
+func (n Now) Denied(org, agent string, roles []string) *Refusal {
+	p, o, a := n.Policy(org), n.Org(org), n.Agent(org, agent)
+	if p == nil {
+		return &Refusal{Answer: NotReady}
+	}
+	grant, named := p.Spec.Agents[agent]
+	if !named || a == nil || a.UID == "" || p.Agents[agent] != a.UID {
+		return &Refusal{Answer: NotGranted}
+	}
+	may := grant.Roles
+	if may == nil {
+		may = o.Spec.Roles // the policy leaves it open, so each role of the Org will do
+	}
+	if !slices.ContainsFunc(roles, func(r string) bool { return slices.Contains(may, r) }) {
+		return &Refusal{Answer: RoleMissing}
+	}
+	return nil
+}
 
 // Stopped says why the agent gets no request now. It's nil if nothing stops it: no Hold on it or its Org, no deletion of one of them, and an
 // Org that's AuditReady.
