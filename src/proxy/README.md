@@ -1,6 +1,6 @@
 # `agent-proxy`, in Go
 
-This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, and its address for the controller are built.** The program runs, but it has no port for users yet. So nothing answers a user's request. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
+This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, and its address for the controller are built.** The program sends no message to an agent yet: [the request's id](../../docs/AGENT-PROXY.md#the-requests-id) isn't built. So each message gets `NotReady`, and only the card is answered. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
 
 | Here | What |
 |---|---|
@@ -11,24 +11,31 @@ This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) 
 | [sandboxes/](sandboxes/) | [Chooses a sandbox](../../docs/AGENT-PROXY.md#choosing-a-sandbox), and sends the message once. `Send` gives the reply, or a `Refused` with the answer's name. `Run` asks the sandboxes if they answer, and [ends requests](../../docs/AGENT-PROXY.md#when-a-request-ends-early) that can't end well. `write` is the only function that sends to a sandbox: [the last look](../../docs/AGENT-PROXY.md#the-last-look) is in it |
 | [sandboxes/tunnel.go](sandboxes/tunnel.go) | A tunnel through Substrate's router, and the certificates for it |
 | [sandboxes/state.go](sandboxes/state.go) | What the controller may rely on: the Holds that nothing passes any more, and where new requests go |
+| [serve/](serve/) | [The path of a user's request](../../docs/AGENT-PROXY.md#the-path-of-a-request): `serve.go` has its steps, and calls the packages above. Also the card, [the limits](../../docs/AGENT-PROXY.md#limits), [the answers](../../docs/AGENT-PROXY.md#what-it-answers-when-it-refuses) and the decision log |
 | [state/](state/) | [The address for the controller](../../docs/AGENT-PROXY.md#the-address-for-the-controller). `Caller` knows the controller by its token, and `Handler` answers `GET /state` |
-| [cmd/agent-proxy/](cmd/agent-proxy/) | The program: its flags, its two ports so far, and [how it ends](../../docs/AGENT-PROXY.md#replacing-it) |
+| [cmd/agent-proxy/](cmd/agent-proxy/) | The program: its flags, its three ports, and [how it ends](../../docs/AGENT-PROXY.md#replacing-it) |
 | [policies/agent-proxy-rights.yaml](../../policies/agent-proxy-rights.yaml) | Its rights in Kubernetes. It only reads. The tests run with them |
 
 It's a Go module of its own. From the controller it takes only the generated types of our kinds, and the two packages that they need. A test checks that.
 
 ## Run it
 
-There is no image and no manifest yet. Outside a cluster, it needs a kubeconfig and two files: a certificate with its key, and the authorities that sign the router's certificate.
+There is no image and no manifest yet. Outside a cluster, it needs a kubeconfig, and these files:
+- a certificate with its key, for the router and the controller;
+- the authorities that sign the router's certificate;
+- the certificate and the key for the users' host;
+- the authority that signs the edge's client certificate. With `private` instead, the network must let only the edge in.
 
 ```sh
 cd src/proxy
-go run ./cmd/agent-proxy --kubeconfig <file> --certificate <file> --router-authorities <file>
+go run ./cmd/agent-proxy --kubeconfig <file> --certificate <file> --router-authorities <file> \
+  --host <name> --host-certificate <file> --host-key <file> --edge-authority <file>
 go run ./cmd/agent-proxy --help     # every flag
 ```
 
 | Port | Answers |
 |---|---|
+| 8443 | Users, through the edge: the card, and `NotReady` for each message |
 | 8444 | `GET /state`, over TLS, for the controller's service account only |
 | 9090 | `/healthz` and `/readyz`. `/readyz` fails while the view is old, and after `SIGTERM` |
 

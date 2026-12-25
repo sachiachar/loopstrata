@@ -1,10 +1,11 @@
-// agent-proxy, the only way in to an agent. docs/AGENT-PROXY.md has the design. So far, it knows the cluster, asks the sandboxes if they answer,
-// and tells the controller what it does. It has no port for users yet, so no request reaches an agent.
+// agent-proxy, the only way in to an agent. docs/AGENT-PROXY.md has the design. So far it checks who asks, and gives the agent's card. It sends no
+// message yet: the request's id isn't built, and without it an agent couldn't act for the user. So a message gets NotReady.
 package main
 
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,7 +24,9 @@ import (
 	"k8s.io/klog/v2"
 
 	"loopstrata.org/proxy/sandboxes"
+	"loopstrata.org/proxy/serve"
 	"loopstrata.org/proxy/state"
+	"loopstrata.org/proxy/tokens"
 	"loopstrata.org/proxy/view"
 )
 
@@ -34,7 +37,15 @@ type settings struct {
 	kubeconfig, namespace, account   string
 	controllerAddress, healthAddress string
 	sandboxes                        sandboxes.Settings
+	userAddress, edge                string
+	hostCertificate, hostKey         string
+	issuerAuthorities                string
+	tokenLife                        time.Duration
+	serve                            serve.Settings
 }
+
+// private is for --edge-authority: the network lets only the edge in.
+const private = "private"
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -50,6 +61,17 @@ func main() {
 	flag.StringVar(&s.sandboxes.Certificate, "certificate", "/run/substrate/credential-bundle.pem", "this pod's certificate and key, for the router and for the controller")
 	flag.StringVar(&s.sandboxes.Authorities, "router-authorities", "/run/substrate/trust-bundle.pem", "those that sign the router's certificate")
 	flag.IntVar(&s.sandboxes.PerSandbox, "per-sandbox", 50, "the most requests under way at one sandbox, from this replica")
+	flag.StringVar(&s.serve.Host, "host", "", "required: the users' name for the proxy, such as agents.example.net")
+	flag.StringVar(&s.userAddress, "user-address", ":8443", "where users' requests come in, through the edge")
+	flag.StringVar(&s.hostCertificate, "host-certificate", "", "required: a file with the host's certificate")
+	flag.StringVar(&s.hostKey, "host-key", "", "required: a file with that certificate's key")
+	flag.StringVar(&s.edge, "edge-authority", "", "required: a file with those that sign the edge's client certificate, and nobody else's. Or \"private\", if the network lets only the edge in")
+	flag.StringVar(&s.issuerAuthorities, "issuer-authorities", "", "a file with more certificate authorities for identity providers")
+	flag.DurationVar(&s.tokenLife, "token-life", time.Hour, "the longest life of a user's token")
+	flag.DurationVar(&s.serve.Longest, "longest-request", serve.MaxLongest, "the longest request. The controller has the same one")
+	flag.IntVar(&s.serve.PerUser, "per-user", 10, "the most requests under way, for each user and agent")
+	flag.IntVar(&s.serve.PerMinute, "per-user-minute", 60, "the most requests in a minute, for each user and agent")
+	flag.IntVar(&s.serve.PerReplica, "per-replica", 200, "the most requests under way in this replica. Each can need 5 MiB of memory")
 	flag.Parse()
 
 	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -64,6 +86,26 @@ func main() {
 func run(stop context.Context, s settings, log *slog.Logger) error {
 	if flag.NArg() > 0 || s.sandboxes.PerSandbox < 1 || s.namespace == "" || s.account == "" {
 		return errors.New("a setting is wrong: every one is a flag, --per-sandbox is at least 1, and the controller's namespace and account have names")
+	}
+	if err := s.serve.Good(); err != nil {
+		return err
+	}
+	if s.tokenLife <= 0 {
+		return errors.New("--token-life is more than 0")
+	}
+	forUsers, err := usersTLS(s)
+	if err != nil {
+		return err
+	}
+	var authorities []byte
+	if s.issuerAuthorities != "" {
+		if authorities, err = os.ReadFile(s.issuerAuthorities); err != nil {
+			return err
+		}
+	}
+	checker, err := tokens.New(tokens.Settings{MaxLife: s.tokenLife, Authorities: authorities}, log)
+	if err != nil {
+		return err
 	}
 	config, err := clusterConfig(s.kubeconfig)
 	if err != nil {
@@ -93,10 +135,11 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	all.Go(func() { cluster.Run(ctx) })
 	all.Go(func() { agents.Run(ctx) })
 	all.Go(func() { caller.Run(ctx) })
+	all.Go(func() { checker.Run(ctx, cluster.SignIns) })
 
 	var stopping atomic.Bool
-	failed := make(chan error, 2)
-	serve := func(address string, h http.Handler, t *tls.Config) error {
+	failed := make(chan error, 3)
+	listen := func(address string, server *http.Server, t *tls.Config) error {
 		l, err := net.Listen("tcp", address)
 		if err != nil {
 			return err
@@ -104,8 +147,7 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 		if t != nil {
 			l = tls.NewListener(l, t)
 		}
-		server := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second,
-			IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)}
+		server.IdleTimeout, server.MaxHeaderBytes, server.ErrorLog = time.Minute, 32<<10, slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 		all.Go(func() {
 			if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {
 				failed <- err
@@ -114,11 +156,20 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 		context.AfterFunc(ctx, func() { server.Close() })
 		return nil
 	}
-	mine := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: (&certificate{file: s.sandboxes.Certificate}).get}
-	if err := serve(s.controllerAddress, state.Handler(replica, caller, agents.State, log), mine); err != nil {
+	short := func(h http.Handler) *http.Server {
+		return &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
+	}
+	mine := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: (&certificate{file: s.sandboxes.Certificate, key: s.sandboxes.Certificate}).get}
+	if err := listen(s.controllerAddress, short(state.Handler(replica, caller, agents.State, log)), mine); err != nil {
 		return err
 	}
-	if err := serve(s.healthAddress, health(func() bool { return !stopping.Load() && !cluster.Old() }), nil); err != nil {
+	if err := listen(s.healthAddress, short(health(func() bool { return !stopping.Load() && !cluster.Old() })), nil); err != nil {
+		return err
+	}
+	// The handler sets the times for the message and the reply. HTTP/2 isn't offered.
+	users := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &serve.Server{Settings: s.serve, Look: cluster.Look, Check: checker.Check, Send: agents.Send,
+		Log: log, Decisions: os.Stdout}}
+	if err := listen(s.userAddress, users, forUsers); err != nil {
 		return err
 	}
 	log.Info("agent-proxy starts", "replica", replica)
@@ -134,8 +185,41 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	case err := <-failed:
 		return err
 	case <-time.After(drain):
-		return nil
 	}
+	// No new connection. Those with a request go on until it's answered.
+	wait, enough := context.WithTimeout(context.Background(), s.serve.Longest+5*time.Second)
+	defer enough()
+	if err := users.Shutdown(wait); err != nil {
+		return fmt.Errorf("requests were still under way: %w", err)
+	}
+	return nil
+}
+
+// usersTLS says how users reach the proxy: through the edge only.
+func usersTLS(s settings) (*tls.Config, error) {
+	c := &certificate{file: s.hostCertificate, key: s.hostKey}
+	if _, err := c.get(nil); err != nil {
+		return nil, fmt.Errorf("--host-certificate and --host-key: %w", err)
+	}
+	// Without tickets, each connection shows its certificate again.
+	t := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: c.get, SessionTicketsDisabled: true}
+	if s.edge == private {
+		return t, nil
+	}
+	a := &authority{file: s.edge}
+	if _, err := a.get(); err != nil {
+		return nil, fmt.Errorf("--edge-authority: %w", err)
+	}
+	t.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		pool, err := a.get()
+		if err != nil {
+			return nil, err
+		}
+		with := t.Clone()
+		with.GetConfigForClient, with.ClientAuth, with.ClientCAs = nil, tls.RequireAndVerifyClientCert, pool
+		return with, nil
+	}
+	return t, nil
 }
 
 func clusterConfig(file string) (*rest.Config, error) {
@@ -159,27 +243,56 @@ func health(ready func() bool) http.Handler {
 	return mux
 }
 
-// certificate reads the file again after a minute. If it can't be read then, the one before stays.
-type certificate struct {
-	file string
-
+// again reads a file after a minute. If it can't be read then, what was read before stays.
+type again[T any] struct {
 	mu   sync.Mutex
-	pair *tls.Certificate
+	last *T
 	read time.Time
 }
 
-func (c *certificate) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.pair != nil && time.Since(c.read) < time.Minute {
-		return c.pair, nil
+func (a *again[T]) get(read func() (*T, error)) (*T, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.last != nil && time.Since(a.read) < time.Minute {
+		return a.last, nil
 	}
-	c.read = time.Now()
-	pair, err := tls.LoadX509KeyPair(c.file, c.file)
-	if err == nil {
-		c.pair = &pair
-	} else if c.pair == nil {
+	a.read = time.Now()
+	if now, err := read(); err == nil {
+		a.last = now
+	} else if a.last == nil {
 		return nil, err
 	}
-	return c.pair, nil
+	return a.last, nil
+}
+
+type certificate struct {
+	file, key string
+	again[tls.Certificate]
+}
+
+func (c *certificate) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return c.again.get(func() (*tls.Certificate, error) {
+		pair, err := tls.LoadX509KeyPair(c.file, c.key)
+		return &pair, err
+	})
+}
+
+// authority is those that sign a client's certificate.
+type authority struct {
+	file string
+	again[x509.CertPool]
+}
+
+func (a *authority) get() (*x509.CertPool, error) {
+	return a.again.get(func() (*x509.CertPool, error) {
+		b, err := os.ReadFile(a.file)
+		if err != nil {
+			return nil, err
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(b) {
+			return nil, errors.New("there's no certificate in the file")
+		}
+		return pool, nil
+	})
 }

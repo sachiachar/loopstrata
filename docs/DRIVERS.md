@@ -204,7 +204,7 @@ Each entry is one JSON object:
 - **The caller gets the reason too, but not the policy.** An agent can then say why it can't help.
 - **The driver writes it to the product's own log,** and says how it's read. The security owner may read it for their Orgs, and so may [the Risk owner](ARCHITECTURE.md#the-risk-owner). The agent can't reach it.
 
-Nothing here is built. Whether each product can write such an entry isn't checked.
+Only [`agent-proxy`](AGENT-PROXY.md#the-decision-log) writes it so far. Whether each product can write such an entry isn't checked.
 
 ## Checked against a second product
 
