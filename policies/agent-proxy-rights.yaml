@@ -1,0 +1,37 @@
+# The rights of agent-proxy, the only way in to an agent. docs/AGENT-PROXY.md#rights. It reads, and writes nothing.
+# A cluster admin installs it, after controller-rights.yaml: that one makes the namespace that holds the records.
+# Never add these:
+#   secrets                  its own signing key is a file in its pod
+#   create, update, delete   it decides no rights, and says nothing in a status
+apiVersion: v1
+kind: Namespace
+metadata: { name: loopstrata-proxy }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: agent-proxy, namespace: loopstrata-proxy }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: loopstrata-agent-proxy }
+rules:
+  - { apiGroups: [loopstrata.org], resources: [agents, holds, orgs], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: loopstrata-agent-proxy }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: loopstrata-agent-proxy }
+subjects: [{ kind: ServiceAccount, name: agent-proxy, namespace: loopstrata-proxy }]
+---
+# signin-<org> and policy-<org>. RBAC can't limit a list to some names, so this has the controller's other records too. No secret is in any.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: agent-proxy, namespace: loopstrata-system }
+rules:
+  - { apiGroups: [""], resources: [configmaps], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: agent-proxy, namespace: loopstrata-system }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-proxy }
+subjects: [{ kind: ServiceAccount, name: agent-proxy, namespace: loopstrata-proxy }]

@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "orgUid": "3f9c21ab-0000-4000-8000-000000000001",
+  "hash": "9b1d07",
+  "agents": {
+    "my-agent": "77aa01c2-0000-4000-8000-000000000002"
+  },
+  "tools": {
+    "orders": {
+      "uid": "c1d2e3f4-0000-4000-8000-000000000003",
+      "host": "orders.acme.svc",
+      "server": "http://orders.acme.svc/v1",
+      "actsAs": "user",
+      "operations": {
+        "get_order": {
+          "effect": "read",
+          "backendName": "get_order",
+          "method": "GET",
+          "path": "/orders/{id}"
+        }
+      }
+    }
+  },
+  "spec": {
+    "agents": {
+      "my-agent": {
+        "roles": [
+          "support"
+        ],
+        "tools": [
+          "orders.get_order"
+        ]
+      }
+    }
+  }
+}
