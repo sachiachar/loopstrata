@@ -286,14 +286,15 @@ func apisOf(ctx context.Context, k *engine.Kit, org string, tools []v1alpha1.Too
 	return out, nil
 }
 
-// documentOf is the text of one copy, for a gateway's driver. It's nil if the copy isn't there, or its data isn't what the hash says.
-func documentOf(ctx context.Context, k *engine.Kit, tool types.UID, hash string) ([]byte, error) {
+// documentOf is the text of one copy that copiesOf listed, for a gateway's driver. It's nil if the copy is gone since, can still change, or isn't
+// what the hash says. So its caller may remember it by the copy's uid.
+func documentOf(ctx context.Context, k *engine.Kit, c *metav1.PartialObjectMetadata, hash string) ([]byte, error) {
 	cm := &corev1.ConfigMap{}
-	if err := k.Live.Get(ctx, types.NamespacedName{Namespace: k.Namespace, Name: copyName(tool, hash)}, cm); err != nil {
+	if err := k.Live.Get(ctx, client.ObjectKeyFromObject(c), cm); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
 	document := []byte(cm.Data[documentKey])
-	if sum := sha256.Sum256(document); cm.Labels[engine.OwnerLabel] != string(tool) || hex.EncodeToString(sum[:]) != hash {
+	if sum := sha256.Sum256(document); cm.UID != c.UID || cm.Immutable == nil || !*cm.Immutable || hex.EncodeToString(sum[:]) != hash {
 		return nil, nil
 	}
 	return document, nil

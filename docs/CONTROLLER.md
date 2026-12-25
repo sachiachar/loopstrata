@@ -707,7 +707,7 @@ later, or the document itself, the Tool is removed from the next deploy.
 | `False`, the driver's reason | The driver [left the Tool out](#what-the-gateways-loop-does-now) |
 | `False`, another reason | The gateway can't take it, for the same reasons as for [an AccessPolicy](#accesspolicy) |
 
-**With agentgateway, no Tool is `Published` yet:** its driver has no `openapi` backend until [issue 84](https://github.com/sachiachar/loopstrata/issues/84). The tests for `True` use a stand-in that has it.
+**With agentgateway,** a Tool can be `Published` only if the provider's `config` has `openapi` ([how to set it up](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools)). Without it, the reason is `NotSupported`. The tests of this loop use a stand-in for the gateway. The loop hasn't run with a real one and a Tool yet: that's step 7 of [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
 
 The reader accepts OpenAPI 3 only. A document of Swagger 2.0 can't be read.
 
@@ -1069,7 +1069,7 @@ sequenceDiagram
 | A look while a deploy is under way | 1 s in its first 30 s, then 10 s |
 | The wait for the copies' answers in one run. Later answers count in the next run | 0.5 s |
 | A deploy that isn't live after this is `NotLive` | 15 min |
-| The wait before a try again, after a failure or `NotLive`. It doubles each time | 30 s, up to 10 min |
+| The wait before a try again, after a failure or `NotLive`, or while [a Tool doesn't go live](#a-tool-that-doesnt-go-live). It doubles each time | 30 s, up to 10 min |
 
 A new controller starts the batch window again, and the 15 minutes for copies that don't answer.
 
@@ -1108,7 +1108,7 @@ Each replacement also begins the 15 minutes until `NotLive` again. So while righ
 
 #### A Tool that doesn't go live
 
-A driver can serve each Tool with a process of its own. One that doesn't start, such as for a document that the product can't use, must not hold up every Org. So Live can say `all`, and name that Tool in `Left`, with a reason. No driver does that yet: it was tested with a stand-in.
+A driver can serve each Tool with a process of its own. One that doesn't start, such as for a document that the product can't use, must not hold up every Org. So Live can say `all`, and name that Tool in `Left`, with a reason. agentgateway's driver does that for `openapi` Tools ([how](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools)).
 
 ```mermaid
 flowchart TD
@@ -1117,13 +1117,15 @@ flowchart TD
     B -- yes --> D[everything else is live.<br/>The record names the Tool in down]
     D --> E[look again every 10 s]
     E -- it went live --> F[the Tool is Published,<br/>without another deploy]
-    E -- not yet --> E
+    E -- not yet --> G[from time to time:<br/>the same deploy again]
+    G --> E
 ```
 
-- **It gives nobody a right.** The driver may name a Tool only once no copy lets anybody reach it, also not through an earlier document. That document may not be approved any more. Until then, Live says `some`. The loop can't check this: it's [the driver's duty](DRIVERS.md#what-a-driver-must-do).
+- **It gives nobody a right.** The driver may name a Tool only once nobody reaches more of it than this deploy gives, also not through an earlier document. That document may not be approved any more. A process that runs and is silent can still answer agents, but then only with what this deploy gives. Until then, Live says `some`. The loop can't check this: it's [the driver's duty](DRIVERS.md#what-a-driver-must-do).
 - **Neither the Tool nor its AccessPolicy is `Published`.** Both have the driver's reason. The driver's words go to the log only.
 - **A removal is never left out.** `Left` can name only a Tool that the deploy has. If it names anything else, the loop takes the deploy as not live, and `GatewaysDeployed` says what was named.
 - **A Tool that was live can stop too.** The loop sees that at its next look, and says it in the same way.
+- **The loop sends the same deploy again,** since a process that somebody deleted doesn't come back by waiting. The first time is after 30 seconds, and each wait is twice as long as the last, up to 10 minutes. Another Tool that stops starts the waits again. No record changes, so what's `Published` stays so. If the gateway doesn't take it, only the log says so.
 
 #### What an Org gets at a gateway
 
@@ -1201,8 +1203,8 @@ flowchart TD
 **Not built or not checked:**
 - Nothing stops the Platform from taking out a provider that still has rights. The loop says so in `GatewaysDeployed`, as above.
 - While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
-- Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend. agentgateway's driver serves only `mcp` Tools, so no Tool reaches agentgateway yet. [Issue 84](https://github.com/sachiachar/loopstrata/issues/84) adds OpenAPI Tools at the gateway.
-- In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. Acme moves to agentgateway once agentgateway's driver can enforce its limits and budgets ([issue 119](https://github.com/sachiachar/loopstrata/issues/119)) and serve its Tools (issue 84).
+- Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend ([issue 142](https://github.com/sachiachar/loopstrata/issues/142)).
+- In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. Acme moves to agentgateway once agentgateway's driver can enforce its limits and budgets ([issue 119](https://github.com/sachiachar/loopstrata/issues/119)).
 - The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
@@ -1554,7 +1556,7 @@ A gateway needs the OpenAPI document of a Tool, not only the names of its operat
 
 Only the operations that the Tool names are checked for the `$ref` and header rules. If a document breaks more than one rule, the refusal names the first in the order of the table. The two rules for parameters are checked together, one parameter after the other. The message names the rule, and the operation if one breaks it. For a header, it names the header of the list. For each header that starts with `X-Forwarded-`, it says `x-forwarded-*`. So a refusal never repeats a name that the document wrote, and "not read" says nothing of what answered.
 
-**Not built yet:** no real gateway uses the copy. [The gateways' loop](#what-the-gateways-loop-does-now) gives it to the driver, and agentgateway's still leaves the Tool out. Some documents only agentgateway can't load, such as those with an operation without an `operationId`, or OpenAPI 3.1. Its driver refuses them, in step 5. No gateway has loaded a copy yet. The reader's new answer hasn't been tried on a kind cluster.
+**Who uses the copy:** [the gateways' loop](#what-the-gateways-loop-does-now) gives it to the driver. Its lists show each time which copies are there, but it reads each one only once, since a copy never changes. agentgateway's driver takes out what isn't approved, and gives the rest to [a small gateway](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools). It refuses what agentgateway can't load, such as OpenAPI 3.1. **Not tried:** a copy that the reader made, at a real gateway. The reader's new answer hasn't been tried on a kind cluster.
 
 **Tested** in Go: each rule with a document that must be refused, and one close to it that must not. For headers, also through a long chain of `$ref`s, beside a `$ref`, and through a pointer to a part of a component. Also the order of the refusals, the copy itself, its bytes from JSON and from YAML, and the limit. **Known limits:** a `$ref` in an example value counts as a `$ref` too. The reader decodes the operations and the components that it copies before it checks the size. A large document thus takes more of the reader's memory.
 
