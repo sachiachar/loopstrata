@@ -18,7 +18,7 @@ import pytest
 from cases import HASHED
 from checks import KINDS, revision_hash
 from generate import ROOT, rules_of
-from test_model import CASES, EXAMPLES, example
+from test_model import CASES, EXAMPLES, WHERE, example
 
 ASSETS = os.environ.get("KUBEBUILDER_ASSETS")
 pytestmark = pytest.mark.skipif(not ASSETS, reason="KUBEBUILDER_ASSETS isn't set")
@@ -123,6 +123,31 @@ def test_a_hash_is_the_same_from_the_api_server(installed, spec):
         "apiVersion": "loopstrata.org/v1alpha1", "kind": "Agent", "metadata": {"name": "hashed", "namespace": "acme"}, "spec": spec}))
     assert r.returncode == 0, r.stderr
     assert revision_hash(json.loads(r.stdout)["spec"]) == revision_hash(spec)
+
+
+@pytest.fixture(scope="module")
+def reached(installed):
+    doc = example("Agent", "service-agent")
+    doc["metadata"]["name"] = "reached"
+    assert installed("create", "-f", "-", stdin=json.dumps(doc)).returncode == 0
+
+    def write(revisions):
+        return installed("patch", "agent", "reached", "-n", "acme", "--subresource=status", "--type=merge", "-p", json.dumps({"status": {"revisions": revisions}}))
+    return write
+
+
+# The local checks don't see that a name is there twice, in this list or another. The API server does.
+@pytest.mark.parametrize("where,accepted", [*WHERE, ({"sandboxes": ["a--v1-a1b2c3", "a--v1-a1b2c3"]}, False)])
+def test_where_a_revision_is_reached(reached, installed, where, accepted):
+    for revision in ("current", "candidate"):
+        reached({revision: None})
+        r = reached({revision: {"number": 1, **where}})
+        assert (r.returncode == 0) == accepted, r.stderr
+        if accepted:
+            kept = json.loads(installed("get", "agent", "reached", "-n", "acme", "-o", "json").stdout)["status"]["revisions"][revision]
+            assert kept == {"number": 1, **where}
+        else:
+            assert f"status.revisions.{revision}" in r.stderr
 
 
 def hold(name, **spec):

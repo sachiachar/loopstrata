@@ -1,6 +1,6 @@
 # `agent-proxy`, in Go
 
-This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, and its reading of a message are built.** There is no program yet, and nothing answers a request. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
+This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, and its way to a sandbox are built.** There is no program yet, and nothing answers a request. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
 
 | Here | What |
 |---|---|
@@ -8,6 +8,8 @@ This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) 
 | [view/table.go](view/table.go) | Which version of an object is newer: the rules by which the view never goes back |
 | [tokens/](tokens/) | [The checks of a user's token](../../docs/AGENT-PROXY.md#what-it-checks), and the issuers' keys. It knows no identity product: the record `signin-<org>` says how a token looks |
 | [message/](message/) | [Reads a user's message, and writes it again](../../docs/AGENT-PROXY.md#the-message). `Read` gives the new text, or `BadMessage` or `TooLarge`. [a2a.go](message/a2a.go) has A2A 1.0's fields |
+| [sandboxes/](sandboxes/) | [Chooses a sandbox](../../docs/AGENT-PROXY.md#choosing-a-sandbox), and sends the message once. `Send` gives the reply, or a `Refused` with the answer's name. `Run` asks the sandboxes if they answer, and [ends requests](../../docs/AGENT-PROXY.md#when-a-request-ends-early) that can't end well. `write` is the only function that sends to a sandbox: [the last look](../../docs/AGENT-PROXY.md#the-last-look) is in it |
+| [sandboxes/tunnel.go](sandboxes/tunnel.go) | A tunnel through Substrate's router, and the certificates for it |
 | [policies/agent-proxy-rights.yaml](../../policies/agent-proxy-rights.yaml) | Its rights in Kubernetes. It only reads. The tests run with them |
 
 It's a Go module of its own. From the controller it takes only the generated types of our kinds, and the two packages that they need. A test checks that.
@@ -27,6 +29,8 @@ go test -run '^$' -fuzz FuzzRead -fuzztime 60s ./message   # made-up messages fo
 They take about a minute. One waits for the real 30 seconds after which the proxy must refuse.
 
 The test `TestTokensOfARealKeycloak` is skipped here. [tests/keycloak/run.sh](../../tests/keycloak/README.md) runs it.
+
+Here, a program plays Substrate's router and the agents. [tests/cluster/sandboxes.sh](../../tests/cluster/README.md#agent-proxys-own-code) runs [substrate_test.go](sandboxes/substrate_test.go) with the real ones, and it's skipped otherwise.
 
 **Not tested:**
 - An identity provider other than Keycloak.

@@ -38,7 +38,7 @@ func large(why string) error { return &Refused{TooLarge, why} }
 
 // Read gives the message of a POST to /message:send, written again: only A2A 1.0's names, and each value once. The error is a *Refused.
 func Read(r *http.Request) ([]byte, error) {
-	if !isJSON(r.Header.Values("Content-Type")) {
+	if !IsJSON(r.Header.Values("Content-Type")) {
 		return nil, bad("type")
 	}
 	if r.ContentLength > maxSize {
@@ -54,7 +54,8 @@ func Read(r *http.Request) ([]byte, error) {
 	return rewrite(text)
 }
 
-func isJSON(headers []string) bool {
+// IsJSON says whether these are the Content-Type of A2A's JSON: one header, and no other text encoding than UTF-8.
+func IsJSON(headers []string) bool {
 	if len(headers) != 1 {
 		return false
 	}

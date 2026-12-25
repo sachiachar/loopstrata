@@ -876,8 +876,12 @@ type AgentStatusRevisionsCurrent struct {
 	Image string `json:"image,omitzero"`
 	// The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. The number before the `-` says how it was made.
 	Hash string `json:"hash,omitzero"`
-	// The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one.
+	// The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address.
 	Template string `json:"template,omitzero"`
+	// Where it listens. `spec.port` can already be the next revision's.
+	Port int64 `json:"port,omitzero"`
+	// `service`: its sandboxes that have started and are ready. `agent-proxy` sends nothing to any other, and without a `port` nothing at all. A name leaves the list before its sandbox is stopped.
+	Sandboxes []string `json:"sandboxes,omitzero"`
 	// When it started serving (RFC 3339).
 	Since string `json:"since,omitzero"`
 	// It served before and came back, without passing its Evals again.
@@ -891,8 +895,12 @@ type AgentStatusRevisionsCandidate struct {
 	Image string `json:"image,omitzero"`
 	// The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. The number before the `-` says how it was made.
 	Hash string `json:"hash,omitzero"`
-	// The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one.
+	// The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address.
 	Template string `json:"template,omitzero"`
+	// Where it listens. `spec.port` can already be the next revision's.
+	Port int64 `json:"port,omitzero"`
+	// `service`: its sandboxes that have started and are ready. `agent-proxy` sends nothing to any other, and without a `port` nothing at all. A name leaves the list before its sandbox is stopped.
+	Sandboxes []string `json:"sandboxes,omitzero"`
 	// The result of the Evals that block, together.
 	Gate string `json:"gate,omitzero"`
 }
@@ -904,7 +912,7 @@ type AgentStatusRevisionsHistory struct {
 	Image string `json:"image,omitzero"`
 	// The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. The number before the `-` says how it was made.
 	Hash string `json:"hash,omitzero"`
-	// The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one.
+	// The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, such as a gateway's address.
 	Template string `json:"template,omitzero"`
 	// What the Evals that block said.
 	Gate string `json:"gate,omitzero"`

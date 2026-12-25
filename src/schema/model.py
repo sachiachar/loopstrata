@@ -555,7 +555,13 @@ REVISION = {
     "hash": string("The hash of what makes it a revision: `image`, `settings`, `resources` and `port`. Equal hashes are the same revision. "
                    "The number before the `-` says how it was made."),
     "template": string("The template its sandboxes are made from, and the start of their names. It changes without a new revision when the platform's part does, "
-                       "such as a gateway's address. `agent-proxy` sends requests to the sandboxes of the current one."),
+                       "such as a gateway's address."),
+}
+# What one that has sandboxes has too. An old revision gets no message, so the history doesn't have these.
+REACHED = {
+    "port": integer("Where it listens. `spec.port` can already be the next revision's.", minimum=1024, maximum=65535),
+    "sandboxes": names("`service`: its sandboxes that have started and are ready. `agent-proxy` sends nothing to any other, and without a `port` nothing at all. "
+                       "A name leaves the list before its sandbox is stopped.", max_items=20),
 }
 
 kind("Agent", "agents", "Namespaced",
@@ -636,11 +642,13 @@ kind("Agent", "agents", "Namespaced",
          "revisions": obj("Its revisions.", {
              "current": obj("The revision serving.", {
                  **REVISION,
+                 **REACHED,
                  "since": string("When it started serving (RFC 3339)."),
                  "returned": boolean("It served before and came back, without passing its Evals again."),
              }),
              "candidate": obj("A revision being released, or the newest one that didn't pass.", {
                  **REVISION,
+                 **REACHED,
                  "gate": string("The result of the Evals that block, together.", enum=GATE),
              }),
              "history": array(obj("A revision before the current one.", {
