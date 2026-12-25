@@ -63,10 +63,11 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 **Built so far,** in tests, with stand-ins for most products:
 - The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's can also keep an account for each agent, but nothing calls that yet. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
+- Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. For models, one customer's users and traces never reached the other's.
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
 
 **Left:**
-- Run the controller on a real cluster, with two customers, and with Keycloak, agentgateway and Langfuse together.
+- Run the two customers on a real cluster with tools too: [issue 210](https://github.com/sachiachar/loopstrata/issues/210). Until now, only models were tried there.
 - Move Acme's own gateways from `akamai-ai-api-manager` to agentgateway: [issue 84](https://github.com/sachiachar/loopstrata/issues/84) and [issue 119](https://github.com/sachiachar/loopstrata/issues/119).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 

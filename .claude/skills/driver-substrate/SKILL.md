@@ -72,7 +72,7 @@ the credential provider's list and restarts the provider. Try a change on a clus
 
 ## Not built or checked
 
-- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker, and with the driver's part for an Org. No sandbox has read a Secret through the list that the driver writes. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
+- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker, and with the driver's part for an Org. [The whole controller used it](../../../tests/two-customers/README.md#results) for two Orgs on 25 Dec 2026. No sandbox has read a Secret through the list that the driver writes. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
 - **Half of the starts there took about 0.5 s cold and 0.6 s warm.** The image was small, and the nodes had it already. The first start on a node also fetches the image and gVisor, which wasn't measured. The network worked after a warm start.
 - **1.1** changes egress and the form of `credentialUri`: [what to check](../../../docs/COMPATIBILITY.md#substrate-11) before moving.
 - The code service and its image aren't built. The 15-minute limit is our choice, not Substrate's, and its own image's time to start isn't measured.
