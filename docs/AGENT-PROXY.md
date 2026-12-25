@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and its first three parts.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens) and [the reading of a message](#the-message) are built, in [src/proxy/](../src/proxy/README.md). No program uses them yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and its first four parts.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message) and [the way to a sandbox](#choosing-a-sandbox) are built, in [src/proxy/](../src/proxy/README.md). No program uses them yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -43,7 +43,7 @@ sequenceDiagram
     P->>P: 6. read the whole message, write it again, make a trace's id
     P->>L: 7. the request (only if the Org has an audit)
     P->>R: 8. choose a sandbox, and open a tunnel
-    P->>R: GET /healthz, if this tunnel gave no answer in the last 2 s
+    P->>R: GET /healthz
     R->>A: GET /healthz
     P->>P: 9. seal the id for this sandbox. The last look: view, Hold, policy
     P->>R: 10. the message, once
@@ -60,7 +60,7 @@ sequenceDiagram
 5. **Hold.** It refuses if a Hold stops the agent or its Org, or if one of them is being deleted. It also refuses if the Org isn't `AuditReady`. This comes after the role, since the answer has the Hold's reason.
 6. **Message.** It reads all of it, up to the size limit, before it sends anything. It [checks it, and writes it again](#the-message). It gives the request a new trace's id, and takes none from the client.
 7. **Record.** Without an answer from the audit service within [its time](#streaming-and-time), it refuses.
-8. **Sandbox.** It [chooses one](#choosing-a-sandbox), and a tunnel that's known to answer.
+8. **Sandbox.** It [chooses one](#choosing-a-sandbox), opens a tunnel to it, and asks it `/healthz` there.
 9. **Seal.** It makes [the id](#the-requests-id), and then takes [the last look](#the-last-look).
 10. **Send.** It writes the request to the sandbox [once](#never-twice).
 11. **Record.** [The result](#the-audit-record) is recorded before the user gets the reply. If that fails, the user gets `NotRecorded` instead.
@@ -80,7 +80,12 @@ Steps 6 to 8 can take a minute. Meanwhile the view can get old, or a Hold can ap
 | The same `signin-<org>` as at step 2 | `NotReady` |
 | The sandbox still in [the list to choose from](#choosing-a-sandbox) | Choose again |
 
-One lock covers this look and the writing of the first byte, which may take 1 second **(guess)**. Requests share the lock, and a change of the view waits for them. So no request has passed the look and isn't written yet when [`/state`](#the-address-for-the-controller) names a Hold or says `refusesAll`. Only one function in the code can write to a sandbox, and the look is in it.
+**Built,** in [src/proxy/sandboxes/](../src/proxy/sandboxes/). Only one function in the code can write to a sandbox, and the look is in it.
+
+**No lock is held while it writes.** Otherwise one sandbox that reads nothing would stop every request of the replica, and a Hold too. Instead, each request and each health check is on a list of what's under way, from the choice of its sandbox until its end:
+- The view doesn't change during a look. So either the look sees a Hold, or the Hold comes after it and finds the request on the list.
+- [`/state`](#the-address-for-the-controller) will name a Hold, or say `refusesAll`, only when nothing on that list can still be sent. `/state` isn't built.
+- To write the headers may take 1 second, and the message 30 seconds **(guesses)**. After that it's `Interrupted`.
 
 ## Tokens
 
@@ -198,13 +203,17 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 **How it reaches one.** Agents listen on a port of their own. So it opens a tunnel at the router's port 8444 with `CONNECT`, and names the revision's port, `status.revisions.current.port`, there. **Without a port or a name in the status, it answers `NotReady`.** It never takes `spec.port` instead: while a release runs, that can be the next revision's. The header `ate-target-actor: <atespace>/<sandbox>` goes on the `CONNECT`: Substrate ignores one inside the tunnel.
 **It proves who it is with a pod certificate of its own namespace.** The router's `--ingress-allowed-spiffe-ids` must name its account, such as `spiffe://cluster.local/ns/<namespace>/sa/agent-proxy`. [On a cluster](../tests/cluster/README.md#agent-proxys-questions), the router then let it in, and refused another account of that namespace.
 Substrate checks nothing more: each account on that list can reach every sandbox of every Org. So only the proxy keeps the Orgs apart here, and the list must stay short.
-A tunnel is for one sandbox. It carries one request at a time, and is used again for the next.
+**Each request has a tunnel of its own,** and so has each regular health check. It's HTTP/1.1. It carries `/healthz`, then one message, and is closed. So nothing that's left of one user's reply can reach another user. And a replica at rest keeps no tunnel open: the router allows 1,024 for each of its replicas ([Substrate's issue 4316](https://github.com/agent-substrate/substrate/issues/4316), read, not run).
+The proxy writes nothing into a tunnel before it has read the router's whole answer to `CONNECT`. If that isn't a 2xx, it closes the connection.
 
 **Which one:**
 1. Leave out those that [don't answer `/healthz`](#health-checks-of-agents), and those at [their limit](#limits). If some answer, but all of those are at their limit, answer `LimitReached`.
 2. Take the one with the fewest requests under way from this replica. If several are equal, take any.
-3. Take a free tunnel to it, or open one within 5 seconds **(guess)**. If nothing was answered *in this tunnel* in the last 2 seconds, ask `/healthz` in it. If an old tunnel fails, try a new one. If that fails too, go to the next sandbox.
-4. If none is left, answer `NotReady`.
+3. Open a tunnel to it within 5 seconds, and ask `/healthz` in it. It has 5 seconds to answer **(guesses)**. If one of them fails, go to the next sandbox.
+4. If the agent closes the tunnel after `/healthz`, or sends more than the answer, open a new tunnel for the message.
+5. If none is left, answer `NotReady`.
+
+**No request waits in a queue.** If all sandboxes are at their limit, the client gets `LimitReached` at once, and can ask again.
 
 **Why it asks first.** The router accepts a tunnel before it looks for the sandbox. So a tunnel that opens proves nothing. A message that fails inside it may or may not have reached the agent. `/healthz` can be asked again without harm, and a message can't.
 
@@ -213,9 +222,9 @@ A tunnel is for one sandbox. It carries one request at a time, and is used again
 **Once the first byte of a message is written to a tunnel, no other sandbox gets it.** If the answer doesn't come, the user gets `Interrupted`, and decides. The agent may have acted.
 
 **A sandbox that dies in the middle can give no error.** On a cluster we killed the worker of a sandbox that had a message. The message wasn't sent again. But the connection stayed open without a word, until the client gave up after 5 minutes. Meanwhile, a new `/healthz` to the same sandbox failed after some seconds at most.
-So the proxy must not only wait for the reply. [Question 12](#to-decide) says what else it could do.
+So the proxy doesn't only wait for the reply: [some signs](#when-a-request-ends-early) end the request.
 
-**It doesn't use Go's `http.Client` for sandboxes.** That client opens connections, repeats requests and follows redirects by itself. After a 302 it sends `Loopstrata-Request` to the host that the agent chose: we ran this with Go 1.27.5. The proxy writes to the tunnel with `Request.Write`, and reads with `ReadResponse`. **Only a 200 is a good answer.**
+**It doesn't use Go's `http.Client` for sandboxes.** That client opens connections, repeats requests and follows redirects by itself. After a 302 it sends `Loopstrata-Request` to the host that the agent chose: we ran this with Go 1.27.5. The proxy writes the request to the tunnel itself, and reads the answer with `ReadResponse`. **Only a 200 with JSON is a good answer.**
 
 Other programs on the way can send a request again by themselves:
 
@@ -225,11 +234,30 @@ Other programs on the way can send a request again by themselves:
 | The edge | [It must not repeat a `POST`](ARCHITECTURE.md#the-edge) |
 | The client | Nothing here prevents it. A message that's sent again runs again |
 
+**It refuses an answer that two programs could read in two ways,** with `AgentFailed`. That's one with `Transfer-Encoding` beside `Content-Length`, a `Trailer`, a `Content-Encoding`, or a status below 200.
+
+### When a request ends early
+
+A request whose message was sent ends before its reply in these cases:
+
+| What happens | The user gets |
+|---|---|
+| [Three health checks](#health-checks-of-agents) of its sandbox fail, one after another | `Interrupted` |
+| The sandbox's name leaves `current.sandboxes`, and its last health check failed. The revision is still the same one | `Interrupted` |
+| The name leaves that list and comes back, under the same revision: it's another sandbox now | `Interrupted` |
+| [A Hold](#holds), or the Agent or its Org is deleted | `Interrupted`, with the Hold's reason |
+| The longest request is over | `TooSlow` |
+
+**That a name leaves the list isn't enough.** The status doesn't say why it left. After a release, or with fewer `replicas`, the old sandbox still answers what it has. An old view ends nothing either.
+
+So if a sandbox dies, its user waits for about 30 to 55 seconds, and not for 5 minutes. That's worked out from the times below, and not measured on a cluster.
+
 ### Health checks of agents
 
 It asks `/healthz` of each sandbox in its list every 15 seconds, with 5 seconds to answer. [ARCHITECTURE.md](ARCHITECTURE.md#an-agent-that-hangs-or-exits) says why.
 
 - **After three failures, a sandbox gets no message.** One good answer brings it back. When its name leaves the list, its failures are forgotten: the next sandbox with that name is another one.
+- **A request that takes too long doesn't count as a failure.** Otherwise one user with slow questions could take the sandbox away from all others.
 - **If one replica of the proxy can't reach a sandbox, the fault can be the replica's.** So the controller replaces a sandbox only when every fresh replica says that it doesn't answer.
 - **The router wakes a suspended sandbox for any request, `/healthz` too.** We [saw it on a cluster](../tests/cluster/README.md#results). So these checks go only to sandboxes in `current.sandboxes`. They stop while the agent is held or the view is old. The check [just before a message](#choosing-a-sandbox) goes where the message goes: for an Eval also to the candidate, and through a Hold on the Agent.
 - **The controller takes a name off that list before it suspends, deletes or makes the sandbox again.** So after a Hold too, only the controller starts it.
@@ -399,7 +427,7 @@ All agents share one host. So a cookie or a web page from one agent could harm a
 
 ## Its view of the cluster
 
-**Built,** in [src/proxy/view/](../src/proxy/view/), and tested on a real API server with [the proxy's own rights](#rights). What a request does with it isn't built.
+**Built,** in [src/proxy/view/](../src/proxy/view/), and tested on a real API server with [the proxy's own rights](#rights). [The last look](#the-last-look) uses it. The rest of a request's path isn't built.
 
 It watches five things, and keeps them in memory:
 
@@ -621,13 +649,14 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone, and *The message*, for the text alone. That an open connection is refused too comes with the path of a request.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone, and *The message*, for the text alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. That an open connection is refused too comes with the path of a request.
 
 | Test | Passes if |
 |---|---|
 | **Tokens** | Each row of [the checks](#what-it-checks) has a token that fails only there. Each is refused with the same answer. So are a made-up Org, and an Org whose issuer is down. So is a `signin-<org>` that's missing, of another uid, or of an unknown format. Keys that change and an expression that fails are cases too |
 | **Who may use it** | Each row of [the table](#who-may-use-an-agent). An Agent that's deleted and made again gets nobody in. Another Org's user is refused |
-| **Once** | The sandbox dies at each moment of a request: before the message, in it, after it, in the reply. An agent that counts gets each message once at most. The same with a client that sends `x-envoy-retry-on` and `X-Forwarded-For`. An idle tunnel that died gets no message. A 302, 303, 307 or 308 is never followed, for a message or for `/healthz` |
+| **Once** | The sandbox dies at each moment of a request: before the message, in it, after it, in the reply. An agent that counts gets each message once at most. The same with a client that sends `x-envoy-retry-on` and `X-Forwarded-For`. A 302, 303, 307 or 308 is never followed, for a message or for `/healthz` |
+| **Framing** | A sandbox sends bytes after its answer, to `/healthz` or to a message: the next request never sees them. Each answer with [two meanings](#never-twice) is refused. At rest, no tunnel is open |
 | **Freshness** | Cut off from the API server, it refuses within 30 seconds, on a connection that was open before. So it does if the watch is silent and the lists fail. A Hold that only a list shows is applied. A slow list that ends after the watch brought a Hold, a deletion or a new policy doesn't undo it. Nor does a late event undo a list |
 | **The last look** | The view gets old at each moment between step 1 and step 10: while the message is read, in the audit service, while the tunnel opens, in `/healthz`. Nothing more reaches the sandbox. The same for a new Hold, a deletion, and a role that's taken away. `refusesAll` is never `true` before a request that still gets through |
 | **Holds** | `/state` names a Hold only after the last request and health check have ended. An Eval of the candidate goes through one on the Agent, and so does its health check. An Eval with `current.template` gets `Held`. A Hold on the Org stops both |
@@ -662,7 +691,7 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 | Is a message delivered once at most when its worker dies in the middle? | Yes, in two tries. But the client got no error in 5 minutes | [Question 12](#to-decide) |
 | Does a reply arrive after 4 minutes and 50 seconds of silence? What comes after 6 minutes, with `--route-timeout` at 10? | The first arrives. The second is cut at 5 minutes | [The longest request](#streaming-and-time) stays at 5 minutes |
 | Can the router wake a sandbox that was just suspended? | Yes, 19 seconds after the request was closed | [Holds](#holds) |
-| How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | At once, or after some seconds without an answer. To ask costs 6 to 7 ms in an open tunnel, for half of the calls | The 2 seconds stay. A try needs [its limit](#health-checks-of-agents) |
+| How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | At once, or after some seconds without an answer. To ask costs 6 to 7 ms in an open tunnel, for half of the calls | It asks before each message. A try needs [its limit](#health-checks-of-agents). What a new tunnel for each request costs isn't measured |
 | Does a request survive the router's replacement, with a longer `--drain-timeout`? | No. It's cut after about 35 to 45 seconds | [Replacing it](#replacing-it) |
 | Do common web servers accept a header of 11.5 KiB? | Seven of eleven do. [Gunicorn, Tomcat, Jetty and nginx refuse it](../tests/cluster/README.md#long-headers) by default | [The guide](AGENT-GUIDE.md) says so. The limit of the token stays |
 
@@ -689,7 +718,7 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 | 9 | The names of the new headers | As above. They join [the contract's proposals](CONTROLLER.md#proposals-to-settle) | — |
 | 10 | Does the audit record have the requests that the proxy refuses before step 7? | No: the decision log has those about a right | All Orgs share the audit service. Otherwise one user's refusals could slow it for everyone |
 | 11 | Is a user's token refused if it lives for more than an hour? | Yes, unless set | Otherwise a role that's taken away could count for days |
-| 12 | Does a request end when its sandbox dies? | Yes, with `Interrupted`: as soon as the sandbox's name leaves `current.sandboxes` because it crashed, or after [three failed health checks](#health-checks-of-agents) | Otherwise the user waits for the whole longest request, 5 minutes, and learns nothing. The health checks run already |
+| 12 | Does a request end when its sandbox dies? | Yes, with `Interrupted`, on [these signs](#when-a-request-ends-early). **Agreed on 25 Dec 2026, and built** | Otherwise the user waits for the whole longest request, 5 minutes, and learns nothing. The health checks run already |
 
 ## Not designed
 
