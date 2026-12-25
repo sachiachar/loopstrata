@@ -20,7 +20,7 @@ chmod -R a+rX "$WORK/root"
 COPYFILE_DISABLE=1 tar --format ustar --numeric-owner -C "$WORK/root" -cf "$WORK/layer.tar" test
 "$KUBECTL" --kubeconfig "$KUBE" -n ate-system port-forward service/kind-registry 5001:5000 >"$WORK/forward" 2>&1 &
 started+=($!)
-for _ in {1..30}; do if curl -q -fs http://localhost:5001/v2/ >/dev/null; then break; fi; sleep 1; done
+for _ in {1..30}; do if "$DIR/bin/crane" catalog localhost:5001 >/dev/null 2>&1; then break; fi; sleep 1; done
 tested=$("$DIR/bin/crane" append --platform linux/amd64 --base "$image" --new_layer "$WORK/layer.tar" --new_tag localhost:5001/sandboxes-test:1)
 [[ $tested =~ @sha256:[0-9a-f]{64}$ ]] || stop "crane gave no digest: $tested"
 
