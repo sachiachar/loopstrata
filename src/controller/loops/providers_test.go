@@ -143,6 +143,10 @@ func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org
 	return loginDriver{login: i.login}.KeepOrg(ctx, p, o, roles)
 }
 
+func (identity) SignIn(p drivers.Provider, o drivers.Org, place string) (drivers.SignIn, error) {
+	return loginDriver{}.SignIn(p, o, place)
+}
+
 // store is a caller that keeps Orgs' projects too.
 type store struct{ caller }
 

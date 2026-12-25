@@ -13,8 +13,7 @@ import (
 // loop asks Live until every copy has the new rules.
 //
 // Provisional: issue 33 agreed the three steps, Live's `all`, `some` and `unknown`, and the wait. The types that the steps take and give,
-// Accepted and the rest, are new, and the maintainer hasn't confirmed them. Token is part of an open proposal, how a token is checked
-// (docs/CONTROLLER.md#proposals-to-settle). If that's settled otherwise, these types change.
+// Accepted and the rest, are new, and the maintainer hasn't confirmed them. Nor how a gateway checks a token, Token.
 //
 // Set.Has doesn't ask for this interface: the Platform's loop would then refuse each driver that the tests use as a stand-in for a gateway's
 // product. The gateways' loop asks for it itself, and says WrongPart for a driver without it.
@@ -69,7 +68,7 @@ type Tokens interface {
 }
 
 // Token is how the gateway knows an Org's tokens. The identity driver decides these: the gateway's driver knows no identity provider.
-// Provisional: Agent and Roles say how a token is checked, which is an open proposal (docs/CONTROLLER.md#proposals-to-settle).
+// Provisional: nobody has confirmed Agent and Roles. How agent-proxy checks a token is SignIn.
 type Token struct {
 	Issuer   string `json:"issuer,omitempty"`   // the claim iss
 	Keys     string `json:"keys,omitempty"`     // the address of the issuer's keys (JWKS)

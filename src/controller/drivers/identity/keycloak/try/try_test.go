@@ -9,11 +9,16 @@ package try
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"cel.dev/cel-go/cel"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
@@ -243,6 +249,123 @@ func is(t *testing.T, o v1alpha1.Object, condition, is, reason string) {
 	t.Fatalf("it says %q, and not %s %s %s", last, condition, is, reason)
 }
 
+// --- tokens ---
+
+// signIn checks real tokens as agent-proxy must, with nothing but the record that the controller wrote.
+func signIn(t *testing.T, acme *v1alpha1.Org) {
+	cm := &corev1.ConfigMap{}
+	if err := cluster.Admin.Get(t.Context(), client.ObjectKey{Namespace: testcluster.Namespace, Name: "signin-acme"}, cm); err != nil {
+		t.Fatal(err)
+	}
+	var how struct {
+		OrgUID string
+		drivers.SignIn
+	}
+	if err := json.Unmarshal([]byte(cm.Data["record"]), &how); err != nil || how.OrgUID != string(acme.UID) {
+		t.Fatalf("%v, %s", err, cm.Data["record"])
+	}
+	get := func(address string, into any) {
+		t.Helper()
+		r, _ := http.NewRequest(http.MethodGet, address, nil)
+		must(t, send(t, r, into), http.StatusOK)
+	}
+	var says struct {
+		Issuer string
+		Keys   string `json:"jwks_uri"`
+	}
+	get(how.Issuer+"/.well-known/openid-configuration", &says)
+	if says.Issuer != how.Issuer || says.Keys != how.Keys {
+		t.Errorf("Keycloak says %+v, and the record %+v", says, how)
+	}
+	var keys struct {
+		Keys []struct{ Kid, Alg, N, E string }
+	}
+	get(how.Keys, &keys)
+
+	// A front end's client, a person, and a person whose name looks like a client's account.
+	must(t, root(t, http.MethodPost, "/realms/acme/clients", map[string]any{"clientId": "try", "secret": secret, "publicClient": false,
+		"serviceAccountsEnabled": true, "directAccessGrantsEnabled": true}, nil), http.StatusCreated)
+	var role map[string]any
+	must(t, root(t, http.MethodGet, "/realms/acme/roles/customer", nil, &role), http.StatusOK)
+	person := func(name string) {
+		must(t, root(t, http.MethodPost, "/realms/acme/users", map[string]any{"username": name, "enabled": true, "firstName": "A", "lastName": "B", "email": name + "@example.net",
+			"credentials": []any{map[string]any{"type": "password", "value": password}}}, nil), http.StatusCreated)
+		var found []struct{ ID string }
+		must(t, root(t, http.MethodGet, "/realms/acme/users?exact=true&username="+name, nil, &found), http.StatusOK)
+		must(t, root(t, http.MethodPost, "/realms/acme/users/"+found[0].ID+"/role-mappings/realm", []any{role}, nil), http.StatusNoContent)
+	}
+	person("ada")
+	person("service-account-ben")
+
+	env, err := cel.NewEnv(cel.Variable("claims", cel.MapType(cel.StringType, cel.DynType)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		form   url.Values
+		person bool
+	}{
+		"a person": {url.Values{"grant_type": {"password"}, "username": {"ada"}, "password": {password}}, true},
+		"a person with the name of a client's account": {url.Values{"grant_type": {"password"}, "username": {"service-account-ben"}, "password": {password}}, false},
+		"a client for itself":                          {url.Values{"grant_type": {"client_credentials"}}, false},
+	} {
+		c.form.Set("client_id", "try")
+		c.form.Set("client_secret", secret)
+		var got struct {
+			Token string `json:"access_token"`
+		}
+		r, _ := http.NewRequest(http.MethodPost, how.Issuer+"/protocol/openid-connect/token", strings.NewReader(c.form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		must(t, send(t, r, &got), http.StatusOK)
+		parts := strings.Split(got.Token, ".")
+		var head struct{ Alg, Kid string }
+		var claims map[string]any
+		decode := func(part string) []byte {
+			b, err := base64.RawURLEncoding.DecodeString(part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		if err := errors.Join(json.Unmarshal(decode(parts[0]), &head), json.Unmarshal(decode(parts[1]), &claims)); err != nil {
+			t.Fatal(err)
+		}
+		signed := false
+		sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+		for _, k := range keys.Keys {
+			if k.Kid == head.Kid && k.Alg == head.Alg {
+				key := &rsa.PublicKey{N: new(big.Int).SetBytes(decode(k.N)), E: int(new(big.Int).SetBytes(decode(k.E)).Int64())}
+				signed = rsa.VerifyPKCS1v15(key, crypto.SHA256, sum[:], decode(parts[2])) == nil
+			}
+		}
+		if !signed || !slices.Contains(how.Algorithms, head.Alg) || claims["iss"] != how.Issuer {
+			t.Errorf("%s: signed %v, with %s, by %v", name, signed, head.Alg, claims["iss"])
+		}
+		gives := func(expression string) any {
+			ast, issues := env.Compile(expression)
+			if issues.Err() != nil {
+				t.Fatal(issues.Err())
+			}
+			program, err := env.Program(ast)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, _, err := program.Eval(map[string]any{"claims": claims})
+			if err != nil {
+				t.Fatalf("%s: %s: %v", name, expression, err)
+			}
+			return out.Value()
+		}
+		if gives(how.Org.From) != how.Org.Is || gives(how.User) == "" || gives(how.Person) != c.person {
+			t.Errorf("%s: Org %v, user %v, a person %v", name, gives(how.Org.From), gives(how.User), gives(how.Person))
+		}
+		if c.person && gives("'customer' in "+how.Roles) != true {
+			t.Errorf("%s: roles %v", name, gives(how.Roles))
+		}
+		t.Logf("%s: a person %v. The token has %d bytes, and lives for %v s", name, gives(how.Person), len(got.Token), claims["exp"].(float64)-claims["iat"].(float64))
+	}
+}
+
 // --- the test ---
 
 func TestWithARealKeycloak(t *testing.T) {
@@ -320,6 +443,8 @@ func TestWithARealKeycloak(t *testing.T) {
 			t.Error("the controller changed a setting that the realm's admin had changed")
 		}
 	})
+
+	step("the record says how to check a token of the Org's users", func(t *testing.T) { signIn(t, acme) })
 
 	step("a realm that the server's admin made", func(t *testing.T) {
 		must(t, root(t, http.MethodPost, "/realms", map[string]any{"realm": "birch", "enabled": true, "roles": map[string]any{"realm": []any{map[string]any{"name": "theirs"}}}}, nil), http.StatusCreated)

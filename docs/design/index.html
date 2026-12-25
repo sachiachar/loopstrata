@@ -75,7 +75,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
-<tr><td>agent-proxy, identity broker, audit service</td><td><span class="d">Design only</span></td><td>Nothing. A small test broker ran on a cluster</td></tr>
+<tr><td>agent-proxy, identity broker, audit service</td><td><span class="d">Design only</span></td><td>Nothing. The controller writes one record for agent-proxy. A small test broker ran on a cluster</td></tr>
 </tbody></table></div>
 <h2>Five words to know</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>
@@ -199,6 +199,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h3>The owner mark protects a name that is used again</h3>
 <p>A customer <code>acme</code> can leave, and another can take the name. So each object carries the Org's uid, which Kubernetes never uses again.</p>
 <ul><li>The mark is this Org's: the controller continues.</li><li>The mark is missing or another's: it changes nothing and deletes nothing. The condition says <code>NotOurs</code>.</li></ul>
+<h3>A record says how to check a user's token</h3>
+<p>The sign-in driver gives the issuer, its keys, and where the user and the roles are. The controller writes this to <code>signin-&lt;org&gt;</code>. It is for agent-proxy, which isn't built, so nothing reads it yet. If the Org gets another sign-in provider, the old record goes first.</p>
 <h3>The trace key must only write</h3>
 <p>A person makes the Langfuse project and its key. The driver tries to read with that key. A key that can read goes to no Org, because an agent could then read other users' conversations. The condition says <code>KeyCanRead</code>.</p>
 <h2>Model and EgressProfile</h2>
@@ -299,7 +301,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <figure data-d="driver"><figcaption>A driver has two halves. The description says what it can do, and the checks use it before anything is applied. The code does the work.</figcaption></figure>
 <h2>The six drivers that have code</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Driver</th><th>What it does today</th><th>Ran with the real product</th></tr></thead><tbody>
-<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Tells a gateway how to know the Org's tokens</td><td>Yes: 26.8.3, on 17 December. The token part has unit tests only</td></tr>
+<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens</td><td>Yes: 26.8.3, on 25 December. The gateway's part has unit tests only</td></tr>
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
 <tr><td>agentgateway</td><td>Render, deploy and live, for models and <code>mcp</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop</td></tr>
@@ -437,8 +439,8 @@ loop:()=>graph('Something wakes a loop, it reads, checks, takes a step and write
 org:()=>graph('Org conditions in order: NamespaceReady, IdentityReady, SandboxesReady, TracesReady, AuditReady, Ready.',[
  ['n',0,0,'NamespaceReady','namespace, rights','ours'],['i',1,0,'IdentityReady','sign-in and roles','ours'],['s',2,0,'SandboxesReady','space for sandboxes','ours'],['t',2,1,'TracesReady','a key that only writes','ours'],['a',1,1,'AuditReady','audit isn\'t built','plan'],['r',0,1,'Ready','all are True','yes']],
  [['n','i','then'],['i','s','then'],['s','t','then'],['t','a','then'],['a','r','then',{dash:1}]]),
-orgseq:()=>seq('Org loop makes a namespace, a realm, an atespace and a trace Secret in that order.',[['Org\'s loop','ours'],['Kubernetes'],['Keycloak'],['Substrate'],['Langfuse']],[
- [0,1,'namespace, marked'],[0,1,'RoleBinding for itself'],[0,2,'realm: mark and roles'],[0,3,'atespace, access to labelled Secrets'],[0,4,'whose project? can the key read?'],[4,0,'this Org\'s, and it can\'t read',1],[0,1,'Secret traces'],[0,1,'status']]),
+orgseq:()=>seq('Org loop makes a namespace, a realm, a sign-in record, an atespace and a trace Secret in that order.',[['Org\'s loop','ours'],['Kubernetes'],['Keycloak'],['Substrate'],['Langfuse']],[
+ [0,1,'namespace, marked'],[0,1,'RoleBinding for itself'],[0,2,'realm: mark and roles'],[0,1,'record signin-<org>'],[0,3,'atespace, access to labelled Secrets'],[0,4,'whose project? can the key read?'],[4,0,'this Org\'s, and it can\'t read',1],[0,1,'Secret traces'],[0,1,'status']]),
 reader:()=>graph('Controller asks the reader for one address. Reader reaches the Org services and public addresses, and is refused others.',[
  ['c',0,1,'Controller','has the credentials','ours'],['r',1,1,'Reader','no rights, no keys','ours'],['o',2,0,'The Org\'s Services','allowed','yes'],['p',2,1,'Public https','allowed','yes'],['x',2,2,'Other Orgs, platform','API server: refused','no']],
  [['c','r','asks'],['r','o',''],['r','p','reads'],['r','x','',{dash:1}]]),

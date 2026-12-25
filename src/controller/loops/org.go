@@ -22,7 +22,8 @@ import (
 	"loopstrata.org/controller/status"
 )
 
-// Org gives each customer its namespace, its place at the identity provider, its space for sandboxes, and the key for its agents' traces.
+// Org gives each customer its namespace, its place at the identity provider and the record of how to check its tokens, its space for
+// sandboxes, and the key for its agents' traces.
 // docs/CONTROLLER.md#org.
 //
 // An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share every trace store.
@@ -51,6 +52,9 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 	}
 
 	after := o.DeepCopyObject().(*v1alpha1.Org)
+	if err := takeSignInAway(ctx, k, live); err != nil {
+		return 0, err
+	}
 	again, err := setUp(ctx, k, after, judged)
 	if err != nil {
 		return 0, err
@@ -126,9 +130,13 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 			}
 			place, err := d.KeepOrg(ctx, p, whose, o.Spec.Roles)
 			if err != nil {
+				// The place is another's, and that one's users could sign in with the record. If it can't be removed now, that must be tried soon.
+				if e, ok := errors.AsType[*drivers.Error](err); ok && e.Reason == "NotOurs" && removeSignIn(ctx, k, whose) != nil {
+					return "", drivers.TryAgain("the Org's place is another's, and the API server didn't remove the ConfigMap %s", signInName(o.Name))
+				}
 				return "", err
 			}
-			return place, nil
+			return place, putSignIn(ctx, k, d, p, whose, place)
 		}},
 		{"SandboxesReady", "sandboxes", func(ctx context.Context) (string, error) {
 			d, p, err := sandboxes(ctx, k, platform)

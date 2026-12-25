@@ -191,6 +191,16 @@ func (loginDriver) Token(_ drivers.Provider, o drivers.Org, place, part string) 
 	return drivers.Token{Issuer: issuer, Keys: issuer + "/keys", Audience: "loopstrata-" + part, Agent: "azp", Roles: "roles"}, nil
 }
 
+// SignIn is of the provider's address, so that another provider is another issuer.
+func (loginDriver) SignIn(p drivers.Provider, o drivers.Org, place string) (drivers.SignIn, error) {
+	if place != "org/"+o.Name {
+		return drivers.SignIn{}, drivers.Refused("the Org %s has no place of its own yet", o.Name)
+	}
+	issuer := p.URL + "/" + place
+	return drivers.SignIn{Issuer: issuer, Keys: issuer + "/keys", Algorithms: []string{"RS256"}, Org: drivers.SignInOf{From: "claims.iss", Is: issuer},
+		User: "claims.sub", Roles: "claims.roles", Person: "claims.person"}, nil
+}
+
 var _ drivers.Tokens = loginDriver{}
 
 // --- sandboxes ---
