@@ -107,7 +107,7 @@ Except for Substrate, which isn't there, the controller logged no error since it
 - **The gateway refused the audience that the schema names.** It took a fixed name of Keycloak's driver. [Issue 185](https://github.com/sachiachar/loopstrata/issues/185) corrected that: [the audience of a gateway](../../docs/CONTROLLER.md#the-audience-of-a-gateway).
 - **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules.
 
-**Not tried:** Tools, roles and limits: the loop gives a gateway only `openapi` Tools, and the driver serves only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
+**Not tried:** Tools, roles and limits: the loop gives a gateway only `openapi` Tools, and the driver serves only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. [The run with two customers](../two-customers/README.md) tried users' tokens, Substrate, Langfuse and two nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
 
 ## Run it
 
@@ -127,4 +127,4 @@ With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs t
 tests/agentgateway/joint.sh        # STEPS="rights remove" tests/agentgateway/joint.sh runs only these steps
 ```
 
-It makes the kind cluster `lt-171-joint`, and deletes it at the end. The controller asks Anthropic's address whether it answers, without a key. Keep the computer awake: a computer that sleeps makes the times wrong. [cluster.sh](cluster.sh) has what the two scripts share, and [joint_test.go](../../src/controller/drivers/gateways/agentgateway/try/joint_test.go) the steps.
+It makes the kind cluster `lt-171-joint`, and deletes it at the end. The controller asks Anthropic's address whether it answers, without a key. Keep the computer awake: a computer that sleeps makes the times wrong. [cluster.sh](cluster.sh) has what the two scripts share, [gateway.sh](gateway.sh) what [the run on a real cluster](../two-customers/README.md) uses too, and [joint_test.go](../../src/controller/drivers/gateways/agentgateway/try/joint_test.go) the steps.

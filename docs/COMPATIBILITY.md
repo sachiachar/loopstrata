@@ -4,7 +4,7 @@
 
 What Loopstrata needs, and which versions it's designed against. Versions were checked live on
 11 Dec 2026. "Checked" means read in the project's docs or code, "tested" means run. On 17 Dec 2026, Substrate and [our test broker](../tests/broker/README.md) ran together
-[on LKE](../tests/cluster/README.md#results), and agentgateway and Keycloak [on kind](../tests/agentgateway/README.md#results). Nothing else below has run together on a cluster yet.
+[on LKE](../tests/cluster/README.md#results), and agentgateway and Keycloak [on kind](../tests/agentgateway/README.md#results). On 25 Dec 2026, Keycloak, agentgateway, Langfuse and Substrate ran together [on LKE](../tests/two-customers/README.md#results), with the controller. Nothing else below has run together on a cluster yet.
 
 The products here are the ones the design is written against. Another can replace any provider with its own
 driver, if it can do what [DRIVERS.md](DRIVERS.md) asks of one.

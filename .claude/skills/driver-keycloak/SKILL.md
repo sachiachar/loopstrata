@@ -104,4 +104,4 @@ The realm gets three settings when it's made. The driver never changes them late
 - **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.
 - Not built: deleting a realm, users, and the link to an Org's own accounts.
 - Not tried: a Keycloak with a database of its own or with several nodes, one behind a proxy, and another version than 26.8.3.
-- Tried in a kind cluster over http, with a real gateway, on 25 Dec 2026. Not tried together with a real Substrate.
+- Tried in a kind cluster over http, with a real gateway, on 25 Dec 2026. With a real Substrate, Langfuse and users of two Orgs, it ran [on LKE](../../../tests/two-customers/README.md#results) that day.
