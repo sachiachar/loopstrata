@@ -30,8 +30,9 @@ They take about a minute. One waits for the real 30 seconds after which the prox
 
 The test `TestTokensOfARealKeycloak` is skipped here. [tests/keycloak/run.sh](../../tests/keycloak/README.md) runs it.
 
+Here, a program plays Substrate's router and the agents. [tests/cluster/sandboxes.sh](../../tests/cluster/README.md#agent-proxys-own-code) runs [substrate_test.go](sandboxes/substrate_test.go) with the real ones, and it's skipped otherwise.
+
 **Not tested:**
-- [sandboxes/](sandboxes/) with a real Substrate. In the tests, a program plays the router and the agents.
 - An identity provider other than Keycloak.
 - A message from a real A2A client.
 - Many issuers at once.

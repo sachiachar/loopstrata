@@ -48,6 +48,16 @@ func (a *agent) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", ok)
 	mux.HandleFunc("GET /readyz", ok)
 	mux.HandleFunc("POST /message", a.message)
+	// The same, as agent-proxy sends it. The message is {"id": "...", "silence": "20s"}.
+	mux.HandleFunc("POST /message:send", func(w http.ResponseWriter, r *http.Request) {
+		var m struct{ ID, Silence string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&m); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		r.URL.RawQuery = url.Values{"id": {m.ID}, "silence": {m.Silence}}.Encode()
+		a.message(w, r)
+	})
 	mux.HandleFunc("POST /exit", func(http.ResponseWriter, *http.Request) { os.Exit(1) }) // an agent that crashes
 	// For through.go: the count, asked from outside.
 	mux.HandleFunc("GET /arrived", func(w http.ResponseWriter, r *http.Request) {
