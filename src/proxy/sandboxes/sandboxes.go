@@ -97,12 +97,14 @@ type work struct {
 	target
 	check *health // where a check's result goes. Nil for a request
 	left  bool    // its sandbox's name was off the list
+	sent  bool    // the whole message is written, so nothing more is sent
 	stop  context.CancelCauseFunc
 }
 
 // health is what the regular checks of a sandbox say.
 type health struct {
-	failures int // since the last good answer
+	failures int       // since the last good answer
+	since    time.Time // the check that was the first of them began
 	next     time.Time
 	asking   bool
 }
@@ -114,7 +116,10 @@ type Sandboxes struct {
 	log *slog.Logger
 	// look is the view's Look. What's done in it holds the view's lock, so nothing is written to a sandbox there.
 	look func(func(view.Now) error) error
-	tls  atomic.Pointer[tls.Config]
+	// age and staysOld are the view's too.
+	age      func() time.Duration
+	staysOld func() bool
+	tls      atomic.Pointer[tls.Config]
 
 	mu       sync.Mutex // taken in a Look, and never the other way round
 	underWay map[*work]bool
@@ -125,7 +130,7 @@ func New(s Settings, v *view.View, log *slog.Logger) (*Sandboxes, error) {
 	if s.PerSandbox == 0 {
 		s.PerSandbox = 50
 	}
-	b := &Sandboxes{Settings: s, times: usual, log: log, look: v.Look, underWay: map[*work]bool{}, health: map[target]*health{}}
+	b := &Sandboxes{Settings: s, times: usual, log: log, look: v.Look, age: v.Age, staysOld: v.StaysOld, underWay: map[*work]bool{}, health: map[target]*health{}}
 	return b, b.readFiles()
 }
 
@@ -319,6 +324,9 @@ func (b *Sandboxes) try(ctx context.Context, w *work, r *Request) ([]byte, error
 	}
 	var got *reply
 	if err == nil {
+		b.mu.Lock()
+		w.sent = true
+		b.mu.Unlock()
 		got, err = t.read(maxReply)
 	}
 	var why *Refused
@@ -476,6 +484,7 @@ func (b *Sandboxes) over(n view.Now, w *work, listed bool) error {
 // check asks a sandbox if it answers, and keeps the result.
 func (b *Sandboxes) check(ctx context.Context, w *work) {
 	defer b.end(w)
+	began := time.Now()
 	t, err := b.answers(ctx, w)
 	if err == nil {
 		t.Close()
@@ -493,6 +502,9 @@ func (b *Sandboxes) check(ctx context.Context, w *work) {
 		h.failures = 0
 	case ctx.Err() != nil || errors.Is(err, errGone) || errors.As(err, &no): // it wasn't asked
 	default:
+		if h.failures == 0 {
+			h.since = began
+		}
 		if h.failures++; h.failures == maxFailures {
 			b.log.Warn("a sandbox doesn't answer, so it gets no messages", "org", w.org, "agent", w.agent, "sandbox", w.name)
 		}

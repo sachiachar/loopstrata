@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and its first four parts.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message) and [the way to a sandbox](#choosing-a-sandbox) are built, in [src/proxy/](../src/proxy/README.md). No program uses them yet, and nothing answers a request. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and its first five parts.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md). The program runs, but it has no port for users yet. So no user's request is answered, and nothing calls the checks of tokens and messages. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -84,7 +84,7 @@ Steps 6 to 8 can take a minute. Meanwhile the view can get old, or a Hold can ap
 
 **No lock is held while it writes.** Otherwise one sandbox that reads nothing would stop every request of the replica, and a Hold too. Instead, each request and each health check is on a list of what's under way, from the choice of its sandbox until its end:
 - The view doesn't change during a look. So either the look sees a Hold, or the Hold comes after it and finds the request on the list.
-- [`/state`](#the-address-for-the-controller) will name a Hold, or say `refusesAll`, only when nothing on that list can still be sent. `/state` isn't built.
+- [`/state`](#the-address-for-the-controller) names a Hold only when nothing that the Hold stops is on that list. It says `refusesAll` only when nothing on the list can still be sent.
 - To write the headers may take 1 second, and the message 30 seconds **(guesses)**. After that it's `Interrupted`.
 
 ## Tokens
@@ -427,7 +427,7 @@ All agents share one host. So a cookie or a web page from one agent could harm a
 
 ## Its view of the cluster
 
-**Built,** in [src/proxy/view/](../src/proxy/view/), and tested on a real API server with [the proxy's own rights](#rights). [The last look](#the-last-look) uses it. The rest of a request's path isn't built.
+**Built,** in [src/proxy/view/](../src/proxy/view/), and tested on a real API server with [the proxy's own rights](#rights). [The last look](#the-last-look) and [`/state`](#the-address-for-the-controller) use it.
 
 It watches five things, and keeps them in memory:
 
@@ -480,6 +480,8 @@ The watch brings a Hold at once. If the watch is broken, the next list does, aft
 
 ## The address for the controller
 
+**Built,** in [src/proxy/state/](../src/proxy/state/): `GET /state`, and the check of the controller's token. No controller asks it yet, and [Evals' way in](#an-evals-way-in) isn't built.
+
 On a port of its own it takes [Evals](#an-evals-way-in), and answers `GET /state`:
 
 ```json
@@ -498,11 +500,14 @@ On a port of its own it takes [Evals](#an-evals-way-in), and answers `GET /state
 
 | Field | Means |
 |---|---|
-| `age` | Seconds |
-| `refusesAll` | The view is old, so it refuses for every Hold, seen or not. It's `true` only when no health check is under way, and no request can [still be sent](#the-last-look) |
+| `age` | The age of the view, in seconds. A very large number if no round was complete yet |
+| `refusesAll` | The view is old, so it refuses for every Hold, seen or not. It's `true` only when no health check is under way, and no request can [still be sent](#the-last-look). Also, no round of lists is under way: its lists could be from before a new Hold |
+| `holds` | The Holds that it refuses for, when no request and no health check that they stop is under way. A Hold on a Loop is never here: the proxy knows no Loops |
 | `template` | The revision that new requests go to. None if no revision serves |
 | `sandboxes` | Those that it sends users' requests to, so never the candidate's |
 | `failingFor` | Only after three failures: the seconds since the first. The controller ignores failures from before it [put the name on the list](CONTROLLER.md#when-the-platforms-part-changes) |
+
+**With an old view, `holds` and `agents` are empty.** What the proxy knows then may be wrong. So only `age` and `refusesAll` count.
 
 It never says what a request holds, or whose it is.
 
@@ -516,7 +521,7 @@ It never says what a request holds, or whose it is.
 
 The controller checks the certificate before it sends its token. A network policy lets only the controller connect. It asks each pod by its IP address, those that end too, and not the Service.
 
-**The proxy doesn't ask the API server about the token.** A replica that's cut off from it must still be able to say that it refuses.
+**The proxy doesn't ask the API server about the token.** A replica that's cut off from it must still be able to say that it refuses. It reads the public keys every 10 minutes, and again for a key that it doesn't know, at most every 10 seconds. If it can't read them, it keeps the last ones.
 
 ## Rights
 
@@ -555,6 +560,8 @@ The controller checks the certificate before it sends its token. A network polic
 - **If there are several Orgs, each may have at most half of a replica's places.** So one Org's flood leaves room for the others.
 
 ## Replacing it
+
+**Built:** steps 1 and 4. The other two come with the port for users.
 
 When a replica gets `SIGTERM`:
 1. `/readyz` fails. It serves for 15 more seconds, until no load balancer sends it new connections.
@@ -626,6 +633,8 @@ Metrics and `/readyz` have a port of their own, without a token. A network polic
 | The service account that may use [the controller's port](#the-address-for-the-controller) | `controller` in `loopstrata-system` |
 | Every [limit](#limits) | Above |
 
+**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, and of the limits `--per-sandbox`. `--kubeconfig` is for a run outside a cluster.
+
 It reads keys, certificates and trust bundles again when their files change: Substrate's certificates live for 24 hours at most. It reads the other settings only when it starts. The controller checks nothing here, so install both from the same values.
 
 ## Where the code goes
@@ -649,7 +658,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone, and *The message*, for the text alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. That an open connection is refused too comes with the path of a request.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone, and *The message*, for the text alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy. That an open connection is refused too comes with the path of a request.
 
 | Test | Passes if |
 |---|---|

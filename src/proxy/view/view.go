@@ -50,6 +50,7 @@ type View struct {
 	mu          sync.RWMutex
 	began       time.Time // when the last complete round of lists began
 	beganOnWall time.Time // the same, by the clock on the wall
+	listing     bool      // a round of lists is under way
 	orgs        *watched[v1alpha1.Org]
 	agents      *watched[v1alpha1.Agent]
 	holds       *watched[v1alpha1.Hold]
@@ -136,6 +137,14 @@ func (v *View) Run(ctx context.Context) {
 func (v *View) round(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, v.atMost)
 	defer cancel()
+	v.mu.Lock()
+	v.listing = true
+	v.mu.Unlock()
+	defer func() {
+		v.mu.Lock()
+		v.listing = false
+		v.mu.Unlock()
+	}()
 	began := time.Now()
 	lists := []func(context.Context) error{v.orgs.round, v.agents.round, v.holds.round, v.records.round}
 	wrong := make([]error, len(lists))
@@ -162,6 +171,14 @@ func (v *View) Age() time.Duration {
 
 // Old says whether the view is too old to serve. Then the proxy isn't ready.
 func (v *View) Old() bool { return v.Age() > v.tooOld }
+
+// StaysOld says whether the view is too old, and gets fresh only by lists that begin after this call. So whatever exists now is seen before
+// anything is served again. While a round is under way it's false: its lists could be from before now.
+func (v *View) StaysOld() bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return v.age() > v.tooOld && !v.listing
+}
 
 func (v *View) age() time.Duration {
 	if v.began.IsZero() {
@@ -210,6 +227,22 @@ func (n Now) Agents() iter.Seq[*v1alpha1.Agent] {
 			}
 		}
 	}
+}
+
+// Holds is every Hold, in no order.
+func (n Now) Holds() iter.Seq[*v1alpha1.Hold] {
+	return func(yield func(*v1alpha1.Hold) bool) {
+		for _, e := range n.v.holds.table.entries {
+			if e.object != nil && !yield(e.object) {
+				return
+			}
+		}
+	}
+}
+
+// Stops says whether the Hold stops this agent. One on a Loop stops no agent.
+func Stops(h *v1alpha1.Hold, org, agent string) bool {
+	return h.Namespace == org && (h.Spec.Agent == agent || h.Spec.Org != nil && *h.Spec.Org)
 }
 
 // SignIn is how to check a token for the Org. It's nil if there's no good record: none, one of another Org's uid, or an unknown format.
@@ -295,12 +328,12 @@ func (n Now) Stopped(org, agent string) *Refusal {
 	return nil
 }
 
-// heldBy is a Hold that stops the agent: the first by name, so that the answer stays the same. A Hold on a Loop stops no agent. One that's
-// past its `until`, or being deleted, stops until it's gone.
+// heldBy is a Hold that stops the agent: the first by name, so that the answer stays the same. One that's past its `until`, or being deleted,
+// stops until it's gone.
 func (n Now) heldBy(org, agent string) *v1alpha1.Hold {
 	var by *v1alpha1.Hold
-	for key, e := range n.v.holds.table.entries {
-		if h := e.object; h != nil && key.Namespace == org && (h.Spec.Agent == agent || h.Spec.Org != nil && *h.Spec.Org) && (by == nil || h.Name < by.Name) {
+	for h := range n.Holds() {
+		if Stops(h, org, agent) && (by == nil || h.Name < by.Name) {
 			by = h
 		}
 	}
