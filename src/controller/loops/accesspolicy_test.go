@@ -1114,11 +1114,16 @@ func TestAPolicyWhoseRulesGrowTooLarge(t *testing.T) {
 	}
 	gatewaysAre(t, "True", "GatewaysDeployed")
 
+	// Until the status says what was found at the new address, the rules go without the Tool. They fit then, so the policy is Published for that
+	// moment. So wait for the Tool first.
 	address("https://orders.example.net/openapi.json")
+	testcluster.Eventually(t, func() error {
+		if r, _ := g.rulesOf("tools", "ap-grows"); len(r.Tools) != 1 {
+			return fmt.Errorf("the gateway has %d Tools", len(r.Tools))
+		}
+		return nil
+	})
 	isPublished(t, p)
-	if r, _ := g.rulesOf("tools", "ap-grows"); len(r.Tools) != 1 {
-		t.Errorf("the gateway has the Tools %+v", r.Tools)
-	}
 }
 
 // publishedSays waits until Published is so, with these words in its message.
