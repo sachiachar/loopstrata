@@ -101,6 +101,7 @@ You can set these before `up.sh`:
 tests/cluster/broker-tests.sh           # proof, streams, load: about 15 minutes
 tests/cluster/questions.sh              # cold, warm, healthz, policy, usage, port: about 18 minutes
 tests/cluster/proxy-questions.sh        # identity, once, dead, late, replaced, silence, longer: about 45 minutes
+tests/cluster/sandboxes.sh              # agent-proxy's own code: about 5 minutes. It needs ENVTEST, see below
 ```
 
 ### The driver
@@ -278,6 +279,20 @@ Not tried:
 | `longer` | The same with `--route-timeout=10m`: the reply after 6 minutes was cut at 301 seconds. So the flag doesn't help against silence |
 
 The first runs were started from a Mac that went to sleep. What they measured then doesn't count, and those questions ran again from a pod in the cluster. The times come from the client in the cluster.
+
+### agent-proxy's own code
+
+`sandboxes.sh` runs [the proxy's way to a sandbox](../../src/proxy/sandboxes/) with the real router and real sandboxes, with the proxy's usual times. Its test runs in a pod that has an API server of its own, so a controller on the cluster doesn't see the test's Orgs.
+Set `ENVTEST` to a folder with `kube-apiserver` and `etcd` for linux/amd64, from [`envtest-v1.37.0-linux-amd64.tar.gz`](https://github.com/kubernetes-sigs/controller-tools/releases/tag/envtest-v1.37.0). `NODE` chooses the pod's node.
+
+**It passed on 25 Dec 2026,** on the cluster above. Another session's tests used the other node at the same time.
+
+| Test | What it saw |
+|---|---|
+| `Replies` | 200 messages, one after another: each got its own reply. A new tunnel and `/healthz` took 10 ms for half of them, and 20 ms or less for 99 of 100. A whole request took 19 ms for half, and 77 ms or less for 99 of 100. That includes a call that the test agent makes |
+| `Tunnels` | 80 requests at once: 80 good replies, and 80 tunnels at most. After the last reply, none was open. They were counted in the proxy's pod, and not at the router |
+| `Hold` | A Hold ended a request that was under way, with `Interrupted`. It took a second from the call that created the Hold |
+| `Death` | In three tries, the worker died under a message. The request ended with `Interrupted` after 39, 42 and 43 seconds. The message arrived once. The next one got `NotReady`, and with a second sandbox on the list, that one answered |
 
 ### Long headers
 

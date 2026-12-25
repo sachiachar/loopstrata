@@ -140,7 +140,7 @@ def test_the_token_goes_to_linode_only(made):
 def test_a_trace_does_not_show_the_token(s, how):
     for tool in ("go", "git"):
         s.put(tool, "exit 1")
-    for script in ("up.sh", "create.sh", "cost.sh", "preflight.sh", "network-check.sh", "install.sh", "image.sh", "broker-tests.sh", "questions.sh", "proxy-questions.sh", "destroy.sh"):
+    for script in ("up.sh", "create.sh", "cost.sh", "preflight.sh", "network-check.sh", "install.sh", "image.sh", "broker-tests.sh", "questions.sh", "proxy-questions.sh", "sandboxes.sh", "destroy.sh"):
         assert "set +x" in s.run(script, **how).stderr                          # it was traced. run() looks for the token
 
 

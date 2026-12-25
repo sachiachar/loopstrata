@@ -139,6 +139,12 @@ var calm = times{open: time.Second, health: time.Second, first: time.Second, res
 
 func newPlace(t *testing.T, with times, names ...string) *place {
 	t.Helper()
+	return newPlaceAt(t, with, nil, "", names...)
+}
+
+// newPlaceAt uses the router and the atespace that it's given. Without them, it plays the router, and each Org has an atespace of its own.
+func newPlaceAt(t *testing.T, with times, at *Settings, atespace string, names ...string) *place {
+	t.Helper()
 	if admin == nil {
 		t.Skip("KUBEBUILDER_ASSETS isn't set")
 	}
@@ -148,7 +154,10 @@ func newPlace(t *testing.T, with times, names ...string) *place {
 	p.must(admin.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}))
 	p.must(admin.Create(t.Context(), p.org))
 	p.org.Status.Conditions = []status.Condition{{Type: "AuditReady", Status: "True", Reason: "Ready", LastTransitionTime: "2026-12-25T00:00:00Z"}}
-	p.org.Status.Scopes = map[string]string{"sandboxes": name + "-space"}
+	if atespace == "" {
+		atespace = name + "-space"
+	}
+	p.org.Status.Scopes = map[string]string{"sandboxes": atespace}
 	p.must(admin.Status().Update(t.Context(), p.org))
 	p.agent = &v1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: name, Name: "helper"},
 		Spec: v1alpha1.AgentSpec{Archetype: "service", Image: "registry.example.net/helper@sha256:" + strings.Repeat("a", 64), Port: 9999}}
@@ -163,9 +172,12 @@ func newPlace(t *testing.T, with times, names ...string) *place {
 		return n.Stopped(name, "helper") == nil && n.SignIn(name) != nil && n.Denied(name, "helper", []string{"support"}) == nil
 	})
 
-	p.router = newRouter(t)
+	if at == nil {
+		p.router = newRouter(t)
+		at = &p.router.settings
+	}
 	var err error
-	p.proxy, err = New(p.router.settings, cluster, slog.New(slog.DiscardHandler))
+	p.proxy, err = New(*at, cluster, slog.New(slog.DiscardHandler))
 	p.must(err)
 	p.proxy.times = with
 	p.proxy.look = func(f func(view.Now) error) error {

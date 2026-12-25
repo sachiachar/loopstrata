@@ -250,7 +250,7 @@ A request whose message was sent ends before its reply in these cases:
 
 **That a name leaves the list isn't enough.** The status doesn't say why it left. After a release, or with fewer `replicas`, the old sandbox still answers what it has. An old view ends nothing either.
 
-So if a sandbox dies, its user waits for about 30 to 55 seconds, and not for 5 minutes. That's worked out from the times below, and not measured on a cluster.
+So if a sandbox dies, its user waits for about 30 to 55 seconds, and not for 5 minutes. That's worked out from the times below. [On a cluster](../tests/cluster/README.md#agent-proxys-own-code) it was 39 to 43 seconds, in three tries.
 
 ### Health checks of agents
 
@@ -691,7 +691,7 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 | Is a message delivered once at most when its worker dies in the middle? | Yes, in two tries. But the client got no error in 5 minutes | [Question 12](#to-decide) |
 | Does a reply arrive after 4 minutes and 50 seconds of silence? What comes after 6 minutes, with `--route-timeout` at 10? | The first arrives. The second is cut at 5 minutes | [The longest request](#streaming-and-time) stays at 5 minutes |
 | Can the router wake a sandbox that was just suspended? | Yes, 19 seconds after the request was closed | [Holds](#holds) |
-| How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | At once, or after some seconds without an answer. To ask costs 6 to 7 ms in an open tunnel, for half of the calls | It asks before each message. A try needs [its limit](#health-checks-of-agents). What a new tunnel for each request costs isn't measured |
+| How long after a sandbox dies does `/healthz` through the router fail? What does it cost to ask first? | At once, or after some seconds without an answer. To ask costs 6 to 7 ms in an open tunnel, for half of the calls | It asks before each message. A try needs [its limit](#health-checks-of-agents). [With a new tunnel](../tests/cluster/README.md#agent-proxys-own-code), that's 10 ms for half of the requests |
 | Does a request survive the router's replacement, with a longer `--drain-timeout`? | No. It's cut after about 35 to 45 seconds | [Replacing it](#replacing-it) |
 | Do common web servers accept a header of 11.5 KiB? | Seven of eleven do. [Gunicorn, Tomcat, Jetty and nginx refuse it](../tests/cluster/README.md#long-headers) by default | [The guide](AGENT-GUIDE.md) says so. The limit of the token stays |
 
