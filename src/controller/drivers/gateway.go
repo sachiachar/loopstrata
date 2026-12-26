@@ -120,6 +120,10 @@ type Tool struct {
 	Credential bool `json:"credential,omitempty"`
 	// Operations is each operation's name at the backend, by its name here.
 	Operations map[string]string `json:"operations,omitempty"`
+	// Description is what the Tool does, and Descriptions what an operation does, by its name here, if the Tool says so. An agent's model must
+	// read these, and not the words that the backend has in their place.
+	Description  string            `json:"description,omitempty"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
 	// API is where the calls of these operations go, as the security owner approved it. Only a Tool with an openapi backend has one.
 	API *API `json:"api,omitempty"`
 }

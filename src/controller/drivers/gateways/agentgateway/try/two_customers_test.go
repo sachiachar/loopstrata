@@ -55,6 +55,7 @@ type two struct {
 func TestTwoCustomers(t *testing.T) {
 	steps := map[string]func(*two){"two-keys": twoKeys, "two-rights": twoRights, "two-traces": twoTraces, "two-stop": twoStop,
 		"two-tools": twoTools, "two-reach": twoReach, "two-bad": twoBad, "two-take": twoTake, "two-first": twoFirst,
+		"two-mcp": twoMCP, "two-mcptake": twoMCPTake, "two-mcpgone": twoMCPGone,
 		"two-remove": func(w *two) { jointRemove(w.joint) }, "two-cut": func(w *two) { jointCut(w.joint) }, "two-heal": func(w *two) { jointHeal(w.joint) }}
 	if steps[role] == nil {
 		t.Skip("not a step of the run with two customers")

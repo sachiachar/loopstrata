@@ -240,7 +240,10 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>The tools of an MCP server</h2>
 <p>A Tool can also point to an MCP server, a program that offers tools to agents. The reader then asks the server for its list of tools, and there's no copy to keep.</p>
 <ul><li><strong>Same rules for the address.</strong> All requests of a read go to the one address that was checked. The reader sends no credential.</li><li><strong>Both forms of the protocol.</strong> The reader tries the one of July 2026 first, and then the older one with a session.</li><li><strong>One limit for the whole read:</strong> 10 seconds, 5 MiB and 64 pages.</li><li><strong>Only names come back.</strong> The server's descriptions and errors stay behind. Two tools with one name are refused if the Tool names them.</li></ul>
-<p>A server that wants a sign-in before it lists its tools can't be read. Such a Tool hasn't run with a real MCP server and a real gateway yet: that's issue 246.</p>
+<p>A server that wants a sign-in before it lists its tools can't be read. On 26 December, such Tools ran with a real gateway for two Orgs. A program of ours played the MCP server.</p>
+<h2>Whose words the agent reads</h2>
+<p>A model picks a tool by its description, so a server's text could steer the agent. agentgateway's driver puts the Tool's own words there.</p>
+<ul><li><strong>The servers' instructions:</strong> always replaced by the descriptions of the Tools that the agent was granted.</li><li><strong>An operation's description:</strong> replaced if the Tool has one. If not, the agent reads the server's.</li><li><strong>Titles, schemas and results:</strong> still the server's words.</li></ul>
 <p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
 </section>
 
@@ -332,7 +335,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><code>agw</code>, with <code>audience: shop</code></td><td><code>shop-models</code></td><td><code>shop-tools</code></td></tr>
 </tbody></table></div>
 <p>If two entries give the same name, the Platform isn't <code>Ready</code>. A gateway that already uses the name keeps its rights, and the other gives nobody any.</p>
-<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. A day later, they ran with OpenAPI Tools too, on a real cluster with users of two Orgs. Known limits at a large size are in issues 154 to 157.</p>
+<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. A day later, they ran with OpenAPI and MCP Tools too, on a real cluster with users of two Orgs. Known limits at a large size are in issues 154 to 157.</p>
 <p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md, tests/two-customers/README.md.</p>
 </section>
 
@@ -345,7 +348,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Can keep a client for each agent, and says how to exchange a user's token. No loop calls these two yet</td><td>Yes: 26.8.3, on 25 December. No gateway got an exchanged token yet</td></tr>
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
-<tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. One address for an Org's Tools on 26 December, on kind, without the loop</td></tr>
+<tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. Both kinds on 26 December, with the loop, when each Tool still had an address of its own. One address for an Org's Tools on 26 December, on kind, without the loop</td></tr>
 <tr><td>anthropic, openai-compatible</td><td>Say whether the address answers</td><td>Unit and loop tests only, as far as the documents say</td></tr>
 </tbody></table></div>
 <p>The catalogue also describes products that have no code in the controller yet, such as RAGFlow, METIS, S3 and PostgreSQL. The checks and the console use those descriptions.</p>
@@ -423,6 +426,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
 <tr><td>The controller with all four products</td><td>An LKE cluster, two Orgs with users, Models only</td><td>Passed on 25 December. One Org's users and traces never reached the other's. The test did the part of the identity broker, and made the projects in Langfuse</td></tr>
 <tr><td>The same, with OpenAPI Tools and the reader</td><td>The LKE cluster, two Orgs with users and roles</td><td>Passed on 26 December. Calls reached only the Org's own API, and only as the policy and the user's role allow. Of eight addresses, a small gateway reached only its own API</td></tr>
+<tr><td>The same, with MCP Tools</td><td>The LKE cluster, two Orgs, a stand-in MCP server for each</td><td>Passed on 26 December. A tool that nobody approved was refused, and no refused call reached a server. The agent's client got the Tool's own words</td></tr>
 <tr><td>Reader's network limits</td><td>kind, Kubernetes 1.37.0</td><td>Passed on 18 December. Its newer answers, with the trimmed copy or for an MCP server, weren't tried there</td></tr>
 <tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
 <tr><td>The identity broker</td><td>A real API server, with stand-ins for Substrate, the identity provider and the gateway</td><td>Passed on 26 December. Each wrong proof, id or token was refused with the same answer. It hasn't run in a cluster, or with a real product</td></tr>
@@ -430,7 +434,6 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Run an <code>mcp</code> Tool with a real gateway. The controller accepts such Tools</td><td>142, in part 246. Objections until 29 December</td></tr>
 <tr><td>Wait for an issuer's keys before a Model or an MCP Tool is live</td><td>252</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>155 (a part is done), 156 and 158</td></tr>
 <tr><td>The MCP server that helps AI tools write resources</td><td>107. A draft exists, and isn't merged</td></tr>
@@ -523,8 +526,8 @@ request:()=>graph('Requesting an agent creates two changes, one for the team and
 small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
  ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
  [['a','f',''],['f','s','allowed'],['s','p','']]),
-gap:()=>graph('The controller has run for two customers on a real cluster, with Models and with OpenAPI Tools. A run with MCP Tools is still to come before the release.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI Tools','loop and gateway','yes'],['b',2,1,'Two customers','with Tools too','yes'],['m',2,2,'MCP Tools','accepted, not run','plan'],['r',3,1,'0.2.0','can be released','plan']],
+gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools and MCP Tools. Large sizes are still to come before the release.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','with Tools too','yes'],['m',2,2,'Large sizes','not finished','plan'],['r',3,1,'0.2.0','can be released','plan']],
  [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b',''],['t','b',''],['b','r','',{dash:1}],['m','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());

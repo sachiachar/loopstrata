@@ -463,6 +463,7 @@ parts:
         agents: [{ name: helper, uid: <uid>, client: <identity client>, models: [], operations: [orders.get_order] }]
         roles: { orders.get_order: [customer] }
         tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order },
+          description: <the Tool's>, descriptions: { get_order: <the operation's, if it has one> },
           api: { hash: <the document's hash>, server: <address>, calls: { get_order: { method: GET, path: "/orders/{id}" } } } }]   # never the document's text
       left: [{ what: Tool acme/orders, reason: NotSupported }]   # which of these rules the driver left out
       down: [{ what: Tool acme/stock, reason: NotLive }]   # only in live: which of these Tools don't go live, so nobody can use them
@@ -728,6 +729,18 @@ A backend that gets an address, or loses one, is held to the record too.
 - **A tool that the server adds later reaches nobody.** The Tool must name it, and the AccessPolicy must change.
 - **If the Tool names a tool that the server doesn't offer yet,** nobody gets any operation of that Tool. When the server offers it, all count without a new approval: the policy approved the name and the address.
 - **What a tool does behind its name isn't checked.** A server can change it, and nothing here sees that. So approve only a server whose owner you trust.
+
+**Which words an agent reads.** An agent's model chooses a tool by its description. A backend's words are text that somebody else wrote, and could try to steer the agent. So agentgateway's driver puts the Tool's own words in their place:
+
+| The agent's client gets | From |
+|---|---|
+| The servers' instructions, for the whole conversation | Always the `description` of each Tool that the agent was granted, after the Tool's name |
+| An operation's description | The operation's `description` in the Tool. If it has none, the backend's |
+| Titles, the text in a schema, and results | The backend. Nothing here changes them |
+
+- **Give each operation a `description`** if somebody else can change the MCP server. Even then, a result can try to steer an agent: what an agent can do must stay limited by its grants and the user's role.
+- **A change of these words needs no approval.** They give nobody a right.
+- **An agent's client must speak a form of MCP that the server has.** agentgateway 1.8.1 doesn't translate between the form of 2026-07-28 and the earlier ones. A client that can do both reaches either, but not both kinds at once: an Org's Tools have one address. If one of an agent's servers has only an earlier form, the client falls back to that form for all of them. It then doesn't get the Tools of a server that has only the form of 2026-07-28. So give an Org MCP servers with a form in common.
 
 **The security owner approves what each operation does too.** A Tool's owner writes `effect`, and [a set never grants what's `irreversible`](API.md#sets). So the owner could widen a grant with a change from `irreversible` to `read`.
 The owner writes `backendName` too. So a `read` operation could be made to call a refund at the backend.
@@ -1241,7 +1254,7 @@ flowchart TD
 **Not built or not checked:**
 - Nothing stops the Platform from taking out a provider that still has rights. The loop says so in `GatewaysDeployed`, as above.
 - While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
-- A real gateway with an `mcp` Tool that this loop gave it. The tests use a stand-in ([issue 246](https://github.com/sachiachar/loopstrata/issues/246)).
+- An MCP server that somebody else wrote. On 26 Dec 2026, `mcp` Tools ran [with a real gateway](../tests/two-customers/README.md#results), and with a stand-in for the MCP server.
 - In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. Acme moves to agentgateway once agentgateway's driver can enforce its limits and budgets ([issue 119](https://github.com/sachiachar/loopstrata/issues/119)).
 - The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
@@ -1644,7 +1657,7 @@ flowchart TD
 - The list says nothing of what a tool does. A server can change that behind the same name.
 - In version 2025-11-25, a server may end a stream early and have the client come back for the answer. The reader doesn't come back. The transport of version 2024-11-05 (HTTP with SSE) isn't supported.
 
-**Tested** in Go, with stand-in servers of each version, with JSON and with events, and with one page and three. Also each limit, each refusal, and what counts as "not read". **Not tried:** a real MCP server, and the reader's new address on a cluster.
+**Tested** in Go, with stand-in servers of each version, with JSON and with events, and with one page and three. Also each limit, each refusal, and what counts as "not read". On 26 Dec 2026, it also ran [on a cluster](../tests/two-customers/README.md#results), with a stand-in server of each form. **Not tried:** an MCP server that somebody else wrote.
 
 ##### Keeping the copy
 

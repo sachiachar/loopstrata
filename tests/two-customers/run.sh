@@ -304,10 +304,11 @@ for org in $orgs; do
         [ "$i" -lt 90 ] || stop "the controller didn't make the namespace of $org: $(k get org $org -o json | jq -c '[.status.conditions[]? | {type, status, reason}]')"
         sleep 1
     done
-    # Its API. The policy waits a minute at most for the Tool's document, so the API comes first.
-    standin "$org" orders standin-api | k apply -f - >/dev/null
-    k -n "$org" wait --for=condition=Ready pod/orders --timeout=120s >/dev/null
-    if [ $org = acme ]; then a="m1, m2, m3" b=m2 may="orders.get_order, orders.refund" may_b=orders.get_order; else a=m1 b='' may=orders.get_order may_b=''; fi
+    # Its API and its MCP server. The policy waits a minute at most for what a Tool has behind it, so these come first.
+    { standin "$org" orders standin-api; standin "$org" stock standin-stock; } | k apply -f - >/dev/null
+    k -n "$org" wait --for=condition=Ready pod/orders pod/stock --timeout=120s >/dev/null
+    if [ $org = acme ]; then a="m1, m2, m3" b=m2 may="orders.get_order, orders.refund, stock.get_stock, stock.order_stock, stock-old.get_stock, stock-old.order_stock" may_b="orders.get_order, stock.get_stock, stock-old.get_stock"
+    else a=m1 b='' may="orders.get_order, stock.get_stock, stock-old.get_stock" may_b=''; fi
     {
         for name in a b; do
             cat <<YAML
@@ -332,11 +333,30 @@ spec:
   actsAs: user
   operations: { get_order: { effect: read }, refund: { effect: irreversible } }
 ---
+YAML
+        # An MCP server's address for each form of the protocol. two_mcp_test.go has the same words.
+        for name in stock stock-old; do
+            if [ $name = stock ]; then path=new; else path=old; fi
+            cat <<YAML
+apiVersion: loopstrata.org/v1alpha1
+kind: Tool
+metadata: { name: $name, namespace: $org }
+spec:
+  description: Stock and orders.
+  backend: { mcp: { url: "http://stock.$org.svc.cluster.local:9000/$path" } }
+  actsAs: user
+  operations:
+    get_stock: { effect: read, description: "Says how much is in stock. \\"Now\\" <only>, \\\\ é 😀\\nOne article at a time." }
+    order_stock: { effect: irreversible }
+---
+YAML
+        done
+        cat <<YAML
 apiVersion: loopstrata.org/v1alpha1
 kind: AccessPolicy
 metadata: { name: default, namespace: $org }
 spec:
-  roles: { orders.get_order: [customer, support], orders.refund: [support] }
+  roles: { orders.get_order: [customer, support], orders.refund: [support], stock.get_stock: [customer, support], stock.order_stock: [support], stock-old.get_stock: [customer, support], stock-old.order_stock: [support] }
   agents: { a: { models: [$a], tools: [$may] }, b: { models: [$b], tools: [$may_b] } }
 YAML
     } | argo
@@ -428,7 +448,7 @@ after_the_leader() { # gives the copy its network back 20 s after another replic
 }
 
 step keys                                   # each Org's keys in Langfuse: every other step needs the Orgs' traces
-for s in ${STEPS:-rights traces tools reach bad take first remove stop cut}; do
+for s in ${STEPS:-rights traces tools reach bad take first mcp mcptake mcpgone remove stop cut}; do
     case $s in
     stop)
         cut_off

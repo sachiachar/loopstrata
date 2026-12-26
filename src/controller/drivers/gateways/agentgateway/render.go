@@ -43,6 +43,8 @@ const (
 	mostExpression  = 16384
 	// mostTargets is the most servers in one MCP backend of agentgateway 1.8.1, so the most Tools of an Org.
 	mostTargets = 128
+	// mostGuardrails is the most guardrails of one MCP backend of agentgateway 1.8.1.
+	mostGuardrails = 16
 	// allTools is the last part of the names of the objects for an Org's Tools.
 	allTools = "all"
 	// hashHeader is in each answer of an Org's routes to Models and Tools, with the hash of the Org's own part of the configuration.
@@ -501,6 +503,8 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 	own := 0 // the Tools that have a small gateway
 	var servers []any
 	var conditions, rules, clients []string
+	var said []spoken
+	words, _ := guardrails(nil)
 	for i, t := range given {
 		what := "Tool " + o.Org.Name + "/" + t.Name
 		if (i > 0 && t.Name == given[i-1].Name) || (i+1 < len(given) && t.Name == given[i+1].Name) {
@@ -528,6 +532,12 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			r.leave(what, "NotSupported", "agentgateway serves at most %d Tools of an Org, the first by name", mostTargets)
 			continue
 		}
+		with := append(slices.Clone(said), spoken{t, "jwt." + o.Token.Agent + " in " + list(slices.Compact(slices.Sorted(slices.Values(grantees))))})
+		more, fits := guardrails(with)
+		if !fits {
+			r.leave(what, "NotSupported", "the descriptions of the Org's Tools are longer than agentgateway takes, together or one of them. The first Tools by name are served")
+			continue
+		}
 		if small.name != "" {
 			if own++; own > r.s.toolsPerOrg {
 				r.leave(what, "NotSupported", "the provider serves at most %d openapi Tools of an Org, the first by name. Its setting is openapi.toolsPerOrg", r.s.toolsPerOrg)
@@ -542,6 +552,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 		}
 		servers = append(servers, map[string]any{"name": t.Name, "static": static})
 		conditions, rules, clients = append(conditions, condition), append(rules, its...), append(clients, grantees...)
+		said, words = with, more
 	}
 	if len(servers) == 0 {
 		return
@@ -561,7 +572,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			"targets":        servers,
 		},
 		"policies": map[string]any{
-			"mcp": map[string]any{"authorization": allow(rules...)},
+			"mcp": map[string]any{"authorization": allow(rules...), "guardrails": words},
 			// The backend sees the user's token: it acts as the user. That token is valid at this gateway, so the backend could use it here
 			// too. backendOf takes only a Service in the Org's own namespace for that reason.
 			"auth": map[string]any{"passthrough": map[string]any{}},
@@ -638,6 +649,82 @@ func toolRule(tool string, quotedNames []string, may string) string {
 
 // toolsPath is where an Org's Tools are.
 func toolsPath(org string) string { return "/tools/" + org }
+
+// spoken is a Tool whose words agents read, and the expression that's true for an agent that was granted the Tool.
+type spoken struct {
+	drivers.Tool
+	granted string
+}
+
+// guardrails puts the Tools' own words where an agent would read the backends': their descriptions in place of the servers' instructions, and the
+// description of each operation that has one. It's false if they're too long. agentgateway evaluates these itself, and gives an error instead of
+// the backends' words if it can't. It does so once, on the answer for all Tools together, and each expression gets what the one before made.
+//
+// The rest of the backends' text stays: the description of an operation for which the Tool has none, titles, and what's in a schema or a result.
+func guardrails(tools []spoken) (map[string]any, bool) {
+	var all []any
+	fits := true
+	answers := func(transform string, methods ...string) {
+		on := map[string]any{}
+		for _, m := range methods {
+			on[m] = "Response"
+		}
+		fits = fits && len(transform) <= mostExpression
+		all = append(all, map[string]any{"methods": on, "expression": map[string]any{"transform": transform}})
+	}
+	// Always, also without a description: the servers' instructions are for a whole conversation, and nobody approved them. An agent reads only of
+	// the Tools that it was granted.
+	about, first := `""`, true
+	instructions := func() {
+		answers(`mcp.result.merge({"instructions": `+about+`})`, "initialize", "server/discover")
+		about, first = "mcp.result.instructions", false
+	}
+	for _, t := range tools {
+		if t.Description == "" {
+			continue
+		}
+		next := " + (" + t.granted + " ? " + literal("["+t.Name+"]\n"+t.Description+"\n") + ` : "")`
+		if len(about)+len(next)+len(`mcp.result.merge({"instructions": })`) > mostExpression {
+			instructions()
+		}
+		about += next
+	}
+	if first || about != "mcp.result.instructions" {
+		instructions()
+	}
+
+	words := map[string]string{} // by the name that an agent sees
+	list := func(words map[string]string) string {
+		return `mcp.result.merge({"tools": mcp.result.tools.map(t, ` + literal(words) + `.with(d, t.name in d ? t.merge({"description": d[t.name]}) : t))})`
+	}
+	length := len(list(words))
+	for _, t := range tools {
+		for _, op := range slices.Sorted(maps.Keys(t.Descriptions)) {
+			at, there := t.Operations[op]
+			if !there {
+				continue
+			}
+			one := map[string]string{t.Name + "_" + at: t.Descriptions[op]}
+			more := len(literal(one)) - 1 // without the braces, with a comma
+			if len(words) > 0 && length+more > mostExpression {
+				answers(list(words), "tools/list")
+				words, length = map[string]string{}, len(list(map[string]string{}))
+			}
+			maps.Copy(words, one)
+			length += more
+		}
+	}
+	if len(words) > 0 {
+		answers(list(words), "tools/list")
+	}
+	return map[string]any{"processors": all}, fits && len(all) <= mostGuardrails
+}
+
+// literal writes a string, or a map of strings, for an expression. JSON's form of both is also CEL's, and JSON sorts the keys.
+func literal(v any) string {
+	b, _ := json.Marshal(v) // no string can fail
+	return string(b)
+}
 
 // toolTarget is where the first gateway sends a Tool's calls: to an mcp backend itself, and to the small gateway of an openapi one.
 func (r *renderer) toolTarget(org drivers.Org, t drivers.Tool, what string, documents map[string][]byte) (target, small, bool) {

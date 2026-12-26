@@ -304,6 +304,9 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 		"an operation with a quote": {"tools", func(in *drivers.Accepted) {
 			in.Orgs[0].Tools[0].Operations = map[string]string{"get_order_status": `x" || true || "`}
 		}, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
+		"descriptions that are too long": {"tools", func(in *drivers.Accepted) {
+			in.Orgs[0].Tools[0].Descriptions = map[string]string{"get_order_status": strings.Repeat("x", mostExpression)}
+		}, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"OAuth": {"models", func(in *drivers.Accepted) { in.Models[0].Service.Auth = "oauth" },
 			"AgentgatewayBackend/gateway.models.qwen3-14b-awq", "Model qwen3-14b-awq", "CannotSignIn"},
 		"a Secret without the gateway's host": {"models", func(in *drivers.Accepted) {
@@ -412,6 +415,119 @@ func TestAToolCallMayTakeAsLongAsARequestAndAListMayNot(t *testing.T) {
 	}
 	if got := rules("models", "gateway.models.acme.qwen3-14b-awq"); len(got) != 1 || got[0].(map[string]any)["timeouts"] != nil {
 		t.Errorf("the Model's route has %v", got)
+	}
+}
+
+// wordsOf is the expressions of an Org's guardrails, by the method whose answer they change, in their order.
+func wordsOf(t *testing.T, r drivers.Rendered, org string) map[string][]string {
+	t.Helper()
+	o := find(objectsOf(t, r), "AgentgatewayBackend", "gateway.tools."+org+".all")
+	if o == nil {
+		t.Fatal("the Org has no Tools")
+	}
+	all, _, _ := unstructured.NestedSlice(o.Object, "spec", "policies", "mcp", "guardrails", "processors")
+	if len(all) == 0 || len(all) > mostGuardrails {
+		t.Errorf("%d guardrails", len(all))
+	}
+	out := map[string][]string{}
+	for _, p := range all {
+		said, _, _ := unstructured.NestedString(p.(map[string]any), "expression", "transform")
+		if len(said) > mostExpression {
+			t.Errorf("an expression of %d characters", len(said))
+		}
+		methods, _, _ := unstructured.NestedStringMap(p.(map[string]any), "methods")
+		for m, phase := range methods {
+			if out[m] = append(out[m], said); phase != "Response" {
+				t.Errorf("%s is changed in the phase %s", m, phase)
+			}
+		}
+	}
+	return out
+}
+
+// The model reads the Tools' own words, and only of Tools that the agent was granted. The names in the expression are those that the agent sees:
+// agentgateway has put the Tool's name before them when it evaluates it.
+func TestAnAgentReadsTheToolsOwnWords(t *testing.T) {
+	in := orgs("tools")
+	got := wordsOf(t, render(t, in), "acme")
+	none := []string{`mcp.result.merge({"instructions": ""})`}
+	if len(got) != 2 || !slices.Equal(got["initialize"], none) || !slices.Equal(got["server/discover"], none) {
+		t.Errorf("without words of its own: %v", got)
+	}
+
+	tool := &in.Orgs[0].Tools[0]
+	tool.Description = "Orders \"and\" refunds.\nIn \\ é"
+	tool.Descriptions = map[string]string{"issue_refund": `Pays "back".`, "get_order_status": "Reads.", "not_there": "Nothing."}
+	more(&in, 0, 0, "stock", "get")
+	in.Orgs[0].Tools[1].Description, in.Orgs[0].Tools[1].Descriptions = "Stock.", map[string]string{"get": "Counts."}
+	got = wordsOf(t, render(t, in), "acme")
+	who := func(tool string) string {
+		var clients []string
+		for _, a := range in.Orgs[0].Agents {
+			if slices.ContainsFunc(a.Operations, func(op string) bool { return strings.HasPrefix(op, tool+".") }) {
+				clients = append(clients, `"`+a.Client+`"`)
+			}
+		}
+		slices.Sort(clients)
+		return "(jwt.azp in [" + strings.Join(clients, ", ") + "] ? "
+	}
+	if who("orders") == who("stock") {
+		t.Fatal("this test needs two Tools with other agents")
+	}
+	want := []string{`mcp.result.merge({"instructions": "" + ` + who("orders") + `"[orders]\nOrders \"and\" refunds.\nIn \\ é\n" : "") + ` + who("stock") + `"[stock]\nStock.\n" : "")})`}
+	if len(got) != 3 || !slices.Equal(got["initialize"], want) || !slices.Equal(got["server/discover"], want) {
+		t.Errorf("the instructions are\n%s\nand not\n%s", got["initialize"], want)
+	}
+	if want := []string{`mcp.result.merge({"tools": mcp.result.tools.map(t, {"orders_get_order_status":"Reads.","orders_refund":"Pays \"back\".","stock_get":"Counts."}.with(d, t.name in d ? t.merge({"description": d[t.name]}) : t))})`}; !slices.Equal(got["tools/list"], want) {
+		t.Errorf("the list is\n%s\nand not\n%s", got["tools/list"], want)
+	}
+}
+
+// Words that are too long for one expression become more of them. Only a Tool whose words don't fit in the last one is left out, never its words alone.
+func TestLongWordsAreSplitAndNeverDropped(t *testing.T) {
+	const tools, long = 9, 6000
+	in := orgs("tools")
+	in.Orgs[0].Tools = nil
+	for i := range tools {
+		name := fmt.Sprintf("t-%02d", i)
+		more(&in, 0, 0, name, "get", "put")
+		in.Orgs[0].Tools[i].Description = name + strings.Repeat("<", long/6) // six characters each, as JSON writes them
+		in.Orgs[0].Tools[i].Descriptions = map[string]string{"get": name + strings.Repeat("g", long), "put": name + strings.Repeat("p", long)}
+	}
+	r := render(t, in)
+	got := wordsOf(t, r, "acme")
+	if len(r.Left) > 0 || len(got["initialize"]) < 2 || len(got["tools/list"]) < 2 {
+		t.Fatalf("%d and %d expressions, and left out %+v", len(got["initialize"]), len(got["tools/list"]), r.Left)
+	}
+	for i, e := range got["initialize"] {
+		if starts := strings.HasPrefix(e, `mcp.result.merge({"instructions": "" + `); starts != (i == 0) || !starts && !strings.HasPrefix(e, `mcp.result.merge({"instructions": mcp.result.instructions + `) {
+			t.Errorf("expression %d of the instructions starts with %.80s", i, e)
+		}
+	}
+	served := func(r drivers.Rendered) int {
+		got, n := wordsOf(t, r, "acme"), len(serversOf(find(objectsOf(t, r), "AgentgatewayBackend", acmes)))
+		about, list := strings.Join(got["initialize"], ""), strings.Join(got["tools/list"], "")
+		for i := range n {
+			name := fmt.Sprintf("t-%02d", i)
+			if strings.Count(about, "["+name+"]") != 1 || strings.Count(list, `"`+name+`_get":`) != 1 || strings.Count(list, `"`+name+`_put":`) != 1 {
+				t.Errorf("the words of %s aren't there once", name)
+			}
+		}
+		return n
+	}
+	if n := served(r); n != tools {
+		t.Errorf("%d Tools are served", n)
+	}
+
+	for i := tools; i < 3*tools; i++ {
+		name := fmt.Sprintf("t-%02d", i)
+		more(&in, 0, 0, name, "get", "put")
+		in.Orgs[0].Tools[i].Description = name + strings.Repeat("d", long)
+		in.Orgs[0].Tools[i].Descriptions = map[string]string{"get": name + strings.Repeat("g", long), "put": name + strings.Repeat("p", long)}
+	}
+	r = render(t, in)
+	if n := served(r); n < tools || n == 3*tools || len(r.Left) != 3*tools-n || !strings.Contains(r.Left[0].Message, "descriptions") {
+		t.Errorf("%d Tools are served, and left out %+v", n, r.Left)
 	}
 }
 

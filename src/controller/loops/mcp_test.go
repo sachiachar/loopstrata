@@ -139,6 +139,19 @@ func TestAnMCPToolIsAsThePolicyAcceptedIt(t *testing.T) {
 		rules.Tools[0].ActsAs != "user" || rules.Tools[0].Operations["issue_refund"] != "refunds.issue" {
 		t.Errorf("the gateway has the Tools %+v", rules.Tools)
 	}
+	// The Tool's own words go to the gateway. They give nobody anything, so nobody approves them again.
+	said := "Pays an order back."
+	edit(t, w.tool, func(tl *v1alpha1.Tool) {
+		tl.Spec.Description = "Orders and refunds."
+		op := tl.Spec.Operations["issue_refund"]
+		op.Description = &said
+		tl.Spec.Operations["issue_refund"] = op
+	})
+	becomes(t, w.tool, "Published", "True", "Published")
+	is(t, "", ops...)
+	if rules, _ := g.rulesOf("tools", "ap-mcp"); len(rules.Tools) != 1 || rules.Tools[0].Description != "Orders and refunds." || fmt.Sprint(rules.Tools[0].Descriptions) != "map[issue_refund:"+said+"]" {
+		t.Errorf("the gateway has the Tools %+v", rules.Tools)
+	}
 
 	const until = ", and nobody gets them until it changes: orders"
 	const addresses = "the MCP servers of these Tools have another address than the policy was accepted with" + until
