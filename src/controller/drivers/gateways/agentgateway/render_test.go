@@ -504,3 +504,106 @@ func TestAToolsRouteRuleThatIsTooLongIsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+// specs is each object's spec in a configuration, by kind and name, as JSON.
+func specs(t *testing.T, r drivers.Rendered) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, o := range objectsOf(t, r) {
+		b, err := json.Marshal(o.Object["spec"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[id(o)] = string(b)
+	}
+	return out
+}
+
+// changed is the names of what differs between two configurations.
+func changed(t *testing.T, before, after drivers.Rendered) []string {
+	t.Helper()
+	was, is := specs(t, before), specs(t, after)
+	var out []string
+	for n := range is {
+		if was[n] != is[n] {
+			out = append(out, n)
+		}
+	}
+	for n := range was {
+		if _, there := is[n]; !there {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A change of one Org changes no rule of another's. Only the routes that answer with the hash change for both, since Live asks there for the whole
+// configuration.
+func TestAChangeOfOneOrgChangesNoRuleOfAnother(t *testing.T) {
+	for part, want := range map[string][]string{
+		"models": {"AgentgatewayPolicy/gateway.models.acme", "AgentgatewayPolicy/gateway.models.acme.qwen3-14b-awq", "AgentgatewayPolicy/gateway.models.globex"},
+		"tools": {"AgentgatewayBackend/gateway.tools.acme.orders", "AgentgatewayPolicy/gateway.tools.acme", "AgentgatewayPolicy/gateway.tools.acme.orders",
+			"AgentgatewayPolicy/gateway.tools.globex"},
+	} {
+		in := orgs(part)
+		in.Orgs[0].Agents = append(in.Orgs[0].Agents, drivers.Rights{Name: "new", UID: "agent-uid-3", Client: "agent-acme--new", Models: []string{"qwen3-14b-awq"},
+			Operations: []string{"orders.get_order_status"}})
+		if got := changed(t, render(t, orgs(part)), render(t, in)); !slices.Equal(got, want) {
+			t.Errorf("%s: these changed: %v", part, got)
+		}
+	}
+}
+
+// When an Org leaves, or a Model that Orgs share changes, no rule of the other Orgs does. Their routes that answer with the hash must change all the
+// same: else a copy that's cut off, and still serves what was taken away, would pass for one that has the new configuration.
+func TestEachOrgsAnswerChangesWithTheWholeConfiguration(t *testing.T) {
+	for name, change := range map[string]func(*drivers.Accepted){
+		"an Org leaves":           func(in *drivers.Accepted) { in.Orgs = in.Orgs[1:] },
+		"a shared Model's name":   func(in *drivers.Accepted) { in.Models[0].Upstream = "another" },
+		"a shared Model's key":    func(in *drivers.Accepted) { in.Models[0].Service.Version = "42" },
+		"another Org loses right": func(in *drivers.Accepted) { in.Orgs[0].Agents = nil },
+	} {
+		in := orgs("models")
+		change(&in)
+		before, after := render(t, orgs("models")), render(t, in)
+		for i, r := range []drivers.Rendered{before, after} {
+			o := find(objectsOf(t, r), "AgentgatewayPolicy", "gateway.models.globex")
+			if body, _, _ := unstructured.NestedString(o.Object, "spec", "traffic", "directResponse", "body"); body != r.Hash {
+				t.Errorf("%s: globex's route in configuration %d answers %q, and not %s", name, i, body, r.Hash)
+			}
+		}
+		if before.Hash == after.Hash {
+			t.Errorf("%s: the hash stays the same", name)
+		}
+	}
+}
+
+// A new version of a key changes the hash of each Org that uses its Model, and of no other.
+func TestANewKeyChangesTheHashOfTheOrgsThatUseIt(t *testing.T) {
+	two := func(version string) drivers.Accepted {
+		in := orgs("models")
+		other := in.Models[0]
+		other.Name, other.UID = "other", "other-uid"
+		in.Models[0].Service.Version = version
+		in.Models = append(in.Models, other)
+		in.Orgs[1].Agents[0].Models = []string{"other"}
+		return in
+	}
+	header := func(r drivers.Rendered, name string) string {
+		set, _, _ := unstructured.NestedSlice(find(objectsOf(t, r), "AgentgatewayPolicy", name).Object, "spec", "traffic", "transformation", "response", "set")
+		h := set[0].(map[string]any)
+		if v := h["value"].(string); h["name"] != hashHeader || !hashForm(strings.Trim(v, "'")) {
+			t.Errorf("%s has the header %v", name, h)
+		}
+		return h["value"].(string)
+	}
+	before, after := render(t, two("41")), render(t, two("42"))
+	const uses, not = "gateway.models.acme.qwen3-14b-awq", "gateway.models.globex.other"
+	if header(before, uses) == header(after, uses) || header(before, not) != header(after, not) {
+		t.Errorf("acme uses the key: %s and %s. globex doesn't: %s and %s", header(before, uses), header(after, uses), header(before, not), header(after, not))
+	}
+	if header(after, uses) == header(after, not) {
+		t.Error("two Orgs have the same hash")
+	}
+}

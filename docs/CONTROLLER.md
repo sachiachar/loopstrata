@@ -1038,7 +1038,7 @@ sequenceDiagram
 
 - **It renders only what was accepted:** the policy in `policy-<org>`, Tools whose operations were found, and Agents that have an identity client. So one Org's mistake never blocks another's
   change, and never reaches the gateway.
-- **The same input gives the same configuration, byte for byte.** The hash covers it, and the version of each Secret it uses, but no secret: the hash is public, in a response header.
+- **The same input gives the same configuration, byte for byte.** The hash covers it, and the version of each Secret it uses, but no secret: the hash is public, in an answer of the gateway.
 - **One deploy at a time.** What changes meanwhile goes into the next.
 - **A right that's taken away waits for nothing.** It's deployed at once, and [replaces a deploy that isn't live yet](#a-right-thats-taken-away-at-a-gateway).
 - **`Published` and `GatewaysReady` come from the live gateway,** never from a deploy that was accepted. A gateway can have many nodes, and a deploy reaches them one after the other. The hash is live only when
