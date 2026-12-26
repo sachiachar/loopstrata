@@ -22,7 +22,7 @@ func TestTheFormatOfThePolicyRecord(t *testing.T) {
 	}
 	b, err := json.Marshal(policyRecord{Format: 1, OrgUID: "3f9c21ab-0000-4000-8000-000000000001", Hash: "9b1d07",
 		Agents: map[string]types.UID{"my-agent": "77aa01c2-0000-4000-8000-000000000002"},
-		Tools: map[string]acceptedTool{"orders": {UID: "c1d2e3f4-0000-4000-8000-000000000003", Host: "orders.acme.svc", Server: "http://orders.acme.svc/v1", ActsAs: "user",
+		Tools: map[string]acceptedTool{"orders": {UID: "c1d2e3f4-0000-4000-8000-000000000003", Backend: "openapi", Host: "orders.acme.svc", Server: "http://orders.acme.svc/v1", ActsAs: "user",
 			Operations: map[string]acceptedOperation{"get_order": {Effect: "read", BackendName: "get_order", Method: "GET", Path: "/orders/{id}"}}}},
 		Spec: map[string]any{"agents": map[string]any{"my-agent": map[string]any{"roles": []string{"support"}, "tools": []string{"orders.get_order"}}}}})
 	if err != nil {

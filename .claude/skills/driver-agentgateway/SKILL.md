@@ -140,6 +140,6 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
   - Not tried: many of them at once, a slow API, a long run, and a real agent.
 - The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
 - **With the gateways' loop.** The joint run showed the one on `anthropic`. The others were read in the code on 19 Dec 2026, and not run:
-  - The loop gives only Tools with an `openapi` backend. So no `mcp` Tool reaches agentgateway yet ([issue 142](https://github.com/sachiachar/loopstrata/issues/142)).
+  - Since 26 Dec 2026 the loop gives Tools with an `mcp` backend too. agentgateway served such Tools without the loops. The two didn't run together with one yet ([issue 246](https://github.com/sachiachar/loopstrata/issues/246)).
   - The loop gives a Model of `anthropic` with no `url` an empty address, and this driver leaves it out with `NotSupported`. The loop has no way yet to pass the address that the model service's driver knows.
   - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.

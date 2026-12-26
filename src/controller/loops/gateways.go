@@ -1001,8 +1001,8 @@ func (r *round) accept(m *member) error {
 	return nil
 }
 
-// usable says whether a Tool's operations count: its document has them all, or had them all when it was last read, and can't be read now. The
-// gateway then serves from the copy that was checked and approved, so a fault of the reader or of the document's server stops no call. If the
+// usable says whether a Tool's operations count: its document or MCP server has them all, or had them all when it was last read, and can't be read now. The
+// gateway then goes on with what was checked and approved, so a fault of the reader or of the document's server stops no call. If the
 // last read found only some, the Tool was taken away, and a fault after that doesn't bring it back. docs/CONTROLLER.md#tool.
 func usable(t *v1alpha1.Tool) bool {
 	return holds(t, "OperationsFound") || t.Status.ObservedGeneration == t.Generation && len(t.Status.Found) == len(t.Spec.Operations) &&
@@ -1017,7 +1017,7 @@ func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent
 	// An operation counts only if it was found, and is as it was accepted. Nobody gets another, and the Tool goes without it.
 	counts, effects := accepted.effects(tools, apis, nil), map[string]string{}
 	for _, t := range tools {
-		if t.Spec.Backend.OpenAPI == nil || !usable(&t) {
+		if addressOf(&t) == "" || !usable(&t) {
 			continue
 		}
 		rendered := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }), apis[t.UID])
@@ -1070,11 +1070,12 @@ func limitsOf(o *v1alpha1.Org) map[string]any {
 	return limits
 }
 
-// asRendered is a Tool with an openapi backend as a gateway's configuration has it, with those of its operations that were found, and where their
-// calls go. `api` is what its present copy says.
+// asRendered is a Tool with an openapi or mcp backend as a gateway's configuration has it, with those of its operations that were found, and where their
+// calls go. `api` is what its present copy says: an mcp backend has none.
 func asRendered(t *v1alpha1.Tool, operations []string, api drivers.API) drivers.Tool {
-	b := t.Spec.Backend.OpenAPI
-	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: "openapi", URL: b.URL, ActsAs: actsAsOf(t), Credential: b.Credential != nil, Operations: map[string]string{}}
+	b := t.Spec.Backend
+	key := b.OpenAPI != nil && b.OpenAPI.Credential != nil || b.MCP != nil && b.MCP.Credential != nil
+	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: backendOf(t), URL: addressOf(t), ActsAs: actsAsOf(t), Credential: key, Operations: map[string]string{}}
 	for _, op := range operations {
 		if spec, there := t.Spec.Operations[op]; there {
 			out.Operations[op] = cmp.Or(spec.BackendName, op)
