@@ -1,4 +1,4 @@
-package view
+package follow
 
 import (
 	"fmt"

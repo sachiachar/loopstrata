@@ -73,6 +73,31 @@ Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a ba
 
 **Run again on 26 Dec 2026,** after the change for [issue 243](https://github.com/sachiachar/loopstrata/issues/243): each step passed. The step `rights` has a new check. A tool call that takes 14 s gets its answer, at each copy. Before the change, agentgateway ended a tool call after 10 s. That was seen outside a cluster, and not in this run. With the network given back to the copy that was cut off, Live said `all` 110 s later.
 
+### One address for an Org's Tools
+
+**26 Dec 2026, for [issue 177](https://github.com/sachiachar/loopstrata/issues/177): passed.** [run.sh](run.sh) ran agentgateway 1.8.1, the Gateway API 1.7.0 and Kubernetes 1.37.0 on kind, with two copies and two Orgs. The driver ran alone, without the controller's loops. A stand-in issued the tokens. Acme had MCP servers and an API with a small gateway behind one address. One of the MCP servers never answered.
+
+| Tried | Result |
+|---|---|
+| The first deploy, 22 objects | `Live` said `all` after 16.3 s. That includes the start of the small gateway |
+| The same deploy again | No object changed |
+| Agents with different grants list the tools | Each list had only what the agent was granted |
+| Two Tools with an operation `get_order` | Each call reached its own server |
+| A call of an operation that the agent isn't granted | Refused, with the JSON-RPC error -32602. With no grant of the Tool at all, some clients get 500 and the error -32603 |
+| A user without the role | An empty list. A call answers 400 |
+| An agent granted nothing | 403 |
+| One Org's agent, or a client with the other Org's agent's name, at the other Org's address | 401 |
+| A path below the Org's address | 404 |
+| A tool call that takes 14 s | It got its answer |
+| A server that hangs, and an agent that is granted its Tool | Opening a session and listing took 21 s. The list had the other Tool |
+| The same, and an agent that isn't granted it | The list took less than 1 s |
+| Refund and the model taken away, five times, with calls at each copy | Both copies refused before `Live` said `all`. The last call allowed began 0.08 to 0.16 s before Live's question |
+| One Tool gets a new document while another right goes, with calls all the time | 0 of 973 calls of that Tool failed, and 0 of 822 of another Tool. Deploy took 6.7 s |
+| Refund taken away, with one copy cut off | `Live` said `some` for 60 s. The cut-off copy ran refund in 108 of 108 tries |
+| The copy's network given back | `Live` said `all` 115 s later, and each copy refused refund |
+
+Not tried: the controller's loops, Keycloak and the identity broker with this address, more than two copies, and load.
+
 ## The joint run
 
 [joint.sh](joint.sh) runs the controller's program, unchanged, with a real agentgateway and a real Keycloak. Two replicas run with the controller's own rights and the admission policies. The rights come from two Orgs' AccessPolicies.
@@ -172,13 +197,13 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 
 ## Run it
 
-You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 8 minutes, most of it the wait for the copy that was cut off:
+You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 10 minutes. The longest part is the wait for the copy that was cut off:
 
 ```sh
 tests/agentgateway/run.sh          # KEEP=1 tests/agentgateway/run.sh keeps the cluster
 ```
 
-[run.sh](run.sh) makes the kind cluster `lt-62-agw` and installs agentgateway as [the skill](../../.claude/skills/driver-agentgateway/SKILL.md) says. It builds [the test](../../src/controller/drivers/gateways/agentgateway/try/try_test.go) into an image, which is both the stand-ins and the runner. It runs four steps, each in a pod, as the controller's service account. Between them it cuts one copy off from agentgateway's controller, and gives the network back. It deletes the cluster at the end. The key of the model service is made up for the run, and never printed.
+[run.sh](run.sh) makes the kind cluster `lt-62-agw` and installs agentgateway as [the skill](../../.claude/skills/driver-agentgateway/SKILL.md) says. It builds [the test](../../src/controller/drivers/gateways/agentgateway/try/try_test.go) into an image, which is both the stand-ins and the runner. It runs five steps, each in a pod, as the controller's service account: `rights`, `remove`, `move`, `cut` and `heal`. Before `cut`, it cuts one copy off from agentgateway's controller. Before `heal`, it gives the network back. It deletes the cluster at the end. The key of the model service is made up for the run, and never printed.
 
 With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs the step `external` after `rights`. That sends four short requests to Anthropic, with `claude-haiku-5-5` and at most 16 tokens each. The key goes into a Secret in the cluster, and isn't printed. `ONLY_EXTERNAL=1` stops after that step. Without the script, `go test` skips the test.
 

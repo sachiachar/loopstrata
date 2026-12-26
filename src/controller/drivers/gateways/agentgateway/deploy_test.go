@@ -134,7 +134,7 @@ func probeHashOf(t *testing.T, kube client.Client, part, org string) string {
 func TestAFailedWriteLeavesTheHashAsItWas(t *testing.T) {
 	failing := false
 	kube, _ := writes(t, func(verb string, o client.Object) error {
-		if failing && verb == "update" && o.GetName() == "gateway.tools.acme.orders" && o.GetObjectKind().GroupVersionKind().Kind == "AgentgatewayPolicy" {
+		if failing && verb == "update" && o.GetName() == "gateway.tools.acme.all" && o.GetObjectKind().GroupVersionKind().Kind == "AgentgatewayPolicy" {
 			return apierrors.NewConflict(schema.GroupResource{}, o.GetName(), nil)
 		}
 		return nil
@@ -293,7 +293,7 @@ func TestARightThatIsTakenAwayGoesBeforeAnyWrite(t *testing.T) {
 	if err := d.Deploy(t.Context(), gateway, render(t, in)); err == nil {
 		t.Fatal("no error")
 	}
-	inOrder(t, *log, "delete HTTPRoute/gateway.tools.acme.orders", "delete AgentgatewayPolicy/gateway.tools.acme.orders", "delete AgentgatewayBackend/gateway.tools.acme.orders")
+	inOrder(t, *log, "delete HTTPRoute/gateway.tools.acme.all", "delete AgentgatewayPolicy/gateway.tools.acme.all", "delete AgentgatewayBackend/gateway.tools.acme.all")
 	if len(early) == 0 || probeHash(t, kube, "acme") != before.Hash {
 		t.Errorf("the writes that failed are %v, and the hash is %s", early, probeHash(t, kube, "acme"))
 	}
@@ -303,7 +303,7 @@ func TestARightThatIsTakenAwayGoesBeforeAnyWrite(t *testing.T) {
 func TestARouteThatCantBeRemovedKeepsItsPolicy(t *testing.T) {
 	failing := false
 	kube, _ := writes(t, func(verb string, o client.Object) error {
-		if failing && verb == "delete" && o.GetName() == "gateway.tools.acme.orders" && o.GetObjectKind().GroupVersionKind().Kind == "HTTPRoute" {
+		if failing && verb == "delete" && o.GetName() == "gateway.tools.acme.all" && o.GetObjectKind().GroupVersionKind().Kind == "HTTPRoute" {
 			return apierrors.NewTimeoutError("made up", 1)
 		}
 		return nil
@@ -323,17 +323,17 @@ func TestARouteThatCantBeRemovedKeepsItsPolicy(t *testing.T) {
 	if err := d.Deploy(t.Context(), gateway, none); err == nil {
 		t.Fatal("no error")
 	}
-	if there("HTTPRoute", "gateway.tools.globex.orders") {
+	if there("HTTPRoute", "gateway.tools.globex.all") {
 		t.Error("the other route is still there")
 	}
-	if !there("HTTPRoute", "gateway.tools.acme.orders") || !there("AgentgatewayPolicy", "gateway.tools.acme.orders") {
+	if !there("HTTPRoute", "gateway.tools.acme.all") || !there("AgentgatewayPolicy", "gateway.tools.acme.all") {
 		t.Error("the route that can't be removed lost its policy")
 	}
 	failing = false
 	if err := d.Deploy(t.Context(), gateway, none); err != nil {
 		t.Fatal(err)
 	}
-	if there("HTTPRoute", "gateway.tools.acme.orders") || there("AgentgatewayPolicy", "gateway.tools.acme.orders") {
+	if there("HTTPRoute", "gateway.tools.acme.all") || there("AgentgatewayPolicy", "gateway.tools.acme.all") {
 		t.Error("the next deploy doesn't finish the work")
 	}
 }
@@ -406,7 +406,7 @@ func TestAnObjectThatChangedSinceTheList(t *testing.T) {
 			in := orgs("tools")
 			in.Orgs[0].Agents = in.Orgs[0].Agents[:1]
 			after := render(t, in)
-			key := types.NamespacedName{Namespace: "loopstrata-gateways", Name: "gateway.tools.acme.orders"}
+			key := types.NamespacedName{Namespace: "loopstrata-gateways", Name: "gateway.tools.acme.all"}
 			changed := false
 			between := interceptor.NewClient(kube.(client.WithWatch), interceptor.Funcs{
 				Update: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.UpdateOption) error {

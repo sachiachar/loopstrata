@@ -21,6 +21,8 @@ So in a cluster, the program would do only this today:
 | [checks/](checks/) | Whether resources fit together ([references.go](checks/references.go)), a driver's settings, the addresses that an Org's team may write, and the revision's hash |
 | [status/](status/) | A resource's conditions in their order, and how `Ready` sums them up |
 | [api/v1alpha1/](api/v1alpha1/) | The kinds as Go types. [gotypes.py](../schema/gotypes.py) writes `types.go`: don't edit it |
+| [follow/](follow/) | A view of the cluster that knows how old it is. `agent-proxy` and the identity broker use it, and the controller doesn't |
+| [routes/](routes/) | [The format of `routes-<org>`](../../docs/IDENTITY-BROKER.md#what-the-controller-gives-it), which the broker reads. No loop writes it yet |
 | [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, and writing a status |
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |

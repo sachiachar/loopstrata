@@ -8,7 +8,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -157,38 +156,6 @@ func within(want, there any) bool {
 		return true
 	}
 	return reflect.DeepEqual(want, there)
-}
-
-// canWait says whether the first gateway may send a Tool's calls to its old small gateway a little longer, while the new one starts. It may only
-// if nothing is taken away: each rule that's there is also a new one, and each call that the old one makes is approved now, with the same
-// method, path and server. If the driver can't tell, it doesn't wait. `there` is the Tool's backend now, or nil.
-func (d *Driver) canWait(ctx context.Context, s settings, backend, there, deployment *unstructured.Unstructured) bool {
-	if there == nil {
-		return false // nobody uses the Tool yet
-	}
-	ctx, cancel := context.WithTimeout(ctx, longestCall)
-	defer cancel()
-	was := there.GetLabels()[smallLabel]
-	if was == "" || was == backend.GetLabels()[smallLabel] || !ours(there.GetLabels(), backend.GetLabels()[gatewayLabel], "tools", backend.GetLabels()[ownerLabel]) {
-		return false
-	}
-	rules := func(b *unstructured.Unstructured) []string {
-		out, _, _ := unstructured.NestedStringSlice(b.Object, "spec", "policies", "mcp", "authorization", "policy", "matchExpressions")
-		return out
-	}
-	old := object("apps/v1", "Deployment")
-	if err := d.kube.Get(ctx, types.NamespacedName{Namespace: s.small.namespace, Name: was}, old); err != nil {
-		return false
-	}
-	calls := func(o *unstructured.Unstructured) []string {
-		return strings.Split(o.GetAnnotations()[callsAnnotation], ",")
-	}
-	return old.GetAnnotations()[callsAnnotation] != "" && len(rules(there)) > 0 &&
-		allIn(rules(there), rules(backend)) && allIn(calls(old), calls(deployment))
-}
-
-func allIn(some, all []string) bool {
-	return !slices.ContainsFunc(some, func(x string) bool { return !slices.Contains(all, x) })
 }
 
 // ready says whether a small gateway has a pod that's ready.

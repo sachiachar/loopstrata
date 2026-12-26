@@ -6,14 +6,9 @@
 package view
 
 import (
-	"context"
-	"errors"
 	"iter"
 	"log/slog"
-	"math"
 	"slices"
-	"sync"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,36 +20,22 @@ import (
 	"k8s.io/client-go/rest"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/follow"
 	"loopstrata.org/controller/status"
 )
 
 // documentLabel is on the controller's copies of OpenAPI documents. They're large, and the proxy doesn't need them.
 const documentLabel = "loopstrata.org/document"
 
-// times are the view's own. They aren't settings: only tests have others.
-type times struct {
-	every  time.Duration // a round of lists begins
-	atMost time.Duration // a round takes
-	tooOld time.Duration // then nothing is served
-}
-
-var usual = times{every: 10 * time.Second, atMost: 5 * time.Second, tooOld: 30 * time.Second}
-
 // View is safe for use by several goroutines. Make it with New, and Run it.
 type View struct {
-	times
+	*follow.View
 	log       *slog.Logger
 	namespace string // the controller's, where the records are
-
-	// mu guards the tables and when the round began. Requests share it for their last look, and a change waits for them.
-	mu          sync.RWMutex
-	began       time.Time // when the last complete round of lists began
-	beganOnWall time.Time // the same, by the clock on the wall
-	listing     bool      // a round of lists is under way
-	orgs        *watched[v1alpha1.Org]
-	agents      *watched[v1alpha1.Agent]
-	holds       *watched[v1alpha1.Hold]
-	records     *watched[record]
+	orgs      *follow.Objects[v1alpha1.Org]
+	agents    *follow.Objects[v1alpha1.Agent]
+	holds     *follow.Objects[v1alpha1.Hold]
+	records   *follow.Objects[record]
 }
 
 // New is a view of the cluster that config reaches. The records are in the controller's namespace. The view is too old until Run has
@@ -70,30 +51,27 @@ func New(config *rest.Config, namespace string, log *slog.Logger) (*View, error)
 	if err != nil {
 		return nil, err
 	}
-	v := &View{times: usual, log: log, namespace: namespace}
+	v := &View{View: follow.New(log), log: log, namespace: namespace}
 	ours := func(plural string) schema.GroupVersionResource { return v1alpha1.GroupVersion.WithResource(plural) }
-	v.orgs = &watched[v1alpha1.Org]{view: v, kind: "Orgs", full: full.Resource(ours("orgs")), names: names.Resource(ours("orgs")),
-		read: readAs[v1alpha1.Org], listed: make(chan struct{})}
-	v.agents = &watched[v1alpha1.Agent]{view: v, kind: "Agents", full: full.Resource(ours("agents")), names: names.Resource(ours("agents")),
-		read: readAs[v1alpha1.Agent], listed: make(chan struct{})}
-	v.holds = &watched[v1alpha1.Hold]{view: v, kind: "Holds", full: full.Resource(ours("holds")),
-		whole: true, read: readHold, changed: v.logHold, listed: make(chan struct{})}
+	v.orgs = follow.Add(v.View, follow.Kind[v1alpha1.Org]{Name: "Orgs", Full: full.Resource(ours("orgs")), Names: names.Resource(ours("orgs")), Read: follow.ReadAs[v1alpha1.Org]})
+	v.agents = follow.Add(v.View, follow.Kind[v1alpha1.Agent]{Name: "Agents", Full: full.Resource(ours("agents")), Names: names.Resource(ours("agents")), Read: follow.ReadAs[v1alpha1.Agent]})
+	v.holds = follow.Add(v.View, follow.Kind[v1alpha1.Hold]{Name: "Holds", Full: full.Resource(ours("holds")), Whole: true, Read: readHold, Changed: v.logHold})
 	configMaps := corev1.SchemeGroupVersion.WithResource("configmaps")
-	v.records = &watched[record]{view: v, kind: "records", full: full.Resource(configMaps).Namespace(namespace), names: names.Resource(configMaps).Namespace(namespace),
-		labels: "!" + documentLabel, wants: isRecord, listed: make(chan struct{}),
-		read: func(u *unstructured.Unstructured) *record {
-			cm := readAs[corev1.ConfigMap](u)
+	v.records = follow.Add(v.View, follow.Kind[record]{Name: "records", Full: full.Resource(configMaps).Namespace(namespace), Names: names.Resource(configMaps).Namespace(namespace),
+		Labels: "!" + documentLabel, Wants: isRecord,
+		Read: func(u *unstructured.Unstructured) *record {
+			cm := follow.ReadAs[corev1.ConfigMap](u)
 			if cm == nil {
 				return nil
 			}
 			return readRecord(cm)
-		}}
+		}})
 	return v, nil
 }
 
 // readHold reads a Hold. One that nobody can read stops its whole Org: somebody wanted to stop something.
 func readHold(u *unstructured.Unstructured) *v1alpha1.Hold {
-	if h := readAs[v1alpha1.Hold](u); h != nil {
+	if h := follow.ReadAs[v1alpha1.Hold](u); h != nil {
 		return h
 	}
 	all := true
@@ -101,138 +79,38 @@ func readHold(u *unstructured.Unstructured) *v1alpha1.Hold {
 		Spec: v1alpha1.HoldSpec{Org: &all, Reason: "agent-proxy can't read this Hold, so it stops the whole Org."}}
 }
 
-// Run keeps the view up to date until the context ends.
-func (v *View) Run(ctx context.Context) {
-	var all sync.WaitGroup
-	defer all.Wait()
-	all.Go(func() { v.orgs.follow(ctx) })
-	all.Go(func() { v.agents.follow(ctx) })
-	all.Go(func() { v.holds.follow(ctx) })
-	all.Go(func() { v.records.follow(ctx) })
-
-	tick := time.NewTicker(v.every)
-	defer tick.Stop()
-	for old := true; ; {
-		if err := v.round(ctx); err != nil && ctx.Err() == nil {
-			v.log.Warn("a round of lists failed", "error", err)
-		}
-		if is := v.Old(); is != old && ctx.Err() == nil {
-			old = is
-			if old {
-				v.log.Error("the view is too old: every request is refused")
-			} else {
-				v.log.Info("the view is up to date")
-			}
-		}
-		select {
-		case <-tick.C:
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-// round lists all kinds at the same time. It's complete when all of them are applied. When it began counts, and not when it ended: a Hold
-// can be created while it runs.
-func (v *View) round(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, v.atMost)
-	defer cancel()
-	v.mu.Lock()
-	v.listing = true
-	v.mu.Unlock()
-	defer func() {
-		v.mu.Lock()
-		v.listing = false
-		v.mu.Unlock()
-	}()
-	began := time.Now()
-	lists := []func(context.Context) error{v.orgs.round, v.agents.round, v.holds.round, v.records.round}
-	wrong := make([]error, len(lists))
-	var all sync.WaitGroup
-	for i, list := range lists {
-		all.Go(func() { wrong[i] = list(ctx) })
-	}
-	all.Wait()
-	if err := errors.Join(wrong...); err != nil {
-		return err
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.began, v.beganOnWall = began, began.Round(0)
-	return nil
-}
-
-// Age is the time since the last complete round of lists began. It's as long as can be if there was none.
-func (v *View) Age() time.Duration {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	return v.age()
-}
-
-// Old says whether the view is too old to serve. Then the proxy isn't ready.
-func (v *View) Old() bool { return v.Age() > v.tooOld }
-
-// StaysOld says whether the view is too old, and gets fresh only by lists that begin after this call. So whatever exists now is seen before
-// anything is served again. While a round is under way it's false: its lists could be from before now.
-func (v *View) StaysOld() bool {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	return v.age() > v.tooOld && !v.listing
-}
-
-func (v *View) age() time.Duration {
-	if v.began.IsZero() {
-		return math.MaxInt64
-	}
-	// Go's own clock can stand still while the computer sleeps, and the clock on the wall can be set back. So the longer time counts.
-	now := time.Now()
-	return max(now.Sub(v.began), now.Round(0).Sub(v.beganOnWall))
-}
-
 // ErrOld is the answer of Look while the view is too old.
-var ErrOld = errors.New("the view of the cluster is too old")
+var ErrOld = follow.ErrOld
 
-// Look runs f with the view, which doesn't change until f returns. So f must be short. While the view is too old, it returns ErrOld, and f
-// doesn't run. What f gets from the view may be kept, and never changed.
-//
-// Don't call Look or Age in f: with a change waiting for f, they would wait for each other.
-func (v *View) Look(f func(Now) error) error {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	if v.age() > v.tooOld {
-		return ErrOld
-	}
-	return f(Now{v})
-}
+// Look runs f with the view, as follow.View's Look does.
+func (v *View) Look(f func(Now) error) error { return v.View.Look(func() error { return f(Now{v}) }) }
 
 // Now is the view in a Look. An Org's namespace has the Org's name.
 type Now struct{ v *View }
 
 // Org is nil if there's none.
 func (n Now) Org(name string) *v1alpha1.Org {
-	return n.v.orgs.table.get(types.NamespacedName{Name: name})
+	return n.v.orgs.Get("", name)
 }
 
 // Orgs is how many there are.
 func (n Now) Orgs() (count int) {
-	for _, e := range n.v.orgs.table.entries {
-		if e.object != nil {
-			count++
-		}
+	for range n.v.orgs.All() {
+		count++
 	}
 	return count
 }
 
 // Agent is nil if there's none.
 func (n Now) Agent(org, name string) *v1alpha1.Agent {
-	return n.v.agents.table.get(types.NamespacedName{Namespace: org, Name: name})
+	return n.v.agents.Get(org, name)
 }
 
 // Agents is every Agent, in no order.
 func (n Now) Agents() iter.Seq[*v1alpha1.Agent] {
 	return func(yield func(*v1alpha1.Agent) bool) {
-		for _, e := range n.v.agents.table.entries {
-			if e.object != nil && !yield(e.object) {
+		for _, o := range n.v.agents.All() {
+			if !yield(o) {
 				return
 			}
 		}
@@ -242,8 +120,8 @@ func (n Now) Agents() iter.Seq[*v1alpha1.Agent] {
 // Holds is every Hold, in no order.
 func (n Now) Holds() iter.Seq[*v1alpha1.Hold] {
 	return func(yield func(*v1alpha1.Hold) bool) {
-		for _, e := range n.v.holds.table.entries {
-			if e.object != nil && !yield(e.object) {
+		for _, o := range n.v.holds.All() {
+			if !yield(o) {
 				return
 			}
 		}
@@ -274,7 +152,7 @@ func (n Now) Policy(org string) *Policy {
 // SignIns is every Org's good record. An old view has ErrOld.
 func (v *View) SignIns() (out []*SignIn, err error) {
 	err = v.Look(func(n Now) error {
-		for key := range n.v.orgs.table.entries {
+		for key := range n.v.orgs.All() {
 			if s := n.SignIn(key.Name); s != nil {
 				out = append(out, s)
 			}
@@ -285,7 +163,7 @@ func (v *View) SignIns() (out []*SignIn, err error) {
 }
 
 func (n Now) record(name string) *record {
-	return n.v.records.table.get(types.NamespacedName{Namespace: n.v.namespace, Name: name})
+	return n.v.records.Get(n.v.namespace, name)
 }
 
 // Refusal is why a request doesn't reach an agent.

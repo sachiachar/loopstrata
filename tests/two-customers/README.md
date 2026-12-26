@@ -19,7 +19,7 @@ No agent runs. Each call to a gateway has the token of a user who signed in, exc
 
 ## Results
 
-**Round 3, with MCP Tools: passed on 26 Dec 2026,** for [issue 246](https://github.com/sachiachar/loopstrata/issues/246). The products and their versions were the same. The controller was built from the change itself. These steps ran one after the other or side by side on one setup, not in one go: `rights`, `mcp`, `mcptake`, `mcpgone`, `tools`, `reach`, `bad` and `take`. The steps `traces`, `first`, `remove`, `stop`, `cut` and `heal` didn't run in this round.
+**Round 3, with MCP Tools: passed on 26 Dec 2026,** for [issue 246](https://github.com/sachiachar/loopstrata/issues/246). The products and their versions were the same. The controller was built from the change itself. These steps ran one after the other or side by side on one setup, not in one go: `rights`, `mcp`, `mcptake`, `mcpgone`, `tools`, `reach`, `bad` and `take`. The steps `traces`, `first`, `remove`, `stop`, `cut` and `heal` didn't run in this round. Each Tool still had an address of its own. With [one address for an Org's Tools](https://github.com/sachiachar/loopstrata/issues/177), these steps didn't run yet.
 
 Each Org has two Tools with the same operations. `stock` is for the form of 2026-07-28, and `stock-old` for the earlier one with a session. The server offers `get_stock`, `order_stock` and `set_price`, and the Tools name only the first two. Each check ran at both copies of the gateway, for both Tools.
 
