@@ -107,7 +107,7 @@ Except for Substrate, which isn't there, the controller logged no error since it
 **What the run found:**
 - **A removed right worked for about a minute more,** and `GatewaysDeployed` said `True` for half of it. [Issue 183](https://github.com/sachiachar/loopstrata/issues/183) corrected both.
 - **The gateway refused the audience that the schema names.** It took a fixed name of Keycloak's driver. [Issue 185](https://github.com/sachiachar/loopstrata/issues/185) corrected that: [the audience of a gateway](../../docs/CONTROLLER.md#the-audience-of-a-gateway).
-- **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules.
+- **A valid token can get 401 for a moment,** at a copy that just got its Org's first rules. [Issue 252](https://github.com/sachiachar/loopstrata/issues/252) corrected the status, which said `Published` too early: [the results](#first-starts).
 
 **Not tried:** Tools, roles and limits. At the time, the loop gave a gateway only `openapi` Tools, and the driver served only `mcp` Tools ([issue 84](https://github.com/sachiachar/loopstrata/issues/84), [issue 142](https://github.com/sachiachar/loopstrata/issues/142)). Also a user's token after an exchange, since the tokens were the agents' own, TLS, Substrate, Langfuse, more than two Orgs or copies, load, and a cluster with several nodes. [The run with two customers](../two-customers/README.md) tried users' tokens, Substrate, Langfuse and two nodes. Without Substrate, no Org is `Ready`. The gateways' loop doesn't need that.
 
@@ -157,6 +157,19 @@ The six starts with the driver from before ran on a cluster set up by hand, with
 - **Now `Live` asks through each copy of the first gateway,** and also waits until agentgateway has the issuer's keys. Until then, it says `NotLive` for the Tool. It said `all` 1.9 to 14 s after the deploy of a new Tool, and 1.5 to 33 s after that of the same one.
 - **It doesn't make a Tool ready sooner.** A Tool that comes back at once can stay out of use for as long as DNS keeps its old address.
 
+**26 Dec 2026: the first Model or MCP Tool of an Org, for [issue 252](https://github.com/sachiachar/loopstrata/issues/252).** In eight first starts, none of 3,848 valid calls failed after `Live` no longer named it. This ran on LKE with Kubernetes 1.37.4 and two nodes, and agentgateway 1.8.1, with the steps of [first.sh](first.sh). On kind, these starts haven't run yet. Each start had an issuer whose keys agentgateway didn't have. Then the test sent about 50 calls a second for 10 s.
+
+| First | The issuer's keys | Starts | `Live` named nothing after | Until then |
+|---|---|---|---|---|
+| Model | At once | 2 | 0.3 and 0.4 s | |
+| MCP Tool | At once | 2 | 0.2 and 0.3 s | |
+| Model | After 3 s | 2 | 3.0 and 3.1 s | `Live` named only this Model, with `KeysMissing`. A valid token got 401 |
+| MCP Tool | After 3 s | 2 | 3.1 s, twice | `Live` named only this Tool, with `KeysMissing`. A valid token got 401 |
+
+- **The other Org didn't wait.** While Acme's keys were late, a right was taken away from Globex. That was live after 0.2 to 0.3 s.
+- **OpenAPI Tools still start as before.** In one start of a new Tool, and one with late keys, none of 970 calls failed.
+- **Not tried:** an issuer that stops after agentgateway has its keys, and an issuer that never answers.
+
 **How much slower a call gets,** in ms, for half of the calls and for 99 of 100. This was measured before the driver, with a file made by hand and no token check. Each cell has the range of two rounds, with an MCP client of 2025-06-18 and one of 2026-07-28:
 
 | Load | API alone | Small gateway | Both gateways |
@@ -182,7 +195,7 @@ tests/agentgateway/run.sh          # KEEP=1 tests/agentgateway/run.sh keeps the 
 
 With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs the step `external` after `rights`. That sends four short requests to Anthropic, with `claude-haiku-5-5` and at most 16 tokens each. The key goes into a Secret in the cluster, and isn't printed. `ONLY_EXTERNAL=1` stops after that step. Without the script, `go test` skips the test.
 
-**[The first starts](#first-starts)** need the same programs, and take about 20 minutes. The cluster is `lt-224-first`, and the script deletes it at the end:
+**[The first starts](#first-starts)** need the same programs, and take about 20 minutes, or somewhat more with the starts of Models and MCP Tools. The cluster is `lt-224-first`, and the script deletes it at the end:
 
 ```sh
 tests/agentgateway/first.sh        # ROUNDS="new again" tests/agentgateway/first.sh does only these two

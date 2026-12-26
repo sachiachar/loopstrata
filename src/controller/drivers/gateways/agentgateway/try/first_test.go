@@ -23,7 +23,9 @@ import (
 //
 //   - `new`: a Tool that wasn't there before, so its small gateway has a new name;
 //   - `again`: the same Tool, so its small gateway has the name that it had, at another address. DNS can still have the earlier one;
-//   - `late`: a new Tool, while the issuer gives its keys only after 3 s.
+//   - `late`: a new Tool, while the issuer gives its keys only after 3 s;
+//   - `model`, `model-late`, `mcp` and `mcp-late`: an Org's first Model or MCP Tool, whose issuer's keys agentgateway doesn't have yet. With `-late`,
+//     they come after 3 s. In that time, a right of Globex's is taken away: that must go live, and only Acme's may be named. That was issue 252.
 func first(t *testing.T) {
 	r := start(t)
 	p := provider()
@@ -59,6 +61,10 @@ func first(t *testing.T) {
 	}
 	total := map[string]int{}
 	for n, kind := range strings.Fields(os.Getenv("ROUNDS")) {
+		if what, _, _ := strings.Cut(kind, "-"); what == "model" || what == "mcp" {
+			total[kind] += r.firstKeys(p, kind, n+1, ips, after)
+			continue
+		}
 		live(send(withAPI("none")))
 		version := "1"
 		if kind != "again" {
@@ -111,6 +117,133 @@ func first(t *testing.T) {
 		}
 	}
 	live(send(withAPI("none")))
+}
+
+// firstKeys is a first start of a Model or an MCP Tool of an Org whose keys agentgateway doesn't have. It gives the number of calls that failed after Live
+// had nothing left.
+func (r *run) firstKeys(p drivers.Provider, kind string, round int, ips []string, after time.Duration) int {
+	t := r.t
+	part, what := "models", "Model acme/m1"
+	if strings.HasPrefix(kind, "mcp") {
+		part, what = "tools", "Tool acme/orders"
+	}
+	late := strings.HasSuffix(kind, "-late")
+	send := func(in drivers.Accepted) drivers.Rendered {
+		want, err := r.d.Render(p, in)
+		if err != nil || len(want.Left) > 0 {
+			t.Fatalf("Render: %v %v", err, want.Left)
+		}
+		if err := r.d.Deploy(r.ctx, p, want); err != nil {
+			t.Fatalf("Deploy: %v", err)
+		}
+		return want
+	}
+	// until asks Live until it says `all`, and names exactly this.
+	until := func(want drivers.Rendered, left ...string) time.Time {
+		for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			asked := time.Now()
+			l, err := r.d.Live(r.ctx, p, want)
+			if err != nil || l.Has != "all" || len(l.Left) != len(left) {
+				continue
+			}
+			same := true
+			for i := range left {
+				same = same && l.Left[i].What+" "+l.Left[i].Reason == left[i]
+			}
+			if same {
+				return asked
+			}
+		}
+		t.Fatalf("Live didn't say `all` with %v within two minutes", left)
+		return time.Time{}
+	}
+	both := func() drivers.Accepted {
+		in := accepted(part, 1)
+		for i := range in.Orgs { // `orders` is Acme's API here, for the other kinds
+			in.Orgs[i].Tools[0].URL = "http://mcp." + in.Orgs[i].Org.Name + ".svc.cluster.local:9000/mcp"
+		}
+		return in
+	}
+	// try gives nothing if Acme's agent got an answer, or why not.
+	try := func(ip, tok string) string {
+		if part == "models" {
+			if code, said := chat(ip, "acme", "m1", tok, "m1"); code != http.StatusOK {
+				return fmt.Sprint(code, " ", said)
+			}
+		} else if ok, said := ran(ip, "acme", "orders", tok, "get_order"); !ok {
+			return said
+		}
+		return ""
+	}
+	tok := agentToken(t, "acme", part, "agent-acme--a", "support")
+	globexOnly := both()
+	globexOnly.Orgs = globexOnly.Orgs[1:]
+	until(send(globexOnly))
+
+	in, path := both(), "new/"
+	if late {
+		path = "late/"
+	}
+	in.Orgs[0].Token.Keys = fmt.Sprintf("%sacme/%s%d-%d", issuerAt, path, time.Now().Unix(), round)
+	began := time.Now()
+	want := send(in)
+	other := ""
+	if late {
+		named := until(want, what+" KeysMissing")
+		refused := try(ips[0], tok)
+		if !strings.HasPrefix(refused, "401") {
+			t.Errorf("%s: without the keys, a valid token gives %q", kind, refused)
+		}
+		// The first look came before the keys. Now Globex's agent loses a right.
+		if part == "models" {
+			in.Orgs[1].Agents[0].Models, in.Orgs[1].Agents[1].Models = nil, []string{"m1"}
+		} else {
+			in.Orgs[1].Agents[0].Operations = []string{"orders.get_order"}
+		}
+		changed := time.Now()
+		want = send(in)
+		at := until(want, what+" KeysMissing")
+		other = fmt.Sprintf(" Live named only %s, with KeysMissing, after %.1f s, and a valid token got `%s`. A right of Globex's was taken away then, and was live %.1f s later, with %s still named.",
+			what, named.Sub(began).Seconds(), refused, at.Sub(changed).Seconds(), what)
+		gone := agentToken(t, "globex", part, "agent-globex--a", "support")
+		for _, ip := range ips {
+			code, _ := chat(ip, "globex", "m1", gone, "m1")
+			still := code == http.StatusOK
+			if part == "tools" {
+				still, _ = ran(ip, "globex", "orders", gone, "refund")
+			}
+			if still {
+				t.Errorf("%s: a copy still allows what was taken away from Globex", kind)
+			}
+		}
+	}
+	at := until(want)
+	calls, whys := 0, map[string]int{}
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	for time.Since(at) < after {
+		ip := ips[calls%len(ips)]
+		calls++
+		all.Go(func() {
+			if why := try(ip, tok); why != "" {
+				mu.Lock()
+				defer mu.Unlock()
+				whys[why]++
+			}
+		})
+		time.Sleep(20 * time.Millisecond)
+	}
+	all.Wait()
+	failed := 0
+	for _, n := range whys {
+		failed += n
+	}
+	result(t, fmt.Sprintf("First start %d, %s", round, kind), fmt.Sprintf("Live named nothing %.1f s after the first deploy.%s Of %d calls then, failed: %d %v",
+		at.Sub(began).Seconds(), other, calls, failed, whys))
+	empty := accepted(part, 1)
+	empty.Models, empty.Orgs = nil, nil
+	send(empty)
+	return failed
 }
 
 // withAPI is Acme with the OpenAPI Tool `orders`, whose document has this version. With "none", it has no Tool.

@@ -276,6 +276,9 @@ func (r *run) live(want map[string]drivers.Rendered) (string, []drivers.Copy) {
 		if err != nil {
 			r.t.Fatalf("Live %s: %v", part, err)
 		}
+		if len(l.Left) > 0 {
+			l.Has = fmt.Sprintf("all, without %+v", l.Left)
+		}
 		if l.Has != "all" {
 			has = l.Has
 		}

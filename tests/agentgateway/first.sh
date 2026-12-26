@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Twenty first starts of an OpenAPI Tool with a real agentgateway, on a kind cluster on this computer: does a call fail once the driver's Live says
+# First starts of OpenAPI Tools, MCP Tools and Models with a real agentgateway, on a kind cluster on this computer: does a call fail once the driver's Live says
 # `all`? README.md here has the results. The cluster is like the one on LKE where calls failed: two workers, Calico, and its settings for DNS.
 # It needs Docker, kind, helm, kubectl and Go. It makes the cluster lt-224-first, and deletes it at the end. KEEP=1 keeps it.
 # ROUNDS="new again" does other starts: `new` is a Tool that wasn't there before, `again` the same Tool as before, and `late` a new one while the
-# issuer's keys come late.
+# issuer's keys come late. `model`, `model-late`, `mcp` and `mcp-late` are the first Model or MCP Tool of an Org whose keys agentgateway doesn't have.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 CLUSTER=${CLUSTER:-lt-224-first}
 CALICO=v3.33.1
-ROUNDS=${ROUNDS:-new again late again new again late again new again late again new again late again new again new again}
+ROUNDS=${ROUNDS:-new again late again new again late again new again late again new again late again new again new again model mcp model-late mcp-late model mcp model-late mcp-late}
 . tests/agentgateway/cluster.sh
 
 network() {
@@ -34,12 +34,15 @@ nodes: [{ role: control-plane }, { role: worker }, { role: worker }]
 YAML
 make_cluster "$WORK/kind.yaml"
 
-for ns in lt-run acme loopstrata-gateways; do kubectl create namespace $ns >/dev/null; done
+for ns in lt-run acme globex loopstrata-gateways; do kubectl create namespace $ns >/dev/null; done
 kubectl apply -f policies/controller-rights.yaml -f policies/controller.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml >/dev/null
-{ standin lt-run issuer standin-issuer; standin acme orders standin-api; } | kubectl apply -f - >/dev/null
+# Made up for this run, and never printed.
+openssl rand -hex 16 | tr -d '\n' > "$WORK/model-key"
+for ns in lt-run loopstrata-system; do kubectl -n $ns create secret generic model-key --from-file=key="$WORK/model-key" >/dev/null; done
+{ standin lt-run issuer standin-issuer; standin lt-run model standin-model; standin acme orders standin-api; standin acme mcp standin-mcp; standin globex mcp standin-mcp; } | kubectl apply -f - >/dev/null
 make_gateway
 kubectl wait --for=condition=Ready pod --all -n lt-run --timeout=120s >/dev/null
-kubectl wait --for=condition=Ready pod --all -n acme --timeout=120s >/dev/null
+for ns in acme globex; do kubectl wait --for=condition=Ready pod --all -n $ns --timeout=120s >/dev/null; done
 gateway_ready
 # The small gateways run the first gateway's image, by its digest.
 small=$(kubectl -n loopstrata-gateways get pods -l gateway.networking.k8s.io/gateway-name=gateway -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
@@ -57,7 +60,7 @@ spec:
       image: $IMAGE
       imagePullPolicy: Never
       args: ["-test.run=TestWithARealAgentgateway"]
-      env: [{ name: AGENTGATEWAY_TRY, value: first }, { name: ROUNDS, value: "$ROUNDS" }, { name: SMALL_IMAGE, value: "$small" }]
+      env: [{ name: AGENTGATEWAY_TRY, value: first }, { name: ROUNDS, value: "$ROUNDS" }, { name: SMALL_IMAGE, value: "$small" }, { name: MODEL_KEY, valueFrom: { secretKeyRef: { name: model-key, key: key } } }]
 YAML
 kubectl -n loopstrata-system wait --for=jsonpath='{.status.phase}'=Running pod/try-first --timeout=60s >/dev/null || true
 kubectl -n loopstrata-system logs -f pod/try-first || true

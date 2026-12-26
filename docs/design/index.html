@@ -288,7 +288,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>What it does</th><th>Rule</th></tr></thead><tbody>
 <tr><td>Render</td><td>Makes the configuration and its hash</td><td>The same input gives the same bytes. What can't be enforced is left out, with the reason</td></tr>
 <tr><td>Deploy</td><td>Sends it, and doesn't wait for the copies</td><td>It changes only its own objects. agentgateway's driver removes first, and then writes only what differs</td></tr>
-<tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool that doesn't go live</td></tr>
+<tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool or a Model that doesn't go live, such as while the keys of the Org's issuer are missing</td></tr>
 </tbody></table></div>
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
 <h2>One customer can't block another</h2>
@@ -412,6 +412,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>First ran on 17 December, by hand</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
+<tr><td>First Model or MCP Tool of an Org</td><td>agentgateway 1.8.1 on LKE, the driver alone</td><td>Passed on 26 December. In eight starts, no valid call failed once the driver said that it was live. With late keys, only this Org waited</td></tr>
 <tr><td>First starts of an OpenAPI Tool</td><td>agentgateway 1.8.1 on kind with Calico, the driver alone</td><td>Passed on 26 December. In twenty starts, no call failed once the driver said that the Tool was live. Before the correction, calls failed for up to 25 seconds</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
 <tr><td>The controller with all four products</td><td>An LKE cluster, two Orgs with users, Models only</td><td>Passed on 25 December. One Org's users and traces never reached the other's. The test did the part of the identity broker, and made the projects in Langfuse</td></tr>
@@ -423,7 +424,6 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Wait for an issuer's keys before a Model or an MCP Tool is live</td><td>252</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>155 (a part is done), 156 and 158</td></tr>
 <tr><td>The MCP server that helps AI tools write resources</td><td>107. A draft exists, and isn't merged</td></tr>
 </tbody></table></div>

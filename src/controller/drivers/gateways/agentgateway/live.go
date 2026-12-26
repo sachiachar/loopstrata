@@ -22,7 +22,8 @@ import (
 // rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
 //
 // A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
-// controller, doesn't. So Live says `all` only when each copy that runs said so itself. Then it asks the small gateways, through each copy (smalllive.go).
+// controller, doesn't. So Live says `all` only when each copy that runs said so itself. Then it names each
+// Model and Tool whose tokens the copies can't check yet (keyslive.go), and asks the small gateways, through each copy (smalllive.go).
 func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -78,9 +79,19 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		out.Has, out.Wait = "unknown", stale
 	case len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }):
 		out.Has = "all"
-		if out.Left, err = d.silent(ctx, s, p.Name, objects, copies); err != nil {
+		policies, err := d.policies(ctx, s, p.Name, want.Part)
+		if err != nil {
 			return drivers.Live{}, err
 		}
+		if out.Left, err = unready(objects, policies); err != nil {
+			return drivers.Live{}, err
+		}
+		small, err := d.silent(ctx, s, p.Name, objects, policies, copies)
+		if err != nil {
+			return drivers.Live{}, err
+		}
+		out.Left = append(out.Left, small...)
+		slices.SortFunc(out.Left, func(a, b drivers.Left) int { return strings.Compare(a.What, b.What) })
 	}
 	return out, nil
 }

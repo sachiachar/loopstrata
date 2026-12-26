@@ -317,7 +317,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -361,6 +361,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `GateFailed` | A blocking Eval failed on the revision that serves, after [a new right](#agent) | Controller |
 | `Held` | [A Hold](#hold) stops it. Only `Ready` has this reason | Controller |
 | `KeyCanRead` | The trace store's key [can read traces](#the-key-for-traces), or the store doesn't show that it can't | Controller |
+| `KeysMissing` | A gateway doesn't have the keys of the Org's issuer yet, so it [refuses each of the Org's tokens](#a-tool-that-doesnt-go-live). If it lasts, look if the gateway can reach the issuer | Controller |
 | `NamespaceInUse` | The Org is being deleted, and [its namespace](#deleting-and-cleaning-up) has a customer's own objects | Controller |
 | `NoAnswer` | A provider is down, slow or busy. The controller tries again | Controller |
 | `NewOwner` | The grant was for [an earlier Agent or Tool](#accesspolicy) of that name | Controller |
@@ -464,7 +465,7 @@ parts:
           description: <the Tool's>, descriptions: { get_order: <the operation's, if it has one> },
           api: { hash: <the document's hash>, server: <address>, calls: { get_order: { method: GET, path: "/orders/{id}" } } } }]   # never the document's text
       left: [{ what: Tool acme/orders, reason: NotSupported }]   # which of these rules the driver left out
-      down: [{ what: Tool acme/stock, reason: NotLive }]   # only in live: which of these Tools don't go live, so nobody can use them
+      down: [{ what: Tool acme/stock, reason: NotLive }]   # only in live: which of these Tools and Models don't go live, so nobody can use them. A Model is `Model <org>/<model>`
     refused: { inputs: <hash of the Org's rules in full>, policy: <the hash of their policy record>, reason: TooLarge, message: <text with the driver's reason> }   # reason: only if the loop refused them itself
     suspect: true
     replaced: true              # a copy can still have rights of the Org's that were taken away
@@ -550,7 +551,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 
 | `GatewaysDeployed` | When |
 |---|---|
-| `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess. If a Tool [doesn't go live](#a-tool-that-doesnt-go-live), the message says how many |
+| `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess. If a Tool or a Model [doesn't go live](#a-tool-that-doesnt-go-live), the message says how many |
 | `Unknown`, `Deploying` | A deploy is under way, or a change waits for the batch window. Or the provider got other settings, and the rights are taken away at the first place |
 | `Unknown`, `NotChecked` | The Platform's loop hasn't asked the gateway's provider yet |
 | `Unknown`, `NoAnswer` | Nothing is being deployed, but not each copy says that it has the live configuration. A copy that starts can do that |
@@ -896,12 +897,12 @@ A list in the status has 256 entries at most. The message or the last entry says
 
 | `Published` | When |
 |---|---|
-| `True` | Each gateway of the Org has the record live and in full, for both parts, its driver left nothing out, and each Tool went live. If a driver can't tell what's live, the message says that it's a guess |
+| `True` | Each gateway of the Org has the record live and in full, for both parts, its driver left nothing out, and each Tool and Model went live. If a driver can't tell what's live, the message says that it's a guess |
 | `Unknown`, `Deploying` | A gateway doesn't have it yet. Or the Org has no place at its identity provider |
 | `Unknown`, `Waiting` | This version isn't `Enforceable`. The version in force can still be live |
 | `False`, `DeployFailed` | A gateway refused the change. The message has only the driver's reason, since its words can name another Org |
 | `False`, `TooLarge` | The rules grew since the policy was accepted, and [don't fit in the gateway's record](#what-it-stores) |
-| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. Or one of its Tools [doesn't go live](#a-tool-that-doesnt-go-live). The message names it |
+| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. Or one of its Tools or Models [doesn't go live](#a-tool-that-doesnt-go-live). The message names it |
 | `False`, `NotLive` | A deploy isn't live after 15 minutes |
 | `False`, `WrongPart`, `DriverNotFound`, `NotFound` or `NotSupported` | No deploy can come: the provider isn't there, its driver isn't a gateway's, or the identity driver gives no `Token` |
 | `False`, another reason | The provider doesn't answer, or the gateway takes no configuration. The Platform's `GatewaysDeployed` says why |
@@ -1118,7 +1119,7 @@ sequenceDiagram
 | A look while a deploy is under way | 1 s in its first 30 s, then 10 s |
 | The wait for the copies' answers in one run. Later answers count in the next run | 0.5 s |
 | A deploy that isn't live after this is `NotLive` | 15 min |
-| The wait before a try again, after a failure or `NotLive`, or while [a Tool doesn't go live](#a-tool-that-doesnt-go-live). It doubles each time | 30 s, up to 10 min |
+| The wait before a try again, after a failure or `NotLive`, or while [a Tool or a Model doesn't go live](#a-tool-that-doesnt-go-live). It doubles each time | 30 s, up to 10 min |
 
 A new controller starts the batch window again, and the 15 minutes for copies that don't answer.
 
@@ -1159,6 +1160,8 @@ Each replacement also begins the 15 minutes until `NotLive` again. So while righ
 
 A driver can serve each Tool with a process of its own. One that doesn't start, such as for a document that the product can't use, must not hold up every Org. So Live can say `all`, and name that Tool in `Left`, with a reason. agentgateway's driver does that for `openapi` Tools ([how](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools)).
 
+**A Model can also not go live.** A gateway needs the keys of an Org's issuer to check its tokens. Until it has them, it refuses each token, for the Org's Models and Tools. An issuer that can't be reached must not hold up another Org. So Live can name `Model <org>/<model>` in `Left` too. agentgateway's driver gives the reason `KeysMissing` for these Models and Tools. Everything below holds for such a Model as for a Tool, but a Model has no `Published`: only the AccessPolicy says it.
+
 ```mermaid
 flowchart TD
     A[Live says all,<br/>and names a Tool in Left] --> B{is the Tool in<br/>this deploy?}
@@ -1172,9 +1175,9 @@ flowchart TD
 
 - **It gives nobody a right.** The driver may name a Tool only once nobody reaches more of it than this deploy gives, also not through an earlier document. That document may not be approved any more. A process that runs and is silent can still answer agents, but then only with what this deploy gives. Until then, Live says `some`. The loop can't check this: it's [the driver's duty](DRIVERS.md#what-a-driver-must-do).
 - **Neither the Tool nor its AccessPolicy is `Published`.** Both have the driver's reason. The driver's words go to the log only.
-- **A removal is never left out.** `Left` can name only a Tool that the deploy has. If it names anything else, the loop takes the deploy as not live, and `GatewaysDeployed` says what was named.
+- **A removal is never left out.** `Left` can name only a Tool or a Model that the deploy has for that Org. If it names anything else, the loop takes the deploy as not live, and `GatewaysDeployed` says what was named.
 - **A Tool that was live can stop too.** The loop sees that at its next look, and says it in the same way.
-- **The loop sends the same deploy again,** since a process that somebody deleted doesn't come back by waiting. The first time is after 30 seconds, and each wait is twice as long as the last, up to 10 minutes. Another Tool that stops starts the waits again. No record changes, so what's `Published` stays so. If the gateway doesn't take it, only the log says so.
+- **The loop sends the same deploy again,** since a process that somebody deleted doesn't come back by waiting. The first time is after 30 seconds, and each wait is twice as long as the last, up to 10 minutes. Another Tool or Model that stops starts the waits again. This doesn't bring an issuer's keys: the gateway fetches those itself. No record changes, so what's `Published` stays so. If the gateway doesn't take it, only the log says so.
 
 #### What an Org gets at a gateway
 
