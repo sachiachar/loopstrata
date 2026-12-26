@@ -374,7 +374,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
 | `StartFailed` | The candidate's sandbox [doesn't start](#sandboxes-of-a-service) | Controller |
 | `TooLarge` | The AccessPolicy, or the rules that come from it, don't fit in [the records](#what-it-stores). Or the trimmed copy of a Tool's OpenAPI document doesn't fit in [a ConfigMap](#the-trimmed-copy) | Controller |
-| `UnsafeDocument` | No gateway can serve [a Tool's OpenAPI document](#the-trimmed-copy) safely. The message says which rule it breaks | Controller |
+| `UnsafeDocument` | No gateway can serve [a Tool's OpenAPI document](#the-trimmed-copy) safely. The message says which rule it breaks. Later also for [an MCP server that offers two tools with one name](#the-tools-of-an-mcp-server) | Controller |
 | `NotChecked` | No loop has judged this condition yet, so it's `Unknown` | Controller |
 | `Waiting` | A condition before this one isn't `True` ([Status](#status)). On an AccessPolicy's `Enforceable`: [it waits for the document of a Tool](#waiting-for-a-document) | Controller |
 
@@ -1549,17 +1549,17 @@ flowchart LR
 **The servers in an OpenAPI document get the same check.** The document can name another server than its own address. If one is refused, the Tool is not `OperationsFound`. The check covers the servers of the
 document, of each path and of each operation, and each value that a server's variables may take. A server whose address can't be read, or has a variable that the server doesn't define, is refused too. A document with more than 64 addresses of servers isn't read.
 
-**What's built:** the reader for OpenAPI documents, in [src/controller/reader/](../src/controller/reader/), and its program, `cmd/reader`. [deployment.yaml](../src/controller/deployment.yaml) runs it, with its NetworkPolicy.
+**What's built:** the reader for OpenAPI documents and for [the tools of an MCP server](#the-tools-of-an-mcp-server), in [src/controller/reader/](../src/controller/reader/), and its program, `cmd/reader`. [deployment.yaml](../src/controller/deployment.yaml) runs it, with its NetworkPolicy.
 
 | Part | Is |
 |---|---|
-| The question | The controller sends the address, the Org and the backend's names of the Tool's operations. No credential |
-| The answer | The operations of the question that the document has, with [the trimmed copy](#the-trimmed-copy), its hash and its server. Or a refusal and why, or "not read". A refusal names only the rule, an operation that the Tool named, and a header of a fixed list. "Not read" says nothing of what answered |
+| The question | The controller sends the address, the Org and the backend's names of the Tool's operations. No credential. `/openapi` is for a document, and `/mcp` for an MCP server |
+| The answer | The operations of the question that the document has, with [the trimmed copy](#the-trimmed-copy), its hash and its server. Or a refusal and why, or "not read". A refusal names only the rule, an operation that the Tool named, and a header of a fixed list. "Not read" says nothing of what answered. For an MCP server, [only the names](#the-tools-of-an-mcp-server) |
 | Addresses that a public name may not lead to | Each range that IANA's special-purpose registries say isn't globally reachable: private, loopback, link-local, multicast, documentation and others. Also IPv6 ranges that carry an IPv4 address, and the ranges of `--also-refuse`. Checked against the registries on 18 Dec 2026 |
 | Addresses that a Service may not lead to | Loopback, link-local and multicast, and the metadata addresses of AWS, Alibaba Cloud and Oracle Cloud. Those were checked in their docs on 18 Dec 2026. Other clouds' metadata addresses aren't checked |
 | Tested | With a name server and servers of the tests' own: each way in [Testing it](#testing-it) to reach another Org's Service, the API server, `ateapi` and a metadata address, in Go. The NetworkPolicy [was tried on a kind cluster](../tests/reader/README.md#results) on 18 Dec 2026: the reader's pod can't reach the API server, the node, a metadata address or a namespace that isn't an Org's |
 
-**Not built yet:** documents and sources for a Knowledge. The question and the answer have no TLS and no proof of who asks. Only the NetworkPolicy keeps others out, and no credential crosses.
+**Not built yet:** documents and sources for a Knowledge. No loop asks for the tools of an MCP server yet. The question and the answer have no TLS and no proof of who asks. Only the NetworkPolicy keeps others out, and no credential crosses.
 
 **The gateway connects to the backend itself,** so the reader's check can't protect that connection. The gateway's way into the cluster, such as a tunnel, must reach only the Services that published Tools name.
 This is in [the driver contract](DRIVERS.md#what-a-driver-must-do). [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md) takes only a Service in the Org's own namespace as a Tool's backend.
@@ -1598,6 +1598,39 @@ Only the operations that the Tool names are checked for the `$ref` and header ru
 **Who uses the copy:** [the gateways' loop](#what-the-gateways-loop-does-now) gives it to the driver. Its lists show each time which copies are there, but it reads each one only once, since a copy never changes. agentgateway's driver takes out what isn't approved, and gives the rest to [a small gateway](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools). It refuses what agentgateway can't load, such as OpenAPI 3.1. **Not tried:** a copy that the reader made, at a real gateway. The reader's new answer hasn't been tried on a kind cluster.
 
 **Tested** in Go: each rule with a document that must be refused, and one close to it that must not. For headers, also through a long chain of `$ref`s, beside a `$ref`, and through a pointer to a part of a component. Also the order of the refusals, the copy itself, its bytes from JSON and from YAML, and the limit. **Known limits:** a `$ref` in an example value counts as a `$ref` too. The reader decodes the operations and the components that it copies before it checks the size. A large document thus takes more of the reader's memory.
+
+#### The tools of an MCP server
+
+The reader can ask an MCP server which tools it offers. This is the first part of [issue 142](https://github.com/sachiachar/loopstrata/issues/142). **No loop uses it yet:** the controller still refuses a Tool with an `mcp` backend, with `NotInThisVersion`.
+
+```mermaid
+flowchart TD
+    check["check the address,<br/>find one IP address"] --> new["tools/list,<br/>form of 2026-07-28"]
+    new -- "a list" --> pages["the other pages"]
+    new -- "an error that isn't<br/>of the new form" --> init["initialize, and the<br/>notification"]
+    init --> old["tools/list,<br/>old form"]
+    old --> pages
+    pages --> found["only names that<br/>were asked for"]
+```
+
+| Part | Is |
+|---|---|
+| The protocol | Streamable HTTP, in the version 2026-07-28 and in 2025-11-25, 2025-06-18 and 2025-03-26. The new form needs one request. The old one starts with `initialize`, and can have a session. The reader tries the new form first, and falls back [as the specification says](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#backward-compatibility). Read there on 26 Dec 2026 |
+| The address | Has the same rules as a document's. All requests of a read go to the one IP address that was checked. The reader follows no redirect, uses no proxy and sends no credential |
+| The limits | 10 seconds, 5 MiB and 64 pages for the whole read, not for each request. An MCP server's list takes one of the reader's [five places](#settings), as a document does |
+| The answer | Only the names that the Tool asked for and the server offers. No description, no schema and no error message of the server goes further. The controller checks that each name was asked for |
+| Refused | An address, as for a document. Also a server that offers two tools with a name that the Tool asked for (`UnsafeDocument`): nobody could tell which one was approved |
+| "Not read" | All else, such as a redirect, pages without an end, or an answer to another request. The reason is `NoAnswer` |
+| A request from the server | The reader doesn't answer it. It waits for its own answer until the time is up |
+| A session | The reader ends it, also after a fault. It waits 1 second at most for that |
+
+**Known limits:**
+- **A server that wants a sign-in before it lists its tools can't be read.** The reader has no credential.
+- A server can show other tools to a signed-in user than to the reader.
+- The list says nothing of what a tool does. A server can change that behind the same name.
+- In version 2025-11-25, a server may end a stream early and have the client come back for the answer. The reader doesn't come back. The transport of version 2024-11-05 (HTTP with SSE) isn't supported.
+
+**Tested** in Go, with stand-in servers of each version, with JSON and with events, and with one page and three. Also each limit, each refusal, and what counts as "not read". **Not tried:** a real MCP server, and the reader's new address on a cluster.
 
 ##### Keeping the copy
 
