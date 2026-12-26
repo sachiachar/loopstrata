@@ -120,6 +120,6 @@ spec:
         required:
         - spec
         x-kubernetes-validations:
-        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 47
-          message: 'a Memory''s name is a DNS label of at most 47 characters: memory-<name>__remember is at most
+        - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 48
+          message: 'a Memory''s name is a DNS label of at most 48 characters: memory-<name>_remember is at most
             64, and model APIs refuse longer names'

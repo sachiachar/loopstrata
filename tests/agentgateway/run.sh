@@ -12,10 +12,10 @@ openssl rand -hex 16 | tr -d '\n' > "$WORK/model-key"
 for ns in lt-run acme globex loopstrata-system loopstrata-gateways; do kubectl create namespace $ns >/dev/null; done
 for ns in lt-run loopstrata-system; do kubectl -n $ns create secret generic model-key --from-file=key="$WORK/model-key" >/dev/null; done
 kubectl -n loopstrata-system create serviceaccount controller >/dev/null
-{ standin lt-run issuer standin-issuer; standin lt-run model standin-model; standin acme orders standin-mcp; standin globex orders standin-mcp; } | kubectl apply -f - >/dev/null
+{ standin lt-run issuer standin-issuer; standin lt-run model standin-model; standin acme orders standin-mcp; standin acme stock standin-mcp; standin acme slow standin-hangs; standin acme books standin-api; standin globex orders standin-mcp; } | kubectl apply -f - >/dev/null
 
 make_gateway
-kubectl apply -f policies/controller.yaml -f policies/controller-agentgateway.yaml >/dev/null
+kubectl apply -f policies/controller.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml >/dev/null
 kubectl wait --for=condition=Ready pod --all -n lt-run --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod --all -n acme --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod --all -n globex --timeout=120s >/dev/null
@@ -27,7 +27,7 @@ step() {
   kubectl apply -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Pod
-metadata: { name: $name, namespace: loopstrata-system }
+metadata: { name: $name, namespace: loopstrata-system, labels: { app: controller } } # the small gateways answer only the controller
 spec:
   serviceAccountName: controller
   restartPolicy: Never
@@ -36,7 +36,7 @@ spec:
       image: $IMAGE
       imagePullPolicy: Never
       args: ["-test.run=TestWithARealAgentgateway"]
-      env: [{ name: AGENTGATEWAY_TRY, value: $1 }, { name: CUT_POD, value: "${2:-}" }, { name: MODEL_KEY, valueFrom: { secretKeyRef: { name: model-key, key: key } } }, { name: EXTERNAL_KEY, valueFrom: { secretKeyRef: { name: external-key, key: key, optional: true } } }]
+      env: [{ name: AGENTGATEWAY_TRY, value: $1 }, { name: SMALL_IMAGE, value: "$SMALL" }, { name: CUT_POD, value: "${2:-}" }, { name: MODEL_KEY, valueFrom: { secretKeyRef: { name: model-key, key: key } } }, { name: EXTERNAL_KEY, valueFrom: { secretKeyRef: { name: external-key, key: key, optional: true } } }]
 YAML
   kubectl -n loopstrata-system wait --for=jsonpath='{.status.phase}'=Running pod/$name --timeout=60s >/dev/null || true
   kubectl -n loopstrata-system logs -f pod/$name || true
@@ -59,6 +59,7 @@ if [ -n "${EXTERNAL_KEY_FILE:-}" ]; then
 fi
 [ -n "${ONLY_EXTERNAL:-}" ] && exit 0
 step remove
+step move
 
 cut_off
 step cut "$victim"

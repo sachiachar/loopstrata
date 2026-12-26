@@ -17,7 +17,7 @@ given, and every map at most 512 keys.
 | [Org](#org) | Cluster | A customer. Its name is its namespace, and the name of what each provider keeps for it. |
 | [EgressProfile](#egressprofile) | Cluster | Hosts a sandbox may reach besides the platform's own, and credentials added outside it. The security owner's. |
 | [Model](#model) | Cluster | A model, at a provider's API. How an agent uses it is the Agent's to say, and no key is ever in a Model. |
-| [Tool](#tool) | Namespaced | A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox. |
+| [Tool](#tool) | Namespaced | A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>_<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox. |
 | [Knowledge](#knowledge) | Namespaced | Documents agents may search. The controller keeps a dataset in step with the sources and publishes the Tool `knowledge-<name>` with one operation, `search`. |
 | [Memory](#memory) | Namespaced | What agents remember about each user from one conversation to the next. The controller publishes the Tool `memory-<name>` with the operations `recall`, `remember` and `forget`, which reach only the memories of the user asking. |
 | [AccessPolicy](#accesspolicy) | Namespaced | Who may use which operation, and what each agent and service is granted, in one Org. One, named `default`. The security owner's. |
@@ -225,7 +225,7 @@ Checked by the API server when the resource is applied (CEL).
 
 ## Tool
 
-A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.
+A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>_<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.
 
 `loopstrata.org/v1alpha1`, namespaced. `kubectl get tools` shows: Acts as, Published, Age.
 
@@ -275,7 +275,7 @@ Checked by the API server when the resource is applied (CEL).
 | On | Rule | Message |
 |---|---|---|
 | metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')` | a Tool's name is a DNS label: no dots, which separate tool and operation |
-| metadata | `self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 62)` | <tool>__<operation> is at most 64 characters: model APIs refuse longer names |
+| metadata | `self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 63)` | <tool>_<operation> is at most 64 characters: model APIs refuse longer names |
 | spec | `self.operations.all(k, !has(self.operations[k].undo) \|\| self.operations[k].undo in self.operations)` | undo names an operation of this Tool |
 | spec | `!((has(self.backend.openapi) && has(self.backend.openapi.credential)) \|\| (has(self.backend.mcp) && has(self.backend.mcp.credential))) \|\| self.actsAs == 'agent'` | a backend given a key can't tell users apart: it needs actsAs: agent |
 | spec | `!has(self.backend.codeSandbox) \|\| !has(self.backend.codeSandbox.route) \|\| self.backend.codeSandbox.route != 'direct' \|\| self.operations.all(k, self.operations[k].effect == 'read')` | route: direct is for read operations only: the gateway is what holds a call for approval |
@@ -325,7 +325,7 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `size(self.metadata.name) <= 46` | knowledge-<name>__search is at most 64 characters: model APIs refuse longer names |
+| metadata | `size(self.metadata.name) <= 47` | knowledge-<name>_search is at most 64 characters: model APIs refuse longer names |
 | spec | `duration(self.refresh) >= duration('5m')` | refresh is at least 5m |
 | spec.sources[] | `has(self.git) != has(self.bucket)` | a source sets exactly one of git and bucket |
 
@@ -360,7 +360,7 @@ Checked by the API server when the resource is applied (CEL).
 
 | On | Rule | Message |
 |---|---|---|
-| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 47` | a Memory's name is a DNS label of at most 47 characters: memory-<name>__remember is at most 64, and model APIs refuse longer names |
+| metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 48` | a Memory's name is a DNS label of at most 48 characters: memory-<name>_remember is at most 64, and model APIs refuse longer names |
 
 ### Status
 

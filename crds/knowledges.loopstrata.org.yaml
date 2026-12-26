@@ -204,5 +204,5 @@ spec:
         required:
         - spec
         x-kubernetes-validations:
-        - rule: size(self.metadata.name) <= 46
-          message: 'knowledge-<name>__search is at most 64 characters: model APIs refuse longer names'
+        - rule: size(self.metadata.name) <= 47
+          message: 'knowledge-<name>_search is at most 64 characters: model APIs refuse longer names'

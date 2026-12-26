@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"loopstrata.org/controller/drivers"
 	"loopstrata.org/requestid"
 )
 
@@ -16,7 +17,7 @@ const (
 	headerSize = 4 << 10  // of each header that's passed on
 
 	// ToolCall tells the tool gateway that a request calls a tool, and may take long. The broker reads that in the body. An agent can't send it.
-	ToolCall = "Loopstrata-Tool-Call"
+	ToolCall = drivers.ToolCallHeader
 )
 
 // passed is what a gateway gets of an agent's headers, besides what the broker writes. A request to a gateway is a new one, so nothing else of the

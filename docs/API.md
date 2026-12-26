@@ -370,7 +370,7 @@ through its own. What happens when the provider fails is the Agent's choice ([`f
 ## Tool
 
 A Tool is something agents can do, published on the tool gateway. Resources call an operation
-`<tool>.<operation>`; models see `<tool>__<operation>`, because model APIs refuse dots in names.
+`<tool>.<operation>`; models see `<tool>_<operation>`, because model APIs refuse dots in names.
 
 ```yaml
 apiVersion: loopstrata.org/v1alpha1

@@ -11,7 +11,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,7 +39,7 @@ import (
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, cut, heal or external.
+	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal or external.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
@@ -59,11 +61,19 @@ func TestMain(m *testing.M) {
 
 func provider() drivers.Provider {
 	return drivers.Provider{Name: "agw", URL: "http://" + gwHost,
-		Config: map[string]any{"namespace": gatewayNS, "gateway": "gateway", "port": int64(80)}}
+		Config: map[string]any{"namespace": gatewayNS, "gateway": "gateway", "port": int64(80),
+			"openapi": map[string]any{"namespace": smallNS, "image": os.Getenv("SMALL_IMAGE"), "toolsPerOrg": int64(5)}}}
 }
 
 // accepted is what each step gives the driver. Step 1 grants both Orgs' agent a the model and both operations. Step 2 takes the model and
-// refund away from Acme's agent. Step 3 takes refund away from Globex's agent.
+// refund away from Acme's agent. Step 3 takes refund away from Globex's agent. Step 4 is step 2 with a new document for Acme's Tool books.
+//
+// Globex has one Tool. Acme has four, at one address, each with an operation get_order:
+//
+//	           orders               stock        books (an API)   slow (never answers)
+//	agent a    get_order, refund    get_order
+//	agent c                         get_order    get_order
+//	agent d    get_order                                          get_order
 func accepted(part string, step int) drivers.Accepted {
 	key := drivers.NewCredential(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "in-house",
 		Annotations: map[string]string{drivers.HostsAnnotation: gwHost + ",model.lt-run.svc.cluster.local"}},
@@ -79,16 +89,47 @@ func accepted(part string, step int) drivers.Accepted {
 		if step >= 2 && org == "acme" {
 			a.Models = nil
 		}
+		agents := []drivers.Rights{a, {Name: "b", UID: types.UID("uid-of-" + org + "-b"), Client: "agent-" + org + "--b"}}
+		roles := map[string][]string{"orders.get_order": {"support"}, "orders.refund": {"support"}}
+		tools := []drivers.Tool{mcpTool(org, "orders")}
+		if org == "acme" && part == "tools" {
+			agents[0].Operations = append(agents[0].Operations, "stock.get_order")
+			agents = append(agents, drivers.Rights{Name: "c", UID: "uid-of-acme-c", Client: "agent-acme--c", Operations: []string{"stock.get_order", "books.get_order"}},
+				drivers.Rights{Name: "d", UID: "uid-of-acme-d", Client: "agent-acme--d", Operations: []string{"orders.get_order", "slow.get_order"}})
+			for _, n := range []string{"stock", "books", "slow"} {
+				roles[n+".get_order"] = []string{"support"}
+			}
+			books, document := booksTool(step)
+			in.Documents = map[string][]byte{books.API.Hash: document}
+			tools = append(tools, mcpTool(org, "stock"), mcpTool(org, "slow"), books)
+		}
 		in.Orgs = append(in.Orgs, drivers.Rules{
 			Org:    drivers.Org{Name: org, UID: types.UID("uid-of-" + org)},
 			Token:  drivers.Token{Issuer: issuerAt + org, Keys: issuerAt + org + "/jwks", Audience: part + "-gateway", Agent: "azp", Roles: "realm_access.roles"},
-			Agents: []drivers.Rights{a, {Name: "b", UID: types.UID("uid-of-" + org + "-b"), Client: "agent-" + org + "--b"}},
-			Roles:  map[string][]string{"orders.get_order": {"support"}, "orders.refund": {"support"}},
-			Tools: []drivers.Tool{{Name: "orders", UID: types.UID("uid-of-" + org + "-orders"), Backend: "mcp", ActsAs: "user",
-				URL: "http://orders." + org + ".svc.cluster.local:9000/mcp", Operations: map[string]string{"get_order": "get_order", "refund": "refund"}}},
+			Agents: agents, Roles: roles, Tools: tools,
 		})
 	}
 	return in
+}
+
+func mcpTool(org, name string) drivers.Tool {
+	return drivers.Tool{Name: name, UID: types.UID("uid-of-" + org + "-" + name), Backend: "mcp", ActsAs: "user",
+		URL: "http://" + name + "." + org + ".svc.cluster.local:9000/mcp", Operations: map[string]string{"get_order": "get_order", "refund": "refund"}}
+}
+
+// booksTool is Acme's Tool with an API, and its document. Step 4 has another title there, so it needs a new small gateway.
+func booksTool(step int) (drivers.Tool, []byte) {
+	d := apiDocument("acme", v30, false)
+	server := "http://books.acme.svc.cluster.local:9000/v1"
+	d["servers"] = []any{map[string]any{"url": server}}
+	if step >= 4 {
+		d["info"] = map[string]any{"title": "Books", "version": "2"}
+	}
+	document, _ := json.Marshal(d)
+	sum := sha256.Sum256(document)
+	return drivers.Tool{Name: "books", UID: "uid-of-acme-books", Backend: "openapi", ActsAs: "user", URL: "http://books.acme.svc.cluster.local:9000/openapi.json",
+		Operations: map[string]string{"get_order": "get_order"},
+		API:        &drivers.API{Hash: hex.EncodeToString(sum[:]), Server: server, Calls: map[string]drivers.Call{"get_order": {Method: "GET", Path: "/orders/{id}"}}}}, document
 }
 
 // --- tokens ---
@@ -174,23 +215,27 @@ func chat(copyIP, org, model, tok, asked string) (int, string) {
 
 func short(b []byte) string { return string(b[:min(len(b), 120)]) }
 
-// mcp opens a session at a Tool, and sends one request. The first refusal is the answer.
-func mcp(copyIP, org, tool, tok, method string, params any) (int, []byte) {
-	path := "/tools/" + org + "/" + tool
+// mcp opens a session at the Org's Tools, and sends one request. The first refusal is the answer. It says which request is a tool call, as the
+// identity broker does.
+func mcp(copyIP, org, tok, method string, params any) (int, []byte) {
+	path := "/tools/" + org
 	h := map[string]string{"Accept": "application/json, text/event-stream"}
-	code, b := call(copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
+	code, b := callWith(patient, copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
 		"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "try", "version": "1"}}}, h)
 	if code != http.StatusOK {
 		return code, b
 	}
 	h["MCP-Protocol-Version"] = "2025-06-18"
-	call(copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, h)
+	callWith(patient, copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, h)
+	if method == "tools/call" {
+		h[drivers.ToolCallHeader] = "true"
+	}
 	return callWith(patient, copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "id": 2, "method": method, "params": params}, h)
 }
 
 // listed is the tools that a session lists, or the status.
-func listed(copyIP, org, tool, tok string) string {
-	code, b := mcp(copyIP, org, tool, tok, "tools/list", map[string]any{})
+func listed(copyIP, org, tok string) string {
+	code, b := mcp(copyIP, org, tok, "tools/list", map[string]any{})
 	var a struct {
 		Result struct{ Tools []struct{ Name string } } `json:"result"`
 	}
@@ -201,6 +246,7 @@ func listed(copyIP, org, tool, tok string) string {
 	for _, x := range a.Result.Tools {
 		names = append(names, x.Name)
 	}
+	slices.Sort(names)
 	return "[" + strings.Join(names, " ") + "]"
 }
 
@@ -211,7 +257,7 @@ func ran(copyIP, org, tool, tok, name string) (bool, string) {
 
 // ranFor is ran, with a call that takes some seconds at the tool.
 func ranFor(copyIP, org, tool, tok, name string, seconds int) (bool, string) {
-	code, b := mcp(copyIP, org, tool, tok, "tools/call", map[string]any{"name": name, "arguments": map[string]any{"seconds": seconds}})
+	code, b := mcp(copyIP, org, tok, "tools/call", map[string]any{"name": tool + "_" + name, "arguments": map[string]any{"seconds": seconds}})
 	var a struct {
 		Result struct{ Content []struct{ Text string } } `json:"result"`
 		Error  *struct{ Code int }                       `json:"error"`
@@ -341,6 +387,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 		rights(t)
 	case "remove":
 		remove(t)
+	case "move":
+		move(t)
 	case "cut":
 		cut(t)
 	case "heal":
@@ -451,29 +499,70 @@ func rights(t *testing.T) {
 			b, _ := io.ReadAll(a.Body)
 			return fmt.Sprint(a.StatusCode, " ", string(b) == want["models"].Hash)
 		}, "200 true"},
-		{"Acme's agent a with the role support lists Acme's tools", func(ip string) string { return listed(ip, "acme", "orders", tl("acme", "agent-acme--a", "support")) }, "[get_order refund]"},
+		{"Acme's agent a with the role support lists Acme's tools", func(ip string) string { return listed(ip, "acme", tl("acme", "agent-acme--a", "support")) }, "[orders_get_order orders_refund stock_get_order]"},
 		{"It calls refund", func(ip string) string {
 			_, s := ran(ip, "acme", "orders", tl("acme", "agent-acme--a", "support"), "refund")
 			return s
-		}, "refund ran for acme, token bearer"},
+		}, "refund ran at orders of acme, token bearer"},
 		{"It calls refund, which takes 14 s", func(ip string) string { // agentgateway's own limit is 10 s
 			_, s := ranFor(ip, "acme", "orders", tl("acme", "agent-acme--a", "support"), "refund", 14)
 			return s
-		}, "refund ran for acme, token bearer"},
-		{"A user without the role lists Acme's tools", func(ip string) string { return listed(ip, "acme", "orders", tl("acme", "agent-acme--a")) }, "[]"},
+		}, "refund ran at orders of acme, token bearer"},
+		{"It calls get_order of the Tool stock", func(ip string) string {
+			_, s := ran(ip, "acme", "stock", tl("acme", "agent-acme--a", "support"), "get_order")
+			return s
+		}, "get_order ran at stock of acme, token bearer"},
+		{"It calls refund of the Tool stock, and is granted refund of orders only", func(ip string) string {
+			ok, s := ran(ip, "acme", "stock", tl("acme", "agent-acme--a", "support"), "refund")
+			return fmt.Sprint(ok, " ", s)
+		}, "false 400, JSON-RPC error -32602"},
+		{"Acme's agent c lists the tools", func(ip string) string { return listed(ip, "acme", tl("acme", "agent-acme--c", "support")) }, "[books_get_order stock_get_order]"},
+		{"It calls get_order of the Tool books, an API behind a small gateway", func(ip string) string {
+			said, why := once(ip, "acme", "books", tl("acme", "agent-acme--c", "support"), "get_order")
+			return fmt.Sprint(said["ran"], " ", said["agent"], why)
+		}, "GET /v1/orders/7 agent-acme--c"},
+		{"It calls get_order of orders, which it isn't granted", func(ip string) string {
+			ok, s := ran(ip, "acme", "orders", tl("acme", "agent-acme--c", "support"), "get_order")
+			return fmt.Sprint(ok, " ", s)
+		}, "false 400, JSON-RPC error -32602"},
+		{"Acme's agent a calls get_order of books, which it isn't granted", func(ip string) string {
+			said, why := once(ip, "acme", "books", tl("acme", "agent-acme--a", "support"), "get_order")
+			return fmt.Sprint(len(said), " ", why)
+		}, "0 400, JSON-RPC error -32602"},
+		{"Acme's agent d lists the tools, and the server of slow never answers", func(ip string) string {
+			began := time.Now()
+			got := listed(ip, "acme", tl("acme", "agent-acme--d", "support"))
+			took := time.Since(began)
+			t.Logf("a session and a list with a server that hangs took %.1f s", took.Seconds())
+			if took > 25*time.Second {
+				return "too late: " + got
+			}
+			return got
+		}, "[orders_get_order]"},
+		{"Acme's agent a lists the tools in less than 1 s: it isn't granted slow", func(ip string) string {
+			began := time.Now()
+			listed(ip, "acme", tl("acme", "agent-acme--a", "support"))
+			return fmt.Sprint(time.Since(began) < time.Second)
+		}, "true"},
+		{"Globex's agent a lists the tools of its one Tool", func(ip string) string { return listed(ip, "globex", tl("globex", "agent-globex--a", "support")) }, "[orders_get_order orders_refund]"},
+		{"A path below the Org's address", func(ip string) string {
+			c, _ := call(ip, "/tools/acme/orders", tl("acme", "agent-acme--a", "support"), map[string]any{}, nil)
+			return fmt.Sprint(c)
+		}, "404"},
+		{"A user without the role lists Acme's tools", func(ip string) string { return listed(ip, "acme", tl("acme", "agent-acme--a")) }, "[]"},
 		{"A user without the role calls get_order", func(ip string) string {
 			ok, s := ran(ip, "acme", "orders", tl("acme", "agent-acme--a"), "get_order")
 			return fmt.Sprint(ok, " ", s)
 		}, "false 400, JSON-RPC error -32602"},
-		{"Acme's agent b, granted nothing, lists the tools", func(ip string) string { return listed(ip, "acme", "orders", tl("acme", "agent-acme--b", "support")) }, "403"},
-		{"Acme's agent a at Globex's tools", func(ip string) string { return listed(ip, "globex", "orders", tl("acme", "agent-acme--a", "support")) }, "401"},
+		{"Acme's agent b, granted nothing, lists the tools", func(ip string) string { return listed(ip, "acme", tl("acme", "agent-acme--b", "support")) }, "403"},
+		{"Acme's agent a at Globex's tools", func(ip string) string { return listed(ip, "globex", tl("acme", "agent-acme--a", "support")) }, "401"},
 		{"Acme's client agent-globex--a at Globex's tools", func(ip string) string {
-			return listed(ip, "globex", "orders", tl("acme", "agent-globex--a", "support"))
+			return listed(ip, "globex", tl("acme", "agent-globex--a", "support"))
 		}, "401"},
 		{"Globex's agent a calls refund at Globex", func(ip string) string {
 			_, s := ran(ip, "globex", "orders", tl("globex", "agent-globex--a", "support"), "refund")
 			return s
-		}, "refund ran for globex, token bearer"},
+		}, "refund ran at orders of globex, token bearer"},
 	}
 	ips := r.copies()
 	for _, c := range checks {
@@ -507,7 +596,7 @@ func remove(t *testing.T) {
 		}
 	}
 	result(t, "Globex's rights after Acme's change", "unchanged: refund still runs at each copy")
-	result(t, "Acme's agent a lists the tools after the change", listed(ips[slices.Sorted(maps.Keys(ips))[0]], "acme", "orders", tok))
+	result(t, "Acme's agent a lists the tools after the change", listed(ips[slices.Sorted(maps.Keys(ips))[0]], "acme", tok))
 }
 
 func removeOnce(t *testing.T, r *run, round int) {
@@ -592,6 +681,78 @@ func removeOnce(t *testing.T, r *run, round int) {
 	}
 	result(t, fmt.Sprintf("Refund and the model taken away from Acme's agent a, round %d", round), fmt.Sprintf("Deploy took %.2f s. Live said `all` %.2f s after the deploy began. %s",
 		deployed.Sub(began).Seconds(), at.Sub(began).Seconds(), strings.Join(lines, "; ")))
+}
+
+// move: Acme's Tool books gets a new document, so a new small gateway, and at the same time agent a loses refund. No call that's allowed before and
+// after may fail, at any copy.
+func move(t *testing.T) {
+	r := start(t)
+	if _, ok := r.untilLive(r.deploy(1), time.Minute); !ok {
+		t.Fatal("Live never said all for step 1")
+	}
+	a, c := agentToken(t, "acme", "tools", "agent-acme--a", "support"), agentToken(t, "acme", "tools", "agent-acme--c", "support")
+	calls := map[string]func(ip string) (bool, string){
+		"books, which moves": func(ip string) (bool, string) {
+			said, why := once(ip, "acme", "books", c, "get_order")
+			return said != nil, why
+		},
+		"stock, which stays": func(ip string) (bool, string) { return ran(ip, "acme", "stock", a, "get_order") },
+	}
+	for name, ip := range r.copies() { // the small gateway's first start
+		for end := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+			if ok, why := calls["books, which moves"](ip); ok {
+				break
+			} else if time.Now().After(end) {
+				t.Fatalf("at %s, books never answered: %s", name, why)
+			}
+		}
+	}
+	time.Sleep(10 * time.Second) // a first start can fail calls for some seconds (the skill driver-agentgateway)
+	var mu sync.Mutex
+	made, failed := map[string]int{}, map[string][]string{}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for what, do := range calls {
+		for _, ip := range r.copies() {
+			wg.Go(func() {
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					ok, why := do(ip)
+					mu.Lock()
+					if made[what]++; !ok {
+						failed[what] = append(failed[what], why)
+					}
+					mu.Unlock()
+					time.Sleep(20 * time.Millisecond)
+				}
+			})
+		}
+	}
+	time.Sleep(2 * time.Second)
+	began := time.Now()
+	want := r.deploy(4)
+	deployed := time.Since(began)
+	if _, ok := r.untilLive(want, 2*time.Minute); !ok {
+		t.Fatal("Live never said all")
+	}
+	for name, ip := range r.copies() {
+		if ok, s := ran(ip, "acme", "orders", a, "refund"); ok {
+			t.Errorf("%s still allows refund: %s", name, s)
+		}
+	}
+	time.Sleep(3 * time.Second)
+	close(stop)
+	wg.Wait()
+	for what := range calls {
+		if made[what] < 50 || len(failed[what]) > 0 {
+			t.Errorf("%s: %d of %d calls failed: %v", what, len(failed[what]), made[what], slices.Compact(failed[what]))
+		}
+		result(t, "Calls of "+what+", while books gets a new document and agent a loses refund", fmt.Sprintf("%d of %d failed. Deploy took %.1f s", len(failed[what]), made[what], deployed.Seconds()))
+	}
 }
 
 // cut: run.sh has cut the copy CUT_POD off from agentgateway's controller. A right is taken away: Live must never say all.

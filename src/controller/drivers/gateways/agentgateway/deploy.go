@@ -34,8 +34,8 @@ const (
 // writes only what differs.
 //
 // It removes first what the configuration doesn't have. So a right that's taken away goes also when the writes fail, or take all the time that the
-// loop gives a deploy. The loop then sends the same configuration again, and each deploy goes on where the last one stopped. After that it writes
-// the keys, then backends, policies and routes, each kind only once the one before is done.
+// loop gives a deploy. The loop then sends the same configuration again, and each deploy goes on where the last one stopped. An Org's Tools share a
+// backend, so there it takes the rights out that the configuration doesn't have (tooldeploy.go). After that it writes the keys, then backends, policies and routes, each kind only once the one before is done.
 //
 // An object of that name without the driver's labels stays as it is: that's NotOurs, and the routes of its owner aren't written, so nothing reaches
 // what another owner set up. An object of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and
@@ -79,6 +79,35 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 	}
 	// Removing takes rights away, so it's first, and nothing that fails later stops it.
 	first = d.prune(ctx, s, p.Name, r, objects, there)
+	// What an Org's Tools lose is taken away before the small gateways are written: that can take long.
+	waitFor := map[string][]string{} // the new small gateways that a backend waits for
+	if r.Part == "tools" {
+		deployments := map[string]*unstructured.Unstructured{}
+		var backends []*unstructured.Unstructured
+		for _, o := range objects {
+			switch o.GetKind() {
+			case "Deployment":
+				deployments[o.GetName()] = o
+			case "AgentgatewayBackend":
+				backends = append(backends, o)
+			}
+		}
+		now, wait := make([]*unstructured.Unstructured, len(backends)), make([][]string, len(backends))
+		places := make([]int, len(backends))
+		for i := range places {
+			places[i] = i
+		}
+		for i, err := range each(places, func(i int) (err error) {
+			now[i], wait[i], err = d.takeAway(ctx, s, backends[i], there[id(backends[i])], deployments)
+			return err
+		}) {
+			o := backends[i]
+			note(o.GetLabels()[ownerLabel], err)
+			if there[id(o)], waitFor[o.GetName()] = now[i], wait[i]; now[i] == nil {
+				delete(there, id(o))
+			}
+		}
+	}
 	// A model's backend has the name of its key. Without its key, neither it nor a route to it is written.
 	gw, _ := url.Parse(p.URL)
 	keyless := map[string]bool{}
@@ -88,34 +117,37 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			note(string(k.Owner), err)
 		}
 	}
-	// The small gateways come before the calls to them. A Tool whose small gateway can't be written loses its route: the second prune removes
-	// what isn't in `objects` any more. Nothing else of the Org's is touched.
+	// The small gateways come before the calls to them. A Tool whose small gateway can't be written loses its place in the Org's backend. If the
+	// Org has no other Tool, the second prune removes what isn't in `objects` any more. Nothing else of the Org's is touched.
 	broken, again := d.putSmall(ctx, objects)
 	first = cmp.Or(first, again)
-	deployments, wanted := map[string]*unstructured.Unstructured{}, map[string]bool{}
+	wanted, empty := map[string]bool{}, map[string]bool{}
 	for _, o := range objects {
-		if o.GetKind() == "Deployment" && !broken[o.GetName()] {
-			deployments[o.GetName()], wanted[o.GetName()] = o, true
+		switch {
+		case o.GetKind() == "Deployment" && !broken[o.GetName()]:
+			wanted[o.GetName()] = true
+		case r.Part == "tools" && o.GetKind() == "AgentgatewayBackend" && !s.withoutTools(o, broken):
+			empty[o.GetName()] = true // the Org's route and policy have the same name
 		}
 	}
-	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool { return isSmall(o) || broken[o.GetLabels()[smallLabel]] })
-
-	if len(broken) > 0 {
+	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool { return isSmall(o) || empty[o.GetName()] })
+	if len(empty) > 0 {
 		first = cmp.Or(first, d.prune(ctx, s, p.Name, r, objects, there))
 	}
 
 	var probes []*unstructured.Unstructured
-	var later []*unstructured.Unstructured // backends that wait until their new small gateway has started
+	var later []*unstructured.Unstructured // backends that wait until a new small gateway has started
 	for _, kind := range ownKinds {
 		var now []*unstructured.Unstructured
 		for _, o := range objects {
-			switch n := o.GetLabels()[smallLabel]; {
+			wait := slices.ContainsFunc(waitFor[o.GetName()], func(n string) bool { return wanted[n] })
+			switch {
 			case o.GetKind() != kind.kind:
 			case o.GetLabels()[probeLabel] == "true":
 				probes = append(probes, o)
 			case kind.kind == "AgentgatewayBackend" && keyless[o.GetName()]:
 			case kind.kind == "HTTPRoute" && (failed[o.GetLabels()[ownerLabel]] || slices.ContainsFunc(backendsOf(o), func(b string) bool { return keyless[b] })):
-			case kind.kind == "AgentgatewayBackend" && n != "" && d.canWait(ctx, s, o, there[id(o)], deployments[n]):
+			case kind.kind == "AgentgatewayBackend" && wait:
 				later = append(later, o)
 			default:
 				now = append(now, o)
@@ -128,7 +160,9 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 	// A new small gateway that doesn't start in time gets the calls all the same: its document may be bad, and the old one isn't approved any more.
 	if len(later) > 0 {
 		if d.waits.until(ctx, d.waits.ready, func() bool {
-			return !slices.ContainsFunc(later, func(o *unstructured.Unstructured) bool { return !d.ready(ctx, s, o.GetLabels()[smallLabel]) })
+			return !slices.ContainsFunc(later, func(o *unstructured.Unstructured) bool {
+				return slices.ContainsFunc(waitFor[o.GetName()], func(n string) bool { return wanted[n] && !d.ready(ctx, s, n) })
+			})
 		}) {
 			d.waits.until(ctx, d.waits.reach, func() bool { return false })
 		}

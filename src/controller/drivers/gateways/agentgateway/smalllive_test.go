@@ -122,7 +122,7 @@ func TestASmallGatewayMustSayItsName(t *testing.T) {
 		}, noPod},
 		"one of its two pods is silent": {[]client.Object{pod(nil), smallPod("acme-2", acme, "10.0.1.9")}, acmes, nil, ""},
 		"it has no Service":             {[]client.Object{pod(nil)}, acmes, remove("v1", "Service", smallNamespace, acme), noWay},
-		"it has no backend":             {[]client.Object{pod(nil)}, acmes, remove(agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.orders"), noWay},
+		"it has no backend":             {[]client.Object{pod(nil)}, acmes, remove(agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.all"), noWay},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

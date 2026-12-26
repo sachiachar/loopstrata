@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/status"
 )
 
@@ -154,16 +155,16 @@ const orderCall = `"arguments":{"path":{"id":"7"}}`
 
 // use calls an operation with a client of MCP 2025-06-18, which opens a session first. It gives what the API said, or why not.
 func use(ip, org, tool, token, operation string) (said map[string]string, why string) {
-	code, b := mcp(ip, org, tool, token, "tools/call", map[string]any{"name": operation, "arguments": map[string]any{"path": map[string]any{"id": "7"}}})
+	code, b := mcp(ip, org, token, "tools/call", map[string]any{"name": tool + "_" + operation, "arguments": map[string]any{"path": map[string]any{"id": "7"}}})
 	return spoke(code, b)
 }
 
 // once does it with a client of MCP 2026-07-28: one call, without a session.
 func once(ip, org, tool, token, operation string) (said map[string]string, why string) {
 	body := json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
-		`"io.modelcontextprotocol/clientInfo":{"name":"try","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"` + operation + `",` + orderCall + `}}`)
-	code, b := call(ip, "/tools/"+org+"/"+tool, token, body, map[string]string{"Accept": "application/json, text/event-stream",
-		"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": operation})
+		`"io.modelcontextprotocol/clientInfo":{"name":"try","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"` + tool + "_" + operation + `",` + orderCall + `}}`)
+	code, b := call(ip, "/tools/"+org, token, body, map[string]string{"Accept": "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": tool + "_" + operation, drivers.ToolCallHeader: "true"})
 	return spoke(code, b)
 }
 
@@ -365,9 +366,9 @@ func twoTools(w *two) {
 	}
 	result(t, "Calls that the APIs got while these were refused", "None")
 
-	for user, want := range map[string]string{person: "[get_order]", helper: "[get_order refund]"} {
+	for user, want := range map[string]string{person: "[orders_get_order]", helper: "[orders_get_order orders_refund]"} {
 		for _, ip := range w.copies() {
-			if got := listed(ip, "acme", "orders", w.as("acme", "a", user)); got != want {
+			if got := listed(ip, "acme", w.as("acme", "a", user)); got != want {
 				t.Errorf("Acme's %s lists %s, and not %s", user, got, want)
 			}
 		}

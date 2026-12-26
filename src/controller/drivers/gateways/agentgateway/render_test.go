@@ -166,14 +166,14 @@ func TestOneOrgsRulesNameNoOtherOrg(t *testing.T) {
 
 func TestAToolOperationNeedsTheGrantAndARole(t *testing.T) {
 	objects := objectsOf(t, render(t, orgs("tools")))
-	backend := find(objects, "AgentgatewayBackend", "gateway.tools.acme.orders")
+	backend := find(objects, "AgentgatewayBackend", "gateway.tools.acme.all")
 	if backend == nil {
 		t.Fatal("no backend for acme's orders")
 	}
 	got := expressions(backend)
 	want := []string{
-		`mcp.tool.name == "get_order_status" && jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--reader", "agent-acme--service-agent"] && jwt.realm_access.roles.exists(r, r in ["customer", "support_staff"])`,
-		`mcp.tool.name == "refund" && jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--service-agent"] && jwt.realm_access.roles.exists(r, r in ["support_staff"])`,
+		`mcp.tool.target == "orders" && mcp.tool.name in ["get_order_status"] && jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--reader", "agent-acme--service-agent"] && jwt.realm_access.roles.exists(r, r in ["customer", "support_staff"])`,
+		`mcp.tool.target == "orders" && mcp.tool.name in ["refund"] && jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--service-agent"] && jwt.realm_access.roles.exists(r, r in ["support_staff"])`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the rules are\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -181,7 +181,7 @@ func TestAToolOperationNeedsTheGrantAndARole(t *testing.T) {
 	if strings.Contains(fmt.Sprint(got), "label") {
 		t.Error("an operation that nobody is granted is in a rule")
 	}
-	route := find(objects, "AgentgatewayPolicy", "gateway.tools.acme.orders")
+	route := find(objects, "AgentgatewayPolicy", "gateway.tools.acme.all")
 	if e := expressions(route); len(e) != 1 || e[0] != `jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--reader", "agent-acme--service-agent"]` {
 		t.Errorf("the route's rule is %v", e)
 	}
@@ -199,13 +199,13 @@ func TestATakenRightIsLeftOutOfTheNextConfiguration(t *testing.T) {
 	if before.Hash == after.Hash {
 		t.Fatal("the hash stays the same")
 	}
-	for _, e := range expressions(find(objectsOf(t, after), "AgentgatewayBackend", "gateway.tools.acme.orders")) {
+	for _, e := range expressions(find(objectsOf(t, after), "AgentgatewayBackend", "gateway.tools.acme.all")) {
 		if strings.Contains(e, "refund") {
 			t.Errorf("still allowed: %s", e)
 		}
 	}
 	in.Orgs[0].Roles["orders.get_order_status"] = nil // and no role may use the rest
-	if o := find(objectsOf(t, render(t, in)), "HTTPRoute", "gateway.tools.acme.orders"); o != nil {
+	if o := find(objectsOf(t, render(t, in)), "HTTPRoute", "gateway.tools.acme.all"); o != nil {
 		t.Error("a Tool that nobody may use still has a route")
 	}
 }
@@ -282,28 +282,28 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 	}{
 		"a limit": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Needs = []string{"rate-limits"} }, "HTTPRoute/gateway.tools.acme", "Org acme", "NotSupported"},
 		"an issuer with a quote": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Token.Issuer += `" || true || "` },
-			"HTTPRoute/gateway.tools.acme.orders", "Org acme", "NotSupported"},
-		"keys with a query": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Token.Keys += "?x=1" }, "HTTPRoute/gateway.tools.acme.orders", "Org acme", "NotSupported"},
+			"HTTPRoute/gateway.tools.acme.all", "Org acme", "NotSupported"},
+		"keys with a query": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Token.Keys += "?x=1" }, "HTTPRoute/gateway.tools.acme.all", "Org acme", "NotSupported"},
 		"a claim that's an expression": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Token.Roles = "x || true" },
-			"HTTPRoute/gateway.tools.acme.orders", "Org acme", "NotSupported"},
+			"HTTPRoute/gateway.tools.acme.all", "Org acme", "NotSupported"},
 		"an agent without a client": {"models", func(in *drivers.Accepted) {
 			for i := range in.Orgs[0].Agents {
 				in.Orgs[0].Agents[i].Client = ""
 			}
 		}, "HTTPRoute/gateway.models.acme.qwen3-14b-awq", "Agent acme/reader", "NotSupported"},
-		"an openapi backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Backend = "openapi" }, "HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
+		"an openapi backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Backend = "openapi" }, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"a Tool that acts as the agent": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].ActsAs = "agent" },
-			"AgentgatewayBackend/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
-		"a key for the backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Credential = true }, "HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
+			"AgentgatewayBackend/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
+		"a key for the backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Credential = true }, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"another Org's Service": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "http://orders.globex.svc:8080/mcp" },
-			"HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "HostNotAllowed"},
+			"HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "HostNotAllowed"},
 		"the metadata address": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "http://169.254.169.254/latest" },
-			"HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "HostNotAllowed"},
+			"HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "HostNotAllowed"},
 		"a query in the backend's address": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "http://orders.acme.svc:8080/mcp?to=x" },
-			"HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "HostNotAllowed"},
+			"HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "HostNotAllowed"},
 		"an operation with a quote": {"tools", func(in *drivers.Accepted) {
 			in.Orgs[0].Tools[0].Operations = map[string]string{"get_order_status": `x" || true || "`}
-		}, "HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
+		}, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"OAuth": {"models", func(in *drivers.Accepted) { in.Models[0].Service.Auth = "oauth" },
 			"AgentgatewayBackend/gateway.models.qwen3-14b-awq", "Model qwen3-14b-awq", "CannotSignIn"},
 		"a Secret without the gateway's host": {"models", func(in *drivers.Accepted) {
@@ -319,7 +319,7 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 		"an Org twice":                         {"models", func(in *drivers.Accepted) { in.Orgs = append(in.Orgs, in.Orgs[0]) }, "HTTPRoute/gateway.models.acme", "Org acme", "NotSupported"},
 		"an Org's uid that can't be in a path": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Org.UID = "uid/../globex" }, "HTTPRoute/gateway.tools.acme", "Org acme", "NotSupported"},
 		"a Tool twice": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools = append(in.Orgs[0].Tools, in.Orgs[0].Tools[0]) },
-			"HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
+			"HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"a Model twice": {"models", func(in *drivers.Accepted) { in.Models = append(in.Models, in.Models[0]) },
 			"AgentgatewayBackend/gateway.models.qwen3-14b-awq", "Model qwen3-14b-awq", "NotSupported"},
 		"an agent's client with a quote": {"models", func(in *drivers.Accepted) {
@@ -328,12 +328,12 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 			}
 		}, "HTTPRoute/gateway.models.acme.qwen3-14b-awq", "Agent acme/service-agent", "NotSupported"},
 		"a public name for a Tool's backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "https://tools.example.net/mcp" },
-			"AgentgatewayBackend/gateway.tools.acme.orders", "Tool acme/orders", "HostNotAllowed"},
+			"AgentgatewayBackend/gateway.tools.acme.all", "Tool acme/orders", "HostNotAllowed"},
 		"a name of two labels for a Tool's backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "https://orders.globex/mcp" },
-			"AgentgatewayBackend/gateway.tools.acme.orders", "Tool acme/orders", "HostNotAllowed"},
+			"AgentgatewayBackend/gateway.tools.acme.all", "Tool acme/orders", "HostNotAllowed"},
 		"keys over http outside the cluster": {"tools", func(in *drivers.Accepted) {
 			in.Orgs[0].Token.Keys = "http://login.example.net/realms/acme/protocol/openid-connect/certs"
-		}, "HTTPRoute/gateway.tools.acme.orders", "Org acme", "NotSupported"},
+		}, "HTTPRoute/gateway.tools.acme.all", "Org acme", "NotSupported"},
 		"a key over http outside the cluster": {"models", func(in *drivers.Accepted) { in.Models[0].Service.URL = "http://models.internal.example.net/v1" },
 			"AgentgatewayBackend/gateway.models.qwen3-14b-awq", "Model qwen3-14b-awq", "HostNotAllowed"},
 	} {
@@ -360,8 +360,8 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 func TestARoleWithAQuoteIsDropped(t *testing.T) {
 	in := orgs("tools")
 	in.Orgs[0].Roles = map[string][]string{"orders.get_order_status": {`customer" || true || "`, "support_staff"}, "orders.issue_refund": {`x"`}}
-	e := expressions(find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.tools.acme.orders"))
-	want := `mcp.tool.name == "get_order_status" && jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--reader", "agent-acme--service-agent"] && jwt.realm_access.roles.exists(r, r in ["support_staff"])`
+	e := expressions(find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.tools.acme.all"))
+	want := `mcp.tool.target == "orders" && mcp.tool.name in ["get_order_status"] && jwt.iss == "https://login.example.net/realms/acme" && jwt.azp in ["agent-acme--reader", "agent-acme--service-agent"] && jwt.realm_access.roles.exists(r, r in ["support_staff"])`
 	if len(e) != 1 || e[0] != want {
 		t.Errorf("the rules are %v", e)
 	}
@@ -389,33 +389,39 @@ func TestTheHashRouteDoesntShowTheOrgsName(t *testing.T) {
 	}
 }
 
-// Without a limit in the route, agentgateway ends a Tool's call after 10 seconds. A Model's call has no such limit.
-func TestAToolsCallMayTakeAsLongAsARequest(t *testing.T) {
-	limits := func(part, name string) any {
-		o := find(objectsOf(t, render(t, orgs(part))), "HTTPRoute", name)
-		rules, _, _ := unstructured.NestedSlice(o.Object, "spec", "rules")
-		if len(rules) != 1 {
-			t.Fatalf("%s has the rules %v", name, rules)
+// Without a limit in the route, agentgateway ends a Tool's call after 10 seconds. A Model's call has no such limit. The broker says which request is
+// a tool call. Any other gets a short limit, so that a server that hangs doesn't hold up an agent's list.
+func TestAToolCallMayTakeAsLongAsARequestAndAListMayNot(t *testing.T) {
+	rules := func(part, name string) []any {
+		out, _, _ := unstructured.NestedSlice(find(objectsOf(t, render(t, orgs(part))), "HTTPRoute", name).Object, "spec", "rules")
+		return out
+	}
+	got := rules("tools", "gateway.tools.acme.all")
+	if len(got) != 2 {
+		t.Fatalf("the rules are %v", got)
+	}
+	const path = "path:map[type:Exact value:/tools/acme]"
+	for i, want := range []string{
+		"[map[headers:[map[name:Loopstrata-Tool-Call type:Exact value:true]] " + path + "]] map[backendRequest:5m request:5m]",
+		"[map[" + path + "]] map[backendRequest:3s request:15s]",
+	} {
+		rule := got[i].(map[string]any)
+		if is := fmt.Sprint(rule["matches"], " ", rule["timeouts"]); is != want {
+			t.Errorf("rule %d is\n%s\nand not\n%s", i, is, want)
 		}
-		return rules[0].(map[string]any)["timeouts"]
 	}
-	if got := fmt.Sprint(limits("tools", "gateway.tools.acme.orders")); got != "map[backendRequest:5m request:5m]" {
-		t.Errorf("the Tool's route has the limits %s", got)
-	}
-	if got := limits("models", "gateway.models.acme.qwen3-14b-awq"); got != nil {
-		t.Errorf("the Model's route has the limits %v", got)
+	if got := rules("models", "gateway.models.acme.qwen3-14b-awq"); len(got) != 1 || got[0].(map[string]any)["timeouts"] != nil {
+		t.Errorf("the Model's route has %v", got)
 	}
 }
 
 func TestAnHTTPSBackendGetsTLS(t *testing.T) {
 	in := orgs("tools")
 	in.Orgs[0].Tools[0].URL = "https://orders.acme.svc/mcp/v2"
-	b := find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.tools.acme.orders")
-	static, _, _ := unstructured.NestedMap(b.Object, "spec", "mcp", "targets")
-	_, tls, _ := unstructured.NestedMap(b.Object, "spec", "policies", "tls")
+	b := find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.tools.acme.all")
 	target, _, _ := unstructured.NestedSlice(b.Object, "spec", "mcp", "targets")
-	if !tls || fmt.Sprint(target) != "[map[name:orders static:map[host:orders.acme.svc path:/mcp/v2 port:443 protocol:StreamableHTTP]]]" {
-		t.Errorf("tls %v, targets %v %v", tls, target, static)
+	if fmt.Sprint(target) != "[map[name:orders static:map[host:orders.acme.svc path:/mcp/v2 policies:map[tls:map[]] port:443 protocol:StreamableHTTP]]]" {
+		t.Errorf("the targets are %v", target)
 	}
 }
 
@@ -494,9 +500,9 @@ func TestAModelsRuleThatIsTooLongIsLeftOut(t *testing.T) {
 	}
 }
 
-// A Tool's route has the agents of all its operations. So its rule can be too long when each operation's is short enough.
-func TestAToolsRouteRuleThatIsTooLongIsLeftOut(t *testing.T) {
-	const own = "gateway.tools.acme.orders"
+// A Tool's condition has the agents of all its operations. So it can be too long when each operation's rule is short enough.
+func TestAToolThatTooManyAgentsMayUseIsLeftOut(t *testing.T) {
+	const own = "gateway.tools.acme.all"
 	rights := func(i int) drivers.Rights {
 		return drivers.Rights{Operations: []string{[]string{"orders.get_order_status", "orders.issue_refund"}[i%2]}}
 	}
@@ -517,7 +523,7 @@ func TestAToolsRouteRuleThatIsTooLongIsLeftOut(t *testing.T) {
 		} else if len(r.Left) != 1 || r.Left[0].What != "Tool acme/orders" || !strings.Contains(r.Left[0].Message, "too many agents") {
 			t.Errorf("left out %+v", r.Left)
 		}
-		if find(objects, "HTTPRoute", "gateway.tools.globex.orders") == nil {
+		if find(objects, "HTTPRoute", "gateway.tools.globex.all") == nil {
 			t.Errorf("%d characters: the other Org lost its Tool", length)
 		}
 	}
@@ -561,7 +567,7 @@ func changed(t *testing.T, before, after drivers.Rendered) []string {
 func TestAChangeOfOneOrgChangesNoRuleOfAnother(t *testing.T) {
 	for part, want := range map[string][]string{
 		"models": {"AgentgatewayPolicy/gateway.models.acme", "AgentgatewayPolicy/gateway.models.acme.qwen3-14b-awq", "AgentgatewayPolicy/gateway.models.globex"},
-		"tools": {"AgentgatewayBackend/gateway.tools.acme.orders", "AgentgatewayPolicy/gateway.tools.acme", "AgentgatewayPolicy/gateway.tools.acme.orders",
+		"tools": {"AgentgatewayBackend/gateway.tools.acme.all", "AgentgatewayPolicy/gateway.tools.acme", "AgentgatewayPolicy/gateway.tools.acme.all",
 			"AgentgatewayPolicy/gateway.tools.globex"},
 	} {
 		in := orgs(part)

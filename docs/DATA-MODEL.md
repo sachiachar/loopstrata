@@ -217,7 +217,7 @@ only for unattended runs is left out of it.
 |---|---|---|
 | name | DNS label: `^[a-z]([-a-z0-9]*[a-z0-9])?$`, ≤ 63 characters | Every resource's name, and every reference to one |
 | role | Letters, digits and `. _ : / -`, as the identity provider has it | Org roles, AccessPolicy roles |
-| operation | `<tool>.<operation>`: a Tool's name, a dot, the operation (letters, digits, `_`, `-`). Models see `<tool>__<operation>`, at most 64 characters | Needs and grants |
+| operation | `<tool>.<operation>`: a Tool's name, a dot, the operation (letters, digits, `_`, `-`). Models see `<tool>_<operation>`, at most 64 characters | Needs and grants |
 | duration | Go duration: `30s`, `15m`, `168h` (no days: CEL compares them with `duration()`) | Idle times, retention, refresh, batching |
 | quantity | Kubernetes quantity: `500m`, `2`, `1Gi` | Sandbox limits |
 | image@digest | `<registry>/<repo>@sha256:<64 hex>` | Agent images: never a tag |
@@ -266,8 +266,8 @@ writes can meet. `_memory` keeps it apart from a history in the same bucket: no 
 
 The name limits come from these: an Org's name is at most 25 characters and an Agent's at most 30, so
 `agent-<org>--<agent>` stays within 63, and within 72 with the part of the uid. Neither may contain `--`, so no two agents share a client:
-with a single hyphen, agent `a-b` of Org `c` and agent `a` of Org `b-c` would. A Knowledge's name is at most 46 and a Memory's 47, so
-`knowledge-<name>__search` and `memory-<name>__remember` stay within the 64 characters model APIs take.
+with a single hyphen, agent `a-b` of Org `c` and agent `a` of Org `b-c` would. A Knowledge's name is at most 47 and a Memory's 48, so
+`knowledge-<name>_search` and `memory-<name>_remember` stay within the 64 characters model APIs take.
 
 A Tool that somebody writes can have the name of a Knowledge's or a Memory's Tool. The checks then ignore its operations: only those of the Knowledge or the Memory count.
 They also report the Tool: it isn't `Published`, with the reason `NameTaken`. It needs another name.
