@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -259,24 +260,24 @@ func TestOneToolLosesARightWhileAnotherMoves(t *testing.T) {
 			t.Errorf("while it waits, orders goes to %s, and the rights are %v", c.sendsTo(t), rights)
 		}
 	}
-	looked := 0
+	var looked atomic.Int32 // Deploy writes and reads some at the same time
 	c.fail = func(verb string, o client.Object) error {
 		if verb == "create" && o.GetName() == is {
-			looked++
+			looked.Add(1)
 			looks()
 		}
 		return nil
 	}
 	c.kube.ready = func(name string) bool {
 		if name == is {
-			looked++
+			looked.Add(1)
 			looks()
 		}
-		return looked > 6
+		return looked.Load() > 6
 	}
 	c.deploy(t, after)
-	if looked < 7 || c.sendsTo(t) != is || probeHash(t, c.kube, "acme") != after.Hash {
-		t.Errorf("looked %d times, and orders goes to %s", looked, c.sendsTo(t))
+	if looked.Load() < 7 || c.sendsTo(t) != is || probeHash(t, c.kube, "acme") != after.Hash {
+		t.Errorf("looked %d times, and orders goes to %s", looked.Load(), c.sendsTo(t))
 	}
 }
 

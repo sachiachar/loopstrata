@@ -395,7 +395,8 @@ AccessPolicy is accepted ([how](CONTROLLER.md#tool)). **So does a new `actsAs`,*
 in the OpenAPI document. A new `credential` doesn't.
 
 Operations have the backend's own names, such as `getOrderById` or `search-docs`. One with a dot or
-another character gets a name here, and its own in `backendName`.
+another character gets a name here, and its own in `backendName`. With agentgateway, agents see the
+backend's name, not the one here. So its driver leaves out an operation whose backend name has a dot.
 
 **A backend that takes an API key,** such as a vendor's MCP server, gets a `credential`, which the
 gateway adds. It then sees the same key for everyone, so such a Tool must set `actsAs: agent`. For a `service` or `session` agent, a role must be allowed to use it
