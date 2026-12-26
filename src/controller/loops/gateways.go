@@ -286,7 +286,7 @@ func (r *round) leftOut(p *orgPart, from drivers.Rendered, rules drivers.Rules) 
 	for _, a := range rules.Agents {
 		own["Agent "+org+"/"+a.Name] = true
 		for _, m := range a.Models {
-			own["Model "+m] = true
+			own["Model "+m], own["Model "+org+"/"+m] = true, true // for each Org, or for this one only
 		}
 	}
 	for _, t := range rules.Tools {

@@ -150,8 +150,9 @@ type Rendered struct {
 
 // Left is something left out of a configuration. Reason is one of docs/CONTROLLER.md#the-reasons.
 //
-// What is `Org <org>`, `Agent <org>/<agent>`, `Tool <org>/<tool>` or `Model <model>`. The gateways' loop finds by it whose it is, and an Org's
-// record has What and Reason only. Message goes only to the controller's log.
+// What is `Org <org>`, `Agent <org>/<agent>`, `Tool <org>/<tool>`, `Model <model>` or `Model <org>/<model>`. The gateways' loop finds by it whose
+// it is: `Model <model>` is left out for each Org that uses it, and `Model <org>/<model>` for that Org only. An Org's record has What and Reason
+// only. Message goes only to the controller's log.
 type Left struct {
 	What    string
 	Reason  string

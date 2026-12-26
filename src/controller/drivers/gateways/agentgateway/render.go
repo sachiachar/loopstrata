@@ -365,11 +365,17 @@ func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string
 		if _, ok := models[m]; !ok {
 			continue // reported once, as the Model
 		}
+		rule := who(issuer, o.Token, granted[m])
+		if len(rule) > mostExpression {
+			// Only this Org's route is left out, so What names the Org. The Model alone would say it of each Org that uses it.
+			r.leave("Model "+o.Org.Name+"/"+m, "NotSupported", "too many agents may use it: their rule has more than the %d characters that agentgateway takes", mostExpression)
+			continue
+		}
 		used[m] = true
 		n := r.named(o.Org.Name, m)
 		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
 			"targetRefs": targets("HTTPRoute", gwGroup, n),
-			"traffic":    r.check(o, who(issuer, o.Token, granted[m])),
+			"traffic":    r.check(o, rule),
 		})
 		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, "/models/"+o.Org.Name+"/"+m, "PathPrefix", r.named(m)))
 	}
@@ -462,6 +468,12 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			r.leave(what, "NotSupported", "its rules are more than agentgateway takes: at most %d operations, and a rule of at most %d characters", mostExpressions, mostExpression)
 			continue
 		}
+		// The route's rule has the agents of all operations, so it can be too long when no operation's rule is.
+		rule := who(issuer, o.Token, clients)
+		if len(rule) > mostExpression {
+			r.leave(what, "NotSupported", "too many agents may use it: their rule has more than the %d characters that agentgateway takes", mostExpression)
+			continue
+		}
 		n := r.named(o.Org.Name, t.Name)
 		var labels map[string]string
 		if small.name != "" { // Deploy finds by it which small gateway the Tool uses
@@ -491,7 +503,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 		})
 		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, labels, map[string]any{
 			"targetRefs": targets("HTTPRoute", gwGroup, n),
-			"traffic":    r.check(o, who(issuer, o.Token, clients)),
+			"traffic":    r.check(o, rule),
 		})
 		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, labels, route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n))
 	}
