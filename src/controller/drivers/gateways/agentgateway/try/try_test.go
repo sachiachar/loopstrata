@@ -119,9 +119,17 @@ func agentToken(t *testing.T, org, part, client string, roles ...string) string 
 
 // --- calls, at one copy of the gateway ---
 
-var plain = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, Proxy: nil}}
+var (
+	plain = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, Proxy: nil}}
+	// patient is for a call that takes long at the tool.
+	patient = &http.Client{Timeout: 30 * time.Second, Transport: plain.Transport}
+)
 
 func call(copyIP, path, tok string, body any, header map[string]string) (int, []byte) {
+	return callWith(plain, copyIP, path, tok, body, header)
+}
+
+func callWith(c *http.Client, copyIP, path, tok string, body any, header map[string]string) (int, []byte) {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, "http://"+net.JoinHostPort(copyIP, "80")+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
@@ -131,7 +139,7 @@ func call(copyIP, path, tok string, body any, header map[string]string) (int, []
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	r, err := plain.Do(req)
+	r, err := c.Do(req)
 	if err != nil {
 		return 0, []byte(err.Error())
 	}
@@ -177,7 +185,7 @@ func mcp(copyIP, org, tool, tok, method string, params any) (int, []byte) {
 	}
 	h["MCP-Protocol-Version"] = "2025-06-18"
 	call(copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, h)
-	return call(copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "id": 2, "method": method, "params": params}, h)
+	return callWith(patient, copyIP, path, tok, map[string]any{"jsonrpc": "2.0", "id": 2, "method": method, "params": params}, h)
 }
 
 // listed is the tools that a session lists, or the status.
@@ -198,7 +206,12 @@ func listed(copyIP, org, tool, tok string) string {
 
 // ran says whether a tool ran, and what came back.
 func ran(copyIP, org, tool, tok, name string) (bool, string) {
-	code, b := mcp(copyIP, org, tool, tok, "tools/call", map[string]any{"name": name, "arguments": map[string]any{}})
+	return ranFor(copyIP, org, tool, tok, name, 0)
+}
+
+// ranFor is ran, with a call that takes some seconds at the tool.
+func ranFor(copyIP, org, tool, tok, name string, seconds int) (bool, string) {
+	code, b := mcp(copyIP, org, tool, tok, "tools/call", map[string]any{"name": name, "arguments": map[string]any{"seconds": seconds}})
 	var a struct {
 		Result struct{ Content []struct{ Text string } } `json:"result"`
 		Error  *struct{ Code int }                       `json:"error"`
@@ -441,6 +454,10 @@ func rights(t *testing.T) {
 		{"Acme's agent a with the role support lists Acme's tools", func(ip string) string { return listed(ip, "acme", "orders", tl("acme", "agent-acme--a", "support")) }, "[get_order refund]"},
 		{"It calls refund", func(ip string) string {
 			_, s := ran(ip, "acme", "orders", tl("acme", "agent-acme--a", "support"), "refund")
+			return s
+		}, "refund ran for acme, token bearer"},
+		{"It calls refund, which takes 14 s", func(ip string) string { // agentgateway's own limit is 10 s
+			_, s := ranFor(ip, "acme", "orders", tl("acme", "agent-acme--a", "support"), "refund", 14)
 			return s
 		}, "refund ran for acme, token bearer"},
 		{"A user without the role lists Acme's tools", func(ip string) string { return listed(ip, "acme", "orders", tl("acme", "agent-acme--a")) }, "[]"},

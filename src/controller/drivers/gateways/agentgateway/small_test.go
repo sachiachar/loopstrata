@@ -228,6 +228,9 @@ func TestTheRealSmallGateway(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer user" {
 			t.Error("the API doesn't get the user's token")
 		}
+		if strings.HasSuffix(r.URL.Path, "/slow") {
+			time.Sleep(11 * time.Second) // agentgateway's own limit is 10 s
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -349,5 +352,10 @@ func TestTheRealSmallGateway(t *testing.T) {
 				t.Errorf("%s, %s: the API got %q. The answer: %d %.300s", version, c.name, got, status, answer)
 			}
 		}
+	}
+
+	status, answer, _ := send("2025-06-18", session, "tools/call", "get_order", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_order","arguments":{"path":{"id":"slow"}}}}`)
+	if status != 200 || !strings.Contains(answer, "ok") || strings.Contains(answer, `"error"`) {
+		t.Errorf("a call that takes 11 s: %d %.300s", status, answer)
 	}
 }

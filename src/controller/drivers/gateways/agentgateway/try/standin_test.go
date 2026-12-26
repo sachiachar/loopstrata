@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The stand-ins run in the cluster, from this test's own binary: tests/agentgateway/run.sh starts them. Each is a role.
@@ -22,6 +23,7 @@ import (
 //   - standin-api: an Org's API with an OpenAPI document (two_tools_test.go). It says what was called, and for which user and agent.
 //   - standin-dial: tries which addresses its pod can connect to, and ends.
 //   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says which Org it is, and whether a token came.
+//     The argument seconds says how long a call takes.
 //
 // None repeats a token or a key.
 
@@ -144,6 +146,9 @@ func mcpServer(w http.ResponseWriter, r *http.Request) {
 		Params struct {
 			Name            string `json:"name"`
 			ProtocolVersion string `json:"protocolVersion"`
+			Arguments       struct {
+				Seconds int `json:"seconds"` // how long the call takes
+			} `json:"arguments"`
 		} `json:"params"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
@@ -163,6 +168,7 @@ func mcpServer(w http.ResponseWriter, r *http.Request) {
 		}
 		result = map[string]any{"tools": tools}
 	case "tools/call":
+		time.Sleep(time.Duration(min(in.Params.Arguments.Seconds, 60)) * time.Second)
 		token := "none"
 		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			token = "bearer"
