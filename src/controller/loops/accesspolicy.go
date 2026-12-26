@@ -28,12 +28,12 @@ import (
 // AccessPolicy accepts a version of an Org's policy if the gateways can enforce all of it, and keeps it in policy-<org>. That's the policy in
 // force: everything else reads the record, and never the AccessPolicy. docs/CONTROLLER.md#accesspolicy.
 //
-// The record has the uid of each Agent and Tool that the version names, the host, the server and actsAs of each Tool, and the effect, the
-// backend's name, the method and the path of each of its operations. It changes only when the spec of the policy changes. So an object that's
+// The record has the uid of each Agent and Tool that the version names, the kind of backend, the host, the server and actsAs of each Tool, and the
+// effect, the backend's name, the method and the path of each of its operations. It changes only when the spec of the policy changes. So an object that's
 // made again, or made later, gets no right until the security owner changes the policy. Nor does an operation that's added later, or that
 // changes in one of these. Nor does a Tool whose actsAs changes: it decides whose data a call reaches.
 //
-// The server, the methods and the paths come from the kept copy of the Tool's document. So a version that names a Tool whose document isn't
+// The server, the methods and the paths come from the kept copy of the Tool's document. The server of an mcp backend is its own address. So a version that names a Tool whose document isn't
 // read yet waits for it, a minute at most. The version before stays in force meanwhile.
 //
 // The gateways' records and the statuses of Tools and Agents wake no loop. So it looks again every 30 s, and every 10 s until the version is
@@ -236,11 +236,13 @@ type policyRecord struct {
 	Spec   map[string]any          `json:"spec"`
 }
 
-// acceptedTool is a Tool as the security owner approved it: its backend's host, whose identity the backend sees, and each operation that it
-// had. The host is empty for a backend without an address, such as a Knowledge's. Without actsAs or operations, none is granted. The host is
-// that of the document's address. The server is what the document names, where the calls go: only an openapi backend has one.
+// acceptedTool is a Tool as the security owner approved it: the kind and the host of its backend, whose identity the backend sees, and each
+// operation that it had. The host is empty for a backend without an address, such as a Knowledge's. Without actsAs or operations, none is
+// granted. The host is that of the document's address. The server is where the calls go: what the document names, or the whole address of an mcp
+// backend. A record of an older controller has no kind: then no mcp backend is granted.
 type acceptedTool struct {
 	UID        types.UID                    `json:"uid"`
+	Backend    string                       `json:"backend,omitempty"`
 	Host       string                       `json:"host"`
 	Server     string                       `json:"server,omitempty"`
 	ActsAs     string                       `json:"actsAs"`
@@ -258,6 +260,31 @@ func addressOf(t *v1alpha1.Tool) string {
 		return b.MCP.URL
 	}
 	return ""
+}
+
+// backendOf is the kind of a Tool's backend, by its field.
+func backendOf(t *v1alpha1.Tool) string {
+	switch b := t.Spec.Backend; {
+	case b.OpenAPI != nil:
+		return "openapi"
+	case b.MCP != nil:
+		return "mcp"
+	case b.Knowledge != nil:
+		return "knowledge"
+	case b.Memory != nil:
+		return "memory"
+	case b.CodeSandbox != nil:
+		return "codeSandbox"
+	}
+	return ""
+}
+
+// serverOf is where the calls of a Tool go now: to the one server in its document, or to its MCP server. It's empty if nobody knows.
+func serverOf(t *v1alpha1.Tool, api drivers.API) string {
+	if t.Spec.Backend.MCP != nil {
+		return t.Spec.Backend.MCP.URL
+	}
+	return api.Server
 }
 
 // movedFrom says whether a Tool's backend has another host than the one that was accepted, or now has an address where it had none, or none
@@ -401,7 +428,7 @@ func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.A
 		for op := range t.Spec.Operations {
 			operations[op] = operationOf(&t, op, apis[t.UID])
 		}
-		r.Tools[t.Name] = acceptedTool{UID: t.UID, Host: hostOf(addressOf(&t)), Server: apis[t.UID].Server, ActsAs: actsAsOf(&t), Operations: operations}
+		r.Tools[t.Name] = acceptedTool{UID: t.UID, Backend: backendOf(&t), Host: hostOf(addressOf(&t)), Server: serverOf(&t, apis[t.UID]), ActsAs: actsAsOf(&t), Operations: operations}
 		approved = append(approved, t)
 	}
 	r.Hash = hashOf(map[string]any{"spec": r.Spec, "agents": r.Agents, "tools": r.Tools})
@@ -454,7 +481,7 @@ func recordSize(o *v1alpha1.Org, r *policyRecord, tools []v1alpha1.Tool, apis ma
 		forTools.Agents = append(forTools.Agents, drivers.Rights{Name: name, UID: uid, Client: id, Operations: rights.Tools})
 	}
 	for _, t := range tools {
-		if t.Spec.Backend.OpenAPI != nil {
+		if addressOf(&t) != "" {
 			forTools.Tools = append(forTools.Tools, asRendered(&t, slices.Collect(maps.Keys(t.Spec.Operations)), apis[t.UID]))
 		}
 	}
@@ -510,7 +537,7 @@ func heldPolicy(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, spec map[st
 }
 
 // approves says whether the policy in force approved a Tool as it is now. If not, it gives the reason of the Tool's Published. The message names
-// each cause: another host, another server, and another actsAs. `api` is what the kept copy says. Without one, no operation counts: unaccepted
+// each cause: another kind of backend, another host, another server, and another actsAs. `api` is what the kept copy says. Without one, no operation counts: unaccepted
 // says so.
 func (r *policyRecord) approves(t *v1alpha1.Tool, api drivers.API) (reason, message string) {
 	const so = "The security owner approves it by changing the AccessPolicy"
@@ -522,11 +549,18 @@ func (r *policyRecord) approves(t *v1alpha1.Tool, api drivers.API) (reason, mess
 		return "NewOwner", "the AccessPolicy in force approved an earlier Tool of this name. The security owner approves this one by changing the AccessPolicy"
 	}
 	var why []string
+	if otherBackend(want, t) {
+		why = append(why, "when the AccessPolicy in force was accepted, the kind of the Tool's backend was "+kindsOf(want, t))
+	}
 	if movedFrom(t, want.Host) {
 		why = append(why, fmt.Sprintf("the AccessPolicy in force approved the host %q, and the Tool has another", want.Host))
 	}
-	if otherServer(want, api) {
-		why = append(why, "when the AccessPolicy in force was accepted, the server in the Tool's document was "+serverChange(want.Server, api.Server))
+	if otherServer(want, t, api) {
+		server := "the server in the Tool's document"
+		if t.Spec.Backend.MCP != nil {
+			server = "the address of the Tool's MCP server"
+		}
+		why = append(why, "when the AccessPolicy in force was accepted, "+server+" was "+serverChange(want.Server, serverOf(t, api)))
 	}
 	if want.ActsAs == "" {
 		why = append(why, "the AccessPolicy in force was accepted without whose identity the Tool's backend sees")
@@ -539,9 +573,32 @@ func (r *policyRecord) approves(t *v1alpha1.Tool, api drivers.API) (reason, mess
 	return "NotApproved", strings.Join(why, ". ") + ". Nobody gets its operations. " + so
 }
 
-// otherServer says whether the document names another server than the one that was accepted.
-func otherServer(was acceptedTool, api drivers.API) bool {
-	return was.Server != "" && api.Server != "" && was.Server != api.Server
+// otherBackend says whether a Tool's backend is of another kind than the one that was accepted. An mcp backend also needs its address in the
+// record: without it, its owner could move it to another MCP server on the same host.
+func otherBackend(was acceptedTool, t *v1alpha1.Tool) bool {
+	is := backendOf(t)
+	if is == "mcp" {
+		return was.Backend != is || was.Server == ""
+	}
+	return was.Backend != "" && was.Backend != is
+}
+
+// kindsOf is both kinds, for a message.
+func kindsOf(was acceptedTool, t *v1alpha1.Tool) string {
+	if was.Backend == backendOf(t) {
+		return was.Backend + ", without its address"
+	}
+	return cmp.Or(was.Backend, "not recorded") + ", and is " + backendOf(t)
+}
+
+// otherServer says whether the calls go to another server than the one that was accepted. It's false if the kind of backend changed, or the host
+// of an MCP server: movedFrom and otherBackend say so.
+func otherServer(was acceptedTool, t *v1alpha1.Tool, api drivers.API) bool {
+	if otherBackend(was, t) || t.Spec.Backend.MCP != nil && movedFrom(t, was.Host) {
+		return false
+	}
+	is := serverOf(t, api)
+	return was.Server != "" && is != "" && was.Server != is
 }
 
 // unaccepted is the operations of a Tool that nobody gets, each with why: the version in force was accepted without it, or with another effect or
@@ -722,7 +779,7 @@ func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool
 	const missing, again = " weren't there when the policy was accepted", " were made again after the policy was accepted"
 	const nothing, nobody = ", and get nothing", ", and nobody gets them"
 
-	var noAgents, newAgents, noTools, newTools, moved, servers, actsAs, noOps, changed, renamed, calls []string
+	var noAgents, newAgents, noTools, newTools, kinds, moved, servers, addresses, actsAs, noOps, changed, renamed, calls []string
 	for name := range spec.Agents {
 		if _, there := r.Agents[name]; !there {
 			noAgents = append(noAgents, name)
@@ -757,11 +814,19 @@ func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool
 		if reason, _ := r.approves(t, apis[t.UID]); reason == "NewOwner" {
 			newTools = append(newTools, tool)
 		} else if reason != "" {
+			if otherBackend(was, t) {
+				kinds = append(kinds, tool+" (was "+kindsOf(was, t)+")")
+			}
 			if movedFrom(t, was.Host) {
 				moved = append(moved, tool)
 			}
-			if otherServer(was, apis[t.UID]) {
-				servers = append(servers, tool+" (was "+serverChange(was.Server, apis[t.UID].Server)+")")
+			if otherServer(was, t, apis[t.UID]) {
+				says := tool + " (was " + serverChange(was.Server, serverOf(t, apis[t.UID])) + ")"
+				if t.Spec.Backend.MCP != nil {
+					addresses = append(addresses, says)
+				} else {
+					servers = append(servers, says)
+				}
 			}
 			if was.ActsAs != actsAsOf(t) {
 				actsAs = append(actsAs, fmt.Sprintf("%s (was %s, is %s)", tool, cmp.Or(was.ActsAs, "not recorded"), actsAsOf(t)))
@@ -782,8 +847,10 @@ func (r *policyRecord) notGranted(agents []v1alpha1.Agent, tools []v1alpha1.Tool
 	note("these Agents"+again, nothing, newAgents)
 	note("these Tools"+missing, nobody, noTools)
 	note("these Tools"+again, nobody, newTools)
+	note("these Tools have another kind of backend than the policy was accepted with", nobody, kinds)
 	note("these Tools have another host than the policy was accepted with", nobody, moved)
 	note("the documents of these Tools name another server than the policy was accepted with", nobody, servers)
+	note("the MCP servers of these Tools have another address than the policy was accepted with", nobody, addresses)
 	note("these Tools have another actsAs than the policy was accepted with", nobody, actsAs)
 	note("these operations"+missing, nobody, noOps)
 	note("these operations have another effect than the policy was accepted with", nobody, changed)

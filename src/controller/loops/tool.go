@@ -20,16 +20,16 @@ import (
 	"loopstrata.org/controller/status"
 )
 
-// Tool finds the operations that a Tool names in its OpenAPI document, and says whether the Org's tool gateway has it live.
+// Tool finds the operations that a Tool names in its OpenAPI document or at its MCP server, and says whether the Org's tool gateway has it live.
 // docs/CONTROLLER.md#tool.
 //
-// The first two loops each write their own condition of the status. `OperationsFound` needs the document: an Org's team wrote its address,
-// so the reader opens it, and not the controller. The loop sends the reader no credential. It asks every 10 minutes, sooner after a fault, and
+// The first two loops each write their own condition of the status. `OperationsFound` needs the document or the server: an Org's team wrote its
+// address, so the reader opens it, and not the controller. The loop sends the reader no credential. It asks every 10 minutes, sooner after a fault, and
 // when the spec of the Tool, an Org or the Platform changes. `Published` needs the policy in force and the gateways' records. Those wake no
 // loop, so that one looks every 30 s, and every 10 s during a deploy.
 // The third deletes the copies of documents whose Tool is gone. It runs for the Platform, since such a Tool has no loop any more.
 //
-// Only a Tool with an `openapi` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
+// Only a Tool with an `openapi` or `mcp` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
 var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 	return errors.Join(
 		engine.For(tool, specOnly, &v1alpha1.Org{})(mgr, k),
@@ -42,7 +42,7 @@ var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 var specOnly = engine.Status{Object: &v1alpha1.Platform{}, Reads: func(client.Object) any { return nil }}
 
 const (
-	// toolLooks is how often the document is read again: it can change at any time.
+	// toolLooks is how often the document or the server's list is read again: it can change at any time.
 	toolLooks = 10 * time.Minute
 	// askReader is longer than the reader takes, which is 10 s at most.
 	askReader = 20 * time.Second
@@ -57,7 +57,7 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 	for _, later := range []struct {
 		field string
 		given bool
-	}{{"backend.mcp", b.MCP != nil}, {"backend.codeSandbox", b.CodeSandbox != nil}, {"backend.memory", b.Memory != nil}} {
+	}{{"backend.codeSandbox", b.CodeSandbox != nil}, {"backend.memory", b.Memory != nil}} {
 		if later.given {
 			judged.False("OperationsFound", "NotInThisVersion", later.field+" comes after version 1")
 		}
@@ -66,13 +66,13 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 	after := t.DeepCopyObject().(*v1alpha1.Tool)
 	var again error
 	var read reader.Read
-	if _, wrong := judged["OperationsFound"]; !wrong && b.OpenAPI != nil {
+	if _, wrong := judged["OperationsFound"]; !wrong && addressOf(t) != "" {
 		found, got, err := operations(ctx, k, t)
 		if _, known := errors.AsType[*drivers.Error](err); err != nil && !known {
 			return 0, err
 		}
-		// The copy is kept before the status says what was found, so that each operation there has a copy behind it.
-		if len(found) > 0 {
+		// The copy is kept before the status says what was found, so that each operation there has a copy behind it. An MCP server has none.
+		if len(found) > 0 && b.OpenAPI != nil {
 			read = got
 			if notKept := keepCopy(ctx, k, t, read); notKept != nil {
 				if _, known := errors.AsType[*drivers.Error](notKept); !known {
@@ -95,7 +95,7 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 		after.Status.Found = nil // refused: the Tool is removed from the next deploy
 	}
 	// The other loop judges Published. What it said stays, but only of this spec with these operations.
-	if _, wrong := judged["Published"]; !wrong && b.OpenAPI != nil && slices.Equal(after.Status.Found, t.Status.Found) {
+	if _, wrong := judged["Published"]; !wrong && addressOf(t) != "" && slices.Equal(after.Status.Found, t.Status.Found) {
 		for _, c := range t.Status.Conditions {
 			if c.Type == "Published" && c.ObservedGeneration == t.Generation && c.Reason != "Waiting" && c.Reason != "NotChecked" {
 				judged["Published"] = status.Judged{Status: c.Status, Reason: c.Reason, Message: c.Message}
@@ -115,7 +115,8 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 	return toolLooks, again
 }
 
-// operations asks the reader which of the Tool's operations its document has, and for the trimmed copy with those. Each that it lacks is NotFound.
+// operations asks the reader which of the Tool's operations its document or MCP server has. For a document, it also gives the trimmed copy with
+// those. Each that's missing is NotFound.
 func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string, reader.Read, error) {
 	names := slices.Sorted(maps.Keys(t.Spec.Operations))
 	backend := func(name string) string { return cmp.Or(t.Spec.Operations[name].BackendName, name) }
@@ -128,7 +129,11 @@ func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string,
 	var read reader.Read
 	err := engine.Ask(ctx, askReader, func(ctx context.Context) error {
 		var err error
-		read, err = k.Documents.Operations(ctx, t.Spec.Backend.OpenAPI.URL, t.Namespace, asked)
+		if t.Spec.Backend.MCP != nil {
+			read.Operations, err = k.Documents.Tools(ctx, addressOf(t), t.Namespace, asked)
+		} else {
+			read, err = k.Documents.Operations(ctx, addressOf(t), t.Namespace, asked)
+		}
 		return err
 	})
 	if err != nil {
@@ -143,14 +148,18 @@ func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string,
 		}
 	}
 	if len(missing) > 0 {
-		return found, read, &drivers.Error{Reason: "NotFound", Message: "the OpenAPI document has no operation for " + strings.Join(missing, ", ")}
+		lacks := "the OpenAPI document has no operation for "
+		if t.Spec.Backend.MCP != nil {
+			lacks = "the MCP server offers no tool for "
+		}
+		return found, read, &drivers.Error{Reason: "NotFound", Message: lacks + strings.Join(missing, ", ")}
 	}
 	return found, read, nil
 }
 
 // publishedTool judges `Published`, and writes only that. `OperationsFound` is the other loop's, and stays as it is.
 func publishedTool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, error) {
-	if t.Spec.Backend.OpenAPI == nil {
+	if addressOf(t) == "" {
 		return 0, nil
 	}
 	found := slices.IndexFunc(t.Status.Conditions, func(c status.Condition) bool { return c.Type == "OperationsFound" })

@@ -193,9 +193,15 @@ func (d gateDriver) Render(_ drivers.Provider, in drivers.Accepted) (drivers.Ren
 		d.refused = append(d.refused, in)
 		return drivers.Rendered{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration is too large"}
 	}
-	// Each Tool comes with the document that its hash names, whatever the test is about.
+	// Each Tool of an OpenAPI document comes with the one that its hash names, whatever the test is about. An MCP Tool has none.
 	for _, o := range in.Orgs {
 		for _, tl := range o.Tools {
+			if tl.Backend == "mcp" {
+				if tl.API != nil {
+					return drivers.Rendered{}, &drivers.Error{Reason: "WrongPart", Message: "the MCP Tool " + tl.Name + " has an API"}
+				}
+				continue
+			}
 			if tl.API == nil {
 				return drivers.Rendered{}, &drivers.Error{Reason: "WrongPart", Message: "the Tool " + tl.Name + " has no API"}
 			}

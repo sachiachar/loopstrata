@@ -142,7 +142,7 @@ func TestAPolicyIsAcceptedAndPublished(t *testing.T) {
 	if want := map[string]any{"helper": string(w.agents[0].UID), "rogue": string(w.agents[1].UID)}; !maps.Equal(r["agents"].(map[string]any), want) {
 		t.Errorf("its agents: %v", r["agents"])
 	}
-	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"actsAs":"user","host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read","method":"GET","path":"/get_order"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible","method":"GET","path":"/refunds.issue"}},"server":"https://api.example.net/v1","uid":%q}}`, w.tool.UID) {
+	if got, _ := json.Marshal(r["tools"]); string(got) != fmt.Sprintf(`{"orders":{"actsAs":"user","backend":"openapi","host":"orders.example.net","operations":{"get_order":{"backendName":"get_order","effect":"read","method":"GET","path":"/get_order"},"issue_refund":{"backendName":"refunds.issue","effect":"irreversible","method":"GET","path":"/refunds.issue"}},"server":"https://api.example.net/v1","uid":%q}}`, w.tool.UID) {
 		t.Errorf("its tools: %s", got)
 	}
 	kept, _ := json.Marshal(r["spec"])
@@ -592,12 +592,12 @@ func TestAToolActsAsThePolicyAcceptedIt(t *testing.T) {
 			t.Errorf("it doesn't name both causes: %q", m)
 		}
 		is(t, false, nil, moved+"; these Tools have another actsAs than the policy was accepted with, and nobody gets them until it changes: orders (was user, is agent)")
-		// A backend of another kind is held to the host too. No gateway takes an mcp backend yet, so only the policy's status shows it.
+		// A backend of another kind is held to the host too, and the message names both.
 		edit(t, w.tool, func(tl *v1alpha1.Tool) {
 			tl.Spec.ActsAs = "user"
 			tl.Spec.Backend = v1alpha1.ToolBackend{MCP: &v1alpha1.ToolBackendMCP{URL: "https://new.example.net/mcp"}}
 		})
-		is(t, false, nil, moved)
+		is(t, false, nil, "these Tools have another kind of backend than the policy was accepted with, and nobody gets them until it changes: orders (was openapi, and is mcp); "+moved)
 		edit(t, w.tool, func(tl *v1alpha1.Tool) {
 			tl.Spec.Backend = v1alpha1.ToolBackend{OpenAPI: &v1alpha1.ToolBackendOpenAPI{URL: "https://orders.example.net/openapi.json"}}
 		})

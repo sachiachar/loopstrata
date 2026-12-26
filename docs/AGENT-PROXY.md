@@ -159,6 +159,7 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
   "tools": {
     "orders": {
       "uid": "c1d2e3f4-...",
+      "backend": "openapi",
       "host": "orders.acme.svc",
       "server": "http://orders.acme.svc/v1",
       "actsAs": "user",
@@ -172,7 +173,7 @@ It looks in [`policy-<org>`](CONTROLLER.md#what-it-stores), the policy in force.
 }
 ```
 
-`actsAs` and `operations` are [whose identity the Tool's backend sees, and what each operation does](CONTROLLER.md#tool): its effect, its name at the backend, and the method and path of its call. `server` is where the calls go. Each is as it was when the policy was accepted. Only a Tool with an `openapi` backend has `server`, `method` and `path`. They're missing if its document wasn't read by then. This record has [a fixed one](../tests/fixtures/policy-record.json) too.
+`actsAs` and `operations` are [whose identity the Tool's backend sees, and what each operation does](CONTROLLER.md#tool): its effect, its name at the backend, and the method and path of its call. `backend` is its kind, and `server` is where the calls go. Each is as it was when the policy was accepted. Only a Tool with an `openapi` backend has `method` and `path`. They're missing if its document wasn't read by then, and so is its `server`. The `server` of an `mcp` backend is its whole address. A record from before 26 Dec 2026 can lack `backend`. This record has [a fixed one](../tests/fixtures/policy-record.json) too.
 
 | The policy in force has | Who may use it |
 |---|---|
