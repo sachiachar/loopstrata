@@ -1,0 +1,222 @@
+# For Tools with an `openapi` backend at agentgateway: the namespace of the small gateways, what the controller may do there, and what it may not.
+# Install it only if a provider's config has `openapi`, with the other policies. If that config names another namespace, change it here.
+# The skill driver-agentgateway says how the small gateways work. docs/CONTROLLER.md#security has the reasons for the rules.
+# Add a quota to the namespace: nothing here limits how many pods the controller starts. Never add rights on Secrets.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: loopstrata-gateways-openapi
+  labels:
+    # The policies below hold in each namespace with this label. controller-substrate.yaml lets the controller make Deployments only there.
+    loopstrata.org/small-gateways: "true"
+    # Kubernetes itself refuses a pod that's root, privileged, or uses the node's network or files.
+    pod-security.kubernetes.io/enforce: restricted
+---
+# A pod without a policy of its own reaches nothing, and nothing reaches it. Each small gateway comes with its own.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: closed, namespace: loopstrata-gateways-openapi }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: loopstrata-controller, namespace: loopstrata-gateways-openapi }
+rules:
+  - { apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [get, list, create, update, delete] }
+  - { apiGroups: [apps], resources: [deployments], verbs: [get, list, create, update, delete] }
+  - { apiGroups: [""], resources: [configmaps, services], verbs: [get, list, create, delete] }
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: loopstrata-controller, namespace: loopstrata-gateways-openapi }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: loopstrata-controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
+---
+# The controller writes only the parts of small gateways, and changes nothing else there, such as the NetworkPolicy `closed`.
+# If the controller's service account has another name, change it in the matchConditions of all of these.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: small-gateways.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { loopstrata.org/small-gateways: "true" } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [configmaps, services] }
+      - { apiGroups: [apps], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [deployments] }
+      - { apiGroups: [networking.k8s.io], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [networkpolicies] }
+  matchConditions:
+    - { name: controller, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  validations:
+    - expression: >-
+        object == null || (object.metadata.?labels['loopstrata.org/small-gateway'].orValue('') == object.metadata.name
+        && object.metadata.?labels['loopstrata.org/owner'].orValue('') != '')
+      message: the controller labels each part of a small gateway with its name and its owner
+    - expression: >-
+        oldObject == null || (oldObject.metadata.?labels['loopstrata.org/small-gateway'].orValue('') == oldObject.metadata.name
+        && oldObject.metadata.?labels['loopstrata.org/owner'].orValue('') != '')
+      message: the controller changes only the parts of small gateways
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: small-gateways.loopstrata.org }
+spec:
+  policyName: small-gateways.loopstrata.org
+  validationActions: [Deny]
+---
+# Who may make a Deployment may run any program, with any service account of the namespace. So the controller runs agentgateway there, and nothing else.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: small-gateway-pods.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { loopstrata.org/small-gateways: "true" } }
+    resourceRules:
+      - { apiGroups: [apps], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [deployments] }
+  matchConditions:
+    - { name: controller, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  variables:
+    # If you keep a copy of the image in a registry of your own, change its name here.
+    - { name: image, expression: "'cr.agentgateway.dev/agentgateway'" }
+    - { name: pod, expression: object.spec.template.spec }
+    - { name: own, expression: "{'loopstrata.org/small-gateway': object.metadata.name}" }
+  validations:
+    - expression: "variables.pod.containers.size() == 1 && variables.pod.?initContainers.orValue([]).size() == 0"
+      message: a small gateway has one container
+    - expression: "variables.pod.containers.all(c, c.image.startsWith(variables.image + '@sha256:') && c.image.matches('^[^@]+@sha256:[0-9a-f]{64}$'))"
+      message: a small gateway runs agentgateway's image, with its digest
+    - expression: >-
+        variables.pod.containers.all(c, c.?command.orValue([]).size() == 0 && c.?args.orValue([]) == ['-f', '/etc/gateway/config.json']
+        && !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.startupProbe) && !c.?readinessProbe.?exec.hasValue())
+      message: a small gateway only reads its own file
+    - expression: "variables.pod.containers.all(c, c.?env.orValue([]).size() == 0 && c.?envFrom.orValue([]).size() == 0)"
+      message: a small gateway gets no variables, so no value of a Secret
+    - expression: "variables.pod.?volumes.orValue([]).all(v, has(v.configMap) && v.configMap.name == object.metadata.name)"
+      message: a small gateway mounts only its own ConfigMap
+    - expression: >-
+        variables.pod.?automountServiceAccountToken.orValue(true) == false && variables.pod.?serviceAccountName.orValue('') in ['', 'default']
+        && variables.pod.?imagePullSecrets.orValue([]).size() == 0
+      message: a small gateway has no service account's token, and no Secret for its image
+    # Kubernetes itself sees to it that the pods have the labels of the selector.
+    - expression: "object.spec.selector.?matchLabels.orValue({}) == variables.own && object.spec.selector.?matchExpressions.orValue([]).size() == 0"
+      message: a small gateway's pods have its name, so that its NetworkPolicy holds for them
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: small-gateway-pods.loopstrata.org }
+spec:
+  policyName: small-gateway-pods.loopstrata.org
+  validationActions: [Deny]
+---
+# Each way in or out names a namespace. A policy sees only what's written, so it can't tell whether an egress goes to the right Org.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: small-gateway-network.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { loopstrata.org/small-gateways: "true" } }
+    resourceRules:
+      - { apiGroups: [networking.k8s.io], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [networkpolicies] }
+  matchConditions:
+    - { name: controller, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  variables:
+    - { name: waysIn, expression: "object.spec.?ingress.orValue([])" }
+    - { name: waysOut, expression: "object.spec.?egress.orValue([])" }
+  validations:
+    - expression: >-
+        object.spec.?podSelector.?matchLabels.orValue({}) == {'loopstrata.org/small-gateway': object.metadata.name}
+        && object.spec.?podSelector.?matchExpressions.orValue([]).size() == 0
+      message: the controller's NetworkPolicy is for the pods of one small gateway
+    - expression: "'Ingress' in object.spec.?policyTypes.orValue([]) && 'Egress' in object.spec.?policyTypes.orValue([])"
+      message: a small gateway's NetworkPolicy limits what comes in and what goes out
+    - expression: >-
+        variables.waysIn.all(r, r.?ports.orValue([]).size() > 0 && r.?from.orValue([]).size() > 0 && r.from.all(p,
+        p.?namespaceSelector.?matchLabels['kubernetes.io/metadata.name'].orValue('') != '' && p.?podSelector.?matchLabels.orValue({}).size() > 0))
+      message: a small gateway is reached only at named ports, from named pods of a named namespace
+    - expression: >-
+        variables.waysOut.all(r, r.?to.orValue([]).size() > 0 && r.to.all(p,
+        p.?namespaceSelector.?matchLabels['kubernetes.io/metadata.name'].orValue('') != ''))
+      message: a small gateway reaches only named namespaces, and no address
+    - expression: >-
+        variables.waysOut.all(r, r.?to.orValue([]).all(p, !p.?namespaceSelector.?matchLabels['kubernetes.io/metadata.name'].orValue('').matches('^(kube|loopstrata)-')
+        || (p.namespaceSelector.matchLabels['kubernetes.io/metadata.name'] == 'kube-system' && p.?podSelector.?matchLabels['k8s-app'].orValue('') == 'kube-dns'
+        && r.?ports.orValue([]).size() > 0 && r.ports.all(q, q.?port.orValue(0) == 53 && !has(q.endPort)))))
+      message: a small gateway reaches nothing of the platform or of Kubernetes but DNS
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: small-gateway-network.loopstrata.org }
+spec:
+  policyName: small-gateway-network.loopstrata.org
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: small-gateway-services.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { loopstrata.org/small-gateways: "true" } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [services] }
+  matchConditions:
+    - { name: controller, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  validations:
+    - expression: "object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0"
+      message: a small gateway's Service has an address in the cluster only
+    - expression: "object.spec.?selector.orValue({}) == {'loopstrata.org/small-gateway': object.metadata.name}"
+      message: a small gateway's Service leads only to its own pods
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: small-gateway-services.loopstrata.org }
+spec:
+  policyName: small-gateway-services.loopstrata.org
+  validationActions: [Deny]
+---
+# A small gateway's name is made of its files. So another document is another small gateway.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: small-gateway-files.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { loopstrata.org/small-gateways: "true" } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [configmaps] }
+  matchConditions:
+    - { name: controller, expression: "request.userInfo.username == 'system:serviceaccount:loopstrata-system:controller'" }
+  validations:
+    - expression: "object.?immutable.orValue(false) == true"
+      message: a small gateway's files can't be changed later
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: small-gateway-files.loopstrata.org }
+spec:
+  policyName: small-gateway-files.loopstrata.org
+  validationActions: [Deny]
+---
+# For everybody, and not only the controller. It doesn't see a Secret that was there before.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: small-gateway-secrets.loopstrata.org }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { loopstrata.org/small-gateways: "true" } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["*"], operations: [CREATE], resources: [secrets] }
+  validations:
+    - expression: "false"
+      message: the namespace of the small gateways holds no Secrets
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: small-gateway-secrets.loopstrata.org }
+spec:
+  policyName: small-gateway-secrets.loopstrata.org
+  validationActions: [Deny]

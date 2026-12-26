@@ -1,7 +1,7 @@
 ### Added
 
 - agentgateway's driver serves Tools with an `openapi` backend. Each gets [a small gateway of its own](.claude/skills/driver-agentgateway/SKILL.md#openapi-tools), which has only the approved operations.
-  Set `openapi` in the provider's `config` to switch it on. The admission policies for the small gateways' namespace aren't built yet.
+  Set `openapi` in the provider's `config` to switch it on.
 
 ### Changed
 

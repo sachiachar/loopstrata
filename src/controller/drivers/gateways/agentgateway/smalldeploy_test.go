@@ -534,13 +534,20 @@ func TestTheCheckLooksAtTheSmallGatewaysNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	says(gatewayWithSmall, "belongs to an Org")
-	ns.Labels = nil
+	for _, labels := range []map[string]string{nil, {smallNamespaceLabel: "false"}} {
+		ns.Labels = labels
+		if err := kube.Update(t.Context(), ns); err != nil {
+			t.Fatal(err)
+		}
+		says(gatewayWithSmall, "install policies/controller-openapi.yaml")
+	}
+	ns.Labels = map[string]string{smallNamespaceLabel: "true"}
 	if err := kube.Update(t.Context(), ns); err != nil {
 		t.Fatal(err)
 	}
 	says(gatewayWithSmall, "")
 	for _, kind := range []string{"NetworkPolicyList", "ConfigMapList", "ServiceList", "DeploymentList", "PodList"} {
 		refuse = kind
-		says(gatewayWithSmall, "For openapi Tools, it also needs the rights")
+		says(gatewayWithSmall, "For openapi Tools, install policies/controller-openapi.yaml too")
 	}
 }

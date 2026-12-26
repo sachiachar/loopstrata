@@ -145,7 +145,7 @@ apart itself. It accepts connections from the gateway only.
 Argo CD installs all of them, with Substrate, and applies the resources from git. Apart from a Hold, only Argo CD, the
 controller, `agent-proxy` (sessions and runs only) and the code service (its own sandboxes only) change the cluster.
 The last three change sandboxes through Substrate's API (`ateapi`). The controller also writes Kubernetes objects: an Org's namespace, [its own records](CONTROLLER.md#what-it-stores), and the configuration of a gateway
-that keeps it in Kubernetes, such as agentgateway. [Its rights](../policies/controller-agentgateway.yaml) there are for the Gateway's namespace only.
+that keeps it in Kubernetes, such as agentgateway. [Its rights](../policies/controller-agentgateway.yaml) there are for the Gateway's namespace only. For `openapi` Tools, it also runs small gateways in [a namespace of their own](../policies/controller-openapi.yaml).
 
 ### Three admins
 

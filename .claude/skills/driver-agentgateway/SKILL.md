@@ -69,28 +69,13 @@ agent --> first gateway --------------> small gateway -------------> the Tool's 
 ```
 
 **To switch it on,** set `openapi` in the provider's `config` ([its fields](../../../docs/REFERENCE.md#gateways-agentgateway)). Without it, the driver leaves each `openapi` Tool out with `NotSupported`, and says that the setting is missing.
-1. Make a namespace for the small gateways only. Put no Secret in it, and give no Org's team rights there.
-2. Give it a quota. Each small gateway asks for 32 MiB and 10 millicores. While documents change, the old and the new ones run together.
-3. Give the controller the rights below. The repository has no policy file for them yet: that's step 6 of [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
+1. Install [controller-openapi.yaml](../../../policies/controller-openapi.yaml), with the other policies. It makes the namespace `loopstrata-gateways-openapi`, gives the controller its rights there, and [limits what it may start](../../../docs/CONTROLLER.md#what-the-admission-policies-refuse). Give no Org's team rights there.
+2. If you use another namespace, or a copy of the image in your own registry, change the file. The policies hold where the namespace has the label `loopstrata.org/small-gateways: "true"`. `Check` refuses one without it.
+3. Give the namespace a quota. Each small gateway asks for 32 MiB and 10 millicores. While documents change, the old and the new ones run together.
 4. Set `image` to the first gateway's version, with its digest. Another image starts every small gateway again.
 5. Close the first gateway's statistics port, 15020, with a NetworkPolicy. By default, any pod can read it.
 
-```yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata: { name: loopstrata-controller, namespace: loopstrata-openapi }   # the namespace in `openapi`
-rules:
-  - { apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [get, list, create, update, delete] }
-  - { apiGroups: [apps], resources: [deployments], verbs: [get, list, create, update, delete] }
-  - { apiGroups: [""], resources: [configmaps, services], verbs: [get, list, create, delete] }
-  - { apiGroups: [""], resources: [pods], verbs: [list] }
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata: { name: loopstrata-controller, namespace: loopstrata-openapi }
-roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: loopstrata-controller }
-subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
-```
+`Check` sees the label, and not whether the policies are installed. If you change what the driver writes for a small gateway, change the policies too: the tests in `cluster/` try the driver's own objects against them.
 
 **How it works:**
 - **A small gateway never changes.** Its name is a hash of all that's in it. A new document gets a new small gateway, since a running agentgateway keeps its old document when it can't load a new one.
@@ -125,7 +110,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **A wrong expression in `transformations` passes on every header,** and says nothing. So a test must look at what the API gets.
 - **A rule for MCP tools can't see a call's arguments.** 1.8.1 sends each query parameter that the model gives, also one that the document doesn't have. The rule that refuses it is on the route, and reads the body.
 - **Without a wait after a new pod is ready,** 4 to 6 of 900 calls failed at a switch to a new small gateway. Deploy now waits 1.5 s.
-- **Live can say `all` while calls to a new small gateway still fail for a moment.** Seen just after the first start, three times on 25 Dec. How long it lasts wasn't measured.
+- **Live can say `all` while calls to a new small gateway still fail for a moment.** It happens after a Tool's first start. In 15 first starts on 25 Dec, under 50 calls a second, it lasted from 0.02 to 16 s. In 7 of them, calls still failed when the test stopped looking, after 6 s. Many of these calls got no answer within 5 s. We don't know the cause. Changes of the document that began 6 s or more after a first start weren't affected.
 
 ## Not built or checked
 
