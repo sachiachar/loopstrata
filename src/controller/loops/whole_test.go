@@ -165,10 +165,11 @@ func says(t *testing.T, want said) {
 }
 
 // tells waits until a Tool's Published has this in its message. `says` compares only the reason, and one reason can have several messages: the last one
-// can come later, and then something is still written.
+// can come later, and then something is still written. The loop isn't woken when a policy is accepted, and this test leaves its looks as they are:
+// every 30 s. So this waits longer than that.
 func tells(t *testing.T, tool, text string) {
 	t.Helper()
-	testcluster.Eventually(t, func() error {
+	testcluster.Within(t, 45*time.Second, func() error {
 		l := &v1alpha1.ToolList{}
 		if err := cluster.Admin.List(t.Context(), l); err != nil {
 			return err

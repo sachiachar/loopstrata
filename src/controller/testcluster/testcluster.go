@@ -254,8 +254,14 @@ func (c *Cluster) Start(t testing.TB, set drivers.Set, loops ...engine.Loop) {
 // Eventually waits until `ok` says that it's so, and fails with what it said last. It's for what a loop does.
 func Eventually(t testing.TB, ok func() error) {
 	t.Helper()
+	Within(t, 20*time.Second, ok)
+}
+
+// Within is Eventually with another limit. It's for what a loop sees only at its next look, when that can take longer than Eventually waits.
+func Within(t testing.TB, limit time.Duration, ok func() error) {
+	t.Helper()
 	var last error
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if last = ok(); last == nil {
 			return
 		}
