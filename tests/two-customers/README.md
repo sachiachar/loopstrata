@@ -7,17 +7,47 @@
 | Real | Stand-in, or done by the test |
 |---|---|
 | Kubernetes on LKE, with two nodes | The model service. It says which model was asked for, and whether the key came |
+| The reader, two replicas, with its NetworkPolicy | Each Org's API, with an OpenAPI document. It says which call came, and for which user and agent |
 | The controller's program from this source, two replicas, with its own rights and the admission policies | The Orgs' projects and keys in Langfuse. Without a licence, Langfuse has no API for that |
 | Keycloak, in its development mode over http | Each agent's client in Keycloak, made with [the driver](../../docs/DRIVERS.md#token-requests), and its id in the Agent's status. No loop of Agents exists yet |
-| agentgateway, one Gateway with two copies | [The identity broker](../../docs/IDENTITY-BROKER.md). The test exchanges a user's token as the broker will do it |
+| agentgateway: one Gateway with two copies, and a small gateway for each OpenAPI Tool | [The identity broker](../../docs/IDENTITY-BROKER.md). The test exchanges a user's token as the broker will do it |
 | Langfuse with its stores, one for both Orgs, with a project each | |
 | Substrate, with its credential provider | |
 
-No agent runs. Each call to a gateway has the token of a user who signed in, exchanged for one of an agent. Both Orgs have a user with the same name, `ada`.
+No agent runs. Each call to a gateway has the token of a user who signed in, exchanged for one of an agent. Both Orgs have the users `ada`, a customer, and `ben`, of support: four people.
 
 ## Results
 
-**Round 1, for Models: passed on 25 Dec 2026.** Every step ran in one go, on LKE with Kubernetes 1.37.4 and two nodes of 4 CPUs and 8 GB. That was enough, also with a pod of another test that reserved 3 CPUs. The products were Keycloak 26.8.3, agentgateway 1.8.1, the Gateway API 1.7.0, Langfuse 4.101.0 and Substrate 1.0.1. The controller was built from `main` at commit `e2058c0`: the changes of [issue 210](https://github.com/sachiachar/loopstrata/issues/210) are only to tests and documents.
+**Round 2, with OpenAPI Tools: passed on 26 Dec 2026.** Every step ran in one go on the same cluster, also those of round 1. The versions of the products were the same. The controller and the reader were built from `main` at commit `1185e49`: the changes of [issue 228](https://github.com/sachiachar/loopstrata/issues/228) are only to tests and documents.
+
+Each Org has a Tool `orders`. Its document has the operations `get_order`, `refund` and `get_note`, and the Tool names only the first two. Each check ran at both copies of the gateway, with an MCP client of 2025-06-18 and one of 2026-07-28.
+
+| Step | Tried | Result |
+|---|---|---|
+| `tools` | Users with the role and an agent with the grant, at `get_order` and `refund` | Each call reached their own Org's API, with that user's token for that agent |
+| | `refund`: by a customer, through an agent without the grant, and in an Org where no agent has it | 400, JSON-RPC error -32602 |
+| | An agent without any grant | 403 |
+| | `get_note`, which the document has and the Tool doesn't name | 400, JSON-RPC error -32602 |
+| | Each Org's user at the other Org's Tool | 401 |
+| | No token, the user's own token without the exchange, and a token for the model gateway | 401 |
+| | What the two APIs got while these calls were refused | Nothing |
+| | The list of tools, for a customer and for support | `get_order` only, and both |
+| `reach` | Pods in five namespaces, at each port of Acme's small gateway. Two were in the first gateway's and the controller's namespaces | No connection |
+| | From inside Acme's small gateway: Acme's API | Connected |
+| | From there: Globex's API and small gateway, the Kubernetes API, Keycloak, the first gateway, the reader, and an address on the internet | No connection |
+| `bad` | A Tool whose document has no `operationId` for its operation | `OperationsFound` is `False`, `NotFound`, and names the operation. `Published` is `Unknown`, `Waiting`. Nobody could call it |
+| | A Tool with a document of OpenAPI 3.1 | `Published` is `False`, `NotSupported`. Acme's AccessPolicy, which grants it, says so too |
+| | The Tool `orders` of both Orgs, all that time | None of 2,964 calls failed |
+| `take` | `refund` taken away while calls go on: four times from the agent, and once from the role | The last call allowed began 0.3 to 0.4 s after the change. `Published` became `True` after 1.5 to 3.6 s. No other call of Acme or Globex failed |
+| `first` | Five new Tools of Globex, one after the other, for [issue 224](https://github.com/sachiachar/loopstrata/issues/224) | No call failed in the 40 s after `Published` became `True`. Before that, two of the five Tools said `NotLive` for about 11 s, although calls already worked |
+
+Round 1's steps passed again. In `remove`, the last call allowed began 0.7 to 1.1 s after the change. In `cut`, it was 0.6 s at the healthy copy. In `heal`, `Published` was `True` 197 s after the network came back.
+
+**What round 2 found:**
+- **`NotLive` can be wrong for some seconds after a first start.** It says that nobody can use the Tool. The status is corrected when the loop asks again.
+- **The delay of issue 224 didn't show here,** when `Published` was `True`. [The driver alone](../agentgateway/README.md#openapi-tools) showed it. Five starts don't prove that it's gone.
+
+**Round 1, for Models: passed on 25 Dec 2026.** Every step that it had then ran in one go, on LKE with Kubernetes 1.37.4 and two nodes of 4 CPUs and 8 GB. That was enough, also with a pod of another test that reserved 3 CPUs. The products were Keycloak 26.8.3, agentgateway 1.8.1, the Gateway API 1.7.0, Langfuse 4.101.0 and Substrate 1.0.1. The controller was built from `main` at commit `e2058c0`: the changes of [issue 210](https://github.com/sachiachar/loopstrata/issues/210) are only to tests and documents.
 
 | Step | Tried | Result |
 |---|---|---|
@@ -43,7 +73,7 @@ At the end, the script removed all of it, and found the cluster as it was before
 - **A new pod's first call to Keycloak can stay without an answer.** That happened three times, in the first seconds of a test's pod, and never later. The driver gives up after 4 s. The next try worked, and a loop tries again too. We don't know the cause.
 - **Either replica can lead after a stop,** the one that was there or the new one. Both happened.
 
-**Not tried:** Tools and roles, which are [round 2](https://github.com/sachiachar/loopstrata/issues/210). Also a running agent, the reader, a Model's real service, TLS inside the cluster, more than two Orgs or copies, load, and a Langfuse for each Org.
+**Not tried in either round:** a running agent, a call from a real sandbox, a document that changes, MCP Tools, a Model's real service, TLS inside the cluster, more than two Orgs or copies, load, and a Langfuse for each Org.
 
 ## Run it
 
@@ -52,19 +82,19 @@ You need Go, Helm, kubectl, OpenSSL, and [the throwaway cluster](../cluster/READ
 ```sh
 CONTROLLER=1 tests/cluster/up.sh         # the cluster, and Substrate with the controller as an owner
 tests/two-customers/run.sh --check       # says whether it could run, and changes nothing
-tests/two-customers/run.sh               # about 25 minutes
+tests/two-customers/run.sh               # about 40 minutes
 ```
 
 | Option | What it does |
 |---|---|
-| `STEPS="rights traces"` | Runs only these steps, of `rights`, `traces`, `remove`, `stop` and `cut` |
+| `STEPS="rights traces"` | Runs only these steps, of `rights`, `traces`, `tools`, `reach`, `bad`, `take`, `first`, `remove`, `stop` and `cut`. All others need `rights` first |
 | `KEEP=1` | Leaves everything installed |
 | `run.sh --remove` | Removes what a run left. It refuses if no namespace has this script's label |
 
 - The script installs cluster-wide parts: the Gateway API, agentgateway, our kinds and the admission policies. It stops if the cluster already has some of them. At the end it removes them, and compares the cluster with what it was before.
 - It doesn't make or delete the cluster, and it doesn't install Substrate.
-- Its two images go to the registry in the cluster, and stay there.
+- Its three images go to the registry in the cluster, and stay there.
 - To cut a copy of the gateway off, it adds a container to that pod. It drops the packets to and from agentgateway's controller, in that pod's own network only.
 - Every password and key is made up for the run, and never printed. The results go to `results/` in the folder of `tests/cluster`.
 
-[two_customers_test.go](../../src/controller/drivers/gateways/agentgateway/try/two_customers_test.go) has the steps. `remove`, `cut` and `heal` are those of [the joint run](../agentgateway/README.md#the-joint-run). Without the script, `go test` skips them.
+[two_customers_test.go](../../src/controller/drivers/gateways/agentgateway/try/two_customers_test.go) has the steps, and [two_tools_test.go](../../src/controller/drivers/gateways/agentgateway/try/two_tools_test.go) those with Tools. `remove`, `cut` and `heal` are those of [the joint run](../agentgateway/README.md#the-joint-run). Without the script, `go test` skips them.

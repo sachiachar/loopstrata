@@ -2,6 +2,7 @@ package try
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -39,7 +40,7 @@ import (
 const (
 	langfuseHost = "web.lt-langfuse.svc.cluster.local"
 	langfuseAt   = "http://" + langfuseHost + ":3000"
-	person       = "ada" // each Org has a user of this name: two people
+	person       = "ada" // each Org has a user of this name: two people. The same goes for ben, the helper
 )
 
 type two struct {
@@ -53,6 +54,7 @@ type two struct {
 
 func TestTwoCustomers(t *testing.T) {
 	steps := map[string]func(*two){"two-keys": twoKeys, "two-rights": twoRights, "two-traces": twoTraces, "two-stop": twoStop,
+		"two-tools": twoTools, "two-reach": twoReach, "two-bad": twoBad, "two-take": twoTake, "two-first": twoFirst,
 		"two-remove": func(w *two) { jointRemove(w.joint) }, "two-cut": func(w *two) { jointCut(w.joint) }, "two-heal": func(w *two) { jointHeal(w.joint) }}
 	if steps[role] == nil {
 		t.Skip("not a step of the run with two customers")
@@ -94,11 +96,16 @@ func (w *two) signUp() {
 				"config": map[string]any{"included.client.audience": c.Audience, "access.token.claim": "true"}})
 		}
 		w.kc(w.place[org]+"/clients", map[string]any{"clientId": "front", "secret": os.Getenv("CLIENT_SECRET"), "directAccessGrantsEnabled": true, "protocolMappers": mappers})
-		w.kc(w.place[org]+"/users", map[string]any{"username": person, "enabled": true, "firstName": "Ada", "lastName": org, "email": person + "@" + org + ".example.net",
-			"credentials": []any{map[string]any{"type": "password", "value": os.Getenv("CLIENT_SECRET")}}})
+		for user, role := range map[string]string{person: "customer", helper: "support"} {
+			w.kc(w.place[org]+"/users", map[string]any{"username": user, "enabled": true, "firstName": user, "lastName": org, "email": user + "@" + org + ".example.net",
+				"credentials": []any{map[string]any{"type": "password", "value": os.Getenv("CLIENT_SECRET")}}})
+			w.giveRole(org, user, role)
+		}
 	}
+	// The id can have a user behind it, as `<client> <user>`. Without one, it's ada.
 	w.ask = func(org, id, audience string) string {
-		code, v := w.exchange(org, id, audience, w.user(org))
+		id, user, _ := strings.Cut(id, " ")
+		code, v := w.exchange(org, id, audience, w.user(org, cmp.Or(user, person)))
 		if code != http.StatusOK || v == "" {
 			w.t.Errorf("no token for %s of %s: %d", id, org, code)
 		}
@@ -107,9 +114,9 @@ func (w *two) signUp() {
 }
 
 // user is the token that a front end has, once the Org's user has signed in.
-func (w *two) user(org string) string {
+func (w *two) user(org, name string) string {
 	return w.form(w.place[org], url.Values{"grant_type": {"password"}, "client_id": {"front"}, "client_secret": {os.Getenv("CLIENT_SECRET")},
-		"username": {person}, "password": {os.Getenv("CLIENT_SECRET")}, "scope": {"openid"}})
+		"username": {name}, "password": {os.Getenv("CLIENT_SECRET")}, "scope": {"openid"}})
 }
 
 // exchange does the identity broker's part, only with what the driver gives: the user's token becomes one for a gateway, as the agent id.
@@ -331,7 +338,7 @@ func twoRights(w *two) {
 		if c, s := chat(ip, "acme", "m1", w.token("acme", "agent-acme--a", audiences[0]), "another"); c != 200 || !strings.HasPrefix(s, "model=made-up-1 key=right") {
 			t.Errorf("the model service got %d %s", c, s)
 		}
-		for what, tok := range map[string]string{"No token": "", "The user's own token, not exchanged": w.user("acme"),
+		for what, tok := range map[string]string{"No token": "", "The user's own token, not exchanged": w.user("acme", person),
 			"A token of the same user and agent for the tool gateway": w.token("acme", "agent-acme--a", audiences[1])} {
 			c, _ := chat(ip, "acme", "m1", tok, "m")
 			result(t, what+", at the model gateway", fmt.Sprint(c))
@@ -347,7 +354,7 @@ func twoRights(w *two) {
 			t.Errorf("%s: %d, with a token: %t", what, code, token != "")
 		}
 	}
-	acme, globex := w.user("acme"), w.user("globex")
+	acme, globex := w.user("acme", person), w.user("globex", person)
 	code, tok := w.exchange("globex", "agent-globex--a", audiences[0], acme)
 	refused("Acme's user's token, exchanged by Globex's agent in Globex's realm", code, tok)
 	code, tok = w.exchange("acme", "agent-acme--a", audiences[0], globex)

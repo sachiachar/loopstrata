@@ -63,13 +63,12 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 **Built so far,** in tests, with stand-ins for most products:
 - The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's can also keep an account for each agent, but nothing calls that yet. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
-- Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. For models, one customer's users and traces never reached the other's.
-- agentgateway's driver serves OpenAPI Tools, each through a small gateway of its own. It [ran with the real agentgateway](tests/agentgateway/README.md#openapi-tools), without the loops. [Admission policies](docs/CONTROLLER.md#what-the-admission-policies-refuse) limit what the controller may start for them.
+- Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. One customer's users, models, tools and traces never reached the other's. No agent ran: a test played it.
+- agentgateway's driver serves OpenAPI Tools, each through a small gateway of its own. It ran [with the controller, for two customers](tests/two-customers/README.md#results). [Admission policies](docs/CONTROLLER.md#what-the-admission-policies-refuse) limit what the controller may start for them.
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
 
 **Left:**
-- Run the two customers on a real cluster with tools too: [issue 210](https://github.com/sachiachar/loopstrata/issues/210). Until now, only models were tried there.
-- Run an OpenAPI Tool from the agent to its API: [issue 84](https://github.com/sachiachar/loopstrata/issues/84).
+- Find out why calls can fail just after an OpenAPI Tool's first start: [issue 224](https://github.com/sachiachar/loopstrata/issues/224).
 - Move Acme's own gateways from `akamai-ai-api-manager` to agentgateway: [issue 119](https://github.com/sachiachar/loopstrata/issues/119).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 

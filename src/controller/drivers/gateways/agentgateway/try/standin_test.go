@@ -19,6 +19,8 @@ import (
 //
 //   - standin-issuer: an issuer of tokens for each Org, with a key each. It signs what the test asks: so the test can also forge.
 //   - standin-model: a model service in the format openai-chat. It says which model was asked for, and whether the key came.
+//   - standin-api: an Org's API with an OpenAPI document (two_tools_test.go). It says what was called, and for which user and agent.
+//   - standin-dial: tries which addresses its pod can connect to, and ends.
 //   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says which Org it is, and whether a token came.
 //
 // None repeats a token or a key.
@@ -30,6 +32,11 @@ func TestStandIn(t *testing.T) {
 		h = issuer()
 	case "standin-model":
 		h = http.HandlerFunc(model)
+	case "standin-api":
+		h = api()
+	case "standin-dial":
+		dial(t)
+		return
 	case "standin-mcp":
 		h = http.HandlerFunc(mcpServer)
 	default:

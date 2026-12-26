@@ -19,15 +19,17 @@ kubectl() { k "$@"; }
 helm() { command helm --kubeconfig "$KUBE" "$@"; }
 export HELM_CACHE_HOME=$WORK/helm HELM_CONFIG_HOME=$WORK/helm HELM_DATA_HOME=$WORK/helm
 PULL=IfNotPresent
+# The image of , as `crane digest` gave it on 26 Dec 2026. The small gateways need it with its digest.
+SMALL=cr.agentgateway.dev/agentgateway@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
 . tests/agentgateway/gateway.sh
 KEYCLOAK=quay.io/keycloak/keycloak:26.8.3
 LANGFUSE=4.101.0                            # tests/langfuse/cluster.yaml has it too
 gateway_api=https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml
 orgs="acme globex"
 # lt-run is the last: its label says that the others are this script's too.
-namespaces="acme globex loopstrata-gateways loopstrata-system argocd lt-langfuse agentgateway-system lt-run"
+namespaces="acme globex loopstrata-gateways loopstrata-gateways-openapi loopstrata-system argocd lt-langfuse agentgateway-system lt-run"
 mark=loopstrata.org/test=two-customers
-policies=(policies/controller-rights.yaml policies/controller.yaml policies/controller-agentgateway.yaml policies/git.yaml policies/holds.yaml policies/controller-substrate.yaml)
+policies=(policies/controller-rights.yaml policies/controller.yaml policies/controller-agentgateway.yaml policies/controller-openapi.yaml policies/git.yaml policies/holds.yaml policies/controller-substrate.yaml)
 
 # What the cluster was before, for the end: also for --remove, after KEEP=1. It has no secret.
 before=$DIR/two-customers-before.txt list=$DIR/two-customers-list.json
@@ -73,7 +75,7 @@ remove() { # nothing here may stop it: what's left must be shown
     for n in ${namespaces% lt-run}; do k delete namespace "$n" --ignore-not-found --wait=false >/dev/null 2>&1; done
     for n in ${namespaces% lt-run}; do k wait --for=delete "namespace/$n" --timeout=180s >/dev/null 2>&1; done
     k delete -f "$gateway_api" --ignore-not-found --timeout=120s >/dev/null 2>&1
-    k delete -f policies/controller-rights.yaml -f policies/controller-agentgateway.yaml -f policies/controller-substrate.yaml --ignore-not-found >/dev/null 2>&1
+    k delete -f policies/controller-rights.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml -f policies/controller-substrate.yaml --ignore-not-found >/dev/null 2>&1
     k delete clusterrolebinding lt-admins lt-agent-status --ignore-not-found >/dev/null 2>&1
     k delete clusterrole lt-agent-status --ignore-not-found >/dev/null 2>&1
     if [ -s "$WORK/spaces" ]; then
@@ -88,7 +90,7 @@ remove() { # nothing here may stop it: what's left must be shown
     if [ -s "$before" ]; then
         everything >"$WORK/after"
         if diff "$before" "$WORK/after" >"$WORK/left"; then
-            say "Nothing is left, but the two images in the cluster's registry"
+            say "Nothing is left, but the three images in the cluster's registry"
             rm -f "$before" "$list"
         else
             say "LEFT  what differs from before (< gone, > new):"
@@ -121,7 +123,7 @@ exec > >(tee "$log") 2>&1
 say "Two customers, $(date -u +%FT%TZ), commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' with changes')"
 say "Keycloak ${KEYCLOAK##*:}, agentgateway $AGENTGATEWAY, Gateway API $GATEWAY_API, Langfuse $LANGFUSE, Substrate $(sed -n 's/^version=\([^ ]*\) .*/\1/p' tests/cluster/install.sh)"
 
-# --- the images: the controller's program, and the test's own binary. As driver.sh does it, without Docker ---
+# --- the images: the controller's program, the reader's, and the test's own binary. As driver.sh does it, without Docker ---
 
 "$KUBECTL" --kubeconfig "$KUBE" -n ate-system port-forward service/kind-registry 5001:5000 >"$WORK/forward" 2>&1 9>&- &
 started+=($!)
@@ -131,8 +133,9 @@ for i in {1..30}; do
     sleep 1
 done
 export DOCKER_CONFIG=$WORK/docker           # your own registries' passwords stay out of this
-mkdir -p "$DOCKER_CONFIG" "$WORK/controller" "$WORK/try"
+mkdir -p "$DOCKER_CONFIG" "$WORK/controller" "$WORK/reader" "$WORK/try"
 (cd src/controller && export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 && go build -trimpath -o "$WORK/controller/program" ./cmd/controller &&
+    go build -trimpath -o "$WORK/reader/program" ./cmd/reader &&
     go test -c -trimpath -o "$WORK/try/program" ./drivers/gateways/agentgateway/try)
 publish() { # publish <name>: sets $image
     chmod 755 "$WORK/$1/program"
@@ -144,6 +147,8 @@ publish() { # publish <name>: sets $image
 }
 publish controller
 CONTROLLER=$image
+publish reader
+READER=$image
 publish try
 IMAGE=$image
 
@@ -197,6 +202,8 @@ make_gateway
 k apply --server-side -f crds/ >/dev/null
 k wait --for=condition=Established -f crds/ --timeout=60s >/dev/null
 for p in "${policies[@]}"; do k apply -f "$p" >/dev/null; done
+# What the file asks the operator for. A small gateway is one pod, and the old and the new ones run together for a moment.
+k -n loopstrata-gateways-openapi create quota small-gateways --hard=pods=40 >/dev/null
 # The test's own accounts. lt-agent-status is a group that only the runner takes on, to write an Agent's identity client: the controller has no
 # loop for that, and no right.
 k apply -f - >/dev/null <<'YAML'
@@ -256,12 +263,22 @@ printf loopstrata-controller >"$WORK/controller-id"
 secret login keycloak.lt-run.svc.cluster.local --from-file=client-id="$WORK/controller-id" --from-file=client-secret="$WORK/controller-secret"
 secret in-house "model.lt-run.svc.cluster.local,$gateway" --from-file=api-key="$WORK/model-key"
 
-# The Deployment of src/controller/deployment.yaml, with this image. The reader isn't here: Models need none.
-k create --dry-run=client -o json -f src/controller/deployment.yaml | jq -s --arg i "$CONTROLLER" '
-    [.[] | (.items // [.])[] | select(.metadata.name == "controller")
-     | if .kind == "Deployment" then .spec.template.spec.containers[0].image = $i
-         | .spec.template.spec.containers[0].args |= map(select(startswith("--reader") | not))
+# The controller and the reader as src/controller/deployment.yaml has them, with these images. The reader must refuse the cluster's own public
+# addresses: the nodes' and the API server's. So must its NetworkPolicy.
+server=$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+own=$({
+    k get nodes -o json | jq -r '.items[].status.addresses[] | select(.type == "ExternalIP") | .address'
+    curl -q -sk --max-time 20 -o /dev/null -w '%{remote_ip}\n' "$server"
+} | sort -u | jq -Rn '[inputs | select(. != "") | . + (if contains(":") then "/128" else "/32" end)]')
+[ "$(jq length <<<"$own")" -ge 2 ] || stop "the nodes' and the API server's addresses can't be found, which the reader must refuse"
+k create --dry-run=client -o json -f src/controller/deployment.yaml | jq -s --arg c "$CONTROLLER" --arg r "$READER" --argjson own "$own" '
+    [.[] | (.items // [.])[]
+     | if .kind == "Deployment" then .spec.template.spec.containers[0] |= (.image = if .name == "reader" then $r else $c end
+             | .args |= map(if startswith("--also-refuse=") then "--also-refuse=" + ($own | join(",")) else . end))
+       elif .kind == "NetworkPolicy" and .metadata.name == "reader" then
+         .spec.egress[].to[] |= (if .ipBlock then (.ipBlock.cidr | contains(":")) as $six | .ipBlock.except += [$own[] | select(contains(":") == $six)] else . end)
        else . end] | {apiVersion: "v1", kind: "List", items: .}' | k apply -f - >/dev/null
+k -n loopstrata-system rollout status deployment/reader --timeout=180s >/dev/null
 k -n loopstrata-system rollout status deployment/controller --timeout=180s >/dev/null
 
 # As Argo CD applies it: first the Platform, its Models and the Orgs. Then what's in each Org's namespace, once that's there.
@@ -274,14 +291,14 @@ metadata: { name: default }
 spec:
   providers:
     login: { driver: keycloak, url: "http://keycloak.lt-run.svc.cluster.local:8080", credential: { name: login } }
-    agw: { driver: agentgateway, url: "http://$gateway" }
+    agw: { driver: agentgateway, url: "http://$gateway", config: { openapi: { namespace: loopstrata-gateways-openapi, image: "$SMALL" } } }
     in-house: { driver: openai-compatible, url: "http://model.lt-run.svc.cluster.local:9000/v1", credential: { name: in-house } }
     traces-acme: { driver: langfuse, url: "http://web.lt-langfuse.svc.cluster.local:3000", credential: { name: traces-acme } }
     traces-globex: { driver: langfuse, url: "http://web.lt-langfuse.svc.cluster.local:3000", credential: { name: traces-globex } }
   use: { identity: login, models: agw, tools: agw }
 YAML
     for n in 1 2 3; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Model\nmetadata: { name: m%s }\nspec: { provider: in-house, upstream: made-up-%s }\n' $n $n; done
-    for org in $orgs; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Org\nmetadata: { name: %s }\nspec: { roles: [customer], use: { traces: traces-%s } }\n' $org $org; done
+    for org in $orgs; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Org\nmetadata: { name: %s }\nspec: { roles: [customer, support], use: { traces: traces-%s } }\n' $org $org; done
 } | argo
 for org in $orgs; do
     for i in {1..90}; do
@@ -289,7 +306,10 @@ for org in $orgs; do
         [ "$i" -lt 90 ] || stop "the controller didn't make the namespace of $org: $(k get org $org -o json | jq -c '[.status.conditions[]? | {type, status, reason}]')"
         sleep 1
     done
-    if [ $org = acme ]; then a="m1, m2, m3" b=m2; else a=m1 b=; fi
+    # Its API. The policy waits a minute at most for the Tool's document, so the API comes first.
+    standin "$org" orders standin-api | k apply -f - >/dev/null
+    k -n "$org" wait --for=condition=Ready pod/orders --timeout=120s >/dev/null
+    if [ $org = acme ]; then a="m1, m2, m3" b=m2 may="orders.get_order, orders.refund" may_b=orders.get_order; else a=m1 b='' may=orders.get_order may_b=''; fi
     {
         for name in a b; do
             cat <<YAML
@@ -306,9 +326,20 @@ YAML
         done
         cat <<YAML
 apiVersion: loopstrata.org/v1alpha1
+kind: Tool
+metadata: { name: orders, namespace: $org }
+spec:
+  description: Orders and refunds.
+  backend: { openapi: { url: "http://orders.$org.svc.cluster.local:9000/openapi.json" } }
+  actsAs: user
+  operations: { get_order: { effect: read }, refund: { effect: irreversible } }
+---
+apiVersion: loopstrata.org/v1alpha1
 kind: AccessPolicy
 metadata: { name: default, namespace: $org }
-spec: { agents: { a: { models: [$a] }, b: { models: [$b] } } }
+spec:
+  roles: { orders.get_order: [customer, support], orders.refund: [support] }
+  agents: { a: { models: [$a], tools: [$may] }, b: { models: [$b], tools: [$may_b] } }
 YAML
     } | argo
 done
@@ -342,6 +373,7 @@ spec:
       env:
         - { name: AGENTGATEWAY_TRY, value: $name }
         - { name: CUT_POD, value: "${2:-}" }
+        - { name: IMAGE, value: "$IMAGE" }
         - { name: KEYCLOAK_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: run, key: keycloak-admin } } }
         - { name: LANGFUSE_ADMIN, valueFrom: { secretKeyRef: { name: run, key: langfuse-admin } } }
         - { name: CLIENT_SECRET, valueFrom: { secretKeyRef: { name: run, key: client-secret } } }
@@ -398,7 +430,7 @@ after_the_leader() { # gives the copy its network back 20 s after another replic
 }
 
 step keys                                   # each Org's keys in Langfuse: every other step needs the Orgs' traces
-for s in ${STEPS:-rights traces remove stop cut}; do
+for s in ${STEPS:-rights traces tools reach bad take first remove stop cut}; do
     case $s in
     stop)
         cut_off
