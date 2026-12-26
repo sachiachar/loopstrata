@@ -1186,11 +1186,17 @@ func TestAGatewayThatRefusesEverything(t *testing.T) {
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
 	liveIs(t, g, map[string][]string{"gw-refuses": {"helper:orders.get_order,orders.issue_refund"}})
 	tries := func() int { return len(g.refusedIn("tools")) }
+	// triesAre waits until the gateway refused n tries, and the record has the time of the next one. The loop writes that time after the refusal. If the
+	// test moves the clock before that, the next try comes later than the test expects.
 	triesAre := func(n int) {
 		t.Helper()
 		testcluster.Eventually(t, func() error {
 			if got := tries(); got != n {
 				return fmt.Errorf("%d tries, not %d", got, n)
+			}
+			gw, _ := recordOf(t, "live--gw")
+			if has, _ := field(gw, "parts", "tools", "attempts").(float64); int(has) != n || field(gw, "parts", "tools", "next") == nil {
+				return fmt.Errorf("the record doesn't have the time after try %d: %v", n, field(gw, "parts", "tools"))
 			}
 			return nil
 		})
