@@ -122,6 +122,19 @@ Except for Substrate, which isn't there, the controller logged no error since it
 | The controller can't reach a small gateway | `Live` named the Tool after 4.1 s |
 | `toolsPerOrg` goes from 20 to 1, with two Tools | The second Tool was left out, and its small gateway went. The first kept its pod, and none of its 265 calls failed |
 
+**The same day, with [the admission policies](../../policies/controller-openapi.yaml): passed.** The driver ran as the controller's service account, with only the rights in the files of [policies/](../../policies/).
+Substrate's policy for Deployments was there too. The new policies and the NetworkPolicy `closed` didn't stop a small gateway.
+
+| Tried | Result |
+|---|---|
+| Eight new documents, one after the other, with 50 calls a second | None of 3,938 calls failed. In another run, the change began about 1 s after a first start, and 1 of 226 calls failed |
+| The Deployments deleted, and the same deploy again | `Live` named neither Tool any more 1.4 s after the deploy. A call at that moment still failed |
+| The controller gives a small gateway another image | Refused by the policy |
+| It deletes the NetworkPolicy `closed` | Refused by the policy |
+| A cluster admin creates a Secret there | Refused by the policy |
+| A pod there without a policy of its own calls the API, and a small gateway | No connection |
+| Calls just after a Tool's first start | **Some fail for a moment,** though `Live` says `all`. In 15 first starts, the last failed call began 0.02 to 16 s later. In 7 of them, the test looked for 6 s only, and calls still failed then. It was no better without `closed`. We don't know the cause |
+
 **How much slower a call gets,** in ms, for half of the calls and for 99 of 100. This was measured before the driver, with a file made by hand and no token check. Each cell has the range of two rounds, with an MCP client of 2025-06-18 and one of 2026-07-28:
 
 | Load | API alone | Small gateway | Both gateways |

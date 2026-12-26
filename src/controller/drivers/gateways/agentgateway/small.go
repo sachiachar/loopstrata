@@ -30,6 +30,8 @@ const (
 	hashPort  = 3001
 	readyPort = 15021
 
+	// smallNamespaceLabel is on the namespace of the small gateways. The admission policies in policies/controller-openapi.yaml hold where it is.
+	smallNamespaceLabel = "loopstrata.org/small-gateways"
 	// smallLabel is on each object of a small gateway, with its name, and toolLabel with the Tool's uid.
 	smallLabel = "loopstrata.org/small-gateway"
 	toolLabel  = "loopstrata.org/tool"

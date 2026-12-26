@@ -7,7 +7,8 @@ from ..base import describe
 # on 18 Dec 2026, with a stand-in issuer: tests/agentgateway/README.md. `openapi`: each Tool gets a small agentgateway of its own, and only if the provider's
 # config has `openapi`. Without it, the driver leaves the Tool out and says why. The other features aren't rendered, so resources that need them are refused.
 # `signs`: an api-key only.
-# The controller needs no Secret: it writes the gateway's configuration in Kubernetes, with the rights in policies/controller-agentgateway.yaml.
+# The controller needs no Secret: it writes the gateway's configuration in Kubernetes, with the rights in policies/controller-agentgateway.yaml,
+# and for `openapi` Tools in policies/controller-openapi.yaml.
 DRIVER = describe(
     "agentgateway", "An open-source gateway for models and MCP tools, in the cluster. Its rules are Kubernetes resources, and each copy reports which it uses.",
     config=obj("Its settings.", {
@@ -16,7 +17,7 @@ DRIVER = describe(
         "gateway": string("The name of its Gateway, of the class `agentgateway`.", pattern=NAME, max_length=63, default="gateway"),
         "port": integer("The port of the Gateway's listener, on each copy.", minimum=1, maximum=65535, default=80),
         "openapi": obj("For Tools with an `openapi` backend. Each gets a small gateway of its own, which turns the calls into calls of its API. Without this setting, the driver leaves these Tools out.", {
-            "namespace": string("A namespace for the small gateways only. It holds no Secrets, and isn't an Org's or the Gateway's. The controller needs rights there.", pattern=NAME, max_length=63),
+            "namespace": string("A namespace for the small gateways only. It holds no Secrets, and isn't an Org's or the Gateway's. policies/controller-openapi.yaml makes one, with the controller's rights.", pattern=NAME, max_length=63),
             "image": string("The image of agentgateway, with its digest, in the version that the Gateway runs: `<image>@sha256:<digest>`. Another image gives each Tool a new small gateway.",
                             pattern=r"^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$", max_length=512),
             "toolsPerOrg": integer("The most `openapi` Tools that one Org can have here, since all Orgs share the namespace. Of more, the first by name are served.", minimum=1, maximum=1000, default=20),

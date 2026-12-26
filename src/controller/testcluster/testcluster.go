@@ -21,8 +21,10 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	appsv1 "k8s.io/api/apps/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -44,6 +46,9 @@ const Namespace = "loopstrata-system"
 
 // GatewayNamespace is the namespace of agentgateway's Gateway, as policies/controller-agentgateway.yaml has it.
 const GatewayNamespace = "loopstrata-gateways"
+
+// SmallNamespace is the namespace of agentgateway's small gateways, as policies/controller-openapi.yaml has it.
+const SmallNamespace = "loopstrata-gateways-openapi"
 
 // Cluster is the API server, and who may do what there.
 type Cluster struct {
@@ -171,7 +176,30 @@ func (c *Cluster) waitForPolicies(ctx context.Context) error {
 	if err := c.Git.Create(ctx, model); err != nil {
 		return err
 	}
+	// A part of a small gateway, which only one policy refuses.
+	small := metav1.ObjectMeta{Name: "forged", Namespace: SmallNamespace, Labels: map[string]string{"loopstrata.org/small-gateway": "forged", engine.OwnerLabel: "x"}}
+	deployment := func(meta metav1.ObjectMeta) *appsv1.Deployment {
+		labels := map[string]string{"app": "forged"}
+		return &appsv1.Deployment{ObjectMeta: meta, Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels}, Template: corev1.PodTemplateSpec{
+			ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "x", Image: "x"}}}}}}
+	}
+	immutable := true
 	for policy, try := range map[string]func() error{
+		"restarts": func() error { return c.Status.Create(ctx, deployment(named("forged", nil)), client.DryRunAll) },
+		"small-gateways": func() error {
+			return c.Status.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "forged", Namespace: SmallNamespace}, Immutable: &immutable}, client.DryRunAll)
+		},
+		"small-gateway-pods": func() error { return c.Status.Create(ctx, deployment(small), client.DryRunAll) },
+		"small-gateway-network": func() error {
+			return c.Status.Create(ctx, &networkingv1.NetworkPolicy{ObjectMeta: small}, client.DryRunAll)
+		},
+		"small-gateway-services": func() error {
+			return c.Status.Create(ctx, &corev1.Service{ObjectMeta: small, Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 80}}}}, client.DryRunAll)
+		},
+		"small-gateway-files": func() error { return c.Status.Create(ctx, &corev1.ConfigMap{ObjectMeta: small}, client.DryRunAll) },
+		"small-gateway-secrets": func() error {
+			return c.Admin.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "forged", Namespace: SmallNamespace}}, client.DryRunAll)
+		},
 		"git": func() error { return c.Admin.Update(ctx, model.DeepCopyObject().(client.Object), client.DryRunAll) },
 		"status": func() error {
 			return c.Admin.Status().Update(ctx, model.DeepCopyObject().(client.Object), client.DryRunAll)

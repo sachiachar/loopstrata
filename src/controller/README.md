@@ -28,7 +28,7 @@ So in a cluster, the program would do only this today:
 | [drivers/traces/langfuse/](drivers/traces/langfuse/) | The driver for Langfuse, and a test that [tries it with a real one](../../tests/langfuse/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |
-| [drivers/gateways/agentgateway/](drivers/gateways/agentgateway/) | The driver for agentgateway: render, deploy, and which rules each copy uses. Its tests in `cluster/` run on an API server with the controller's rights in [controller-agentgateway.yaml](../../policies/controller-agentgateway.yaml) |
+| [drivers/gateways/agentgateway/](drivers/gateways/agentgateway/) | The driver for agentgateway: render, deploy, and which rules each copy uses. Its tests in `cluster/` run on an API server with the controller's rights in [controller-agentgateway.yaml](../../policies/controller-agentgateway.yaml) and [controller-openapi.yaml](../../policies/controller-openapi.yaml) |
 | [cmd/controller/](cmd/controller/) | The program |
 | [reader/](reader/), [cmd/reader/](cmd/reader/) | The reader, a program of its own: it opens the addresses that an Org's team wrote, without rights and without credentials. Also how the controller asks it |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |

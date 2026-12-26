@@ -777,7 +777,7 @@ Settings, in its provider's `config`:
 | config.gateway | name |  | `gateway` | The name of its Gateway, of the class `agentgateway`. |
 | config.port | integer |  | `80` | The port of the Gateway's listener, on each copy. (1–65535) |
 | config.openapi | object |  |  | For Tools with an `openapi` backend. Each gets a small gateway of its own, which turns the calls into calls of its API. Without this setting, the driver leaves these Tools out. |
-| config.openapi.namespace | name | yes |  | A namespace for the small gateways only. It holds no Secrets, and isn't an Org's or the Gateway's. The controller needs rights there. |
+| config.openapi.namespace | name | yes |  | A namespace for the small gateways only. It holds no Secrets, and isn't an Org's or the Gateway's. policies/controller-openapi.yaml makes one, with the controller's rights. |
 | config.openapi.image | string | yes |  | The image of agentgateway, with its digest, in the version that the Gateway runs: `<image>@sha256:<digest>`. Another image gives each Tool a new small gateway. (≤ 512 characters; `^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$`) |
 | config.openapi.toolsPerOrg | integer |  | `20` | The most `openapi` Tools that one Org can have here, since all Orgs share the namespace. Of more, the first by name are served. (1–1000) |
 

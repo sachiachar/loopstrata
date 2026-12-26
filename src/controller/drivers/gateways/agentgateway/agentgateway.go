@@ -167,7 +167,7 @@ func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 }
 
 // checkSmall looks at the namespace of the small gateways, and whether the controller may list each kind there. It can't see whether the
-// controller may write them, or whether Secrets are there: the skill says what the operator must do.
+// controller may write them, or whether the admission policies are installed.
 func (d *Driver) checkSmall(ctx context.Context, s settings) error {
 	if s.small.namespace == "" {
 		return nil
@@ -181,6 +181,10 @@ func (d *Driver) checkSmall(ctx context.Context, s settings) error {
 	// An Org's team could change the small gateways there, or start pods that pass for the controller's or the first gateway's.
 	if ns.GetLabels()[ownerLabel] != "" {
 		return drivers.Refused("the namespace %s belongs to an Org. openapi Tools need one of their own", s.small.namespace)
+	}
+	// Without the label, no admission policy limits what the controller starts there.
+	if ns.GetLabels()[smallNamespaceLabel] != "true" {
+		return drivers.Refused("the namespace %s doesn't have the label %s=true, so the policies for small gateways don't hold there: install policies/controller-openapi.yaml", s.small.namespace, smallNamespaceLabel)
 	}
 	for _, k := range append(slices.Clone(smallKinds), struct{ apiVersion, kind string }{"v1", "Pod"}) {
 		found := &unstructured.UnstructuredList{}
@@ -217,7 +221,7 @@ func asked(err error, what string) error {
 		return nil
 	case apierrors.IsForbidden(err):
 		return drivers.Refused("the API server doesn't let the controller %s: install policies/controller-agentgateway.yaml, in the Gateway's namespace. "+
-			"For openapi Tools, it also needs the rights in the skill driver-agentgateway, in their namespace", what)
+			"For openapi Tools, install policies/controller-openapi.yaml too", what)
 	case apierrors.IsNotFound(err):
 		return drivers.Refused("the API server didn't find what the controller needed, %s", what)
 	case meta.IsNoMatchError(err):

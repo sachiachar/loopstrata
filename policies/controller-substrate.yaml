@@ -24,6 +24,8 @@ metadata: { name: restarts.loopstrata.org }
 spec:
   failurePolicy: Fail
   matchConstraints:
+    # In the small gateways' namespace, controller-openapi.yaml says which Deployments the controller may make.
+    namespaceSelector: { matchExpressions: [{ key: loopstrata.org/small-gateways, operator: NotIn, values: ["true"] }] }
     resourceRules:
       - apiGroups: [apps]
         apiVersions: ["*"]

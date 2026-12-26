@@ -307,7 +307,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>A small gateway doesn't answer</td><td>Only its Tool isn't <code>Published</code>. The loop sends the same configuration again, after 30 seconds and then later and later</td></tr>
 <tr><td>An Org has more Tools than the provider's limit</td><td>The first by name are served. The others are left out, with the reason</td></tr>
 </tbody></table></div>
-<p class="note"><strong>The driver's small gateways ran on 25 December</strong> with the real agentgateway, without the loops and without an agent. Both gateways together added about 1 to 2 milliseconds to half of the calls. The admission policies for their namespace aren't built (issue 84).</p>
+<p class="note"><strong>The driver's small gateways ran on 25 December</strong> with the real agentgateway, without the loops and without an agent. Both gateways together added about 1 to 2 milliseconds to half of the calls. <a href="#security">Admission policies</a> limit what the controller may start in their namespace.</p>
 <h2>A token for one gateway doesn't work at another</h2>
 <p>A token names its gateway in its audience. The name comes from the gateway's entry in the Platform: its <code>audience</code>, or its own name if none is set. The loop adds <code>-models</code> or <code>-tools</code>.</p>
 <div class="scroll"><table class="stack"><thead><tr><th>Entry in the Platform</th><th>Models</th><th>Tools</th></tr></thead><tbody>
@@ -352,6 +352,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Hold</td><td>One in another person's name. A delete by a person who may not release it</td><td>A stopped team can't start itself again</td></tr>
 <tr><td>Namespace</td><td>The Org labels, from anyone but the controller</td><td>The label gives the controller rights there</td></tr>
 <tr><td>RoleBinding</td><td>One that the controller makes for anyone but itself</td><td>It can't give rights away</td></tr>
+<tr><td>Small gateways' namespace</td><td>From the controller: any program but agentgateway, a way out to the platform or to an address, a change to anything that isn't a small gateway's. From anyone: a new Secret</td><td>Who may start a pod may run any program</td></tr>
 <tr><td>Secret</td><td>A change by the controller to one that it didn't make. A change of the allowed hosts</td><td>Keys stay where their owner sent them</td></tr>
 </tbody></table></div>
 <p>A finalizer, a namespace that is being deleted and the Tools that the controller publishes have small exceptions. A cluster admin can change these policies: nothing here protects against that person.</p>
@@ -359,7 +360,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <figure data-d="secret"><figcaption>If someone changes a provider's address to their own server, the controller sends no credential there.</figcaption></figure>
 <p>The annotation <code>loopstrata.org/hosts</code> can't be changed later. Only a person who knows the value can make the Secret again with other hosts. The controller can't list or watch Secrets.</p>
 <h2>What stays open</h2>
-<ul><li>A person who may create Services in an Org's namespace can point one at another Org. Don't give teams that right.</li><li>The controller's list at Substrate is powerful, and no policy limits what the controller writes there.</li><li>The controller and the reader talk without TLS. Only the NetworkPolicy protects that call. No credential crosses it today.</li></ul>
+<ul><li>A person who may create Services in an Org's namespace can point one at another Org. Don't give teams that right.</li><li>The policies for small gateways can't tell whether a way out leads to the right Org. The driver sees to that. They don't count the small gateways either: set a quota.</li><li>The controller's list at Substrate is powerful, and no policy limits what the controller writes there.</li><li>The controller and the reader talk without TLS. Only the NetworkPolicy protects that call. No credential crosses it today.</li></ul>
 <p class="src">Source: docs/CONTROLLER.md (Security), policies/, docs/decisions/0006 and 0009.</p>
 </section>
 
@@ -408,7 +409,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
 <tr><td>Run two customers on a real cluster with Tools too</td><td>210. Models passed</td></tr>
-<tr><td>OpenAPI Tools: the policies for the small gateways' namespace, and a run of the whole path</td><td>84</td></tr>
+<tr><td>OpenAPI Tools: a run of the whole path, from an agent to the API</td><td>84</td></tr>
 <tr><td>Accept <code>mcp</code> Tools</td><td>142. Objections until 29 December</td></tr>
 <tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>154 to 158</td></tr>

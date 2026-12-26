@@ -1408,13 +1408,14 @@ The controller has more rights than any other part of the platform. [API.md](API
 | `agent-proxy`'s namespace, `loopstrata-proxy` | List the proxy's pods |
 | The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |
 | agentgateway's namespace, `loopstrata-gateways` by default | Read the Gateway. Get, list, create, change and delete routes, agentgateway's policies and backends. Get any Secret there by name. Create Secrets, and change and delete only those it made ([admission policy](#what-the-admission-policies-refuse)). No list or watch of Secrets. List pods ([controller-agentgateway.yaml](../policies/controller-agentgateway.yaml)). **Keep other Secrets out of this namespace,** such as the Gateway's certificates: the controller can read them |
+| The small gateways' namespace, `loopstrata-gateways-openapi` by default | Get, list, create, change and delete NetworkPolicies and Deployments. Get, list, create and delete ConfigMaps and Services. List pods. No right on Secrets ([controller-openapi.yaml](../policies/controller-openapi.yaml)). Install it only for [`openapi` Tools at agentgateway](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools) |
 | `ate-system` | Change the credential provider's list, and restart the provider: those two objects, by name ([controller-substrate.yaml](../policies/controller-substrate.yaml)). **The list is powerful:** an entry lets an atespace use Secrets of any namespace, through the provider. No admission policy limits what the controller writes there |
 | `ateapi` | Owner, since only an owner creates atespaces |
 
 ### What the admission policies refuse
 
-RBAC can't set all the limits. [policies/controller.yaml](../policies/controller.yaml), [controller-substrate.yaml](../policies/controller-substrate.yaml), [git.yaml](../policies/git.yaml) and [holds.yaml](../policies/holds.yaml) set the others. Install them before the controller.
-[Their tests](../tests/schema/test_apiserver.py) pass on a real API server, version 1.37.0.
+RBAC can't set all the limits. [policies/controller.yaml](../policies/controller.yaml), [controller-substrate.yaml](../policies/controller-substrate.yaml), [controller-openapi.yaml](../policies/controller-openapi.yaml), [git.yaml](../policies/git.yaml) and [holds.yaml](../policies/holds.yaml) set the others. Install them before the controller.
+[Their tests](../tests/schema/test_apiserver.py), and [those of the small gateways' policies](../src/controller/drivers/gateways/agentgateway/cluster/small_test.go), pass on a real API server, version 1.37.0.
 
 | Object | Refused | Because |
 |---|---|---|
@@ -1429,11 +1430,25 @@ RBAC can't set all the limits. [policies/controller.yaml](../policies/controller
 | **Secrets** | A change by the controller to a Secret that it did not make | A team's Secret can have the name `traces` |
 | | The label `loopstrata.org/owner` from anyone else | It shows which Secrets the controller made |
 | | A change of the annotation `loopstrata.org/hosts`, except by the controller on its own | It says [where the value may be sent](#where-a-secret-may-be-sent) |
-| **Deployments** | Any change by the controller but to one annotation, which restarts the pods ([controller-substrate.yaml](../policies/controller-substrate.yaml)) | Substrate's credential provider can read every Secret in the cluster. Another image there would have that right too |
+| **Deployments** | Any change by the controller but to one annotation, which restarts the pods ([controller-substrate.yaml](../policies/controller-substrate.yaml)). The small gateways' namespace has its own rules, below | Substrate's credential provider can read every Secret in the cluster. Another image there would have that right too |
+
+**In the small gateways' namespace,** [controller-openapi.yaml](../policies/controller-openapi.yaml) refuses these too. All but the last are only for the controller:
+
+| Object | Refused | Because |
+|---|---|---|
+| **Each part of a small gateway** | One without its name and its owner in its labels. A change to anything else there | The NetworkPolicy `closed` must stay: without it, a pod with no policy of its own could reach everything |
+| **Deployments** | Another image than agentgateway's, or one without a digest. Another command or argument. A second container, a variable, a service account's token. A volume that isn't its own ConfigMap | Who may make a Deployment may run any program |
+| **NetworkPolicies** | One for other pods. A way in that doesn't name the port, the pods and their namespace. A way out to an address, to every namespace, or to a namespace `kube-*` or `loopstrata-*`. Only DNS is allowed there | A small gateway needs one API, and nothing of the platform |
+| **Services** | One with an address outside the cluster, or for other pods | Only the first gateway and the controller call a small gateway |
+| **ConfigMaps** | One that can be changed later | A small gateway's name is made of its files |
+| **Secrets** | A new one, by anybody | No pod there needs one |
+
+**These policies don't check two things.** They can't tell whether a way out leads to the right Org's namespace, and they don't count the small gateways. The driver does the first, and a quota limits the second.
+Pod Security, at the level `restricted`, refuses a pod there that's root, or that uses the node's network or files.
 
 **What to set at installation:**
 - **Argo CD's service account,** in `git.yaml`. The default is `argocd-application-controller` in `argocd`. Argo CD's own web page uses another account, so nobody can delete one of our resources there.
-- **The controller's service account,** in `controller.yaml`, `controller-substrate.yaml` and `git.yaml`, if it has another name.
+- **The controller's service account,** in `controller.yaml`, `controller-substrate.yaml`, `controller-openapi.yaml` and `git.yaml`, if it has another name.
 - **The controller as an owner at Substrate:** add `spiffe://cluster.local/ns/loopstrata-system/sa/controller` to `ateapi.authz.bootstrapOwners`. **A value there replaces the default owner.** So list your admins too, or `system:serviceaccount:ate-system:ate-client`, with commas between. Install Substrate first, with its credential provider for Kubernetes. Without Substrate, the controller's pods wait for their certificate.
 - **The right `release` on `holds`,** in a Role for each Org's security owner, and in the controller's. It's a verb of ours, and `holds.yaml` asks for it. Never give a team the verb `*`, since that has it too.
 
