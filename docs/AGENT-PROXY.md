@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md). **The program sends no message to an agent yet.** [The request's id](#the-requests-id) isn't built, and without it an agent couldn't act for the user. So each message gets `NotReady`, and only the card is answered. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the request's id](#the-requests-id), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md) and [src/requestid/](../src/requestid/). The program sends a user's message to an agent and gives back the reply. **It did this only in tests, where a program played the router and the agent.** No identity broker exists that opens the id, so an agent can't call a model or a tool yet. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -68,7 +68,7 @@ sequenceDiagram
 
 An error at each step has [a name](#what-it-answers-when-it-refuses).
 
-**Built,** in [src/proxy/serve/](../src/proxy/serve/), except steps 7 and 11, and the id in step 9. An Org with an `audit` gets `NotReady` for each message. The tests run the whole path with a made-up id.
+**Built,** in [src/proxy/serve/](../src/proxy/serve/), except steps 7 and 11. An Org with an `audit` gets `NotReady` for each message.
 
 ### The last look
 
@@ -277,7 +277,7 @@ The header `Loopstrata-Request` tells the broker for whom a call is. The value i
 |---|---|
 | `1` | The format |
 | The two keys | Their names: the first 8 characters of the SHA-256 of the public key, in hexadecimal |
-| Sealed | JSON, encrypted with [HPKE](https://www.rfc-editor.org/rfc/rfc9180): X25519, HKDF-SHA256, AES-256-GCM. Its `info` is `loopstrata request, 1` |
+| Sealed | JSON, encrypted with [HPKE](https://www.rfc-editor.org/rfc/rfc9180): X25519, HKDF-SHA256, AES-256-GCM. Its `info` is `loopstrata request, 1: ` and the first three parts, with their dots. So nobody can give a sealed part other keys' names |
 | Signature | Ed25519, over all the text before its dot |
 
 Both binary parts are base64url without padding. Go has all of this in its standard library, from 1.26.
@@ -287,12 +287,37 @@ Both binary parts are base64url without padding. Go has all of this in its stand
 | `sandbox` | `<atespace>/<name>`. The broker compares it with Substrate's proof |
 | `token` | The user's token, as it came |
 | `trace` | The trace's id |
+| `org`, `agent` | Their uids. The broker compares them with those of the sandbox's agent. One that's deleted and made again under the same name has another uid |
+| `policy` | The hash of the AccessPolicy by which the role was checked. It's for the audit record, and the broker refuses nothing because of it |
+| `issued` | When the id was made, in Unix seconds |
+| `jti` | A random name of the id: 16 bytes in hexadecimal. It's for the audit record |
 | `expires` | When this request must end: its start and [the longest request](CONTROLLER.md#settings), in Unix seconds |
 | `eval` | `candidate` or `current`, only for [an Eval](#an-evals-way-in) of that revision. The audit record then leaves out what was said. With `candidate`, the broker lets the calls [through a Hold on the Agent](IDENTITY-BROKER.md#a-call-step-by-step) |
 
 **Why it's signed.** A public key isn't a secret, so anyone who has the broker's could seal an id. An agent could then choose its own trace's id or `eval`, with a token that a user gave it. The audit record would be wrong. With the signature, only the proxy can make an id.
 
-**How large it is.** A token of 8 KiB gives about 11.5 KiB. Some web servers accept 16 KiB for all headers together, so the token's limit must not grow.
+**When the broker refuses an id.** The agent gets the same error each time. The reason is for [the decision log](DRIVERS.md#the-decision-log) only. It refuses an id that:
+- isn't in this form, is over 12 KiB, or has a field that the broker doesn't know;
+- names a key that the broker doesn't have, or has a wrong signature;
+- was made for another sandbox, Org or Agent;
+- has expired;
+- was made more than 60 seconds in the broker's future;
+- is valid for more than the longest request.
+
+An agent can use an id for many calls until it expires. So the broker doesn't refuse a `jti` that it has seen.
+
+**The keys are in PEM files,** as OpenSSL 3 writes them. A file with the wrong kind of key is refused. So is a public key of small order: with one, anyone could open or sign an id.
+
+```sh
+openssl genpkey -algorithm x25519 -out broker.key       # the broker's
+openssl pkey -in broker.key -pubout -out broker.pub     # for the proxy: --broker-key
+openssl genpkey -algorithm ed25519 -out signing.key     # the proxy's: --signing-key
+openssl pkey -in signing.key -pubout -out signing.pub   # for the broker
+```
+
+**Built,** in [src/requestid/](../src/requestid/): to seal and to open. The proxy uses the first. [The broker](IDENTITY-BROKER.md), which needs the second, isn't built.
+
+**How large it is.** A token of 8 KiB gives about 11.5 KiB: 11,722 bytes at most in our test. Some web servers accept 16 KiB for all headers together, so the token's limit must not grow.
 On 25 Dec 2026 we sent a header of 11.5 KiB to eleven web servers with their default settings. [Four refused it](../tests/cluster/README.md#long-headers): Gunicorn, Tomcat, Jetty and nginx. They took 7 KiB. An agent on one of these must raise its limit. The tokens of Keycloak in our tests were about 1.3 KB, which gives a header far below that.
 
 **A new key for the broker:**
@@ -567,7 +592,7 @@ The controller checks the certificate before it sends its token. A network polic
 
 ## Replacing it
 
-**Built.** That a request under way is waited for isn't tested, since the program sends no message yet.
+**Built.** A test stops the program during a request, and the user still gets the reply.
 
 When a replica gets `SIGTERM`:
 1. `/readyz` fails. It serves for 15 more seconds, until no load balancer sends it new connections.
@@ -641,7 +666,7 @@ Metrics and `/readyz` have a port of their own, without a token. A network polic
 | The service account that may use [the controller's port](#the-address-for-the-controller) | `controller` in `loopstrata-system` |
 | Every [limit](#limits) | Above |
 
-**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, `--host`, `--host-certificate` and `--host-key`, `--user-address`, `--edge-authority`, `--token-life`, `--longest-request`, `--issuer-authorities`, and of the limits `--per-sandbox`, `--per-user`, `--per-user-minute` and `--per-replica`. `--kubeconfig` is for a run outside a cluster.
+**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, `--host`, `--host-certificate` and `--host-key`, `--broker-key` and `--signing-key`, `--user-address`, `--edge-authority`, `--token-life`, `--longest-request`, `--issuer-authorities`, and of the limits `--per-sandbox`, `--per-user`, `--per-user-minute` and `--per-replica`. `--kubeconfig` is for a run outside a cluster.
 
 It reads keys, certificates and trust bundles again when their files change: Substrate's certificates live for 24 hours at most. It reads the other settings only when it starts. The controller checks nothing here, so install both from the same values.
 
@@ -666,7 +691,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *The id*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy.
 
 | Test | Passes if |
 |---|---|
@@ -680,7 +705,7 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 | **Evals' way in** | On the users' port, each of the two headers is refused. On the controller's port, so is a request without the controller's own token |
 | **Sandboxes that aren't started** | `replicas` goes from 1 to 3, and a sandbox crashes and is made again. No request and no health check names one before it's in `current.sandboxes`. The new one doesn't inherit the old one's failures |
 | **The message** | Each row of [the table](#the-message), at each level. The agent and the audit service get the same text, and it isn't the client's. With `application/grpc`, nothing is sent. 1 MiB of small values needs little more memory than its text |
-| **The id** | Opened with another key, for another sandbox, too late, changed, or signed by another or a removed key: refused. The largest token fits |
+| **The id** | Opened with another key, for another sandbox, Org or Agent, too late, changed, or signed by another or a removed key: refused. So is one from the future, and one that's valid for too long. The largest token fits |
 | **Headers** | A list of made-up headers, in both directions: none passes. The user's token is in no request to the sandbox. `traceparent` ends with `01` |
 | **Addresses** | `..`, encoded slashes, double slashes, upper case and a query never reach another agent or address |
 | **A release** | One replica sees the switch late. Under load, no request fails. The same for fewer `replicas`, and for sandboxes that are [replaced under the same template](CONTROLLER.md#connections-that-stay-open) |
@@ -726,7 +751,7 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 |---|---|---|---|
 | 1 | **Which port does the current revision listen on, and which of its sandboxes are started?** `status.revisions` had neither. `spec.port` is already the new one while a release runs, and `spec.replicas` counts sandboxes that aren't started | Add `port` and `sandboxes`, a list of names, to the current revision and the candidate in the status. **Agreed, and in the schema** ([issue 35](https://github.com/sachiachar/loopstrata/issues/35)). The controller doesn't write them yet: its loop for Agents isn't built | Without `port`, a release that changes it stops the agent that serves. Without `sandboxes`, a health check starts one out of turn |
 | 2 | How does the proxy learn to check a token? | The identity driver gives it as data, in `signin-<org>`. **Agreed and built** ([issue 34](https://github.com/sachiachar/loopstrata/issues/34)) | Otherwise the proxy knows one identity product |
-| 3 | Is the id signed? | Yes, from the first format | Anyone with the public key could make one. It costs one more key |
+| 3 | Is the id signed? | Yes, from the first format. **Agreed and built** ([issue 143](https://github.com/sachiachar/loopstrata/issues/143)) | Anyone with the public key could make one. It costs one more key |
 | 4 | Is there streaming to users in version 1? | No. Propose it for the contract, with a field in `card` | An agent isn't asked for it, and can't say that it has it |
 | 5 | May anyone use an agent that the policy doesn't name? | No | "Every role if none" is about an entry without `roles`. An agent without an entry has no model either |
 | 6 | Is the card public? | No: it needs a token and a role | It shows customers' names and agents |

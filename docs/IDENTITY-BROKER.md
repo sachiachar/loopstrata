@@ -4,7 +4,7 @@
 
 When an agent calls a model or a tool, the call must carry a token for the right user. The **identity broker** adds it. It's a service of ours in the cluster, with several replicas, outside every sandbox. So an agent never holds a token.
 
-**Status: design.** It's part of version 1, and isn't built. A small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026: 1.0.1 unless it says 1.1.
+**Status: design.** It's part of version 1, and isn't built. Only [the code that opens an id](../src/requestid/) is. A small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026: 1.0.1 unless it says 1.1.
 
 ```mermaid
 flowchart LR
@@ -29,12 +29,12 @@ sequenceDiagram
     participant I as identity provider
     participant G as gateway
     U->>P: message, with the user's token
-    P->>P: seals token, sandbox's name, trace's id and expiry into an id, and signs it
+    P->>P: seals token, sandbox, agent, trace's id and expiry into an id, and signs it
     P->>A: message, with the id and without the token
     A->>E: model call, with the id
     E->>E: is the broker allowed? adds a token that names the sandbox
     E->>B: the call
-    B->>B: opens the id. From the proxy? Same sandbox? Still valid? No Hold?
+    B->>B: opens the id. From the proxy? Same sandbox and agent? Still valid? No Hold?
     B->>I: exchange the user's token, as this agent
     I-->>B: token for this gateway, kept until it expires
     B->>G: the call, with that token
@@ -42,10 +42,10 @@ sequenceDiagram
     G-->>A: the answer, as a stream
 ```
 
-1. **The proxy seals.** It encrypts the user's token, the sandbox's name, the trace's id and an expiry time with the broker's *public* key. It signs the result with a key of its own. This is the value of `Loopstrata-Request` ([its format](AGENT-PROXY.md#the-requests-id)). The proxy can make ids, but can't open one. Nobody else can make one.
+1. **The proxy seals.** It encrypts the user's token, the sandbox's name, the Org's and the Agent's uid, the trace's id and an expiry time with the broker's *public* key. It signs the result with a key of its own. This is the value of `Loopstrata-Request` ([its format](AGENT-PROXY.md#the-requests-id)). The proxy can make ids, but can't open one. Nobody else can make one.
 2. **Substrate proves who calls.** Its egress gateway replaces the header `Authorization` with a short-lived token that it gets for the calling sandbox ([`actorJwt`](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/egress-credential-injection.md#actor-jwts)). The agent can't write that token, and can't
    ask for another sandbox's.
-3. **The broker checks four things:** the proof is valid, the proxy signed the id, the id was made for that sandbox and hasn't expired, and no [Hold](API.md#hold) stops the agent. Then it exchanges the user's token, with [the request that the identity driver gives](DRIVERS.md#token-requests).
+3. **The broker checks four things:** the proof is valid, the proxy signed the id, the id was made for that sandbox and its agent and [is valid now](AGENT-PROXY.md#the-requests-id), and no [Hold](API.md#hold) stops the agent. Then it exchanges the user's token, with [the request that the identity driver gives](DRIVERS.md#token-requests).
    **One exception:** an id with [`eval: candidate`](AGENT-PROXY.md#the-requests-id) passes a Hold on the Agent, and not one on the Org. Without it, no new revision could pass its Evals [during a Hold](API.md#hold). Only the proxy can sign such an id, and it's good for the candidate's sandbox only.
 4. **The gateways check the call.** The broker decides no rights, so it isn't a second policy to keep in step.
 
@@ -80,7 +80,7 @@ It can ask for a token as any agent, so it's as sensitive as a key store. **If s
 - **In Kubernetes it may read only** that namespace, and Holds. It writes nothing there.
 - **It asks for tokens for the Org's gateways only,** at the addresses that the controller gives it.
 - **If it hasn't seen the newest Holds for 30 seconds, it refuses every call,** as the proxy does.
-- **It sends each call to [the audit service](ARCHITECTURE.md#the-audit-record),** if the Org has an `audit`, before it makes the call. If that fails, it refuses the call. What a tool is asked goes with it only with `record: conversations`.
+- **It sends each call to [the audit service](ARCHITECTURE.md#the-audit-record),** if the Org has an `audit`, before it makes the call. If that fails, it refuses the call. The record has the id's `jti`, `issued` and `policy`. What a tool is asked goes with it only with `record: conversations`.
 - **It logs refusals** to [the decision log](DRIVERS.md#the-decision-log): which sandbox, and why. Its logs never hold content, a token or an id.
 - **Its private key has a successor.** An id names the key it was sealed with, so a new key can start before the old one stops ([the steps](AGENT-PROXY.md#the-requests-id)). The same holds for the proxy's public key, which is set when the broker is installed. Without one, it refuses every id. The broker refuses an id whose key was removed.
 

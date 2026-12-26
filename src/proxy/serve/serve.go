@@ -16,11 +16,14 @@ import (
 	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
+
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/proxy/message"
 	"loopstrata.org/proxy/sandboxes"
 	"loopstrata.org/proxy/tokens"
 	"loopstrata.org/proxy/view"
+	"loopstrata.org/requestid"
 )
 
 const (
@@ -53,10 +56,12 @@ func (s Settings) Good() error {
 
 // Asks is for whom a request's id is.
 type Asks struct {
-	Sandbox string // <atespace>/<name>
-	Token   string // the user's
-	Trace   string
-	Expires time.Time
+	Sandbox    string // <atespace>/<name>
+	Token      string // the user's
+	Trace      string
+	Expires    time.Time
+	Org, Agent string // the uids
+	Policy     string // the hash of the policy by which the role was checked
 }
 
 // Server answers users. Look, Check and Send are those of the packages view, tokens and sandboxes.
@@ -65,7 +70,7 @@ type Server struct {
 	Look  func(func(view.Now) error) error
 	Check func(*http.Request, *view.SignIn, string) (*tokens.User, error)
 	Send  func(context.Context, sandboxes.Request) ([]byte, error)
-	// ID makes the request's id: docs/AGENT-PROXY.md#the-requests-id. Without it no message is sent, since the agent couldn't act for the user.
+	// ID makes the request's id: docs/AGENT-PROXY.md#the-requests-id. If it can't, no message is sent, since the agent couldn't act for the user.
 	ID  func(Asks) (string, error)
 	Log *slog.Logger
 	// Decisions gets the decision log: docs/AGENT-PROXY.md#the-decision-log.
@@ -175,6 +180,7 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 
 	// 4. The role. 5. A Hold. The agent is the one that the token was checked for.
 	var no *refusal
+	var org types.UID
 	if err := s.Look(func(n view.Now) error {
 		if p := n.Policy(q.org); p != nil {
 			q.policy = p.Hash
@@ -194,6 +200,9 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			no = &refusal{answer: view.NotReady, why: "audit"} // 7. there's no audit service yet
 		}
 		agent = a
+		if o != nil {
+			org = o.UID
+		}
 		return nil
 	}); err != nil {
 		return nil, &refusal{answer: view.NotReady, why: "old view"}
@@ -210,9 +219,6 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 	if no := nothingHere(r, q); no != nil {
 		return nil, no
-	}
-	if s.ID == nil {
-		return nil, &refusal{answer: view.NotReady, why: "no id"}
 	}
 
 	// 6. The message.
@@ -231,11 +237,11 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	reply, err := s.Send(ctx, sandboxes.Request{Org: q.org, Agent: q.agent, UID: agent.UID, SignIn: how, Roles: user.Roles, Message: text,
 		Headers: func(atespace, sandbox string) (http.Header, error) {
 			q.sandbox = sandbox
-			id, err := s.ID(Asks{Sandbox: atespace + "/" + sandbox, Token: user.Token, Trace: q.trace, Expires: expires})
+			id, err := s.ID(Asks{Sandbox: atespace + "/" + sandbox, Token: user.Token, Trace: q.trace, Expires: expires, Org: string(org), Agent: string(agent.UID), Policy: q.policy})
 			if err != nil {
 				return nil, err
 			}
-			h := http.Header{"Loopstrata-Request": {id}, "Traceparent": {"00-" + q.trace + "-" + newID(8) + "-01"}, "A2a-Version": {version}}
+			h := http.Header{requestid.Header: {id}, "Traceparent": {"00-" + q.trace + "-" + newID(8) + "-01"}, "A2a-Version": {version}}
 			if l := r.Header.Get("Accept-Language"); l != "" && len(l) <= maxLanguage {
 				h.Set("Accept-Language", l)
 			}
