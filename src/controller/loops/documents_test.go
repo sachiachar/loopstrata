@@ -831,6 +831,7 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	// Another Tool fails too. It doesn't wait as long as the first does by now.
 	fails("ap-mended", "ap-calm")
 	becomes(t, goodPolicy, "Published", "False", "NotLive")
+	is(t, 4) // the loop has the time of the next try only after the record that Published comes from
 	forward(61 * time.Second)
 	is(t, 5)
 

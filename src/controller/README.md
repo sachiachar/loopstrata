@@ -168,6 +168,8 @@ go test -count=1 ./checks -run ReferencesAsPython -v -changes 5000 -seed 1  # 30
 
 The tests of `loops/` take about 9 minutes with `-race` on 3 CPUs, because they wait for real retries and for a Lease to expire. Go stops a package after 10 minutes, so keep `-timeout`.
 
+**Keep a laptop awake while they run,** on macOS with `caffeinate -i go test …`. The loops compare saved times with the clock, and that goes on while the computer sleeps. So a test can see a try that comes too early.
+
 **No test notices a mistake in these:**
 - the looks after 10 minutes;
 - how many resources a loop handles at the same time;
