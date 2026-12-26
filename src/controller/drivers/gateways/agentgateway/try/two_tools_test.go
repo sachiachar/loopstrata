@@ -389,8 +389,9 @@ func twoReach(w *two) {
 		w.get(s, ns, name)
 		return s.Spec.ClusterIP
 	}
-	// The three ports of a small gateway, at its pod and at its Service.
-	gateway := []string{acme.Status.PodIP + ":3000", acme.Status.PodIP + ":3001", acme.Status.PodIP + ":15021", service(acme.Labels["loopstrata.org/small-gateway"], smallNS) + ":3000"}
+	// The three ports of a small gateway at its pod, and the two of its Service.
+	gateway := []string{acme.Status.PodIP + ":3000", acme.Status.PodIP + ":3001", acme.Status.PodIP + ":15021", service(acme.Labels["loopstrata.org/small-gateway"], smallNS) + ":3000",
+		service(acme.Labels["loopstrata.org/small-gateway"], smallNS) + ":3001"}
 	own, others := service("orders", "acme")+":9000", map[string]string{
 		"the Kubernetes API":         net.JoinHostPort(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")),
 		"Globex's API":               service("orders", "globex") + ":9000",

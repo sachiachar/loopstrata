@@ -45,7 +45,7 @@ Round 1's steps passed again. In `remove`, the last call allowed began 0.7 to 1.
 
 **What round 2 found:**
 - **`NotLive` can be wrong for some seconds after a first start.** It says that nobody can use the Tool. The status is corrected when the loop asks again.
-- **The delay of issue 224 didn't show here,** when `Published` was `True`. [The driver alone](../agentgateway/README.md#openapi-tools) showed it. Five starts don't prove that it's gone.
+- **The delay of issue 224 didn't show here,** when `Published` was `True`. The five Tools were new. [Its main cause](../agentgateway/README.md#first-starts) needs a Tool that comes back. The driver was corrected after this run.
 
 **Round 1, for Models: passed on 25 Dec 2026.** Every step that it had then ran in one go, on LKE with Kubernetes 1.37.4 and two nodes of 4 CPUs and 8 GB. That was enough, also with a pod of another test that reserved 3 CPUs. The products were Keycloak 26.8.3, agentgateway 1.8.1, the Gateway API 1.7.0, Langfuse 4.101.0 and Substrate 1.0.1. The controller was built from `main` at commit `e2058c0`: the changes of [issue 210](https://github.com/sachiachar/loopstrata/issues/210) are only to tests and documents.
 

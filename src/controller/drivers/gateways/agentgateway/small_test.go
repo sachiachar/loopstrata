@@ -103,6 +103,35 @@ func TestASmallGatewayHasOnlyWhatWasApproved(t *testing.T) {
 	}
 }
 
+// Live's way to a small gateway needs no token. So it leads to nothing but the port that tells the name, at one exact path.
+func TestTheWayWithoutATokenLeadsOnlyToTheName(t *testing.T) {
+	r := renderSmall(t, openapiOrgs(nil))
+	acme, found := smallNameOf(t, r, "acme"), map[string]int{}
+	for _, o := range objectsOf(t, r) {
+		if o.GetName() != "gateway.tools.acme.orders.live" {
+			continue
+		}
+		found[o.GetKind()]++
+		if l := o.GetLabels(); l[probeLabel] != "true" || l[smallLabel] != acme || l[ownerLabel] != "uid-of-acme" {
+			t.Errorf("%s: %v", o.GetKind(), l)
+		}
+		spec, _ := json.Marshal(o.Object["spec"])
+		want := map[string]string{
+			"AgentgatewayBackend": `{"static":{"host":"` + acme + `.loopstrata-gateways-openapi.svc.cluster.local","port":3001}}`,
+			"AgentgatewayPolicy": `{"targetRefs":[{"group":"gateway.networking.k8s.io","kind":"HTTPRoute","name":"gateway.tools.acme.orders.live"}],` +
+				`"traffic":{"authorization":{"action":"Allow","policy":{"matchExpressions":["true"]}}}}`,
+			"HTTPRoute": `{"parentRefs":[{"name":"gateway"}],"rules":[{"backendRefs":[{"group":"agentgateway.dev","kind":"AgentgatewayBackend","name":"gateway.tools.acme.orders.live"}],` +
+				`"matches":[{"path":{"type":"Exact","value":"/.loopstrata/small/` + acme + `"}}]}]}`,
+		}[o.GetKind()]
+		if string(spec) != want {
+			t.Errorf("%s is\n%s\nand not\n%s", o.GetKind(), spec, want)
+		}
+	}
+	if len(found) != 3 {
+		t.Errorf("it has %v", found)
+	}
+}
+
 func TestASmallGatewayIsNeverChanged(t *testing.T) {
 	first := smallOf(t, ordersTool(ordersDocument), ordersDocument)
 	a, _ := json.Marshal(first.objects)
@@ -268,7 +297,7 @@ func TestTheRealSmallGateway(t *testing.T) {
 	}()
 
 	hash := func(port int) string {
-		a, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + smallHashPath)
+		a, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + smallPath(s.name))
 		if err != nil {
 			return ""
 		}

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -75,7 +76,8 @@ func sign(kid string, k *rsa.PrivateKey, claims map[string]any) string {
 	return body + "." + b64(s)
 }
 
-// issuer serves /<org>/jwks, and signs at /<org>/sign the claims that it's given, with that Org's key.
+// issuer serves /<org>/jwks, and signs at /<org>/sign the claims that it's given, with that Org's key. /<org>/late/<any> gives the same keys, but only
+// 3 s after it was first asked.
 func issuer() http.Handler {
 	keys := map[string]*rsa.PrivateKey{}
 	for _, org := range orgs {
@@ -85,13 +87,25 @@ func issuer() http.Handler {
 		}
 		keys[org] = k
 	}
+	var mu sync.Mutex
+	asked := map[string]time.Time{}
+	late := func(path string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if asked[path].IsZero() {
+			asked[path] = time.Now()
+		}
+		return time.Since(asked[path]) < 3*time.Second
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		org, what, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		k := keys[org]
 		switch {
 		case k == nil:
 			http.NotFound(w, r)
-		case what == "jwks" && r.Method == http.MethodGet:
+		case strings.HasPrefix(what, "late/") && late(r.URL.Path):
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case (what == "jwks" || strings.HasPrefix(what, "late/")) && r.Method == http.MethodGet:
 			answer(w, jwks(org+"-1", &k.PublicKey))
 		case what == "sign" && r.Method == http.MethodPost:
 			var claims map[string]any

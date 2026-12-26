@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,12 +29,24 @@ func smallPod(pod, small, ip string) *corev1.Pod {
 	}
 }
 
-func says(text string) http.HandlerFunc {
+// leads is a copy of the first gateway that has a configuration, and has a way to some small gateways: what each answers, by its name. It answers
+// for any other as agentgateway does while it doesn't reach one.
+func leads(has http.HandlerFunc, to map[string]http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == smallHashPath {
-			_, _ = w.Write([]byte(text))
+		name, small := strings.CutPrefix(r.URL.Path, smallPath(""))
+		switch answer := to[name]; {
+		case !small:
+			has(w, r)
+		case answer != nil:
+			answer(w, r)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 	}
+}
+
+func says(text string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(text)) }
 }
 
 // answers makes the driver reach these addresses. Any other never answers, as behind a NetworkPolicy. It gives each address that was asked.
@@ -76,13 +88,16 @@ func TestASmallGatewayMustSayItsName(t *testing.T) {
 	both := []string{"uid-of-acme", "uid-of-globex"}
 	r, old := renderSmall(t, openapiOrgs(nil)), renderSmall(t, openapiOrgs(anotherText))
 	acme, globex, earlier := smallNameOf(t, r, "acme"), smallNameOf(t, r, "globex"), smallNameOf(t, old, "acme")
-	first := map[string]http.HandlerFunc{"10.0.0.1:80": serves(r.Hash, both...), "10.0.1.2:3001": says(globex)}
-	with := func(more map[string]http.HandlerFunc) map[string]http.HandlerFunc {
-		out := maps.Clone(first)
-		maps.Copy(out, more)
+	// by is two copies of the first gateway. Both reach globex's, and each gets this from acme's.
+	by := func(a, b http.HandlerFunc) map[string]http.HandlerFunc {
+		out := map[string]http.HandlerFunc{}
+		for at, answer := range map[string]http.HandlerFunc{"10.0.0.1:80": a, "10.0.0.2:80": b} {
+			out[at] = leads(serves(r.Hash, both...), map[string]http.HandlerFunc{globex: says(globex), acme: answer})
+		}
 		return out
 	}
-	acmes := with(map[string]http.HandlerFunc{"10.0.1.1:3001": says(acme)})
+	acmes := by(says(acme), says(acme))
+	silent := func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 	remove := func(apiVersion, kind, namespace, name string) func(*testing.T, *smallCluster) {
 		return func(t *testing.T, c *smallCluster) {
 			o := object(apiVersion, kind)
@@ -100,35 +115,51 @@ func TestASmallGatewayMustSayItsName(t *testing.T) {
 		}
 		return p
 	}
-	const noPod, noAnswer, noWay = "has no pod that runs", "doesn't answer the controller", "no way to its own gateway"
+	keys := func(reason string) func(*testing.T, *smallCluster) {
+		return func(_ *testing.T, c *smallCluster) {
+			c.kube.keys = func(owner string) string {
+				if owner == "uid-of-acme" {
+					return reason
+				}
+				return "Valid"
+			}
+		}
+	}
+	const noKeys = "hasn't taken all of its rules"
+	const noPod, noAnswer, noWay = "has no pod that runs", "a copy of the first gateway gets no answer", "no way to its own gateway"
 	for name, c := range map[string]struct {
 		pods   []client.Object
 		by     map[string]http.HandlerFunc
 		before func(*testing.T, *smallCluster)
 		why    string // empty: it's live
 	}{
-		"it says its name":              {[]client.Object{pod(nil)}, acmes, nil, ""},
-		"it never answers":              {[]client.Object{pod(nil)}, first, nil, noAnswer},
-		"it says another's name":        {[]client.Object{pod(nil)}, with(map[string]http.HandlerFunc{"10.0.1.1:3001": says(globex)}), nil, noAnswer},
-		"it says more than its name":    {[]client.Object{pod(nil)}, with(map[string]http.HandlerFunc{"10.0.1.1:3001": says(acme + "x")}), nil, noAnswer},
-		"it fails":                      {[]client.Object{pod(nil)}, with(map[string]http.HandlerFunc{"10.0.1.1:3001": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500); _, _ = w.Write([]byte(acme)) }}), nil, noAnswer},
+		"it says its name":           {[]client.Object{pod(nil)}, acmes, nil, ""},
+		"it never answers":           {[]client.Object{pod(nil)}, by(silent, silent), nil, noAnswer},
+		"it says another's name":     {[]client.Object{pod(nil)}, by(says(globex), says(globex)), nil, noAnswer},
+		"it says more than its name": {[]client.Object{pod(nil)}, by(says(acme+"x"), says(acme+"x")), nil, noAnswer},
+		"no copy has a way yet":      {[]client.Object{pod(nil)}, by(nil, nil), nil, noAnswer},
+		// Issue 224: the pod runs, and one copy's node or its DNS doesn't know the new Service yet.
+		"one copy has no way yet":       {[]client.Object{pod(nil)}, by(says(acme), nil), nil, noAnswer},
+		"one copy never gets one":       {[]client.Object{pod(nil)}, by(silent, says(acme)), nil, noAnswer},
+		"it fails":                      {[]client.Object{pod(nil)}, by(says(acme), func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500); _, _ = w.Write([]byte(acme)) }), nil, noAnswer},
 		"it has no pod":                 {nil, acmes, nil, noPod},
-		"only the one before runs":      {[]client.Object{smallPod("acme-0", earlier, "10.0.1.1")}, with(map[string]http.HandlerFunc{"10.0.1.1:3001": says(earlier)}), nil, noPod},
+		"only the one before runs":      {[]client.Object{smallPod("acme-0", earlier, "10.0.1.1")}, acmes, nil, noPod},
 		"another provider's pod has it": {[]client.Object{pod(func(p *corev1.Pod) { p.Labels[gatewayLabel] = "another" })}, acmes, nil, noPod},
 		"its pod isn't ready":           {[]client.Object{pod(func(p *corev1.Pod) { p.Status.Conditions[0].Status = corev1.ConditionFalse })}, acmes, nil, noPod},
 		"its pod is starting":           {[]client.Object{pod(func(p *corev1.Pod) { p.Status = corev1.PodStatus{Phase: corev1.PodPending} })}, acmes, nil, noPod},
 		"its pod ends": {[]client.Object{pod(func(p *corev1.Pod) { p.Finalizers = []string{"loopstrata.org/test"} })}, acmes, func(t *testing.T, c *smallCluster) {
 			remove("v1", "Pod", smallNamespace, "acme-1")(t, c)
 		}, noPod},
-		"one of its two pods is silent": {[]client.Object{pod(nil), smallPod("acme-2", acme, "10.0.1.9")}, acmes, nil, ""},
-		"it has no Service":             {[]client.Object{pod(nil)}, acmes, remove("v1", "Service", smallNamespace, acme), noWay},
-		"it has no backend":             {[]client.Object{pod(nil)}, acmes, remove(agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.orders"), noWay},
+		"its policy has no keys yet": {[]client.Object{pod(nil)}, acmes, keys("PartiallyValid"), noKeys},
+		"nobody saw its policy yet":  {[]client.Object{pod(nil)}, acmes, keys(""), noKeys},
+		"it has no Service":          {[]client.Object{pod(nil)}, acmes, remove("v1", "Service", smallNamespace, acme), noWay},
+		"it has no backend":          {[]client.Object{pod(nil)}, acmes, remove(agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.orders"), noWay},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			k := newSmallCluster(t)
 			k.deploy(t, r)
-			k.create(t, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning), smallPod("globex-1", globex, "10.0.1.2"))
+			k.create(t, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning), copyAt("gateway-b", "10.0.0.2", corev1.PodRunning), smallPod("globex-1", globex, "10.0.1.2"))
 			k.create(t, c.pods...)
 			if c.before != nil {
 				c.before(t, k)
@@ -159,13 +190,22 @@ func TestNoToolIsNamedBeforeEachCopyHasTheConfiguration(t *testing.T) {
 	c := newSmallCluster(t)
 	c.deploy(t, r)
 	c.create(t, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning), copyAt("gateway-b", "10.0.0.2", corev1.PodRunning), smallPod("acme-1", smallNameOf(t, r, "acme"), "10.0.1.1"))
-	asked := c.answers(t, map[string]http.HandlerFunc{"10.0.0.1:80": serves(r.Hash, both...), "10.0.0.2:80": serves(old.Hash, both...)})
+	var small atomic.Int32
+	counts := func(has http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, smallPath("")) {
+				small.Add(1)
+			}
+			has(w, r)
+		}
+	}
+	c.answers(t, map[string]http.HandlerFunc{"10.0.0.1:80": counts(serves(r.Hash, both...)), "10.0.0.2:80": counts(serves(old.Hash, both...))})
 	live, err := c.Live(t.Context(), gatewayWithSmall, r)
 	if err != nil || live.Has != "some" || len(live.Left) > 0 {
 		t.Errorf("%+v, %v", live, err)
 	}
-	if a := asked(); slices.ContainsFunc(a, func(x string) bool { return strings.HasSuffix(x, ":3001") }) {
-		t.Errorf("it asked %v", a)
+	if n := small.Load(); n > 0 {
+		t.Errorf("it asked %d times", n)
 	}
 }
 
@@ -173,7 +213,7 @@ func TestNoToolIsNamedBeforeEachCopyHasTheConfiguration(t *testing.T) {
 func TestWithoutTheListsItCantTell(t *testing.T) {
 	both := []string{"uid-of-acme", "uid-of-globex"}
 	r := renderSmall(t, openapiOrgs(nil))
-	for _, kind := range []string{"PodList", "ServiceList", "AgentgatewayBackendList"} {
+	for _, kind := range []string{"PodList", "ServiceList", "AgentgatewayBackendList", "AgentgatewayPolicyList"} {
 		c := newSmallCluster(t)
 		c.deploy(t, r)
 		c.create(t, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning))
@@ -220,7 +260,7 @@ func TestManySilentOnesAnswerInTime(t *testing.T) {
 	c := newSmallCluster(t)
 	c.deploy(t, r)
 	c.create(t, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning))
-	by := map[string]http.HandlerFunc{"10.0.0.1:80": serves(r.Hash, "uid-of-acme", "uid-of-globex")}
+	to := map[string]http.HandlerFunc{}
 	n := 0
 	for _, o := range objectsOf(t, r) {
 		if o.GetKind() != "Deployment" {
@@ -229,11 +269,11 @@ func TestManySilentOnesAnswerInTime(t *testing.T) {
 		n++
 		ip := fmt.Sprintf("10.0.1.%d", n)
 		c.create(t, smallPod(fmt.Sprintf("pod-%d", n), o.GetName(), ip))
-		if !strings.Contains(o.GetAnnotations()[toolAnnotation], "/more-") {
-			by[ip+":3001"] = says(o.GetName())
+		if to[o.GetName()] = says(o.GetName()); strings.Contains(o.GetAnnotations()[toolAnnotation], "/more-") {
+			to[o.GetName()] = func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 		}
 	}
-	c.answers(t, by)
+	c.answers(t, map[string]http.HandlerFunc{"10.0.0.1:80": leads(serves(r.Hash, "uid-of-acme", "uid-of-globex"), to)})
 	began := time.Now()
 	live, err := c.Live(t.Context(), gatewayWithSmall, r)
 	if took := time.Since(began); err != nil || live.Has != "all" || n != 42 || took > 2*longestCall {

@@ -81,7 +81,7 @@ agent --> first gateway --------------> small gateway -------------> the Tool's 
 - **A small gateway never changes.** Its name is a hash of all that's in it. A new document gets a new small gateway, since a running agentgateway keeps its old document when it can't load a new one.
 - **Its file has only what was approved:** each approved operation at its approved method and path, and the API's host from the approval. A rule refuses arguments that the document doesn't have. It passes on only an allow-list of headers.
 - **Deploy** writes the new small gateways, waits 6 s at most for them to start, and then sends them the calls. It removes the old ones last. A right that's taken away doesn't wait for this.
-- **Live** asks every small gateway at the same time, on port 3001. It names each Tool that doesn't answer in `Left`, with `NotLive`. The other Tools and Orgs go on.
+- **Live** asks every small gateway for its name, through each copy of the first gateway. The first gateway has a route for that, `/.loopstrata/small/<name>`, which leads to port 3001. Live names each Tool in `Left`, with `NotLive`, until its small gateway answers through every copy, and agentgateway has taken the whole policy of the Tool. The other Tools and Orgs go on.
 - **`toolsPerOrg`** limits the `openapi` Tools of one Org. Of more, the first by name are served, and the others are left out with `NotSupported`. So a new Tool can push out one with a later name.
 - **To switch it off,** first take the Tools out of the AccessPolicies. Without the setting, the driver doesn't know the namespace any more, and removes nothing there.
 
@@ -93,7 +93,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 - **A rule on the agent's name alone isn't enough.** Several issuers in one gateway only make a token valid: none is tied to a rule. A client that Acme's realm named `agent-globex--a` passed such a rule.
 - **Kubernetes' status isn't proof.** One copy, cut off from agentgateway's controller for a minute, allowed a removed right for 857 seconds. All that time the policy said `Accepted`, the Gateway `Programmed` and the pod `Ready`. Only that copy's own answer showed it. So never confirm from status.
-- **After an Org's first deploy, a copy can answer 401 for a moment.** In the joint run, a valid token was refused first, and allowed at a later try. We think that the copy hadn't fetched the realm's keys yet. That wasn't checked.
+- **After an Org's first deploy, a copy can answer 401 for a moment.** In the joint run, a valid token was refused first, and allowed at a later try. The likely reason is that agentgateway's controller hadn't fetched the realm's keys yet. For an `openapi` Tool, Live waits for that. For a Model or an `mcp` Tool, it doesn't.
 - **Open calls go on.** A model's stream and a tool call that were open when a right was taken away ran to their end. New calls were refused at once.
 - **Never use `Deny`.** agentgateway's docs say a `Deny` whose expression fails allows the call. The driver uses `Allow` only. A missing claim makes an expression fail, and the call is refused.
 - **Only `Strict` for tokens.** The modes `Optional` and `Permissive` let a call without a token through.
@@ -115,7 +115,14 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **A wrong expression in `transformations` passes on every header,** and says nothing. So a test must look at what the API gets.
 - **A rule for MCP tools can't see a call's arguments.** 1.8.1 sends each query parameter that the model gives, also one that the document doesn't have. The rule that refuses it is on the route, and reads the body.
 - **Without a wait after a new pod is ready,** 4 to 6 of 900 calls failed at a switch to a new small gateway. Deploy now waits 1.5 s.
-- **Live can say `all` while calls to a new small gateway still fail for a moment.** It happens after a Tool's first start. In 15 first starts on 25 Dec, under 50 calls a second, it lasted from 0.02 to 16 s. In 7 of them, calls still failed when the test stopped looking, after 6 s. Many of these calls got no answer within 5 s. We don't know the cause. Changes of the document that began 6 s or more after a first start weren't affected. With the controller's loops, on 26 Dec, none of five first starts showed it once the Tool was `Published`. There, two Tools said `NotLive` for about 11 s although calls already worked.
+- **A small gateway that answers isn't enough.** The first gateway can still fail to reach it. Live asked the pod itself until 26 Dec 2026, and calls failed after it said `all`. agentgateway's logs showed four causes:
+  - *Its node doesn't know the new Service yet:* `Connection refused`, for up to 0.3 s after each first start.
+  - *It has an old address.* A Tool that's taken away and comes back has a small gateway with the same name, at another address. agentgateway 1.8.1 keeps an answer of DNS for as long as DNS says, and CoreDNS keeps it too: 30 s each on LKE. Calls to the old address got no answer for up to 25 s.
+  - *The network drops the packets of one copy* to the new pod for some seconds: `deadline has elapsed`. We saw it with Calico, and don't know why.
+  - *It has no keys yet.* agentgateway's controller fetches an issuer's keys only once a policy names them. Until then, the copies have the policy without a key, and each valid token gets 401: `token uses the unknown key`. The policy's status says `PartiallyValid`.
+
+  Live now asks through each copy, and also waits until the status of the Tool's policy says `Valid`. In twenty first starts on 26 Dec, under about 50 calls a second, none of 9,097 calls failed after Live said `all` ([the results](../../../tests/agentgateway/README.md#first-starts)). So never let Live ask a small gateway's pod itself.
+- **A Tool that comes back within about a minute can be out of use for as long as DNS keeps its old address.** Its status says `NotLive` until then.
 
 ## Not built or checked
 

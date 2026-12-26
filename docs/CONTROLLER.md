@@ -1475,7 +1475,7 @@ RBAC can't set all the limits. [policies/controller.yaml](../policies/controller
 | **Each part of a small gateway** | One without its name and its owner in its labels. A change to anything else there | The NetworkPolicy `closed` must stay: without it, a pod with no policy of its own could reach everything |
 | **Deployments** | Another image than agentgateway's, or one without a digest. Another command or argument. A second container, a variable, a service account's token. A volume that isn't its own ConfigMap | Who may make a Deployment may run any program |
 | **NetworkPolicies** | One for other pods. A way in that doesn't name the port, the pods and their namespace. A way out to an address, to every namespace, or to a namespace `kube-*` or `loopstrata-*`. Only DNS is allowed there | A small gateway needs one API, and nothing of the platform |
-| **Services** | One with an address outside the cluster, or for other pods | Only the first gateway and the controller call a small gateway |
+| **Services** | One with an address outside the cluster, or for other pods | Only the first gateway calls a small gateway |
 | **ConfigMaps** | One that can be changed later | A small gateway's name is made of its files |
 | **Secrets** | A new one, by anybody | No pod there needs one |
 
