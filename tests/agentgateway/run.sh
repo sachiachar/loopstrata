@@ -10,6 +10,8 @@ make_cluster
 # Made up for this run, and never printed.
 openssl rand -hex 16 | tr -d '\n' > "$WORK/model-key"
 for ns in lt-run acme globex loopstrata-system loopstrata-gateways; do kubectl create namespace $ns >/dev/null; done
+# Kubernetes makes each namespace's service account a moment later, and refuses a pod before that.
+for ns in lt-run acme globex; do for _ in $(seq 30); do kubectl -n $ns get serviceaccount default >/dev/null 2>&1 && break; sleep 1; done; done
 for ns in lt-run loopstrata-system; do kubectl -n $ns create secret generic model-key --from-file=key="$WORK/model-key" >/dev/null; done
 kubectl -n loopstrata-system create serviceaccount controller >/dev/null
 { standin lt-run issuer standin-issuer; standin lt-run model standin-model; standin acme orders standin-mcp; standin acme stock standin-mcp; standin acme slow standin-hangs; standin acme books standin-api; standin globex orders standin-mcp; } | kubectl apply -f - >/dev/null

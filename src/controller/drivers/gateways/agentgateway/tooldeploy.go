@@ -179,8 +179,9 @@ func (d *Driver) callsStay(ctx context.Context, s settings, old string, next *un
 	if err := d.kube.Get(ctx, types.NamespacedName{Namespace: s.small.namespace, Name: old}, o); err != nil {
 		return false
 	}
+	// Without the annotation, `was` is empty, and no new one has that.
 	was, is := o.GetAnnotations()[callsAnnotation], strings.Split(next.GetAnnotations()[callsAnnotation], ",")
-	return was != "" && !slices.ContainsFunc(strings.Split(was, ","), func(c string) bool { return !slices.Contains(is, c) })
+	return !slices.ContainsFunc(strings.Split(was, ","), func(c string) bool { return !slices.Contains(is, c) })
 }
 
 // withoutTools takes the Tools with one of these small gateways out of an Org's backend. It's false if no Tool is left.

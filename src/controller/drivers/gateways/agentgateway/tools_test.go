@@ -129,6 +129,16 @@ func TestAnOrgHasAtMostSoManyToolsAndRules(t *testing.T) {
 	if out, b = left(in, "-"); len(out) > 0 || len(expressions(b)) != 3 {
 		t.Errorf("%d rules, and left out %v", len(expressions(b)), out)
 	}
+	two := orgs("tools") // each Tool alone has few enough
+	for _, tool := range []string{"big-1", "big-2"} {
+		more(&two, 0, 0, tool, many[:150]...)
+		for _, op := range many[:150] {
+			two.Orgs[0].Roles[tool+"."+op] = []string{"role-" + op}
+		}
+	}
+	if out, b = left(two, "more than the 256 rules"); !slices.Equal(out, []string{"Tool acme/big-2"}) || len(expressions(b)) != 152 {
+		t.Errorf("%d rules, and left out %v", len(expressions(b)), out)
+	}
 	for _, op := range many {
 		in.Orgs[0].Roles["big."+op] = []string{"role-" + op}
 	}
@@ -276,6 +286,7 @@ func TestARightGoesInOneWrite(t *testing.T) {
 	c.deploy(t, renderSmall(t, both(nil)))
 	in := both(nil)
 	delete(in.Orgs[0].Roles, "stock.count")
+	more(&in, 0, 0, "new", "get")
 	c.deploy(t, renderSmall(t, in))
 	n := 0
 	for _, w := range *c.log {
@@ -330,6 +341,11 @@ func TestABrokenSmallGatewayTakesOnlyItsTool(t *testing.T) {
 	}
 	if !c.has(t, gwAPI, "HTTPRoute", "loopstrata-gateways", acmes) || probeHash(t, c.kube, "acme") != after.Hash {
 		t.Error("the other Tool is held up")
+	}
+	for _, k := range ownKinds {
+		if c.has(t, k.apiVersion, k.kind, "loopstrata-gateways", "gateway.tools.acme.orders.live") {
+			t.Errorf("the %s with which Live asks its small gateway is there", k.kind)
+		}
 	}
 	// Live names it, since the backend leads nowhere for it.
 	left, err := c.silent(t.Context(), mustSettings(t), "gateway", objectsOf(t, after), nil)

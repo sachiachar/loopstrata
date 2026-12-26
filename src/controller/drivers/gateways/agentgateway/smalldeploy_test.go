@@ -270,6 +270,9 @@ func TestWhatIsTakenAwayDoesNotWait(t *testing.T) {
 			allowed, _ := rightsOf(find(objectsOf(t, after), "AgentgatewayBackend", "gateway.tools.acme.all"))
 			looks := func() {
 				rights, all := rightsOf(c.backend(t, "acme"))
+				if len(rights) == 0 && !slices.Equal(expressions(c.backend(t, "acme")), []string{"false"}) {
+					t.Errorf("without a right, the rules are %v", expressions(c.backend(t, "acme")))
+				}
 				switch {
 				case c.sendsTo(t) == is:
 				case (name == "a call's path" || name == "the server") && len(rights) > 0:
