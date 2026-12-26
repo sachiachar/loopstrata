@@ -114,6 +114,9 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **In standalone mode, 1.8.1 starts with a plain OpenAPI 3.1.0 document,** and stops with others of 3.1. The driver refuses all of 3.1 itself.
 - **A wrong expression in `transformations` passes on every header,** and says nothing. So a test must look at what the API gets.
 - **A rule for MCP tools can't see a call's arguments.** 1.8.1 sends each query parameter that the model gives, also one that the document doesn't have. The rule that refuses it is on the route, and reads the body.
+- **An MCP server's words go to the agent unless something replaces them.** That's each tool's description, and the server's `instructions` in the answers to `initialize` and `server/discover`. The driver writes `guardrails` in the backend's policy `mcp`, each a CEL expression on the answer. agentgateway evaluates them itself. If one can't be evaluated, the client gets an error, and not the server's words. Read in the code of 1.8.1, and the replacing tested on 26 Dec 2026.
+- **Those expressions see names as the backend has them,** after the rules took out what the user may not use. JSON's form of a string is also CEL's, so the driver writes the words as JSON. Quotes, a new line, `<` and an emoji passed.
+- **1.8.1 doesn't translate between forms of MCP.** A client of 2025-06-18 at a server of 2026-07-28 only got the server's error, -32022. The other way round, it got 400. With `sessionRouting: Stateless`, a server with sessions gets a new session for each request, and its end.
 - **Without a wait after a new pod is ready,** 4 to 6 of 900 calls failed at a switch to a new small gateway. Deploy now waits 1.5 s.
 - **A small gateway that answers isn't enough.** The first gateway can still fail to reach it. Live asked the pod itself until 26 Dec 2026, and calls failed after it said `all`. agentgateway's logs showed four causes:
   - *Its node doesn't know the new Service yet:* `Connection refused`, for up to 0.3 s after each first start.
@@ -135,6 +138,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **Without an Org, Live says `unknown`.** No route then answers with the hash, so a copy cut off from agentgateway's controller can keep the last Org's routes. A route of the provider's own needs an owner mark, such as the Platform's uid, which the driver isn't given.
 - **A model's key is found by its backend's name.** The controller can't list Secrets. If somebody else deletes the backend first, the key stays.
 - Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature such as limits or budgets; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
+- Left out, with `NotSupported`: a Tool whose operations' descriptions make an expression of more than 16,384 characters.
 - Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
@@ -147,6 +151,5 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
   - Not tried: many of them at once, a slow API, a long run, and a real agent.
 - The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
 - **With the gateways' loop.** The joint run showed the one on `anthropic`. The others were read in the code on 19 Dec 2026, and not run:
-  - Since 26 Dec 2026 the loop gives Tools with an `mcp` backend too. agentgateway served such Tools without the loops. The two didn't run together with one yet ([issue 246](https://github.com/sachiachar/loopstrata/issues/246)).
   - The loop gives a Model of `anthropic` with no `url` an empty address, and this driver leaves it out with `NotSupported`. The loop has no way yet to pass the address that the model service's driver knows.
   - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.

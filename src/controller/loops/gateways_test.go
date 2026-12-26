@@ -629,7 +629,13 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
 	g := newGate()
-	newWorld(t, "gw-format")
+	w := newWorld(t, "gw-format")
+	edit(t, w.tool, func(o *v1alpha1.Tool) {
+		op := o.Spec.Operations["get_order"]
+		op.Description = new("One order.")
+		o.Spec.Operations["get_order"] = op
+	})
+	toolStatus(t, w.tool, []string{"get_order", "issue_refund"}, true) // for the new generation
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
 	gatewaysAre(t, "True", "GatewaysDeployed")
 	liveIs(t, g, map[string][]string{"gw-format": {"helper:orders.get_order"}})
@@ -652,7 +658,7 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 		t.Fatalf("rules: %v", rules)
 	}
 	keysAre(t, "rules.agents[0]", agents[0], "name", "uid", "client", "operations")
-	keysAre(t, "rules.tools[0]", tools[0], "name", "uid", "backend", "url", "actsAs", "operations", "api")
+	keysAre(t, "rules.tools[0]", tools[0], "name", "uid", "backend", "url", "actsAs", "operations", "description", "descriptions", "api")
 	if bad := goNames(org, "record"); len(bad) > 0 {
 		t.Errorf("the Org's record has Go's names: %v", bad)
 	}

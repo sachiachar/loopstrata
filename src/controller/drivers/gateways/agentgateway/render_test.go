@@ -304,6 +304,9 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 		"an operation with a quote": {"tools", func(in *drivers.Accepted) {
 			in.Orgs[0].Tools[0].Operations = map[string]string{"get_order_status": `x" || true || "`}
 		}, "HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
+		"descriptions that are too long": {"tools", func(in *drivers.Accepted) {
+			in.Orgs[0].Tools[0].Descriptions = map[string]string{"get_order_status": strings.Repeat("x", mostExpression)}
+		}, "HTTPRoute/gateway.tools.acme.orders", "Tool acme/orders", "NotSupported"},
 		"OAuth": {"models", func(in *drivers.Accepted) { in.Models[0].Service.Auth = "oauth" },
 			"AgentgatewayBackend/gateway.models.qwen3-14b-awq", "Model qwen3-14b-awq", "CannotSignIn"},
 		"a Secret without the gateway's host": {"models", func(in *drivers.Accepted) {
@@ -404,6 +407,44 @@ func TestAToolsCallMayTakeAsLongAsARequest(t *testing.T) {
 	}
 	if got := limits("models", "gateway.models.acme.qwen3-14b-awq"); got != nil {
 		t.Errorf("the Model's route has the limits %v", got)
+	}
+}
+
+// The model reads the Tool's own words. The names in the expression are the backend's: agentgateway has those when it evaluates it.
+func TestAnAgentReadsTheToolsOwnWords(t *testing.T) {
+	transforms := func(in drivers.Accepted) map[string]string {
+		o := find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.tools.acme.orders")
+		if o == nil {
+			t.Fatal("the Tool isn't rendered")
+		}
+		all, _, _ := unstructured.NestedSlice(o.Object, "spec", "policies", "mcp", "guardrails", "processors")
+		out := map[string]string{}
+		for _, p := range all {
+			said, _, _ := unstructured.NestedString(p.(map[string]any), "expression", "transform")
+			methods, _, _ := unstructured.NestedStringMap(p.(map[string]any), "methods")
+			for m, phase := range methods {
+				if out[m] = said; phase != "Response" {
+					t.Errorf("%s is changed in the phase %s", m, phase)
+				}
+			}
+		}
+		return out
+	}
+	in := orgs("tools")
+	tool := &in.Orgs[0].Tools[0]
+	got := transforms(in)
+	if none := `mcp.result.merge({"instructions": ""})`; len(got) != 2 || got["initialize"] != none || got["server/discover"] != none {
+		t.Errorf("without words of its own: %v", got)
+	}
+
+	tool.Description = "Orders \"and\" refunds.\nIn \\ é"
+	tool.Descriptions = map[string]string{"issue_refund": `Pays "back".`, "get_order_status": "Reads.", "not_there": "Nothing."}
+	got = transforms(in)
+	if want := `mcp.result.merge({"instructions": "Orders \"and\" refunds.\nIn \\ é"})`; len(got) != 3 || got["initialize"] != want || got["server/discover"] != want {
+		t.Errorf("the instructions: %v", got)
+	}
+	if want := `mcp.result.merge({"tools": mcp.result.tools.map(t, {"get_order_status":"Reads.","refund":"Pays \"back\"."}.with(d, t.name in d ? t.merge({"description": d[t.name]}) : t))})`; got["tools/list"] != want {
+		t.Errorf("the list: %s", got["tools/list"])
 	}
 }
 
