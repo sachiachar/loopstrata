@@ -142,7 +142,7 @@ flowchart LR
 |---|---|
 | Platform, Org, EgressProfile, Model, Knowledge, AccessPolicy, Hold | Memory, Loop |
 | Agent with `archetype: service` | `session` and `task` |
-| Tool with an `openapi` backend, and the Tool a Knowledge publishes | `mcp` and `codeSandbox` backends |
+| Tool with an `openapi` or `mcp` backend, and the Tool a Knowledge publishes | `codeSandbox` and `memory` backends |
 | Eval with `cases` | Eval with `conversations` |
 | Grants, sets, limits and budgets in tokens, in an AccessPolicy and an Org | `approvals`, `costPerMonth` and `warnAt` |
 | A Knowledge that uses the knowledge base's own embedding model | `embeddingModel`, [for now](#a-knowledge-base-and-the-model-gateway) |
@@ -374,7 +374,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `RollFailed` | The new sandboxes of [a roll](#when-the-platforms-part-changes) don't start | Controller |
 | `StartFailed` | The candidate's sandbox [doesn't start](#sandboxes-of-a-service) | Controller |
 | `TooLarge` | The AccessPolicy, or the rules that come from it, don't fit in [the records](#what-it-stores). Or the trimmed copy of a Tool's OpenAPI document doesn't fit in [a ConfigMap](#the-trimmed-copy) | Controller |
-| `UnsafeDocument` | No gateway can serve [a Tool's OpenAPI document](#the-trimmed-copy) safely. The message says which rule it breaks. Later also for [an MCP server that offers two tools with one name](#the-tools-of-an-mcp-server) | Controller |
+| `UnsafeDocument` | No gateway can serve [a Tool's OpenAPI document](#the-trimmed-copy) safely. The message says which rule it breaks. Also for [an MCP server that offers two tools with one name](#the-tools-of-an-mcp-server) | Controller |
 | `NotChecked` | No loop has judged this condition yet, so it's `Unknown` | Controller |
 | `Waiting` | A condition before this one isn't `True` ([Status](#status)). On an AccessPolicy's `Enforceable`: [it waits for the document of a Tool](#waiting-for-a-document) | Controller |
 
@@ -408,7 +408,7 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | Substrate | Templates and sandboxes |
 | The Secret `traces`, in the Org's namespace | [The trace store's key](#the-key-for-traces), added outside the sandbox |
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
-| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's host, server and `actsAs`, and [what each of its operations does](#tool). [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
+| ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's kind of backend, host, server and `actsAs`, and [what each of its operations does](#tool). [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
 | ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), whether its change is a suspect, and `replaced`: whether a copy can still have rights of the Org's that were taken away |
 | ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. In the part `models`, both have each Model's uid and a hash of it. Also `replaced`, if a copy can have [a deploy that was replaced](#a-right-thats-taken-away-at-a-gateway). Also the tries after a failure, and when the next one is |
@@ -674,12 +674,14 @@ The driver sends one GET to the address, without a credential. This is what it m
 
 | Condition | True when |
 |---|---|
-| `OperationsFound` | The OpenAPI document was read, and has every operation in `operations` |
+| `OperationsFound` | The OpenAPI document or the MCP server's list was read, and has every operation in `operations` |
 | `Published` | The live configuration of the Org's tool gateway carries it as it is now |
 
 **An Org's team wrote the address,** so [the reader](#reading-what-an-org-points-to) opens it, and not the controller. The reader sends no credential and follows no reference to another document. An error says
 only that the document could not be read: a status code would show what answers there. If a document can't be read later, [the Tool stays live](#a-document-that-cant-be-read-any-more). If its address or a server in it is refused
 later, or the document itself, the Tool is removed from the next deploy.
+
+**A Tool with an `mcp` backend** goes the same way. The reader asks the server [which tools it offers](#the-tools-of-an-mcp-server), and there's no copy to keep. "The document" below is then the server's list. The rows about a copy don't apply.
 
 **What the loop gives now:**
 
@@ -690,17 +692,17 @@ later, or the document itself, the Tool is removed from the next deploy.
 | The document can't be read, or the reader gives no answer. Or its copy is missing, or fails [the controller's own check](#keeping-the-copy) | `False`, `NoAnswer`. The loop tries again | As before, if the Tool's spec is the same as when they were found. Empty if the spec changed, such as its address: nobody read the new one |
 | A ConfigMap with the copy's name has another [owner mark](#the-owner-mark), or none | `False`, `NotOurs` | Empty |
 | The address, or a server in the document, is refused | `False`, `HostNotAllowed` | Empty |
-| No gateway can serve the document safely, such as with a header that a model could set ([the rules](#the-trimmed-copy)) | `False`, `UnsafeDocument`. The message names the rule, and the operation if one breaks it | Empty |
+| No gateway can serve the document safely, such as with a header that a model could set ([the rules](#the-trimmed-copy)). Or an MCP server offers two tools with one name that the Tool has | `False`, `UnsafeDocument`. The message names the rule, and the operation if one breaks it | Empty |
 | The trimmed copy of the document has more than 960 KiB | `False`, `TooLarge` | Empty |
-| An `mcp`, `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
+| A `codeSandbox` or `memory` backend | `False`, `NotInThisVersion` | Empty |
 | A `knowledge` backend | `Unknown`, `NotChecked`: the loop for Knowledge isn't built | As before |
 
-**`Published` has a loop of its own,** since what it reads changes more often than the document. It reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` backend. The other loop asks the reader every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes. A status, such as `GatewaysDeployed`, is no reason to ask.
+**`Published` has a loop of its own,** since what it reads changes more often than the document. It reads the policy in force and the `live-…` records. It writes only this condition, and only for an `openapi` or `mcp` backend. The other loop asks the reader every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes. A status, such as `GatewaysDeployed`, is no reason to ask.
 
 | `Published` | When |
 |---|---|
 | `True` | The live configuration has the Tool as it is now: its uid, its address and the operations found. The driver left nothing of it out |
-| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another host, server or `actsAs` than the one approved. Or an operation has another effect, name at the backend, method or path, or wasn't there: the message names it |
+| `False`, `NotApproved` | No policy is in force, or it doesn't have this Tool. Or the Tool has another kind of backend, host, server or `actsAs` than the one approved. Or an operation has another effect, name at the backend, method or path, or wasn't there: the message names it |
 | `False`, `NewOwner` | The policy in force has an earlier Tool of this name |
 | `Unknown`, `Deploying` | It's approved, and the live configuration doesn't have it yet |
 | `False`, `DeployFailed` | The gateway refused the Org's change, with the policy in force |
@@ -715,8 +717,15 @@ The reader accepts OpenAPI 3 only. A document of Swagger 2.0 can't be read.
 records each Tool's [uid](#the-owner-mark) and backend host, in `policy-<org>`. A Tool with another host isn't `Published`, with the reason
 `NotApproved`. One with another uid has `NewOwner`. In both cases, the gateways' loop takes the Tool out in its next deploy. The security owner approves the Tool as it is now by changing the AccessPolicy,
 and the next accepted version records it.
-The host of an `mcp` backend is held to the record too. So is a backend that gets an address, or loses one.
-A change of the backend's kind on the same host isn't seen, such as from `openapi` to `mcp`. No gateway takes an `mcp` backend in version 1.
+A backend that gets an address, or loses one, is held to the record too.
+
+**The security owner approves the kind of backend too.** With a change on the same host, such as from `openapi` to `mcp`, nobody gets the Tool's operations until the AccessPolicy changes.
+
+**Of an MCP server, the security owner approves the whole address,** and not only the host. One host can have several MCP servers, each at a path of its own. So the accepted policy records the address as the Tool has it. With another scheme, port, path or query, nobody gets any operation of the Tool. The messages show only the scheme, the host and the port, because the rest can hold a token.
+- **A record from before this check grants no `mcp` Tool.** Change the AccessPolicy once after the upgrade.
+- **A tool that the server adds later reaches nobody.** The Tool must name it, and the AccessPolicy must change.
+- **If the Tool names a tool that the server doesn't offer yet,** nobody gets any operation of that Tool. When the server offers it, all count without a new approval: the policy approved the name and the address.
+- **What a tool does behind its name isn't checked.** A server can change it, and nothing here sees that. So approve only a server whose owner you trust.
 
 **The security owner approves what each operation does too.** A Tool's owner writes `effect`, and [a set never grants what's `irreversible`](API.md#sets). So the owner could widen a grant with a change from `irreversible` to `read`.
 The owner writes `backendName` too. So a `read` operation could be made to call a refund at the backend.
@@ -727,10 +736,10 @@ The accepted policy therefore records them, as [the kept copy](#keeping-the-copy
 
 | Recorded | Compared | If it changes |
 |---|---|---|
-| The document's one server | The whole address: scheme, host, port and path | Nobody gets any operation of the Tool |
+| The document's one server, or the MCP server | The whole address: scheme, host, port and path | Nobody gets any operation of the Tool |
 | Each operation's method and path | The method, and the path as the document has it, such as `/orders/{id}` | Nobody gets that operation |
 
-This lasts until the AccessPolicy changes, or the document is again as it was. The Tool isn't `Published` meanwhile, with `NotApproved`. Only an `openapi` backend has these three. Also:
+This lasts until the AccessPolicy changes, or the document is again as it was. The Tool isn't `Published` meanwhile, with `NotApproved`. Only an `openapi` backend has a method and a path. For an `openapi` backend:
 - **Without a copy, nobody gets an operation.** The same holds for a copy that isn't as the controller writes it. Nobody then knows what a call does.
 - **Only the present copy counts.** A copy that's kept because a gateway may still use it doesn't ([Keeping the copy](#keeping-the-copy)).
 - **A record from before this check grants no operation of an `openapi` Tool.** Change the AccessPolicy once after the upgrade.
@@ -741,12 +750,14 @@ This lasts until the AccessPolicy changes, or the document is again as it was. T
 If the owner changes it, nobody gets any of the Tool's operations until the AccessPolicy changes. The Tool isn't `Published`, with `NotApproved`, and the message names both values. If the host changed too, the message names that as well. The gateways' loop takes the Tool out in its next deploy.
 A record without a Tool's `actsAs` grants none of its operations.
 
-**A Tool's owner can change the rest without approval:** the address on the same host, and the backend's `credential`. So the owner can change the Secret, and with it the key that the gateway sends. No status names that change. A test shows that a new `credential` needs no approval.
+**A Tool's owner can change the rest without approval:** the address of an OpenAPI document on the same host, and the backend's `credential`. So the owner can change the Secret, and with it the key that the gateway sends. No status names that change. A test shows that a new `credential` needs no approval.
 The document's other parts can change too, such as an operation's parameters, its body or its description. What an operation does at the backend can also change, and nothing here sees that.
 
 A Tool that a Knowledge publishes is the controller's own, and needs no approval.
 
 #### A document that can't be read any more
+
+**This holds for the list of an MCP server too:** the Tool stays live, and there's no copy that could go.
 
 **The Tool stays live, for as long as its last checked copy is there.** The gateway serves from [that copy](#keeping-the-copy), and the policy approved the calls in it. So a fault of the reader, or of the server with the document, stops no call. There's no time limit.
 
@@ -798,12 +809,12 @@ These still take the Tool, or an operation of it, away at once:
 What it names but isn't found goes in `status.unknown`, and the rest is published.
 
 **A grant is for one owner, not one name.** When a version becomes `Enforceable`, `policy-<org>` records the [uid](#the-owner-mark) of each Agent and
-Tool it names, and each Tool's host, server and [`actsAs`](#tool). It also records the [effect, the backend's name, the method and the path](#tool) of each operation of those Tools. Then:
+Tool it names, and each Tool's kind of backend, host, server and [`actsAs`](#tool). It also records the [effect, the backend's name, the method and the path](#tool) of each operation of those Tools. Then:
 - **An Agent or a Tool with that name and another uid gets nothing.** It's not `Granted`, or not `Published`, with the reason `NewOwner`.
 - **A name in `status.unknown` gets nothing** when an object of that name appears later. But `status.unknown` comes from the controller's copy in memory.
   For a moment, it can name an Agent or a Tool that the record has. The record, and the message of `Enforceable`, say what's granted.
 - **Nobody gets an operation whose effect, backend's name, method or path isn't the recorded one,** through a set or listed under an agent. The same holds for one that isn't in the record.
-- **Nobody gets any operation of a Tool whose host, server or `actsAs` isn't the recorded one.**
+- **Nobody gets any operation of a Tool whose kind of backend, host, server or `actsAs` isn't the recorded one.**
 - **In all these cases, the security owner grants it by changing the AccessPolicy.** The next accepted version records what's there then. So write the Agent
   first, and its grant after.
 
@@ -820,7 +831,7 @@ flowchart TD
     D -- no --> G{are its Tools' documents read,<br/>or did it wait a minute?}
     G -- no --> H[Enforceable Unknown, Waiting.<br/>policy-org stays as it is]
     H -- 2 s --> B
-    G -- yes --> E[write policy-org: the spec, the uids,<br/>the Tools' hosts, servers, actsAs and operations]
+    G -- yes --> E[write policy-org: the spec, the uids,<br/>the Tools' backends, hosts, servers,<br/>actsAs and operations]
     E --> P{do its gateways have it live?}
     F --> P
     P -- yes --> T[Published True]
@@ -845,6 +856,7 @@ A new version can name a Tool whose document the controller hasn't read yet, suc
 - **After the minute, it's accepted without them.** Nobody gets the operations of those Tools until the policy changes. Everything else in it counts.
 - **Another change of the policy or of a Tool begins no new minute.** The time counts from when the status began to say `Waiting`. So a Tool's owner can't hold back a change for longer.
 - **It doesn't wait for a document that was refused,** or one that has none of the operations.
+- **It doesn't wait for an MCP server.** The record needs nothing that the server says.
 
 A document whose address changed counts as not read, until the Tool's loop has read the new one.
 
@@ -856,7 +868,7 @@ A document whose address changed counts as not read, until the Tool's loop has r
 
 **The message also names what the version in force names and doesn't grant:**
 - each Agent, Tool and operation that wasn't there when the version was accepted. It stays in the message after it appears, when `status.unknown` doesn't have it any more;
-- each Agent and Tool that was made again, and each Tool with another host, server or `actsAs`, with both values of the server and of `actsAs`;
+- each Agent and Tool that was made again, and each Tool with another kind of backend, host, server or `actsAs`, with both values of the kind, the server and `actsAs`;
 - each operation whose effect, name at the backend, method or path changed, with both values;
 - each operation that no kept copy has, or that had none when the version was accepted.
 
@@ -1160,7 +1172,7 @@ Each piece must be there and be the Org's own. If one isn't, the Org gets less, 
 | How the gateway knows its tokens | The Org's identity driver, with the Org's `status.scopes.identity` as the place. The driver needs `Token` ([DRIVERS.md](DRIVERS.md#adding-one)) | No rights. While the driver says "try again", the live token stays. Without `Token`, the message of `GatewaysDeployed` names the identity provider, with `NotSupported` |
 | The policy | `policy-<org>`, with format 1, the Org's uid and its [owner mark](#the-owner-mark). [The AccessPolicy's loop](#accesspolicy) writes it | No rights |
 | Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
-| Tools | Those with an `openapi` backend, the uid and host that the record has, and all their operations found: `OperationsFound` is `True`, or [the document can't be read now](#a-document-that-cant-be-read-any-more). Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
+| Tools | Those with an `openapi` or `mcp` backend, the uid, kind, host and server that the record has, and all their operations found: `OperationsFound` is `True`, or [the document can't be read now](#a-document-that-cant-be-read-any-more). Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
 | Each such Tool's document | Its [present copy](#keeping-the-copy). For what stays live, the copy that's live | The Tool is left out until its document is read again. The rest is deployed |
 | Models | Each Model granted to an agent, if it's `Available`. The version of its service's Secret is in the hash | The Model is left out |
 | Roles, and the features that the policy needs | The policy, and the Org's limits | — |
@@ -1227,7 +1239,7 @@ flowchart TD
 **Not built or not checked:**
 - Nothing stops the Platform from taking out a provider that still has rights. The loop says so in `GatewaysDeployed`, as above.
 - While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
-- Tools with an `mcp` backend. The loop gives a gateway only Tools with an `openapi` backend ([issue 142](https://github.com/sachiachar/loopstrata/issues/142)).
+- A real gateway with an `mcp` Tool that this loop gave it. The tests use a stand-in ([issue 246](https://github.com/sachiachar/loopstrata/issues/246)).
 - In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. Acme moves to agentgateway once agentgateway's driver can enforce its limits and budgets ([issue 119](https://github.com/sachiachar/loopstrata/issues/119)).
 - The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
@@ -1559,7 +1571,7 @@ document, of each path and of each operation, and each value that a server's var
 | Addresses that a Service may not lead to | Loopback, link-local and multicast, and the metadata addresses of AWS, Alibaba Cloud and Oracle Cloud. Those were checked in their docs on 18 Dec 2026. Other clouds' metadata addresses aren't checked |
 | Tested | With a name server and servers of the tests' own: each way in [Testing it](#testing-it) to reach another Org's Service, the API server, `ateapi` and a metadata address, in Go. The NetworkPolicy [was tried on a kind cluster](../tests/reader/README.md#results) on 18 Dec 2026: the reader's pod can't reach the API server, the node, a metadata address or a namespace that isn't an Org's |
 
-**Not built yet:** documents and sources for a Knowledge. No loop asks for the tools of an MCP server yet. The question and the answer have no TLS and no proof of who asks. Only the NetworkPolicy keeps others out, and no credential crosses.
+**Not built yet:** documents and sources for a Knowledge. The question and the answer have no TLS and no proof of who asks. Only the NetworkPolicy keeps others out, and no credential crosses.
 
 **The gateway connects to the backend itself,** so the reader's check can't protect that connection. The gateway's way into the cluster, such as a tunnel, must reach only the Services that published Tools name.
 This is in [the driver contract](DRIVERS.md#what-a-driver-must-do). [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md) takes only a Service in the Org's own namespace as a Tool's backend.
@@ -1601,7 +1613,7 @@ Only the operations that the Tool names are checked for the `$ref` and header ru
 
 #### The tools of an MCP server
 
-The reader can ask an MCP server which tools it offers. This is the first part of [issue 142](https://github.com/sachiachar/loopstrata/issues/142). **No loop uses it yet:** the controller still refuses a Tool with an `mcp` backend, with `NotInThisVersion`.
+The reader can ask an MCP server which tools it offers. [The Tool's loop](#tool) uses this for each Tool with an `mcp` backend.
 
 ```mermaid
 flowchart TD

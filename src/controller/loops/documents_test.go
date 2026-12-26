@@ -307,7 +307,7 @@ func TestACopyIsKept(t *testing.T) {
 		edit(t, tool, func(tl *v1alpha1.Tool) {
 			tl.Spec.Backend = v1alpha1.ToolBackend{MCP: &v1alpha1.ToolBackendMCP{URL: "https://mcp.example.net/mcp"}}
 		})
-		becomes(t, tool, "OperationsFound", "False", "NotInThisVersion")
+		becomes(t, tool, "OperationsFound", "True", "OperationsFound")
 		noCopy(t, tool.UID)
 	})
 }

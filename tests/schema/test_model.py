@@ -102,7 +102,7 @@ def test_acme_is_for_version_1():
         if d["kind"] == "Agent":
             assert s.get("archetype", "service") == "service", where
         if d["kind"] == "Tool":
-            assert set(s["backend"]) == {"openapi"}, where
+            assert set(s["backend"]) <= {"openapi", "mcp"}, where
         if d["kind"] == "Eval":
             assert "conversations" not in s, where
         if d["kind"] == "Knowledge":

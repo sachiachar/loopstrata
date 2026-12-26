@@ -8,6 +8,7 @@
   "tools": {
     "orders": {
       "uid": "c1d2e3f4-0000-4000-8000-000000000003",
+      "backend": "openapi",
       "host": "orders.acme.svc",
       "server": "http://orders.acme.svc/v1",
       "actsAs": "user",

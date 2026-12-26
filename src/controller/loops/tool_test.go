@@ -35,6 +35,7 @@ type standInReader struct {
 	steady string           // a host whose document has the title `one` and the method get, whatever the others have
 	forged bool             // the copy has an operation that nobody asked for
 	asked  []map[string]any // each question, as it came
+	paths  []string         // where each was asked
 }
 
 // startReader starts a stand-in, and gives it to the controllers that the test starts.
@@ -47,14 +48,14 @@ func startReader(t *testing.T) *standInReader {
 		var asked map[string]any
 		b, _ := io.ReadAll(q.Body)
 		_ = json.Unmarshal(b, &asked)
-		r.asked = append(r.asked, asked)
+		r.asked, r.paths = append(r.asked, asked), append(r.paths, q.URL.Path)
 		if r.down { // no answer at all
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				conn.Close()
 			}
 			return
 		}
-		if q.URL.Path != readerpkg.Path {
+		if q.URL.Path != readerpkg.Path && q.URL.Path != readerpkg.ToolsPath {
 			http.NotFound(w, q)
 			return
 		}
@@ -66,7 +67,7 @@ func startReader(t *testing.T) *standInReader {
 				a.Found = append(a.Found, s)
 			}
 		}
-		if a.Refused == "" && !a.Unread {
+		if a.Refused == "" && !a.Unread && q.URL.Path == readerpkg.Path { // the tools of an MCP server have no copy
 			title, method := r.title, r.method
 			if r.steady != "" && strings.Contains(string(b), r.steady) {
 				title, method = "one", ""
@@ -342,10 +343,6 @@ func TestAToolOfVersion1Only(t *testing.T) {
 	toolOrg(t, "tools-later")
 	r := startReader(t)
 	cluster.Start(t, nil, loops.Tool)
-	mcp := newTool("tools-later", "mcp", "")
-	mcp.Spec.Backend = v1alpha1.ToolBackend{MCP: &v1alpha1.ToolBackendMCP{URL: "https://mcp.example.net/mcp"}}
-	put(t, cluster.Git, mcp)
-	becomes(t, mcp, "OperationsFound", "False", "NotInThisVersion")
 	code := newTool("tools-later", "code", "")
 	code.Spec.Backend = v1alpha1.ToolBackend{CodeSandbox: &v1alpha1.ToolBackendCodeSandbox{Language: "python"}}
 	code.Spec.Operations = map[string]v1alpha1.ToolOperation{"run": {Effect: "read"}}

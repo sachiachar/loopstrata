@@ -71,7 +71,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#resources">Resources</a></td><td><span class="b">Built</span></td><td>12 kinds with fields, defaults, limits and rules</td></tr>
 <tr><td><a href="#checks">Checks</a></td><td><span class="b">Built</span></td><td>The same rules in Python and Go, kept equal by shared cases</td></tr>
 <tr><td><a href="#controller">Controller</a></td><td><span class="p">Seven loops</span></td><td>Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways</td></tr>
-<tr><td><a href="#tools">Reader</a></td><td><span class="p">OpenAPI in use. MCP not used yet</span></td><td>Opens addresses that a customer's team wrote, with no rights</td></tr>
+<tr><td><a href="#tools">Reader</a></td><td><span class="p">OpenAPI and MCP</span></td><td>Opens addresses that a customer's team wrote, with no rights</td></tr>
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
@@ -235,11 +235,11 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>When a Tool is Published</h2>
 <p>A Tool is <code>Published</code> when three things are true: its operations were found, the <a href="#access">policy in force</a> approved it as it is now, and the live gateway has it. A second loop judges this, so a deploy at a gateway doesn't have the document read again. It's read every 10 minutes, sooner after a fault, and when the spec of the Tool, an Org or the Platform changes.</p>
-<p>With agentgateway, that needs the setting <code>openapi</code> in its provider's <code>config</code>. Without it, the Tool isn't <code>Published</code>, and the reason says so. The controller refuses <code>mcp</code> Tools for now (issue 142).</p>
+<p>With agentgateway, that needs the setting <code>openapi</code> in its provider's <code>config</code>. Without it, the Tool isn't <code>Published</code>, and the reason says so. </p>
 <h2>The tools of an MCP server</h2>
-<p>The reader can also ask an MCP server for its list of tools. No loop asks for that yet: it's the first of three parts of issue 142.</p>
+<p>A Tool can also point to an MCP server, a program that offers tools to agents. The reader then asks the server for its list of tools, and there's no copy to keep.</p>
 <ul><li><strong>Same rules for the address.</strong> All requests of a read go to the one address that was checked. The reader sends no credential.</li><li><strong>Both forms of the protocol.</strong> The reader tries the one of July 2026 first, and then the older one with a session.</li><li><strong>One limit for the whole read:</strong> 10 seconds, 5 MiB and 64 pages.</li><li><strong>Only names come back.</strong> The server's descriptions and errors stay behind. Two tools with one name are refused if the Tool names them.</li></ul>
-<p>A server that wants a sign-in before it lists its tools can't be read. The tests use stand-in servers. No real MCP server was tried.</p>
+<p>A server that wants a sign-in before it lists its tools can't be read. Such a Tool hasn't run with a real MCP server and a real gateway yet: that's issue 246.</p>
 <p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
 </section>
 
@@ -254,6 +254,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Recorded</th><th>The attack or mistake that it stops</th><th>If it changes</th></tr></thead><tbody>
 <tr><td>uid of each Agent and Tool</td><td>A team takes a deleted agent's name, and its rights</td><td>It gets nothing: <code>NewOwner</code></td></tr>
 <tr><td>Each Tool's host</td><td>Its owner sends users' calls to another server</td><td>The Tool goes: <code>NotApproved</code></td></tr>
+<tr><td>Each Tool's kind of backend</td><td>An MCP server takes the place of an approved API on the same host</td><td>The Tool goes: <code>NotApproved</code></td></tr>
+<tr><td>The whole address of an MCP server</td><td>The owner moves the Tool to another MCP server on the same host</td><td>The Tool goes: <code>NotApproved</code></td></tr>
 <tr><td>Each Tool's <code>actsAs</code></td><td>Calls reach all users' data through one key</td><td>The Tool goes: <code>NotApproved</code></td></tr>
 <tr><td>Each operation's effect</td><td>"Can't be undone" becomes "read", so a set grants it</td><td>That operation goes</td></tr>
 <tr><td>Each operation's name at the backend</td><td>A "read" operation calls a refund</td><td>That operation goes</td></tr>
@@ -263,8 +265,9 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>Waiting for a document</h2>
 <p>The method and the path come from the trimmed copy of the Tool's document. If the controller hasn't read that document yet, a new policy waits, for a minute at most. The version before stays in force meanwhile. After the minute, the policy is accepted, and nobody gets the operations of that Tool until the policy changes.</p>
 <p>So a change that takes a right away can take a minute longer. A Tool's owner can't make it wait again.</p>
-<h2>Four things to know</h2>
+<h2>Five things to know</h2>
 <ul>
+<li>The policy approves the names of an MCP server's tools, and its address. The server can still change what a tool does, and nothing here sees that.</li>
 <li>No status shows the method and the path of an approved operation. The security owner must read the document first.</li>
 <li>A name that isn't there when the policy is accepted gets nothing later. Apply Agents and Tools first, and then the policy.</li>
 <li>To approve the same names again, change something in the policy. Issue 123 is about a better way.</li>
@@ -416,7 +419,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
 <tr><td>Find out why calls can fail just after an OpenAPI Tool's first start</td><td>224</td></tr>
-<tr><td>Accept <code>mcp</code> Tools. The reader can list a server's tools. The loops and the gateway are left</td><td>142, in parts 245 and 246. Objections until 29 December</td></tr>
+<tr><td>Run an <code>mcp</code> Tool with a real gateway. The controller accepts such Tools</td><td>142, in part 246. Objections until 29 December</td></tr>
 <tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>154 to 158</td></tr>
 <tr><td>The MCP server that helps AI tools write resources</td><td>107. A draft exists, and isn't merged</td></tr>
@@ -510,8 +513,8 @@ request:()=>graph('Requesting an agent creates two changes, one for the team and
 small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
  ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
  [['a','f',''],['f','s','allowed'],['s','p','']]),
-gap:()=>graph('The controller has run for two customers on a real cluster, with Models and with OpenAPI Tools. MCP Tools and limits are still to come before the release.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI Tools','loop and gateway','yes'],['b',2,1,'Two customers','with Tools too','yes'],['m',2,2,'MCP Tools, limits','not built','plan'],['r',3,1,'0.2.0','can be released','plan']],
+gap:()=>graph('The controller has run for two customers on a real cluster, with Models and with OpenAPI Tools. A run with MCP Tools, and limits, are still to come before the release.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI Tools','loop and gateway','yes'],['b',2,1,'Two customers','with Tools too','yes'],['m',2,2,'MCP Tools, limits','not run or built','plan'],['r',3,1,'0.2.0','can be released','plan']],
  [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b',''],['t','b',''],['b','r','',{dash:1}],['m','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());
