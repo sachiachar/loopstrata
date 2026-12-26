@@ -1,0 +1,17 @@
+{
+  "about": "Made up, for tests. src/requestid/ reads it.",
+  "brokerKeyIsTheSHA256Of": "a made-up broker, for tests",
+  "proxySeedIsTheSHA256Of": "a made-up proxy, for tests",
+  "header": "1.fe64c14a.9a262f16.kThRcXxzVJzW1bE6LwZiYh6xfw4iMCnfFnfhQu8WxmXt33Bi-0sbUGZAVwVNH4g1rfl4XHRSyuNLjuBcsK49ltHrFLyBgIN_LxRpWu6yQ5NST1iNDmNZZKvr1YkxGV3qIUnIV_g9c-qhNUpotBuJongwwBHj6Wa1EOQ1ZnhOfxofH1Fca3lkQV4T6oBR0kvOliwxpevBmEE3y3lxv6XV5-2e5rhv-rqfs3jIbxMBZ6fWigykF9R3OWuMUgM36O19BfrIciav6cYHgiYQKxV2nNBwIATNoH29LQLI_clX4QZ1-HCzDj0NsaLAHPmkvpUEkTxdekEjQ8OWUueYn5AMOB6xY0nXbTMsk1Jww73fDIeTDvZAtukYEs3EnlsXwA.BEWNuNlJah4Bf6xGBUqVQAduZ42z19a620EC0pAdmEABG0LqgMT-i5bTfiCIBxixaO2JteyBxf28UJiAqwMZBQ",
+  "holds": {
+    "sandbox": "acme-space/helper-1",
+    "token": "ada.s-own.token",
+    "trace": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "issued": 1797904800,
+    "expires": 1797905100,
+    "jti": "4c388d33535c6e3d35dc082eaa8ba918",
+    "org": "org-uid",
+    "agent": "agent-uid",
+    "policy": "hash-1"
+  }
+}

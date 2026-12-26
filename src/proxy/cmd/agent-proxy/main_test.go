@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -11,8 +14,10 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -22,6 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -43,7 +49,9 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/status"
+	"loopstrata.org/proxy/serve"
 	"loopstrata.org/proxy/state"
+	"loopstrata.org/requestid"
 )
 
 const root = "../../../.."
@@ -109,15 +117,17 @@ func prepare() (err error) {
 	if err := admin.Status().Update(ctx, org); err != nil {
 		return err
 	}
-	a := &v1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "acme", Name: "helper"},
-		Spec: v1alpha1.AgentSpec{Archetype: "service", Image: "registry.example.net/helper@sha256:" + strings.Repeat("a", 64), Port: 8080}}
-	if err := admin.Create(ctx, a); err != nil {
-		return err
-	}
-	a.Status.Audience = "acme-helper"
-	a.Status.Revisions = &v1alpha1.AgentStatusRevisions{Current: &v1alpha1.AgentStatusRevisionsCurrent{Number: &one, Template: "v1", Port: 8080, Sandboxes: []string{"a", "b", "c", "d", "e", "f", "g", "h"}}}
-	if err := admin.Status().Update(ctx, a); err != nil {
-		return err
+	for name, boxes := range map[string][]string{"helper": {"a", "b", "c", "d", "e", "f", "g", "h"}, "slow": {"slow"}} {
+		a := &v1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: "acme", Name: name},
+			Spec: v1alpha1.AgentSpec{Archetype: "service", Image: "registry.example.net/helper@sha256:" + strings.Repeat("a", 64), Port: 8080}}
+		if err := admin.Create(ctx, a); err != nil {
+			return err
+		}
+		a.Status.Audience = "acme-" + name
+		a.Status.Revisions = &v1alpha1.AgentStatusRevisions{Current: &v1alpha1.AgentStatusRevisionsCurrent{Number: &one, Template: "v1", Port: 8080, Sandboxes: boxes}}
+		if err := admin.Status().Update(ctx, a); err != nil {
+			return err
+		}
 	}
 	f, err := os.Open(filepath.Join(root, "policies", "agent-proxy-rights.yaml"))
 	if err != nil {
@@ -218,25 +228,8 @@ func TestTheProgram(t *testing.T) {
 	}
 	trusted := certify(t, pair, 1)
 	forController, forHealth := free(t), free(t)
-	router, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer router.Close()
-	asked := make(chan struct{}, 1)
-	go func() {
-		for {
-			c, err := router.Accept()
-			if err != nil {
-				return
-			}
-			c.Close()
-			select {
-			case asked <- struct{}{}:
-			default:
-			}
-		}
-	}()
+	router := newRouter(t, pair, trusted)
+	brokerKey, signingKey, opener := keys(t, dir)
 	forUsers, edge, authority := free(t), filepath.Join(dir, "edge.pem"), filepath.Join(dir, "issuers.pem")
 	certify(t, edge, 2)
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -250,14 +243,16 @@ func TestTheProgram(t *testing.T) {
 	if err := os.WriteFile(authority, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issuer.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	user := signIn(t, issuer.URL, k)
+	users := signIn(t, issuer.URL, k)
+	user := users["helper"]
 	args := []string{"--host", "agents.example.net", "--user-address", forUsers, "--host-certificate", pair, "--host-key", pair, "--edge-authority", edge,
-		"--issuer-authorities", authority, "--kubeconfig", kubeconfig, "--controller-address", forController, "--health-address", forHealth, "--router", router.Addr().String(), "--certificate", pair, "--router-authorities", pair}
+		"--issuer-authorities", authority, "--kubeconfig", kubeconfig, "--controller-address", forController, "--health-address", forHealth, "--router", router.address, "--broker-key", brokerKey, "--signing-key", signingKey, "--certificate", pair, "--router-authorities", pair}
 
 	for name, more := range map[string][]string{"no certificate": {"--certificate", filepath.Join(dir, "none")}, "no place at a sandbox": {"--per-sandbox", "0"},
 		"a word too much": {"hello"}, "no account": {"--controller-account", ""}, "no host": {"--host", ""},
 		"no word about the edge": {"--edge-authority", ""}, "more than 5 minutes": {"--longest-request", "5m1s"}, "no certificate for users": {"--host-key", ""},
-		"tokens without a life": {"--token-life", "0s"}, "no place for a user": {"--per-user", "0"}, "no issuers' authorities": {"--issuer-authorities", kubeconfig}} {
+		"tokens without a life": {"--token-life", "0s"}, "no place for a user": {"--per-user", "0"}, "no issuers' authorities": {"--issuer-authorities", kubeconfig},
+		"no broker's key": {"--broker-key", ""}, "no key of its own": {"--signing-key", ""}, "the two keys the wrong way round": {"--broker-key", signingKey, "--signing-key", brokerKey}} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		out, err := exec.CommandContext(ctx, program, append(args, more...)...).CombinedOutput()
 		if err == nil || ctx.Err() != nil {
@@ -293,11 +288,7 @@ func TestTheProgram(t *testing.T) {
 		t.Error("the port without a token says the state")
 	}
 
-	select {
-	case <-asked:
-	case <-time.After(20 * time.Second):
-		t.Error("it doesn't ask the sandbox if it answers")
-	}
+	eventually(t, "it asks a sandbox if it answers", func() bool { return router.checks.Load() > 0 })
 
 	asks := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trusted, ServerName: "localhost"}, DisableKeepAlives: true}}
 	ask := func(token string) (int, string) {
@@ -340,9 +331,9 @@ func TestTheProgram(t *testing.T) {
 		}
 		return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: c, DisableKeepAlives: true}}
 	}
-	sends := func(c *http.Client, method, path string) (int, string) {
-		r, _ := http.NewRequest(method, "https://"+forUsers+"/acme/helper/"+path, strings.NewReader(`{"message":{"messageId":"1","role":"ROLE_USER","parts":[{"text":"private"}]}}`))
-		r.Header = http.Header{"Authorization": {"Bearer " + user}, "A2a-Version": {"1.0"}, "Content-Type": {"application/json"}}
+	to := func(c *http.Client, agent, method, path string) (int, string) {
+		r, _ := http.NewRequest(method, "https://"+forUsers+"/acme/"+agent+"/"+path, strings.NewReader(`{"message":{"messageId":"1","role":"ROLE_USER","parts":[{"text":"private"}]}}`))
+		r.Header = http.Header{"Authorization": {"Bearer " + users[agent]}, "A2a-Version": {"1.0"}, "Content-Type": {"application/json"}}
 		a, err := c.Do(r)
 		if err != nil {
 			return 0, err.Error()
@@ -351,6 +342,7 @@ func TestTheProgram(t *testing.T) {
 		b, _ := io.ReadAll(a.Body)
 		return a.StatusCode, string(b)
 	}
+	sends := func(c *http.Client, method, path string) (int, string) { return to(c, "helper", method, path) }
 	const card = ".well-known/agent-card.json"
 	for name, own := range map[string]string{"without a certificate": "", "with another's": pair} {
 		if status, _ := sends(through(own), "GET", card); status != 0 {
@@ -361,9 +353,40 @@ func TestTheProgram(t *testing.T) {
 		status, body := sends(through(edge), "GET", card)
 		return status == 200 && strings.Contains(body, "https://agents.example.net/acme/helper")
 	})
-	// Without the request's id, the agent couldn't act for the user.
-	if status, body := sends(through(edge), "POST", "message:send"); status != 503 || !strings.Contains(body, "NOT_READY") {
-		t.Error("a message gets", status, body)
+	// A message reaches the agent. It has no token, and an id that only the broker can open, for this sandbox.
+	eventually(t, "the agent's reply", func() bool {
+		status, body := sends(through(edge), "POST", "message:send")
+		return status == 200 && body == `{"says":"hi"}`
+	})
+	got := router.last()
+	org, agent := &v1alpha1.Org{}, &v1alpha1.Agent{}
+	if err := errors.Join(admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, org), admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: "helper"}, agent)); err != nil {
+		t.Fatal(err)
+	}
+	header := got.header.Get(requestid.Header)
+	id, err := opener.Open(header, requestid.Caller{Sandbox: got.sandbox, Org: string(org.UID), Agent: string(agent.UID)}, time.Now())
+	if err != nil {
+		t.Fatalf("%v %#v", err, err)
+	}
+	if id.Token != user || id.Policy != "one" || id.Trace != strings.Split(got.header.Get("Traceparent"), "-")[1] || id.Eval != "" || id.Expires-id.Issued > 300 || id.Expires-id.Issued < 290 {
+		t.Errorf("the id has %+v", id)
+	}
+	if all := fmt.Sprint(got.header); strings.Contains(all, user) || got.header.Get("Authorization") != "" || !strings.Contains(got.body, "private") {
+		t.Error("the agent got", all, got.body)
+	}
+
+	// A request that's under way when the program is told to stop.
+	late := make(chan string, 1)
+	go func() {
+		c := through(edge)
+		c.Timeout = time.Minute
+		status, body := to(c, "slow", "POST", "message:send")
+		late <- fmt.Sprint(status, " ", body)
+	}()
+	select {
+	case <-router.slow:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the slow agent gets no message")
 	}
 
 	hold := &v1alpha1.Hold{ObjectMeta: metav1.ObjectMeta{Namespace: "acme", Name: "stop"}, Spec: v1alpha1.HoldSpec{Agent: "helper", Reason: "It's wrong.", By: "ada"}}
@@ -396,35 +419,143 @@ func TestTheProgram(t *testing.T) {
 	}
 	select {
 	case err := <-ended:
-		if took := time.Since(told); err != nil || took < drain-time.Second {
-			t.Errorf("it ended after %s: %v", took, err)
+		t.Error("it ended before the last answer:", err)
+	case <-time.After(time.Until(told.Add(drain + 2*time.Second))):
+	}
+	close(router.answer)
+	select {
+	case a := <-late:
+		if a != `200 {"says":"hi"}` {
+			t.Error("the request that was under way got", a)
 		}
-	case <-time.After(drain + 10*time.Second):
+	case <-time.After(5 * time.Second):
+		t.Error("the request that was under way got no answer")
+	}
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error("it ended with", err)
+		}
+	case <-time.After(10 * time.Second):
 		t.Error("it doesn't end")
 	}
 	if d := decisions.String(); !strings.HasPrefix(d, `{"log":"decision",`) || strings.Contains(d, user) {
 		t.Error("there's no entry in the decision log")
 	}
 	for _, line := range strings.Split(log.String(), "\n") {
-		if strings.Contains(line, `"level":"ERROR"`) && !strings.Contains(line, "too old") || strings.Contains(line, "forbidden") || strings.Contains(line, "It's wrong") || strings.Contains(line, controller) || strings.Contains(line, user) || strings.Contains(line, "private") || strings.Contains(line, "ada-id") {
+		if strings.Contains(line, `"level":"ERROR"`) && !strings.Contains(line, "too old") || strings.Contains(line, "forbidden") || strings.Contains(line, "It's wrong") || strings.Contains(line, controller) || strings.Contains(line, user) || strings.Contains(line, "private") || strings.Contains(line, "ada-id") || strings.Contains(line, header) {
 			t.Error("the log has", line)
 		}
 	}
 }
 
-// signIn writes the records of acme's sign-in and policy, and gives a user's token.
-func signIn(t *testing.T, issuer string, key *ecdsa.PrivateKey) string {
+// keys writes the public key of the broker and the proxy's own, and gives what the broker opens ids with.
+func keys(t *testing.T, dir string) (broker, own string, o *requestid.Opener) {
 	t.Helper()
-	org, a := &v1alpha1.Org{}, &v1alpha1.Agent{}
-	if err := admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, org); err != nil {
+	b, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: "helper"}, a); err != nil {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err = requestid.NewOpener([]*ecdh.PrivateKey{b}, []ed25519.PublicKey{public}, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	broker, own = filepath.Join(dir, "broker.pem"), filepath.Join(dir, "own.pem")
+	one, err := x509.MarshalPKIXPublicKey(b.PublicKey())
+	two, wrong := x509.MarshalPKCS8PrivateKey(private)
+	if err := errors.Join(err, wrong, os.WriteFile(broker, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: one}), 0o600),
+		os.WriteFile(own, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: two}), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	return broker, own, o
+}
+
+// router plays Substrate's router, and the agents behind it. The agent slow waits for answer.
+type router struct {
+	address      string
+	checks       atomic.Int64
+	slow, answer chan struct{}
+	mu           sync.Mutex
+	got          message
+}
+
+type message struct {
+	sandbox, body string
+	header        http.Header
+}
+
+func (r *router) last() message { r.mu.Lock(); defer r.mu.Unlock(); return r.got }
+
+func newRouter(t *testing.T, pair string, clients *x509.CertPool) *router {
+	t.Helper()
+	own, err := tls.LoadX509KeyPair(pair, pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{own}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clients})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	r := &router{address: "localhost:" + port, slow: make(chan struct{}, 1), answer: make(chan struct{})}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go r.serve(c)
+		}
+	}()
+	return r
+}
+
+func (r *router) serve(c net.Conn) {
+	defer c.Close()
+	in := bufio.NewReader(c)
+	q, err := http.ReadRequest(in)
+	if err != nil || q.Method != http.MethodConnect {
+		return
+	}
+	sandbox := q.Header.Get("Ate-Target-Actor")
+	io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+	for {
+		if q, err = http.ReadRequest(in); err != nil {
+			return
+		}
+		body, _ := io.ReadAll(q.Body)
+		if q.URL.Path == "/healthz" {
+			r.checks.Add(1)
+			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+			continue
+		}
+		if sandbox == "acme-space/slow" {
+			r.slow <- struct{}{}
+			<-r.answer
+		} else {
+			r.mu.Lock()
+			r.got = message{sandbox, string(body), q.Header}
+			r.mu.Unlock()
+		}
+		io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{\"says\":\"hi\"}")
+	}
+}
+
+// signIn writes the records of acme's sign-in and policy, and gives a user's token for each agent.
+func signIn(t *testing.T, issuer string, key *ecdsa.PrivateKey) map[string]string {
+	t.Helper()
+	org, a, slow := &v1alpha1.Org{}, &v1alpha1.Agent{}, &v1alpha1.Agent{}
+	if err := errors.Join(admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, org), admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: "helper"}, a),
+		admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: "slow"}, slow)); err != nil {
 		t.Fatal(err)
 	}
 	for name, record := range map[string]string{
 		"signin-acme": fmt.Sprintf(`{"format": 1, "orgUid": %q, "issuer": %q, "keys": %q, "algorithms": ["ES256"], "org": {"from": "claims.org", "is": "acme"}, "user": "claims.sub", "roles": "claims.roles", "person": "true"}`, org.UID, issuer, issuer),
-		"policy-acme": fmt.Sprintf(`{"format": 1, "orgUid": %q, "hash": "one", "agents": {"helper": %q}, "spec": {"agents": {"helper": {"roles": ["support"]}}}}`, org.UID, a.UID),
+		"policy-acme": fmt.Sprintf(`{"format": 1, "orgUid": %q, "hash": "one", "agents": {"helper": %q, "slow": %q}, "spec": {"agents": {"helper": {"roles": ["support"]}, "slow": {"roles": ["support"]}}}}`, org.UID, a.UID, slow.UID),
 	} {
 		m := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "loopstrata-system", Name: name}, Data: map[string]string{"record": record}}
 		if err := admin.Create(t.Context(), m); err != nil {
@@ -436,16 +567,17 @@ func signIn(t *testing.T, issuer string, key *ecdsa.PrivateKey) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().Unix()
-	signed, err := signer.Sign(fmt.Appendf(nil, `{"iss": %q, "aud": "acme-helper", "sub": "ada-id", "org": "acme", "roles": ["support"], "iat": %d, "exp": %d}`, issuer, now, now+600))
-	if err != nil {
-		t.Fatal(err)
+	now, tokens := time.Now().Unix(), map[string]string{}
+	for _, agent := range []string{"helper", "slow"} {
+		signed, err := signer.Sign(fmt.Appendf(nil, `{"iss": %q, "aud": %q, "sub": "ada-id", "org": "acme", "roles": ["support"], "iat": %d, "exp": %d}`, issuer, "acme-"+agent, now, now+600))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tokens[agent], err = signed.CompactSerialize(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	token, err := signed.CompactSerialize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return token
+	return tokens
 }
 
 // Without an API server, it runs, isn't ready, and lets nobody in.
@@ -459,12 +591,13 @@ func TestWithoutAnAPIServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	certify(t, pair, 1)
+	brokerKey, signingKey, _ := keys(t, dir)
 	health := free(t)
 	program := filepath.Join(dir, "agent-proxy")
 	if out, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	cmd := exec.Command(program, "--host", "agents.example.net", "--user-address", free(t), "--host-certificate", pair, "--host-key", pair, "--edge-authority", "private", "--kubeconfig", kubeconfig, "--controller-address", free(t), "--health-address", health, "--router", "localhost:1", "--certificate", pair, "--router-authorities", pair)
+	cmd := exec.Command(program, "--host", "agents.example.net", "--user-address", free(t), "--host-certificate", pair, "--host-key", pair, "--edge-authority", "private", "--broker-key", brokerKey, "--signing-key", signingKey, "--kubeconfig", kubeconfig, "--controller-address", free(t), "--health-address", health, "--router", "localhost:1", "--certificate", pair, "--router-authorities", pair)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -509,6 +642,43 @@ func TestTheCertificateIsReadAgain(t *testing.T) {
 	os.WriteFile(file, []byte("half a fi"), 0o600)
 	c.read = time.Now().Add(-time.Minute)
 	shows(2)
+}
+
+func TestTheKeysForIDsAreReadAgain(t *testing.T) {
+	dir, log := t.TempDir(), &output{}
+	broker, own, one := keys(t, dir)
+	s := &sealer{broker: broker, own: own, log: slog.New(slog.NewTextHandler(log, nil))}
+	asks := serve.Asks{Sandbox: "space/one", Token: "ada.token", Trace: "abc", Expires: time.Now().Add(time.Minute), Org: "org", Agent: "agent", Policy: "one"}
+	opens := func(with *requestid.Opener, what string) {
+		t.Helper()
+		text, err := s.seal(asks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := with.Open(text, requestid.Caller{Sandbox: "space/one", Org: "org", Agent: "agent"}, time.Now()); err != nil {
+			t.Errorf("%s: %#v", what, err)
+		}
+	}
+	again := func() { s.read = time.Now().Add(-time.Minute) }
+	opens(one, "the first keys")
+	again()
+	opens(one, "the same keys")
+	if n := strings.Count(log.String(), "the keys for"); n != 1 {
+		t.Error("the same keys are in the log", n, "times")
+	}
+	_, _, two := keys(t, dir)
+	opens(one, "it reads them for each request")
+	again()
+	opens(two, "the new keys")
+	if n := strings.Count(log.String(), "the keys for"); n != 2 {
+		t.Error("new keys are in the log", n-1, "times")
+	}
+	os.WriteFile(own, []byte("half a fi"), 0o600)
+	again()
+	opens(two, "a file that can't be read")
+	if !strings.Contains(log.String(), "can't be read") || strings.Contains(log.String(), "half a fi") {
+		t.Error("the log has", log)
+	}
 }
 
 func TestTheEdgesAuthorityIsReadAgain(t *testing.T) {

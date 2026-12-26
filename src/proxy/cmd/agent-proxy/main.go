@@ -1,5 +1,5 @@
-// agent-proxy, the only way in to an agent. docs/AGENT-PROXY.md has the design. So far it checks who asks, and gives the agent's card. It sends no
-// message yet: the request's id isn't built, and without it an agent couldn't act for the user. So a message gets NotReady.
+// agent-proxy, the only way in to an agent. docs/AGENT-PROXY.md has the design. It checks who asks, gives the agent's card,
+// and sends a message to a sandbox, with an id instead of the user's token. An Org with an audit gets NotReady: there's no audit service yet.
 package main
 
 import (
@@ -28,6 +28,7 @@ import (
 	"loopstrata.org/proxy/state"
 	"loopstrata.org/proxy/tokens"
 	"loopstrata.org/proxy/view"
+	"loopstrata.org/requestid"
 )
 
 // drain is how long it goes on after SIGTERM while it isn't ready: until no load balancer sends it new connections.
@@ -40,6 +41,7 @@ type settings struct {
 	userAddress, edge                string
 	hostCertificate, hostKey         string
 	issuerAuthorities                string
+	brokerKey, signingKey            string
 	tokenLife                        time.Duration
 	serve                            serve.Settings
 }
@@ -67,6 +69,8 @@ func main() {
 	flag.StringVar(&s.hostKey, "host-key", "", "required: a file with that certificate's key")
 	flag.StringVar(&s.edge, "edge-authority", "", "required: a file with those that sign the edge's client certificate, and nobody else's. Or \"private\", if the network lets only the edge in")
 	flag.StringVar(&s.issuerAuthorities, "issuer-authorities", "", "a file with more certificate authorities for identity providers")
+	flag.StringVar(&s.brokerKey, "broker-key", "", "required: a file with the identity broker's public key, X25519 in PEM")
+	flag.StringVar(&s.signingKey, "signing-key", "", "required: a file with this proxy's own private key, Ed25519 in PEM. The broker has the public one")
 	flag.DurationVar(&s.tokenLife, "token-life", time.Hour, "the longest life of a user's token")
 	flag.DurationVar(&s.serve.Longest, "longest-request", serve.MaxLongest, "the longest request. The controller has the same one")
 	flag.IntVar(&s.serve.PerUser, "per-user", 10, "the most requests under way, for each user and agent")
@@ -96,6 +100,10 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	forUsers, err := usersTLS(s)
 	if err != nil {
 		return err
+	}
+	ids := &sealer{broker: s.brokerKey, own: s.signingKey, log: log}
+	if _, err := ids.get(); err != nil {
+		return fmt.Errorf("--broker-key and --signing-key: %w", err)
 	}
 	var authorities []byte
 	if s.issuerAuthorities != "" {
@@ -168,6 +176,7 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	}
 	// The handler sets the times for the message and the reply. HTTP/2 isn't offered.
 	users := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &serve.Server{Settings: s.serve, Look: cluster.Look, Check: checker.Check, Send: agents.Send,
+		ID:  ids.seal,
 		Log: log, Decisions: os.Stdout}}
 	if err := listen(s.userAddress, users, forUsers); err != nil {
 		return err
@@ -263,6 +272,55 @@ func (a *again[T]) get(read func() (*T, error)) (*T, error) {
 		return nil, err
 	}
 	return a.last, nil
+}
+
+// sealer makes the requests' ids, with keys that are read again.
+type sealer struct {
+	broker, own string
+	log         *slog.Logger
+	again[requestid.Sealer]
+}
+
+func (s *sealer) seal(a serve.Asks) (string, error) {
+	with, err := s.get()
+	if err != nil {
+		return "", err
+	}
+	return with.Seal(requestid.ID{Sandbox: a.Sandbox, Token: a.Token, Trace: a.Trace, Issued: time.Now().Unix(), Expires: a.Expires.Unix(), Org: a.Org, Agent: a.Agent, Policy: a.Policy})
+}
+
+func (s *sealer) get() (*requestid.Sealer, error) {
+	return s.again.get(func() (*requestid.Sealer, error) {
+		now, err := s.fromFiles()
+		if err != nil {
+			s.log.Error("a key for the requests' ids can't be read. If there are earlier ones, they stay", "error", err)
+			return nil, err
+		}
+		if s.last == nil || s.last.Keys() != now.Keys() {
+			k := now.Keys()
+			s.log.Info("the keys for the requests' ids", "broker", k.Broker, "proxy", k.Proxy)
+		}
+		return now, nil
+	})
+}
+
+func (s *sealer) fromFiles() (*requestid.Sealer, error) {
+	b, err := os.ReadFile(s.broker)
+	if err != nil {
+		return nil, err
+	}
+	broker, err := requestid.BrokerPublic(b)
+	if err != nil {
+		return nil, err
+	}
+	if b, err = os.ReadFile(s.own); err != nil {
+		return nil, err
+	}
+	own, err := requestid.ProxyPrivate(b)
+	if err != nil {
+		return nil, err
+	}
+	return requestid.NewSealer(broker, own)
 }
 
 type certificate struct {

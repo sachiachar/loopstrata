@@ -5,6 +5,9 @@ go 1.27.0
 // The generated types of our kinds. It has no version of its own: both are in this repository.
 replace loopstrata.org/controller => ../controller
 
+// The request's id. The identity broker will use it too.
+replace loopstrata.org/requestid => ../requestid
+
 require (
 	cel.dev/cel-go v0.33.5
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -14,6 +17,7 @@ require (
 	k8s.io/client-go v0.37.4
 	k8s.io/klog/v2 v2.140.0
 	loopstrata.org/controller v0.0.0-00010101000000-000000000000
+	loopstrata.org/requestid v0.0.0-00010101000000-000000000000
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 

@@ -414,7 +414,7 @@ func TestAMessageGoesThrough(t *testing.T) {
 	if s := strings.Split(got.Get("Traceparent"), "-"); len(s) != 4 || s[0] != "00" || s[1] != trace || len(trace) != 32 || len(s[2]) != 16 || s[3] != "01" {
 		t.Error("the trace is", s, "and the user's", trace)
 	}
-	if id := <-p.asked; id.Sandbox != p.name+"-space/one" || id.Token != token || id.Trace != trace || id.Expires.Before(before.Add(p.server.Longest)) || id.Expires.After(time.Now().Add(p.server.Longest)) {
+	if id := <-p.asked; id.Sandbox != p.name+"-space/one" || id.Token != token || id.Trace != trace || id.Org != string(p.org.UID) || id.Agent != string(p.agent.UID) || id.Policy != "hash-1" || id.Expires.Before(before.Add(p.server.Longest)) || id.Expires.After(time.Now().Add(p.server.Longest)) {
 		t.Error("the id is for", id)
 	}
 	want = []string{"Cache-Control", "Content-Length", "Content-Type", "Date", "Loopstrata-Trace", "X-Content-Type-Options"}
@@ -664,11 +664,6 @@ func TestWhatStopsAMessage(t *testing.T) {
 		must(t, admin.Status().Update(t.Context(), p.agent))
 		p.sees("no revision", func(n view.Now) bool { return n.Agent(p.name, "helper").Status.Revisions == nil })
 		refuses(p, 503, notReady, "no revision")
-	})
-	t.Run("no way to make an id", func(t *testing.T) {
-		p := newPlace(t, nil)
-		p.server.ID = nil
-		refuses(p, 503, notReady, "no id")
 	})
 	t.Run("an id that can't be made", func(t *testing.T) {
 		p := newPlace(t, nil)

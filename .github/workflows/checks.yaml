@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [src/controller, src/proxy, tests/broker]
+        module: [src/controller, src/proxy, src/requestid, tests/broker]
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5         # v7.1.0
         with:
           go-version: "1.27.5"
-          cache: ${{ matrix.module != 'tests/broker' }}   # the test broker has no dependencies
+          cache: ${{ matrix.module != 'tests/broker' && matrix.module != 'src/requestid' }}   # these two have no dependencies
           cache-dependency-path: ${{ matrix.module }}/go.sum
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951       # v10.4.2
       - name: gofmt
@@ -95,7 +95,7 @@ jobs:
         run: go mod tidy -diff
       - run: go vet ./...
       - name: Get a Kubernetes API server
-        if: matrix.module != 'tests/broker'
+        if: matrix.module != 'tests/broker' && matrix.module != 'src/requestid'
         run: bash "$GITHUB_WORKSPACE/tests/get-apiserver.sh"
       # 25 minutes: the tests of loops/ wait for real retries, and Go stops a package after 10 without -timeout.
       # -count=1: Go's cache doesn't see a change in Python or in the shared cases, which are outside the module. It would answer "ok (cached)".

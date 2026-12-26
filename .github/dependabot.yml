@@ -14,7 +14,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: gomod           # each go.mod and go.sum
-    directories: [/src/controller, /src/proxy, /tests/broker]
+    directories: [/src/controller, /src/proxy, /src/requestid, /tests/broker]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     # Substrate's module brings its own versions of the Kubernetes libraries: 1.1.0 needs a pre-release that controller-runtime doesn't

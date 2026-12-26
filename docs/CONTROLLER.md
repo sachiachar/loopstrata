@@ -244,7 +244,7 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`.
+**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`. Of the other programs, [most of `src/proxy/`](../src/proxy/README.md) and `src/requestid/` exist.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -1294,7 +1294,7 @@ turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself ne
 | | What |
 |---|---|
 | A Secret `<org>--<agent>` for each Agent | Its client credential, with [the owner mark](#the-owner-mark) |
-| A ConfigMap `routes-<org>` for each Org | The addresses and audiences of its gateways, the two token requests, and the Tools with `route: direct` |
+| A ConfigMap `routes-<org>` for each Org | The addresses and audiences of its gateways, the two token requests, and the Tools with `route: direct`. Also the Org's uid and each Agent's, to compare with [the request's id](AGENT-PROXY.md#the-requests-id) |
 
 It also puts the broker's address in each sandbox's egress policy, with the rule that adds the proof. A sandbox gets no address of a gateway or of the identity provider.
 
