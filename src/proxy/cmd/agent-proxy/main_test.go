@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/go-logr/logr"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -112,6 +114,7 @@ func prepare() (err error) {
 	if err := admin.Create(ctx, a); err != nil {
 		return err
 	}
+	a.Status.Audience = "acme-helper"
 	a.Status.Revisions = &v1alpha1.AgentStatusRevisions{Current: &v1alpha1.AgentStatusRevisionsCurrent{Number: &one, Template: "v1", Port: 8080, Sandboxes: []string{"a", "b", "c", "d", "e", "f", "g", "h"}}}
 	if err := admin.Status().Update(ctx, a); err != nil {
 		return err
@@ -234,10 +237,27 @@ func TestTheProgram(t *testing.T) {
 			}
 		}
 	}()
-	args := []string{"--kubeconfig", kubeconfig, "--controller-address", forController, "--health-address", forHealth, "--router", router.Addr().String(), "--certificate", pair, "--router-authorities", pair}
+	forUsers, edge, authority := free(t), filepath.Join(dir, "edge.pem"), filepath.Join(dir, "issuers.pem")
+	certify(t, edge, 2)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: k.Public(), KeyID: "one", Use: "sig"}}})
+	}))
+	defer issuer.Close()
+	if err := os.WriteFile(authority, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issuer.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	user := signIn(t, issuer.URL, k)
+	args := []string{"--host", "agents.example.net", "--user-address", forUsers, "--host-certificate", pair, "--host-key", pair, "--edge-authority", edge,
+		"--issuer-authorities", authority, "--kubeconfig", kubeconfig, "--controller-address", forController, "--health-address", forHealth, "--router", router.Addr().String(), "--certificate", pair, "--router-authorities", pair}
 
 	for name, more := range map[string][]string{"no certificate": {"--certificate", filepath.Join(dir, "none")}, "no place at a sandbox": {"--per-sandbox", "0"},
-		"a word too much": {"hello"}, "no account": {"--controller-account", ""}} {
+		"a word too much": {"hello"}, "no account": {"--controller-account", ""}, "no host": {"--host", ""},
+		"no word about the edge": {"--edge-authority", ""}, "more than 5 minutes": {"--longest-request", "5m1s"}, "no certificate for users": {"--host-key", ""},
+		"tokens without a life": {"--token-life", "0s"}, "no place for a user": {"--per-user", "0"}, "no issuers' authorities": {"--issuer-authorities", kubeconfig}} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		out, err := exec.CommandContext(ctx, program, append(args, more...)...).CombinedOutput()
 		if err == nil || ctx.Err() != nil {
@@ -247,7 +267,8 @@ func TestTheProgram(t *testing.T) {
 	}
 
 	cmd, log := exec.Command(program, args...), &output{}
-	cmd.Stdout, cmd.Stderr = log, log
+	decisions := &output{}
+	cmd.Stdout, cmd.Stderr = decisions, log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +328,44 @@ func TestTheProgram(t *testing.T) {
 		t.Error("it takes TLS 1.2")
 	}
 
+	// Users come through the edge only.
+	through := func(own string) *http.Client {
+		c := &tls.Config{RootCAs: trusted, ServerName: "localhost"}
+		if own != "" {
+			mine, err := tls.LoadX509KeyPair(own, own)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &mine, nil }
+		}
+		return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: c, DisableKeepAlives: true}}
+	}
+	sends := func(c *http.Client, method, path string) (int, string) {
+		r, _ := http.NewRequest(method, "https://"+forUsers+"/acme/helper/"+path, strings.NewReader(`{"message":{"messageId":"1","role":"ROLE_USER","parts":[{"text":"private"}]}}`))
+		r.Header = http.Header{"Authorization": {"Bearer " + user}, "A2a-Version": {"1.0"}, "Content-Type": {"application/json"}}
+		a, err := c.Do(r)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer a.Body.Close()
+		b, _ := io.ReadAll(a.Body)
+		return a.StatusCode, string(b)
+	}
+	const card = ".well-known/agent-card.json"
+	for name, own := range map[string]string{"without a certificate": "", "with another's": pair} {
+		if status, _ := sends(through(own), "GET", card); status != 0 {
+			t.Errorf("%s, it answers %d", name, status)
+		}
+	}
+	eventually(t, "the card", func() bool {
+		status, body := sends(through(edge), "GET", card)
+		return status == 200 && strings.Contains(body, "https://agents.example.net/acme/helper")
+	})
+	// Without the request's id, the agent couldn't act for the user.
+	if status, body := sends(through(edge), "POST", "message:send"); status != 503 || !strings.Contains(body, "NOT_READY") {
+		t.Error("a message gets", status, body)
+	}
+
 	hold := &v1alpha1.Hold{ObjectMeta: metav1.ObjectMeta{Namespace: "acme", Name: "stop"}, Spec: v1alpha1.HoldSpec{Agent: "helper", Reason: "It's wrong.", By: "ada"}}
 	if err := admin.Create(t.Context(), hold); err != nil {
 		t.Fatal(err)
@@ -329,6 +388,9 @@ func TestTheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "it isn't ready", func() bool { return get("/readyz") == 503 })
+	if status, body := sends(through(edge), "GET", card); status != 403 || !strings.Contains(body, "HELD") {
+		t.Error("while it stops, a user gets", status, body)
+	}
 	if get("/healthz") != 200 || !names() {
 		t.Error("it answers nobody while it stops")
 	}
@@ -340,11 +402,50 @@ func TestTheProgram(t *testing.T) {
 	case <-time.After(drain + 10*time.Second):
 		t.Error("it doesn't end")
 	}
+	if d := decisions.String(); !strings.HasPrefix(d, `{"log":"decision",`) || strings.Contains(d, user) {
+		t.Error("there's no entry in the decision log")
+	}
 	for _, line := range strings.Split(log.String(), "\n") {
-		if strings.Contains(line, `"level":"ERROR"`) && !strings.Contains(line, "too old") || strings.Contains(line, "forbidden") || strings.Contains(line, "It's wrong") || strings.Contains(line, controller) {
+		if strings.Contains(line, `"level":"ERROR"`) && !strings.Contains(line, "too old") || strings.Contains(line, "forbidden") || strings.Contains(line, "It's wrong") || strings.Contains(line, controller) || strings.Contains(line, user) || strings.Contains(line, "private") || strings.Contains(line, "ada-id") {
 			t.Error("the log has", line)
 		}
 	}
+}
+
+// signIn writes the records of acme's sign-in and policy, and gives a user's token.
+func signIn(t *testing.T, issuer string, key *ecdsa.PrivateKey) string {
+	t.Helper()
+	org, a := &v1alpha1.Org{}, &v1alpha1.Agent{}
+	if err := admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, org); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: "helper"}, a); err != nil {
+		t.Fatal(err)
+	}
+	for name, record := range map[string]string{
+		"signin-acme": fmt.Sprintf(`{"format": 1, "orgUid": %q, "issuer": %q, "keys": %q, "algorithms": ["ES256"], "org": {"from": "claims.org", "is": "acme"}, "user": "claims.sub", "roles": "claims.roles", "person": "true"}`, org.UID, issuer, issuer),
+		"policy-acme": fmt.Sprintf(`{"format": 1, "orgUid": %q, "hash": "one", "agents": {"helper": %q}, "spec": {"agents": {"helper": {"roles": ["support"]}}}}`, org.UID, a.UID),
+	} {
+		m := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "loopstrata-system", Name: name}, Data: map[string]string{"record": record}}
+		if err := admin.Create(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { admin.Delete(context.Background(), m) })
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: key, KeyID: "one"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	signed, err := signer.Sign(fmt.Appendf(nil, `{"iss": %q, "aud": "acme-helper", "sub": "ada-id", "org": "acme", "roles": ["support"], "iat": %d, "exp": %d}`, issuer, now, now+600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := signed.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
 }
 
 // Without an API server, it runs, isn't ready, and lets nobody in.
@@ -363,7 +464,7 @@ func TestWithoutAnAPIServer(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	cmd := exec.Command(program, "--kubeconfig", kubeconfig, "--controller-address", free(t), "--health-address", health, "--router", "localhost:1", "--certificate", pair, "--router-authorities", pair)
+	cmd := exec.Command(program, "--host", "agents.example.net", "--user-address", free(t), "--host-certificate", pair, "--host-key", pair, "--edge-authority", "private", "--kubeconfig", kubeconfig, "--controller-address", free(t), "--health-address", health, "--router", "localhost:1", "--certificate", pair, "--router-authorities", pair)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +486,7 @@ func TestWithoutAnAPIServer(t *testing.T) {
 
 func TestTheCertificateIsReadAgain(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "pair.pem")
-	c := &certificate{file: file}
+	c := &certificate{file: file, key: file}
 	if _, err := c.get(nil); err == nil {
 		t.Error("there's a certificate without a file")
 	}
@@ -408,4 +509,27 @@ func TestTheCertificateIsReadAgain(t *testing.T) {
 	os.WriteFile(file, []byte("half a fi"), 0o600)
 	c.read = time.Now().Add(-time.Minute)
 	shows(2)
+}
+
+func TestTheEdgesAuthorityIsReadAgain(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "edge.pem")
+	a := &authority{file: file}
+	if _, err := a.get(); err == nil {
+		t.Error("there's an authority without a file")
+	}
+	one := certify(t, file, 1)
+	is := func(want *x509.CertPool, what string) {
+		t.Helper()
+		if got, err := a.get(); err != nil || got.Equal(one) != want.Equal(one) {
+			t.Error(what, err)
+		}
+	}
+	is(one, "it isn't the first")
+	two := certify(t, file, 2)
+	is(one, "it's read for each connection")
+	a.read = time.Now().Add(-time.Minute)
+	is(two, "it isn't the second")
+	os.WriteFile(file, []byte("half a fi"), 0o600)
+	a.read = time.Now().Add(-time.Minute)
+	is(two, "a file that can't be read counts")
 }

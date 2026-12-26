@@ -213,6 +213,16 @@ func (n Now) Org(name string) *v1alpha1.Org {
 	return n.v.orgs.table.get(types.NamespacedName{Name: name})
 }
 
+// Orgs is how many there are.
+func (n Now) Orgs() (count int) {
+	for _, e := range n.v.orgs.table.entries {
+		if e.object != nil {
+			count++
+		}
+	}
+	return count
+}
+
 // Agent is nil if there's none.
 func (n Now) Agent(org, name string) *v1alpha1.Agent {
 	return n.v.agents.table.get(types.NamespacedName{Namespace: org, Name: name})

@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and its first five parts.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md). The program runs, but it has no port for users yet. So no user's request is answered, and nothing calls the checks of tokens and messages. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md). **The program sends no message to an agent yet.** [The request's id](#the-requests-id) isn't built, and without it an agent couldn't act for the user. So each message gets `NotReady`, and only the card is answered. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -68,6 +68,8 @@ sequenceDiagram
 
 An error at each step has [a name](#what-it-answers-when-it-refuses).
 
+**Built,** in [src/proxy/serve/](../src/proxy/serve/), except steps 7 and 11, and the id in step 9. An Org with an `audit` gets `NotReady` for each message. The tests run the whole path with a made-up id.
+
 ### The last look
 
 Steps 6 to 8 can take a minute. Meanwhile the view can get old, or a Hold can appear. And the router wakes a suspended sandbox for any request. So the proxy opens the tunnel first. Then it looks at its view again, **immediately before it writes the first byte of a request to a sandbox.** That holds for `/healthz` too:
@@ -89,7 +91,7 @@ Steps 6 to 8 can take a minute. Meanwhile the view can get old, or a Hold can ap
 
 ## Tokens
 
-**Built,** in [src/proxy/tokens/](../src/proxy/tokens/) and [src/proxy/view/](../src/proxy/view/): the checks, the keys, and who may use an agent. No request calls them yet, and the decision log isn't built. [Evals' way in](#an-evals-way-in) isn't either.
+**Built,** in [src/proxy/tokens/](../src/proxy/tokens/) and [src/proxy/view/](../src/proxy/view/): the checks, the keys, and who may use an agent. [Evals' way in](#an-evals-way-in) isn't built.
 
 ### What the controller gives it
 
@@ -318,9 +320,11 @@ Each agent has its [endpoint](DATA-MODEL.md#names-derived-from-the-resources), `
 | `GET /tasks` | `UnsupportedOperationError` |
 | Anything else, `/trigger` too | 404 |
 
-- **These answers come after [the token's checks](#what-it-checks),** the 404 too.
+- **These answers come after [the token's checks](#what-it-checks),** the 404 too. They also come after steps 3 to 5, so a Hold refuses the card as well.
+- **Each address has one spelling.** An encoded letter, two slashes or upper case in the Org's or the agent's name reaches nothing. The answer is `NotSignedIn`, as for an agent that doesn't exist.
+- **It speaks HTTP/1.1 only.** The edge can offer HTTP/2 to clients.
 - **It writes the address for the sandbox itself,** and passes on nothing of the client's: no path, no query.
-- **`A2A-Version` must be `1.0`.** A2A says that a missing one means 0.3. So both a missing and another version give `VersionNotSupportedError`.
+- **`A2A-Version` must be `1.0`.** A2A says that a missing one means 0.3. So both a missing and another version give `VersionNotSupportedError`. A client may also name it in the address, as `?A2A-Version=1.0`: A2A allows that. The card needs no version, since a client reads it to learn that.
 
 ### The message
 
@@ -372,7 +376,7 @@ It's made from the Agent's `card`, and the same for every reader:
 
 ### What it answers when it refuses
 
-Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-error-handling). For our own, `domain` is `loopstrata.org`, and `reason` is the name in capitals, such as `ROLE_MISSING`.
+Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-error-handling). For our own, `domain` is `loopstrata.org`, and `reason` is the name in capitals, such as `ROLE_MISSING`. A Hold's reason is in `metadata`, as `holdReason`. An agent's own error, if it's one word, is there as `agentError`.
 
 | Name | Status | When | In [the decision log](DRIVERS.md#the-decision-log) |
 |---|---|---|---|
@@ -385,7 +389,7 @@ Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-erro
 | `Interrupted` | 502 | The connection to the sandbox broke, or a Hold or a deletion ended the request. With a Hold, the answer has its `reason` | No |
 | `TooSlow` | 504 | The longest request is over | No |
 | `AgentFailed` | 502 | The agent, or the router, gave another answer than 200, or a reply that's too long or not JSON | No |
-| `NotRecorded` | 502 | The audit service didn't take the result | No |
+| `NotRecorded` | 502 | The audit service didn't take the result. **Not built** | No |
 
 - **Those with "No" aren't decisions about a right,** so [metrics](#logs-and-metrics) count them.
 - **The text of an error from the sandbox is never passed on.** It can come from the router and name a sandbox, or quote personal data. If an agent's error is [one word](AGENT-GUIDE.md#personal-data), that word is passed on.
@@ -416,7 +420,7 @@ Both directions have a list of what may pass. The rest is removed, so a header t
 
 | | Passed on | Added |
 |---|---|---|
-| **To the agent** | `Accept-Language`, `A2A-Version` | `Content-Type: application/json` and the same `Accept`, whatever the client sent. `Loopstrata-Request`, and `traceparent`: `00-<trace's id>-<a new span's id>-01` |
+| **To the agent** | `Accept-Language`, up to 256 bytes. `A2A-Version`, always `1.0` | `Content-Type: application/json` and the same `Accept`, whatever the client sent. `Loopstrata-Request`, and `traceparent`: `00-<trace's id>-<a new span's id>-01` |
 | **To the client** | `Content-Type`, if it's JSON. Another type is `AgentFailed` | `Loopstrata-Trace` **(new)**: the trace's id, to name in a complaint. `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` |
 
 With `00` at the end of `traceparent`, an agent with OpenTelemetry's [default sampler](https://opentelemetry.io/docs/specs/otel/trace/sdk/#built-in-samplers) would send no traces.
@@ -555,13 +559,15 @@ The controller checks the certificate before it sends its token. A network polic
 | For each sandbox | 50 under way |
 | For the replica | 200 under way. Each can need 5 MiB for its message and reply, so that's 1 GiB of memory |
 
+**Built,** except the edge's part.
+
 - **Each replica counts for itself.** With two replicas, a user can have twice as many. A shared count would need a store, and a flood doesn't need an exact one.
 - **A user counts as soon as the token is checked,** and before the role. Requests without a valid token cost one signature check each, and the edge must limit them.
 - **If there are several Orgs, each may have at most half of a replica's places.** So one Org's flood leaves room for the others.
 
 ## Replacing it
 
-**Built:** steps 1 and 4. The other two come with the port for users.
+**Built.** That a request under way is waited for isn't tested, since the program sends no message yet.
 
 When a replica gets `SIGTERM`:
 1. `/readyz` fails. It serves for 15 more seconds, until no load balancer sends it new connections.
@@ -593,9 +599,11 @@ With `record: conversations`, the first also has the message and the second the 
 
 ### The decision log
 
-It writes [the entries](DRIVERS.md#the-decision-log) to its standard output, one JSON object in a line, with `"log": "decision"`. For `operation` it writes `message:send` or `card`. It logs refusals only: to use an agent changes nothing by itself. Each refusal is an entry of its own.
+It writes [the entries](DRIVERS.md#the-decision-log) to its standard output, one JSON object in a line, with `"log": "decision"`. For `operation` it writes `message:send` or `card`. It logs refusals only: to use an agent changes nothing by itself. Each refusal is an entry of its own. **Built.** The program writes all else that it logs to its standard error.
 
 ### Logs and metrics
+
+**The log is built, and no metric is.**
 
 | It logs | It never logs |
 |---|---|
@@ -633,7 +641,7 @@ Metrics and `/readyz` have a port of their own, without a token. A network polic
 | The service account that may use [the controller's port](#the-address-for-the-controller) | `controller` in `loopstrata-system` |
 | Every [limit](#limits) | Above |
 
-**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, and of the limits `--per-sandbox`. `--kubeconfig` is for a run outside a cluster.
+**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, `--host`, `--host-certificate` and `--host-key`, `--user-address`, `--edge-authority`, `--token-life`, `--longest-request`, `--issuer-authorities`, and of the limits `--per-sandbox`, `--per-user`, `--per-user-minute` and `--per-replica`. `--kubeconfig` is for a run outside a cluster.
 
 It reads keys, certificates and trust bundles again when their files change: Substrate's certificates live for 24 hours at most. It reads the other settings only when it starts. The controller checks nothing here, so install both from the same values.
 
@@ -658,7 +666,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens* and *Who may use it*, without requests to a running proxy. Also *Freshness*, for the view alone, and *The message*, for the text alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy. That an open connection is refused too comes with the path of a request.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy.
 
 | Test | Passes if |
 |---|---|
