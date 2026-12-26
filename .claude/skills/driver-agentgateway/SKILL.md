@@ -110,11 +110,11 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **A wrong expression in `transformations` passes on every header,** and says nothing. So a test must look at what the API gets.
 - **A rule for MCP tools can't see a call's arguments.** 1.8.1 sends each query parameter that the model gives, also one that the document doesn't have. The rule that refuses it is on the route, and reads the body.
 - **Without a wait after a new pod is ready,** 4 to 6 of 900 calls failed at a switch to a new small gateway. Deploy now waits 1.5 s.
-- **Live can say `all` while calls to a new small gateway still fail for a moment.** It happens after a Tool's first start. In 15 first starts on 25 Dec, under 50 calls a second, it lasted from 0.02 to 16 s. In 7 of them, calls still failed when the test stopped looking, after 6 s. Many of these calls got no answer within 5 s. We don't know the cause. Changes of the document that began 6 s or more after a first start weren't affected.
+- **Live can say `all` while calls to a new small gateway still fail for a moment.** It happens after a Tool's first start. In 15 first starts on 25 Dec, under 50 calls a second, it lasted from 0.02 to 16 s. In 7 of them, calls still failed when the test stopped looking, after 6 s. Many of these calls got no answer within 5 s. We don't know the cause. Changes of the document that began 6 s or more after a first start weren't affected. With the controller's loops, on 26 Dec, none of five first starts showed it once the Tool was `Published`. There, two Tools said `NotLive` for about 11 s although calls already worked.
 
 ## Not built or checked
 
-- **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools). Not with TLS or more than two copies.
+- **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools), and on 26 Dec [with them, for two Orgs](../../../tests/two-customers/README.md#results). Not with TLS or more than two copies.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked.
 - **The backend gets the caller's token as it came,** for the tool gateway's audience. So a backend could call the gateway as that user and agent. The driver takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists. That needs a decision: [still open](../../../docs/CONTROLLER.md#still-open).
@@ -128,11 +128,10 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - **The small gateways aren't finished** ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)):
-  - No admission policy limits what the controller does in their namespace.
   - Their NetworkPolicy lets them reach the Org's whole namespace, and not only the API: it can't see which pods are behind a Service.
   - Each has one copy. While its pod moves to another node, the Tool doesn't answer.
   - `Check` looks for the namespace, and whether the controller may list there. It can't see whether the controller may write, or whether a Secret is there.
-  - Not tried: many of them at once, a slow API, a long run, and the whole path with an agent and a real sign-in.
+  - Not tried: many of them at once, a slow API, a long run, and a real agent.
 - The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
 - **With the gateways' loop.** The joint run showed the one on `anthropic`. The others were read in the code on 19 Dec 2026, and not run:
   - The loop gives only Tools with an `openapi` backend. So no `mcp` Tool reaches agentgateway yet ([issue 142](https://github.com/sachiachar/loopstrata/issues/142)).
