@@ -7,11 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/loops"
-	"loopstrata.org/controller/status"
+	readerpkg "loopstrata.org/controller/reader"
 	"loopstrata.org/controller/testcluster"
 )
 
@@ -200,31 +198,102 @@ func TestAModelThatIsGoneGoesAtOnce(t *testing.T) {
 	eventually(t, func() bool { return len(models()) == 0 }, "the gateway still has the Model")
 }
 
-// The same for a Tool: no answer of its document takes nothing away at once, and a refused document does (TestWhatIsTakenAwayWakesTheLoop).
-func TestAToolThatDoesNotAnswerWaitsForTheBatch(t *testing.T) {
-	forward := loops.QuickGateways(t, time.Hour)
+// A Tool whose document can't be read for a while stays live, from the copy that was checked before: docs/CONTROLLER.md#tool. Changes don't wait
+// here, so what the loop would take away with a later batch goes at its next look.
+func TestAToolWhoseDocumentCannotBeReadStaysLive(t *testing.T) {
+	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
+	r := startReader(t)
+	all := readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}}
+	r.says(all)
 	g := newGate()
-	w := newWorld(t, "gw-no-answer")
-	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
-	gatewaysAre(t, "Unknown", "Deploying")
-	forward(time.Hour)
-	liveIs(t, g, map[string][]string{"gw-no-answer": {"helper:orders.get_order"}})
-	gatewaysAre(t, "True", "GatewaysDeployed")
+	w := policyWorld(t, "gw-unread", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
+	p := newPolicy(t, w, granting(both))
 
-	if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.tool), w.tool); err != nil {
-		t.Fatal(err)
+	const everything, one, nothing = "helper:orders.get_order,orders.issue_refund", "helper:orders.get_order", "helper:"
+	// is waits until the gateway allows this, and still does after the loops looked again.
+	is := func(t *testing.T, allows string) {
+		t.Helper()
+		liveIs(t, g, map[string][]string{"gw-unread": {allows}})
+		wakeThroughOrg(t, "gw-unread")
+		looksAgain(t, g, 3)
+		liveIs(t, g, map[string][]string{"gw-unread": {allows}})
 	}
-	for i := range w.tool.Status.Conditions {
-		if c := &w.tool.Status.Conditions[i]; c.Type == "OperationsFound" {
-			c.Status, c.Reason = status.Unknown, "NoAnswer"
+	becomes(t, w.tool, "Published", "True", "Published")
+	is(t, everything)
+	isPublished(t, p)
+
+	t.Run("it can't be read", func(t *testing.T) {
+		n := g.deployed("tools")
+		r.says(readerpkg.Answer{Unread: true})
+		wakeThroughOrg(t, "gw-unread")
+		becomes(t, w.tool, "OperationsFound", "False", "NoAnswer")
+		is(t, everything)
+		// The Tool shows the fault, and what comes after it in the status waits. The policy is live as it is.
+		becomes(t, w.tool, "Ready", "False", "NoAnswer")
+		becomes(t, w.tool, "Published", "Unknown", "Waiting")
+		isPublished(t, p)
+		if got := g.deployed("tools"); got != n {
+			t.Errorf("the gateway got %d deploys, and nothing changed", got-n)
 		}
-	}
-	writeStatus(t, w.tool)
-	gatewaysSay(t, "Unknown", "Deploying", "a change waits for others")
-	liveIs(t, g, map[string][]string{"gw-no-answer": {"helper:orders.get_order"}})
-	forward(time.Hour)
-	liveIs(t, g, map[string][]string{"gw-no-answer": {"helper:"}})
+	})
+	t.Run("the policy takes a right away meanwhile, and gives it again", func(t *testing.T) {
+		changePolicy(t, p, granting(getOnly))
+		is(t, one)
+		changePolicy(t, p, granting(both)) // it approves what the kept copy has
+		is(t, everything)
+		becomes(t, w.tool, "OperationsFound", "False", "NoAnswer")
+	})
+	t.Run("the reader is down", func(t *testing.T) {
+		r.goesDown()
+		is(t, everything)
+		isPublished(t, p)
+	})
+	t.Run("it can be read again", func(t *testing.T) {
+		n := g.deployed("tools")
+		r.says(all)
+		wakeThroughOrg(t, "gw-unread")
+		becomes(t, w.tool, "OperationsFound", "True", "OperationsFound")
+		is(t, everything)
+		becomes(t, w.tool, "Published", "True", "Published")
+		if got := g.deployed("tools"); got != n {
+			t.Errorf("the gateway got %d deploys, and nothing changed", got-n)
+		}
+	})
+	t.Run("it lost an operation, and then can't be read: a fault brings nothing back", func(t *testing.T) {
+		r.says(readerpkg.Answer{Found: []string{"get_order"}})
+		wakeThroughOrg(t, "gw-unread")
+		becomes(t, w.tool, "OperationsFound", "False", "NotFound")
+		is(t, nothing)
+		r.says(readerpkg.Answer{Unread: true})
+		wakeThroughOrg(t, "gw-unread")
+		becomes(t, w.tool, "OperationsFound", "False", "NoAnswer")
+		is(t, nothing)
+		becomes(t, w.tool, "Published", "Unknown", "Waiting")
+	})
+	t.Run("it was refused, and then can't be read", func(t *testing.T) {
+		r.says(all)
+		wakeThroughOrg(t, "gw-unread")
+		is(t, everything)
+		r.says(readerpkg.Answer{Refused: "document", Why: "path"})
+		wakeThroughOrg(t, "gw-unread")
+		becomes(t, w.tool, "OperationsFound", "False", "UnsafeDocument")
+		is(t, nothing)
+		r.says(readerpkg.Answer{Unread: true})
+		wakeThroughOrg(t, "gw-unread")
+		becomes(t, w.tool, "OperationsFound", "False", "NoAnswer")
+		is(t, nothing)
+	})
+	t.Run("another spec, which nobody read", func(t *testing.T) {
+		r.says(all)
+		wakeThroughOrg(t, "gw-unread")
+		is(t, everything)
+		r.says(readerpkg.Answer{Unread: true})
+		lookAgainAt(t, w.tool)
+		becomes(t, w.tool, "OperationsFound", "False", "NoAnswer")
+		is(t, nothing)
+	})
 }
 
 // One Org changes its policy without end, and each change takes a right away. Another Org's change still goes live, and is seen to be.

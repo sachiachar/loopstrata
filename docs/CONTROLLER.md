@@ -678,7 +678,7 @@ The driver sends one GET to the address, without a credential. This is what it m
 | `Published` | The live configuration of the Org's tool gateway carries it as it is now |
 
 **An Org's team wrote the address,** so [the reader](#reading-what-an-org-points-to) opens it, and not the controller. The reader sends no credential and follows no reference to another document. An error says
-only that the document could not be read: a status code would show what answers there. If a document can't be read later, the operations found before stay published, while the Tool's spec stays the same. If its address or a server in it is refused
+only that the document could not be read: a status code would show what answers there. If a document can't be read later, [the Tool stays live](#a-document-that-cant-be-read-any-more). If its address or a server in it is refused
 later, or the document itself, the Tool is removed from the next deploy.
 
 **What the loop gives now:**
@@ -745,6 +745,30 @@ A record without a Tool's `actsAs` grants none of its operations.
 The document's other parts can change too, such as an operation's parameters, its body or its description. What an operation does at the backend can also change, and nothing here sees that.
 
 A Tool that a Knowledge publishes is the controller's own, and needs no approval.
+
+#### A document that can't be read any more
+
+**The Tool stays live, for as long as its last checked copy is there.** The gateway serves from [that copy](#keeping-the-copy), and the policy approved the calls in it. So a fault of the reader, or of the server with the document, stops no call. There's no time limit.
+
+| Then | What happens |
+|---|---|
+| The Tool's status | `OperationsFound` is `False`, `NoAnswer`, so the fault shows. `Published` is `Unknown`, `Waiting`, as after each condition that isn't `True`. It doesn't say that the Tool stopped |
+| The AccessPolicy's status | `Published` stays as it is |
+| The policy changes | It's deployed. It can approve only what the kept copy has |
+| The document can be read again | If it's the same, nothing is deployed |
+
+These still take the Tool, or an operation of it, away at once:
+- a policy that takes the right away, or a Tool that's deleted;
+- another spec of the Tool, because nobody read the document for it;
+- a refused address, server or document;
+- a document that was read, and lacks one of the operations. If it can't be read after that, the Tool stays away;
+- a copy that's gone.
+
+**What this means for people:**
+- **A team can't take a Tool away by turning off the server with its document.** It deletes the Tool, or the security owner changes the policy.
+- **A change of the document isn't seen while it can't be read.** The gateway goes on with the old copy.
+
+**Tested** on a real API server, with stand-ins for the reader and the gateway: each row, and each point of the first list. Not tried with real products.
 
 ### Knowledge
 
@@ -1090,7 +1114,7 @@ flowchart TD
 ```
 
 - **These count as taking a right away:** an operation, a Model, a role or an agent less, one more feature that the policy needs, another token, and an Org that left. Also a Tool with another address, an operation whose method, path or server is another in its document, and a Model with another service, address or key.
-- **A product that gives no answer takes nothing away.** If a Tool's document or a Model's service doesn't answer, that Tool or Model goes with the next batch. So a short fault doesn't take it out at once, and back only 30 s later.
+- **A product that gives no answer takes nothing away at once.** If a Model's service doesn't answer, the Model goes with the next batch. So a short fault doesn't take it out at once, and back only 30 s later. If a Tool's document can't be read, [the Tool stays](#a-document-that-cant-be-read-any-more).
 - **Changes that wait go with it.** The deploy has everything that's accepted by then. If the gateway refuses it, the loop finds whose change that is, as below.
 - **A replaced deploy can be at some copies.** `replaced` in `live--<provider>` says so, from before the next deploy until one is live. Meanwhile the loop always deploys, even if the configuration is the one that was live before.
 - **`Published` waits for that too.** An example is a policy that goes back to the version that's live. A copy can still have the version in between, so `Published` is `Unknown` until each copy has lost it. The mark in the Org's own record is also `replaced`.
@@ -1136,7 +1160,7 @@ Each piece must be there and be the Org's own. If one isn't, the Org gets less, 
 | How the gateway knows its tokens | The Org's identity driver, with the Org's `status.scopes.identity` as the place. The driver needs `Token` ([DRIVERS.md](DRIVERS.md#adding-one)) | No rights. While the driver says "try again", the live token stays. Without `Token`, the message of `GatewaysDeployed` names the identity provider, with `NotSupported` |
 | The policy | `policy-<org>`, with format 1, the Org's uid and its [owner mark](#the-owner-mark). [The AccessPolicy's loop](#accesspolicy) writes it | No rights |
 | Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
-| Tools | Those with an `openapi` backend, the uid and host that the record has, and `OperationsFound` `True`. Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
+| Tools | Those with an `openapi` backend, the uid and host that the record has, and all their operations found: `OperationsFound` is `True`, or [the document can't be read now](#a-document-that-cant-be-read-any-more). Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
 | Each such Tool's document | Its [present copy](#keeping-the-copy). For what stays live, the copy that's live | The Tool is left out until its document is read again. The rest is deployed |
 | Models | Each Model granted to an agent, if it's `Available`. The version of its service's Secret is in the hash | The Model is left out |
 | Roles, and the features that the policy needs | The policy, and the Org's limits | — |
@@ -1626,7 +1650,7 @@ A new version accepts resources that this one refuses. An AccessPolicy that was 
 |---|---|---|
 | The controller | Agents, rights, Holds at the proxy | Nothing new: conditions are as it left them |
 | The Kubernetes API | Nothing after 30 seconds: `agent-proxy` refuses, since it can't see a new Hold | Nothing new |
-| The reader | Agents, with the Tools and documents found before | New Tools wait at `OperationsFound`, new Knowledges at `Ingested` |
+| The reader | Agents, with the Tools and documents found before | Tools aren't `OperationsFound`, with `NoAnswer`, and new Knowledges wait at `Ingested` |
 | `agent-proxy` | No user reaches an agent. Evals are `Errored` | Holds not `InForce`. **The controller still suspends what they hold** |
 | Substrate's router | The same. When one replica of it is replaced, [long requests are cut](AGENT-PROXY.md#replacing-it) | Agents as they were, and Evals `Errored` |
 | The identity broker | Nothing that calls a model or a tool. Messages still arrive, and the agent can say that it can't answer | Platform not `Reachable` |

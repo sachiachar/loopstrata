@@ -287,7 +287,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>A right that is taken away waits for nothing</h2>
 <figure data-d="removal"><figcaption>A copy that is cut off can keep a deploy open for a long time. So a deploy that takes a right away replaces it, and the healthy copies refuse at once.</figcaption></figure>
 <p>A copy can still have the deploy that was replaced. The record says so until a later deploy is live everywhere. Until then, the policy isn't <code>Published</code>.</p>
-<p>A Tool or a Model that gives no answer for a moment isn't taken away. It goes with the next batch.</p>
+<p>A Model whose service gives no answer isn't taken away at once. It goes with the next batch. A Tool stays live if its document can't be read any more: the gateway serves from the last checked copy. Its status shows the fault.</p>
 <h2>Times</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>What</th><th>Time</th></tr></thead><tbody>
 <tr><td>A change that takes a right away is deployed. It wakes the loop, and waits for no other change</td><td>At once, but 2 seconds after the last deploy at the earliest</td></tr>
