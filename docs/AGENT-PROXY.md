@@ -315,7 +315,7 @@ openssl genpkey -algorithm ed25519 -out signing.key     # the proxy's: --signing
 openssl pkey -in signing.key -pubout -out signing.pub   # for the broker
 ```
 
-**Built,** in [src/requestid/](../src/requestid/): to seal and to open. The proxy uses the first. [The broker](IDENTITY-BROKER.md), which needs the second, isn't built.
+**Built,** in [src/requestid/](../src/requestid/): to seal and to open. The proxy uses the first, and [the broker](IDENTITY-BROKER.md) the second. The two programs never ran together.
 
 **How large it is.** A token of 8 KiB gives about 11.5 KiB: 11,722 bytes at most in our test. Some web servers accept 16 KiB for all headers together, so the token's limit must not grow.
 On 25 Dec 2026 we sent a header of 11.5 KiB to eleven web servers with their default settings. [Four refused it](../tests/cluster/README.md#long-headers): Gunicorn, Tomcat, Jetty and nginx. They took 7 KiB. An agent on one of these must raise its limit. The tokens of Keycloak in our tests were about 1.3 KB, which gives a header far below that.

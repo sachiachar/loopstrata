@@ -1,0 +1,38 @@
+# The rights of the identity broker, which adds the user's token to an agent's calls. docs/IDENTITY-BROKER.md#rights. It reads, and writes nothing.
+# A cluster admin installs it. The namespace holds each agent's credential: give no person a right to read Secrets there.
+# Never add these:
+#   secrets in another namespace   the providers' credentials are the controller's
+#   create, update, delete         it decides no rights, and says nothing in a status
+#   agents, orgs                   what it needs of them is in routes-<org>, which the controller writes
+apiVersion: v1
+kind: Namespace
+metadata: { name: loopstrata-broker }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: identity-broker, namespace: loopstrata-broker }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: loopstrata-identity-broker }
+rules:
+  - { apiGroups: [loopstrata.org], resources: [holds], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: loopstrata-identity-broker }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: loopstrata-identity-broker }
+subjects: [{ kind: ServiceAccount, name: identity-broker, namespace: loopstrata-broker }]
+---
+# routes-<org> and each agent's credential.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: identity-broker, namespace: loopstrata-broker }
+rules:
+  - { apiGroups: [""], resources: [configmaps, secrets], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: identity-broker, namespace: loopstrata-broker }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: identity-broker }
+subjects: [{ kind: ServiceAccount, name: identity-broker, namespace: loopstrata-broker }]

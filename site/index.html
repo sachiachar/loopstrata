@@ -520,7 +520,7 @@ spec:
 
     <details id="broker"><summary>The identity broker<small>Why no token enters a sandbox</small></summary>
       <p>When an agent calls a model or a tool, the call must carry a token for the right user. The identity broker adds it. It runs in the cluster, outside every sandbox. So an agent never holds a token.</p>
-      <p><b>It isn’t built.</b> It’s part of version 1. A small test broker passed three of four tests on a cluster.</p>
+      <p><b>It’s built, but no agent uses it yet.</b> Its tests use stand-ins for the products. Before that, a small test broker passed three of four tests on a cluster.</p>
       <h3>What this gives</h3>
       <ul>
         <li>No user’s token enters a sandbox, its snapshot or its logs.</li>

@@ -159,7 +159,7 @@ This is what [Keycloak's driver](../src/controller/drivers/identity/keycloak/tok
 - **It signs in with HTTP Basic,** with the agent's client id and secret, each URL-encoded first ([RFC 6749, 2.3.1](https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1)).
 - **The answer has `access_token` and `expires_in`.**
 
-A test sent exactly these requests to [a real Keycloak](../tests/keycloak/README.md#results). The broker isn't built.
+A test sent exactly these requests to [a real Keycloak](../tests/keycloak/README.md#results). [The broker](IDENTITY-BROKER.md#the-exchange) sends them too, but was only tried with a stand-in for the provider.
 
 ## The decision log
 
@@ -204,7 +204,7 @@ Each entry is one JSON object:
 - **The caller gets the reason too, but not the policy.** An agent can then say why it can't help.
 - **The driver writes it to the product's own log,** and says how it's read. The security owner may read it for their Orgs, and so may [the Risk owner](ARCHITECTURE.md#the-risk-owner). The agent can't reach it.
 
-Only [`agent-proxy`](AGENT-PROXY.md#the-decision-log) writes it so far. Whether each product can write such an entry isn't checked.
+Only [`agent-proxy`](AGENT-PROXY.md#the-decision-log) and [the identity broker](IDENTITY-BROKER.md) write it so far. The broker adds `sandbox`, and `why`: which check failed. The agent never sees `why`. Whether each product can write such an entry isn't checked.
 
 ## Checked against a second product
 
