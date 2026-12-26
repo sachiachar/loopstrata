@@ -8,7 +8,10 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"runtime/debug"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -21,10 +24,22 @@ import (
 	"loopstrata.org/controller/drivers"
 )
 
-// Deploy writes the configuration in the Gateway's namespace, and removes the driver's objects of this provider and part that it doesn't
-// have. It writes the keys first, then backends, policies and routes. It removes routes first. An object of that name without the driver's
-// labels stays as it is: that's NotOurs, and the routes of its owner aren't written, so nothing reaches what another owner set up. An object
-// of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and written again at the next deploy.
+// atOnce is the most calls to the API server that a deploy makes at the same time, and pageOf the most objects in one answer to a list.
+const (
+	atOnce = 16
+	pageOf = 500
+)
+
+// Deploy makes the driver's objects of this provider and part in the Gateway's namespace those of the configuration. It lists what's there, and
+// writes only what differs.
+//
+// It removes first what the configuration doesn't have. So a right that's taken away goes also when the writes fail, or take all the time that the
+// loop gives a deploy. The loop then sends the same configuration again, and each deploy goes on where the last one stopped. After that it writes
+// the keys, then backends, policies and routes, each kind only once the one before is done.
+//
+// An object of that name without the driver's labels stays as it is: that's NotOurs, and the routes of its owner aren't written, so nothing reaches
+// what another owner set up. An object of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and
+// written again at the next deploy.
 //
 // The routes that answer with the hash, and their policies, come last: after every other write and every removal, and only if all of those
 // succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`. It doesn't wait for the copies: Live says when
@@ -58,6 +73,12 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			}
 		}
 	}
+	there, err := d.list(ctx, s, p.Name, r.Part)
+	if err != nil {
+		return err
+	}
+	// Removing takes rights away, so it's first, and nothing that fails later stops it.
+	first = d.prune(ctx, s, p.Name, r, objects, there)
 	// A model's backend has the name of its key. Without its key, neither it nor a route to it is written.
 	gw, _ := url.Parse(p.URL)
 	keyless := map[string]bool{}
@@ -67,8 +88,8 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			note(string(k.Owner), err)
 		}
 	}
-	// The small gateways come before the calls to them. A Tool whose small gateway can't be written loses its route: prune removes what isn't in
-	// `objects` any more. Nothing else of the Org's is touched.
+	// The small gateways come before the calls to them. A Tool whose small gateway can't be written loses its route: the second prune removes
+	// what isn't in `objects` any more. Nothing else of the Org's is touched.
 	broken, again := d.putSmall(ctx, objects)
 	first = cmp.Or(first, again)
 	deployments, wanted := map[string]*unstructured.Unstructured{}, map[string]bool{}
@@ -79,29 +100,30 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 	}
 	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool { return isSmall(o) || broken[o.GetLabels()[smallLabel]] })
 
+	if len(broken) > 0 {
+		first = cmp.Or(first, d.prune(ctx, s, p.Name, r, objects, there))
+	}
+
 	var probes []*unstructured.Unstructured
 	var later []*unstructured.Unstructured // backends that wait until their new small gateway has started
-	for _, o := range objects {
-		owner := o.GetLabels()[ownerLabel]
-		if o.GetLabels()[probeLabel] == "true" {
-			probes = append(probes, o)
-			continue
+	for _, kind := range ownKinds {
+		var now []*unstructured.Unstructured
+		for _, o := range objects {
+			switch n := o.GetLabels()[smallLabel]; {
+			case o.GetKind() != kind.kind:
+			case o.GetLabels()[probeLabel] == "true":
+				probes = append(probes, o)
+			case kind.kind == "AgentgatewayBackend" && keyless[o.GetName()]:
+			case kind.kind == "HTTPRoute" && (failed[o.GetLabels()[ownerLabel]] || slices.ContainsFunc(backendsOf(o), func(b string) bool { return keyless[b] })):
+			case kind.kind == "AgentgatewayBackend" && n != "" && d.canWait(ctx, s, o, there[id(o)], deployments[n]):
+				later = append(later, o)
+			default:
+				now = append(now, o)
+			}
 		}
-		if o.GetKind() == "AgentgatewayBackend" && keyless[o.GetName()] {
-			continue
+		for i, err := range d.putAll(ctx, now, there) {
+			note(now[i].GetLabels()[ownerLabel], err)
 		}
-		if o.GetKind() == "HTTPRoute" && (failed[owner] || slices.ContainsFunc(backendsOf(o), func(b string) bool { return keyless[b] })) {
-			continue
-		}
-		if n := o.GetLabels()[smallLabel]; o.GetKind() == "AgentgatewayBackend" && n != "" && d.canWait(ctx, s, o, deployments[n]) {
-			later = append(later, o)
-			continue
-		}
-		note(owner, d.put(ctx, o))
-	}
-	// Removing takes rights away, so it's done also when something wasn't written. A route goes before its policy.
-	if err := d.prune(ctx, s, p.Name, r, objects); first == nil {
-		first = err
 	}
 	// A new small gateway that doesn't start in time gets the calls all the same: its document may be bad, and the old one isn't approved any more.
 	if len(later) > 0 {
@@ -110,8 +132,8 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 		}) {
 			d.waits.until(ctx, d.waits.reach, func() bool { return false })
 		}
-		for _, o := range later {
-			note(o.GetLabels()[ownerLabel], d.put(ctx, o))
+		for i, err := range d.putAll(ctx, later, there) {
+			note(later[i].GetLabels()[ownerLabel], err)
 		}
 	}
 	// The old small gateways go last, and only if the first gateway has all that was written: until then it can still send calls to them.
@@ -121,12 +143,79 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 	if first != nil {
 		return first // the hash stays the one before
 	}
-	for _, o := range probes {
-		if err := d.put(ctx, o); err != nil {
+	for _, kind := range ownKinds {
+		of := slices.DeleteFunc(slices.Clone(probes), func(o *unstructured.Unstructured) bool { return o.GetKind() != kind.kind })
+		if err := cmp.Or(d.putAll(ctx, of, there)...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ownKinds are the kinds in the Gateway's namespace, in the order that Deploy writes them. It removes them in the other order.
+var ownKinds = []struct{ apiVersion, kind string }{{agw, "AgentgatewayBackend"}, {agw, "AgentgatewayPolicy"}, {gwAPI, "HTTPRoute"}}
+
+func id(o *unstructured.Unstructured) string { return o.GetKind() + "/" + o.GetName() }
+
+// each does the same for each item, for some at the same time, and gives the errors in the items' order. If one crashes, each crashes too, once
+// the others are done: the loop then catches it. A crash that's left in a goroutine would end the controller.
+func each[T any](items []T, do func(T) error) []error {
+	out := make([]error, len(items))
+	places := make(chan struct{}, atOnce)
+	var wg sync.WaitGroup
+	var crash atomic.Pointer[any]
+	for i, item := range items {
+		places <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-places }()
+			defer func() {
+				if v := recover(); v != nil {
+					text := any(fmt.Sprintf("%v\n%s", v, debug.Stack()))
+					crash.Store(&text)
+				}
+			}()
+			out[i] = do(item)
+		})
+	}
+	wg.Wait()
+	if v := crash.Load(); v != nil {
+		panic(*v)
+	}
+	return out
+}
+
+// list is the driver's objects of this provider and part in the Gateway's namespace, by kind and name.
+func (d *Driver) list(ctx context.Context, s settings, provider, part string) (map[string]*unstructured.Unstructured, error) {
+	found := make([][]unstructured.Unstructured, len(ownKinds))
+	errs := each([]int{0, 1, 2}, func(i int) error {
+		for next := ""; ; {
+			page := &unstructured.UnstructuredList{}
+			page.SetAPIVersion(ownKinds[i].apiVersion)
+			page.SetKind(ownKinds[i].kind + "List")
+			lctx, cancel := context.WithTimeout(ctx, longestCall)
+			err := d.kube.List(lctx, page, client.InNamespace(s.namespace), client.MatchingLabels{gatewayLabel: provider, partLabel: part}, client.Limit(pageOf), client.Continue(next))
+			cancel()
+			if err != nil {
+				return asked(err, "to list the "+ownKinds[i].kind+"s")
+			}
+			found[i] = append(found[i], page.Items...)
+			if next = page.GetContinue(); next == "" {
+				return nil
+			}
+		}
+	})
+	if err := cmp.Or(errs...); err != nil {
+		return nil, err
+	}
+	out := map[string]*unstructured.Unstructured{}
+	for _, items := range found {
+		for i := range items {
+			if o := &items[i]; ours(o.GetLabels(), provider, part, "") {
+				out[id(o)] = o
+			}
+		}
+	}
+	return out, nil
 }
 
 // backendsOf is the backends that a route sends to.
@@ -162,27 +251,76 @@ func marked(there, want map[string]string, what string) error {
 	return nil
 }
 
-func (d *Driver) put(ctx context.Context, want *unstructured.Unstructured) error {
+// putAll writes objects of one kind that differ from what's there. An object whose rules change comes first, since that can take a right away: one
+// that's new, or that only gets another hash, can't.
+func (d *Driver) putAll(ctx context.Context, wanted []*unstructured.Unstructured, there map[string]*unstructured.Unstructured) []error {
+	var order []int
+	for _, changes := range []bool{true, false} {
+		for i, o := range wanted {
+			if changesRules(there[id(o)], o) == changes {
+				order = append(order, i)
+			}
+		}
+	}
+	out := make([]error, len(wanted))
+	for i, err := range each(order, func(i int) error { return d.put(ctx, wanted[i], there[id(wanted[i])]) }) {
+		out[order[i]] = err
+	}
+	return out
+}
+
+// changesRules says whether an object that's there gets something else than another hash.
+func changesRules(there, want *unstructured.Unstructured) bool {
+	if there == nil {
+		return false
+	}
+	if want.GetKind() != "AgentgatewayPolicy" {
+		return !reflect.DeepEqual(there.Object["spec"], want.Object["spec"])
+	}
+	for _, field := range []string{"jwtAuthentication", "authorization"} {
+		was, _, _ := unstructured.NestedFieldNoCopy(there.Object, "spec", "traffic", field)
+		is, _, _ := unstructured.NestedFieldNoCopy(want.Object, "spec", "traffic", field)
+		if !reflect.DeepEqual(was, is) {
+			return true
+		}
+	}
+	return false
+}
+
+// put writes an object if it differs from the one there, which is nil if the list didn't have it. Somebody else can have made or changed it since:
+// agentgateway's controller writes the status of each. Then put reads it, and asks again whose it is.
+func (d *Driver) put(ctx context.Context, want, there *unstructured.Unstructured) error {
 	ctx, cancel := context.WithTimeout(ctx, longestCall)
 	defer cancel()
 	what := fmt.Sprintf("to write the %s %s", want.GetKind(), want.GetName())
-	there := object(want.GetAPIVersion(), want.GetKind())
-	err := d.kube.Get(ctx, client.ObjectKeyFromObject(want), there)
-	if apierrors.IsNotFound(err) {
-		return asked(d.kube.Create(ctx, want.DeepCopy()), what)
+	var err error
+	for range 3 {
+		if there == nil {
+			if err = d.kube.Create(ctx, want.DeepCopy()); !apierrors.IsAlreadyExists(err) {
+				return asked(err, what)
+			}
+		} else {
+			if err := marked(there.GetLabels(), want.GetLabels(), fmt.Sprintf("The %s %s in the namespace %s", want.GetKind(), want.GetName(), want.GetNamespace())); err != nil {
+				return err
+			}
+			if reflect.DeepEqual(there.Object["spec"], want.Object["spec"]) && maps.Equal(there.GetLabels(), want.GetLabels()) {
+				return nil
+			}
+			changed := there.DeepCopy()
+			changed.Object["spec"] = want.DeepCopy().Object["spec"]
+			changed.SetLabels(want.GetLabels())
+			if err = d.kube.Update(ctx, changed); !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
+				return asked(err, what)
+			}
+		}
+		there = object(want.GetAPIVersion(), want.GetKind())
+		if gone := d.kube.Get(ctx, client.ObjectKeyFromObject(want), there); apierrors.IsNotFound(gone) {
+			there = nil
+		} else if gone != nil {
+			return asked(gone, what)
+		}
 	}
-	if err != nil {
-		return asked(err, what)
-	}
-	if err := marked(there.GetLabels(), want.GetLabels(), fmt.Sprintf("The %s %s in the namespace %s", want.GetKind(), want.GetName(), want.GetNamespace())); err != nil {
-		return err
-	}
-	if reflect.DeepEqual(there.Object["spec"], want.Object["spec"]) && maps.Equal(there.GetLabels(), want.GetLabels()) {
-		return nil
-	}
-	there.Object["spec"] = want.Object["spec"]
-	there.SetLabels(want.GetLabels())
-	return asked(d.kube.Update(ctx, there), what)
+	return asked(err, what)
 }
 
 // putKey copies a model service's key to the gateway's Secret. Credential.Value refuses it if its Secret doesn't name the host it's for.
@@ -229,10 +367,14 @@ func (d *Driver) putKey(ctx context.Context, s settings, provider, part string, 
 // prune removes the driver's objects of this provider and part that the configuration doesn't have, or has for another owner: routes, then
 // policies, then backends and their keys. Their owner may be gone, so it isn't asked for: the labels of the provider and the part say that
 // the driver made them.
-func (d *Driver) prune(ctx context.Context, s settings, provider string, r drivers.Rendered, objects []*unstructured.Unstructured) error {
+//
+// One that can't go doesn't stop the others of its kind. But the next kind then stays: a route must never be there without its policy.
+//
+// What it removed is no longer in `there`, unless the configuration has it for another owner: put then says so, and the next deploy writes it.
+func (d *Driver) prune(ctx context.Context, s settings, provider string, r drivers.Rendered, objects []*unstructured.Unstructured, there map[string]*unstructured.Unstructured) error {
 	wanted := map[string]string{} // the owner of each object that's wanted, by kind and name
 	for _, o := range objects {
-		wanted[o.GetKind()+"/"+o.GetName()] = o.GetLabels()[ownerLabel]
+		wanted[id(o)] = o.GetLabels()[ownerLabel]
 	}
 	for _, k := range r.Keys {
 		wanted["Secret/"+k.Secret] = string(k.Owner)
@@ -241,33 +383,35 @@ func (d *Driver) prune(ctx context.Context, s settings, provider string, r drive
 		owner, ok := wanted[kind+"/"+name]
 		return ok && labels[ownerLabel] == owner
 	}
-	for _, kind := range []struct{ apiVersion, kind string }{{gwAPI, "HTTPRoute"}, {agw, "AgentgatewayPolicy"}, {agw, "AgentgatewayBackend"}} {
-		found := &unstructured.UnstructuredList{}
-		found.SetAPIVersion(kind.apiVersion)
-		found.SetKind(kind.kind + "List")
-		lctx, cancel := context.WithTimeout(ctx, longestCall)
-		err := d.kube.List(lctx, found, client.InNamespace(s.namespace), client.MatchingLabels{gatewayLabel: provider, partLabel: r.Part})
-		cancel()
-		if err != nil {
-			return asked(err, "to list its "+kind.kind+"s")
-		}
-		for _, o := range found.Items {
-			if !ours(o.GetLabels(), provider, r.Part, "") {
-				continue
+	for _, kind := range slices.Backward(ownKinds) {
+		var of []*unstructured.Unstructured
+		for _, n := range slices.Sorted(maps.Keys(there)) {
+			o := there[n]
+			// A model's key has the name of its backend. The controller may not list Secrets, so it looks for each by that name.
+			hasKey := kind.kind == "AgentgatewayBackend" && r.Part == "models"
+			if o.GetKind() == kind.kind && (hasKey || !keep(kind.kind, o.GetLabels(), o.GetName())) {
+				of = append(of, o)
 			}
-			// A model's key has the name of its backend. The controller may not list Secrets, so it looks for each by that name. The key goes
-			// before its backend: if it can't go, the backend stays, and the next deploy finds the key again by it.
+		}
+		errs := each(of, func(o *unstructured.Unstructured) error {
+			// The key goes before its backend: if it can't go, the backend stays, and the next deploy finds the key again by it.
 			if kind.kind == "AgentgatewayBackend" && r.Part == "models" {
 				if err := d.pruneKey(ctx, s, provider, r.Part, o.GetName(), keep); err != nil {
 					return err
 				}
 			}
 			if keep(kind.kind, o.GetLabels(), o.GetName()) {
-				continue
+				return nil
 			}
-			if err := d.remove(ctx, &o, "to remove the "+kind.kind+" "+o.GetName()); err != nil {
-				return err
+			return d.remove(ctx, o.DeepCopy(), "to remove the "+kind.kind+" "+o.GetName())
+		})
+		for i, o := range of {
+			if _, again := wanted[id(o)]; errs[i] == nil && !again {
+				delete(there, id(o))
 			}
+		}
+		if err := cmp.Or(errs...); err != nil {
+			return err
 		}
 	}
 	return nil

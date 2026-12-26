@@ -66,15 +66,17 @@ func (d *Driver) putSmall(ctx context.Context, objects []*unstructured.Unstructu
 	broken = map[string]bool{}
 	skip := map[string]bool{}
 	for _, k := range smallKinds {
+		var of []*unstructured.Unstructured
 		for _, o := range objects {
-			n := o.GetName()
-			if o.GetKind() != k.kind || !isSmall(o) || skip[n] {
-				continue
+			if o.GetKind() == k.kind && isSmall(o) && !skip[o.GetName()] {
+				of = append(of, o)
 			}
-			err := d.putOne(ctx, o)
+		}
+		for i, err := range each(of, func(o *unstructured.Unstructured) error { return d.putOne(ctx, o) }) {
 			if err == nil {
 				continue
 			}
+			n := of[i].GetName()
 			skip[n] = true
 			if e, ok := errors.AsType[*drivers.Error](err); ok && !e.Again {
 				broken[n] = true
@@ -159,14 +161,13 @@ func within(want, there any) bool {
 
 // canWait says whether the first gateway may send a Tool's calls to its old small gateway a little longer, while the new one starts. It may only
 // if nothing is taken away: each rule that's there is also a new one, and each call that the old one makes is approved now, with the same
-// method, path and server. If the driver can't tell, it doesn't wait.
-func (d *Driver) canWait(ctx context.Context, s settings, backend, deployment *unstructured.Unstructured) bool {
-	ctx, cancel := context.WithTimeout(ctx, longestCall)
-	defer cancel()
-	there := object(agw, "AgentgatewayBackend")
-	if err := d.kube.Get(ctx, client.ObjectKeyFromObject(backend), there); err != nil {
+// method, path and server. If the driver can't tell, it doesn't wait. `there` is the Tool's backend now, or nil.
+func (d *Driver) canWait(ctx context.Context, s settings, backend, there, deployment *unstructured.Unstructured) bool {
+	if there == nil {
 		return false // nobody uses the Tool yet
 	}
+	ctx, cancel := context.WithTimeout(ctx, longestCall)
+	defer cancel()
 	was := there.GetLabels()[smallLabel]
 	if was == "" || was == backend.GetLabels()[smallLabel] || !ours(there.GetLabels(), backend.GetLabels()[gatewayLabel], "tools", backend.GetLabels()[ownerLabel]) {
 		return false
