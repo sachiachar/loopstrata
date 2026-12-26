@@ -423,10 +423,38 @@ func TestLiveAsksEachCopyWithTheControllersRights(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	live, err := d.Live(t.Context(), provider(n), r)
-	if err != nil || live.Has != "all" || len(live.Copies) != 2 || slices.ContainsFunc(live.Copies, func(c drivers.Copy) bool { return c.Hash != r.Hash || c.Version != "v1.8.1" }) {
-		t.Errorf("%+v %v", live, err)
+	// Without the policies, a route could let anybody through, so the driver can't tell.
+	if live, err := d.Live(t.Context(), provider(n), r); err == nil || !strings.Contains(err.Error(), "isn't in the cluster") {
+		t.Errorf("without the policies: %+v %v", live, err)
 	}
+	if err := d.Deploy(t.Context(), provider(n), r); err != nil {
+		t.Fatal(err)
+	}
+	all := func(left int) {
+		t.Helper()
+		live, err := d.Live(t.Context(), provider(n), r)
+		if err != nil || live.Has != "all" || len(live.Copies) != 2 || len(live.Left) != left ||
+			slices.ContainsFunc(live.Copies, func(c drivers.Copy) bool { return c.Hash != r.Hash || c.Version != "v1.8.1" }) {
+			t.Errorf("%d left: %+v %v", left, live, err)
+		}
+	}
+	// No agentgateway runs here, so each policy waits until the test gives it a status.
+	policies := &unstructured.UnstructuredList{}
+	policies.SetAPIVersion("agentgateway.dev/v1alpha1")
+	policies.SetKind("AgentgatewayPolicyList")
+	if err := cluster.Admin.List(t.Context(), policies, client.InNamespace(ns), client.MatchingLabels{"loopstrata.org/gateway": "gateway", "loopstrata.org/part": "tools"}); err != nil {
+		t.Fatal(err)
+	}
+	all(4) // both Tools of both Orgs. The policies of the routes that only Live asks don't count
+	for i := range policies.Items {
+		o := &policies.Items[i]
+		o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"conditions": []any{
+			map[string]any{"type": "Accepted", "status": "True", "reason": "Valid", "message": "Policy accepted"}}}}}
+		if err := cluster.Admin.Status().Update(t.Context(), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all(0)
 }
 
 // A key goes to the gateway only if its Secret names the gateway's host, and the host that the gateway sends it to.

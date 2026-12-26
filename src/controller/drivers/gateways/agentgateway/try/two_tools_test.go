@@ -635,7 +635,7 @@ func twoFirst(w *two) {
 		var notLive time.Time
 		at := w.until("Tool "+name+" of globex", 5*time.Minute, func() (bool, string) {
 			c := w.says("globex", name, "Published")
-			if c.Reason == "NotLive" && notLive.IsZero() {
+			if (c.Reason == "NotLive" || c.Reason == "KeysMissing") && notLive.IsZero() {
 				notLive = time.Now()
 			}
 			return c.Status == status.True, text(c)

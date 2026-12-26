@@ -679,7 +679,7 @@ func TestAToolThatDoesNotGoLive(t *testing.T) {
 		if m := becomes(t, badPolicy, "Published", "False", "UnsafeDocument"); !strings.Contains(m, what+" (UnsafeDocument)") {
 			t.Error(m)
 		}
-		gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools don't go live")
+		gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools and Models don't go live")
 		record, _ := recordOf(t, "live-ap-down--gw")
 		text := fmt.Sprint(record)
 		if down := fmt.Sprint(field(record, "parts", "tools", "live", "down")); down != "[map[reason:UnsafeDocument what:"+what+"]]" {
@@ -825,7 +825,7 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	if after, _ := recordOf(t, "live--gw"); fmt.Sprint(before) != fmt.Sprint(after) {
 		t.Errorf("the gateway's record changed: %v and %v", before, after)
 	}
-	gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools don't go live")
+	gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools and Models don't go live")
 	isPublished(t, goodPolicy)
 
 	// Another Tool fails too. It doesn't wait as long as the first does by now.
@@ -840,7 +840,7 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	forward(121 * time.Second)
 	eventually(t, func() bool { return len(g.refusedIn("tools")) == 1 }, "it isn't sent again")
 	looksAgain(t, g, 5)
-	gatewaysSay(t, "True", "GatewaysDeployed", "2 of the Orgs' Tools don't go live")
+	gatewaysSay(t, "True", "GatewaysDeployed", "2 of the Orgs' Tools and Models don't go live")
 	g.set(func(g *gate) { g.refuseAll = false })
 	forward(4*time.Minute + time.Second)
 	is(t, 6)
@@ -857,4 +857,63 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	is(t, 6)
 	forward(61 * time.Second)
 	is(t, 7)
+}
+
+// The issuer of one Org gives no keys, so the gateway refuses each of its tokens. The Org's policy isn't Published, and says why. The other Org's changes
+// and removals still go live. Once the keys are there, the policy is Published without another deploy.
+func TestAModelOfAnOrgWithoutKeysDoesNotGoLive(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	loops.SlowRetries(t, time.Hour, time.Hour)
+	m := modelPlatform(t)
+	g := newGate()
+	g.keyless = "ap-nokeys"
+	bad, good := policyWorld(t, "ap-nokeys", nil), policyWorld(t, "ap-keys", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.AccessPolicy, loops.Gateways)
+	uses := func(agents ...string) v1alpha1.AccessPolicySpec {
+		s := v1alpha1.AccessPolicySpec{Agents: map[string]v1alpha1.AgentGrant{}}
+		for _, a := range agents {
+			s.Agents[a] = v1alpha1.AgentGrant{Models: []string{m.Name}}
+		}
+		return s
+	}
+	badPolicy, goodPolicy := newPolicy(t, bad, uses("helper")), newPolicy(t, good, uses("helper"))
+	const what = "Model ap-nokeys/gw-model"
+	isDown := func() {
+		t.Helper()
+		if m := becomes(t, badPolicy, "Published", "False", "KeysMissing"); !strings.Contains(m, what+" (KeysMissing)") {
+			t.Error(m)
+		}
+		gatewaysSay(t, "True", "GatewaysDeployed", "1 of the Orgs' Tools and Models don't go live")
+		record, _ := recordOf(t, "live-ap-nokeys--gw")
+		if down := fmt.Sprint(field(record, "parts", "models", "live", "down")); down != "[map[reason:KeysMissing what:"+what+"]]" {
+			t.Errorf("the record says %s", down)
+		}
+	}
+	isDown()
+	isPublished(t, goodPolicy)
+	for _, agents := range [][]string{{"helper", "rogue"}, {"rogue"}} { // a right more, and one that's taken away
+		changePolicy(t, goodPolicy, uses(agents...))
+		isPublished(t, goodPolicy)
+		r, _ := g.rulesOf("models", good.org.Name)
+		var have []string
+		for _, a := range r.Agents {
+			if len(a.Models) > 0 {
+				have = append(have, a.Name)
+			}
+		}
+		if slices.Sort(have); !slices.Equal(have, agents) {
+			t.Errorf("the other Org's agents with the Model are %v, and not %v", have, agents)
+		}
+	}
+	isDown()
+	n := g.deployed("models")
+	g.set(func(g *gate) { g.keyless = "" })
+	isPublished(t, badPolicy)
+	if now := g.deployed("models"); now != n {
+		t.Errorf("%d deploys more", now-n)
+	}
+	record, _ := recordOf(t, "live-ap-nokeys--gw")
+	if down := field(record, "parts", "models", "live", "down"); down != nil {
+		t.Errorf("the record still says %v", down)
+	}
 }
