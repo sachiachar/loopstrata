@@ -39,7 +39,7 @@ import (
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal or external.
+	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
@@ -66,7 +66,8 @@ func provider() drivers.Provider {
 }
 
 // accepted is what each step gives the driver. Step 1 grants both Orgs' agent a the model and both operations. Step 2 takes the model and
-// refund away from Acme's agent. Step 3 takes refund away from Globex's agent. Step 4 is step 2 with a new document for Acme's Tool books.
+// refund away from Acme's agent. Step 3 takes refund away from Globex's agent. Step 4 is step 2 with a new document for
+// Acme's Tool books. Step 3 has that document too, since it comes after step 4 in a run.
 //
 // Globex has one Tool. Acme has four, at one address, each with an operation get_order:
 //
@@ -83,7 +84,7 @@ func accepted(part string, step int) drivers.Accepted {
 	for _, org := range orgs {
 		a := drivers.Rights{Name: "a", UID: types.UID("uid-of-" + org + "-a"), Client: "agent-" + org + "--a",
 			Models: []string{"m1"}, Operations: []string{"orders.get_order", "orders.refund"}}
-		if (step >= 2 && org == "acme") || (step >= 3 && org == "globex") {
+		if (step >= 2 && org == "acme") || (step == 3 && org == "globex") {
 			a.Operations = []string{"orders.get_order"}
 		}
 		if step >= 2 && org == "acme" {
@@ -117,12 +118,12 @@ func mcpTool(org, name string) drivers.Tool {
 		URL: "http://" + name + "." + org + ".svc.cluster.local:9000/mcp", Operations: map[string]string{"get_order": "get_order", "refund": "refund"}}
 }
 
-// booksTool is Acme's Tool with an API, and its document. Step 4 has another title there, so it needs a new small gateway.
+// booksTool is Acme's Tool with an API, and its document. Step 4 has another title there, so it needs a new small gateway. So does step 3.
 func booksTool(step int) (drivers.Tool, []byte) {
 	d := apiDocument("acme", v30, false)
 	server := "http://books.acme.svc.cluster.local:9000/v1"
 	d["servers"] = []any{map[string]any{"url": server}}
-	if step >= 4 {
+	if step >= 3 {
 		d["info"] = map[string]any{"title": "Books", "version": "2"}
 	}
 	document, _ := json.Marshal(d)
@@ -324,6 +325,8 @@ func (r *run) live(want map[string]drivers.Rendered) (string, []drivers.Copy) {
 		}
 		if l.Has != "all" {
 			has = l.Has
+		} else if len(l.Left) > 0 { // a small gateway that hasn't started
+			has = fmt.Sprintf("all but %v", l.Left)
 		}
 		copies = append(copies, l.Copies...)
 	}
@@ -391,6 +394,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 		move(t)
 	case "cut":
 		cut(t)
+	case "first":
+		first(t)
 	case "heal":
 		heal(t)
 	case "external":
@@ -521,10 +526,11 @@ func rights(t *testing.T) {
 			said, why := once(ip, "acme", "books", tl("acme", "agent-acme--c", "support"), "get_order")
 			return fmt.Sprint(said["ran"], " ", said["agent"], why)
 		}, "GET /v1/orders/7 agent-acme--c"},
+		// The condition of orders leaves it out for this agent. A client with a session then gets 500, and one without gets 400.
 		{"It calls get_order of orders, which it isn't granted", func(ip string) string {
 			ok, s := ran(ip, "acme", "orders", tl("acme", "agent-acme--c", "support"), "get_order")
 			return fmt.Sprint(ok, " ", s)
-		}, "false 400, JSON-RPC error -32602"},
+		}, "false 500, JSON-RPC error -32603"},
 		{"Acme's agent a calls get_order of books, which it isn't granted", func(ip string) string {
 			said, why := once(ip, "acme", "books", tl("acme", "agent-acme--a", "support"), "get_order")
 			return fmt.Sprint(len(said), " ", why)
@@ -796,6 +802,9 @@ func cut(t *testing.T) {
 		healthy.Seconds(), stale, tries, strings.Join(slices.Compact(says), "; ")))
 	if healthy == 0 {
 		t.Error("the healthy copy never got the new hash")
+	}
+	if stale == 0 {
+		t.Error("the copy that's cut off never ran refund, so this shows nothing")
 	}
 }
 

@@ -24,7 +24,7 @@ For each Org that uses the provider, it writes:
 | A route and a policy | `<provider>.<part>.<org>` | Answers at `/.loopstrata/<part>/<the Org's uid>` with the hash, without a token. Live asks there. The path has the uid, so that nobody can try names to find which Orgs the gateway serves |
 | A route and a policy, for each Model that an agent is granted | `<provider>.models.<org>.<model>` | Path `/models/<org>/<model>`. Only a token of the Org's issuer and the gateway's audience, and only the agents granted that Model |
 | A backend for each Model | `<provider>.models.<model>` | The service's address, and the Model's name there, fixed. A Secret of that name holds the key |
-| A backend, a route and a policy, for each Tool | `<provider>.tools.<org>.<tool>` | Path `/tools/<org>/<tool>`. The route checks the issuer and the agent. The backend checks, for each operation, the agent's grant and a role that may use it |
+| A backend, a route and a policy, for all of an Org's Tools | `<provider>.tools.<org>.all` | Path `/tools/<org>`: [one MCP address](#one-address-for-an-orgs-tools). The route checks the issuer and the agent. The backend checks, for each operation of each Tool, the agent's grant and a role that may use it |
 
 - **Each rule checks the issuer and the agent together:** `jwt.iss == "<issuer>" && jwt.azp in [...]`. That's why it has `org-issuers`.
 - Every object has the labels `loopstrata.org/owner` (the uid of the Org, or of the Model), `loopstrata.org/gateway` (the provider) and `loopstrata.org/part`.
@@ -57,6 +57,32 @@ spec:
     authorization: { action: Allow, policy: { matchExpressions: ["false"] } }
 ```
 
+## One address for an Org's Tools
+
+An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [issue 177](https://github.com/sachiachar/loopstrata/issues/177) agreed. The Org's backend has a target for each Tool. `ToolsAt` gives the address, and `ModelAt` gives a Model's. Nothing calls these two yet.
+
+| Question | Answer |
+|---|---|
+| What does an agent see? | `<tool>_<name>`, with one underscore, also for an Org with one Tool. The name is the operation's name **at the backend**: 1.8.1 can't give another. So a `backendName` shows |
+| Which names are left out? | An operation whose `<tool>_<name>` has more than 64 characters, or others than letters, digits, `_` and `-`. A model API refuses a whole request for one such tool |
+| Who may call what? | A rule names the Tool, its operations, the issuer, the agents and the roles. Operations that the same agents and roles may use share a rule |
+| Which servers does a list ask? | Those of the Tools that the agent is granted. Each target has a `condition` for that. 1.8.1 refuses one if there's only one target, so the driver leaves it out for an Org with one Tool |
+| What if a server fails or hangs? | `failureMode: FailOpen` leaves it out of the list, and the other Tools go on |
+| How long may a request take? | With the header `Loopstrata-Tool-Call: true`, 5 minutes. Any other, 15 s, and 3 s for each step. The identity broker sets the header, and passes on none of the agent's |
+| How is a call refused? | With 400 and -32602, if the agent has another operation of the Tool. If it has none, the condition hides the Tool. A client with a session (MCP 2025-06-18) then gets 500 and -32603, "unknown service". One of 2026-07-28 gets 400 |
+| How many Tools? | At most 128 for an Org, and 256 rules together. The first Tools by name are served, and the others are left out with `NotSupported` |
+
+**A server that hangs delays only the agents that are granted its Tool.** On kind, on 26 Dec 2026, each list took 9 s. A client that opens a session first waited 21 s in all: 3 s to open it, 9 s to confirm it, and 9 s for the list.
+
+**1.8.1 doesn't translate between the MCP form of 2026-07-28 and the earlier ones.** A client of one form gets an error at a server that has only the other ([issue 246](https://github.com/sachiachar/loopstrata/issues/246)). What that means for the list of several Tools wasn't tried.
+
+**A change of one Tool writes the object that all of the Org's Tools use.** So Deploy keeps this order ([tooldeploy.go](../../../src/controller/drivers/gateways/agentgateway/tooldeploy.go)):
+1. Take out of the backend each right that the configuration doesn't have, and each Tool whose server changed.
+2. Write the new small gateways, and wait for them.
+3. Write the new backend.
+
+A Tool that only moves to a new small gateway keeps its place meanwhile. If nothing waits, step 1 writes the new backend at once. If a small gateway can't be written, only its Tool is taken out.
+
 ## OpenAPI Tools
 
 agentgateway 1.8.1 reads an OpenAPI document only from a file, and its Kubernetes kinds can't name one. So each Tool with an `openapi` backend gets a small gateway of its own: the same image, in standalone mode, behind the first gateway.
@@ -81,7 +107,7 @@ agent --> first gateway --------------> small gateway -------------> the Tool's 
 - **A small gateway never changes.** Its name is a hash of all that's in it. A new document gets a new small gateway, since a running agentgateway keeps its old document when it can't load a new one.
 - **Its file has only what was approved:** each approved operation at its approved method and path, and the API's host from the approval. A rule refuses arguments that the document doesn't have. It passes on only an allow-list of headers.
 - **Deploy** writes the new small gateways, waits 6 s at most for them to start, and then sends them the calls. It removes the old ones last. A right that's taken away doesn't wait for this.
-- **Live** asks every small gateway at the same time, on port 3001. It names each Tool that doesn't answer in `Left`, with `NotLive`. The other Tools and Orgs go on.
+- **Live** asks every small gateway for its name, through each copy of the first gateway. The first gateway has a route for that, `/.loopstrata/small/<name>`, which leads to port 3001. Live names each Tool in `Left`, with `NotLive`, until its small gateway answers through every copy, and agentgateway has taken the whole policy of the Tool. The other Tools and Orgs go on.
 - **`toolsPerOrg`** limits the `openapi` Tools of one Org. Of more, the first by name are served, and the others are left out with `NotSupported`. So a new Tool can push out one with a later name.
 - **To switch it off,** first take the Tools out of the AccessPolicies. Without the setting, the driver doesn't know the namespace any more, and removes nothing there.
 
@@ -93,7 +119,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 - **A rule on the agent's name alone isn't enough.** Several issuers in one gateway only make a token valid: none is tied to a rule. A client that Acme's realm named `agent-globex--a` passed such a rule.
 - **Kubernetes' status isn't proof.** One copy, cut off from agentgateway's controller for a minute, allowed a removed right for 857 seconds. All that time the policy said `Accepted`, the Gateway `Programmed` and the pod `Ready`. Only that copy's own answer showed it. So never confirm from status.
-- **After an Org's first deploy, a copy can answer 401 for a moment.** In the joint run, a valid token was refused first, and allowed at a later try. We think that the copy hadn't fetched the realm's keys yet. That wasn't checked.
+- **After an Org's first deploy, a copy can answer 401 for a moment.** In the joint run, a valid token was refused first, and allowed at a later try. The likely reason is that agentgateway's controller hadn't fetched the realm's keys yet. For an `openapi` Tool, Live waits for that. For a Model or an `mcp` Tool, it doesn't.
 - **Open calls go on.** A model's stream and a tool call that were open when a right was taken away ran to their end. New calls were refused at once.
 - **Never use `Deny`.** agentgateway's docs say a `Deny` whose expression fails allows the call. The driver uses `Allow` only. A missing claim makes an expression fail, and the call is refused.
 - **Only `Strict` for tokens.** The modes `Optional` and `Permissive` let a call without a token through.
@@ -109,13 +135,20 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **A change of one Org writes that Org's objects, and one small policy for each Org:** the one with the hash. On 26 Dec 2026, on a laptop with a real API server and stand-ins for agentgateway's kinds, a deploy without one Org took 0.4 s with 4,000 objects, and 1.6 s with 16,000. Most of that is the list.
 - **A copy cut off from the controller for a minute** needed about 115 s after its network came back to get the new rules, on 18 Dec. On 17 Dec, one needed 796 s.
 - The admin port, 15000, listens on the pod's loopback only. The driver doesn't use it.
-- **Without a time limit, 1.8.1 ends a tool call after 10 s.** The driver sets 5 minutes, the longest request of `agent-proxy`: in the route of each Tool, and in the file of each small gateway. The limit holds until the answer begins. It has two fields. `backendRequest` limits each step at the Tool, and agentgateway can take three: open a session, confirm it, call. `request` limits all of them together. A call to a Model has no limit of 10 s: one of 14 s passed on 26 Dec 2026, in standalone mode. The driver sets none there.
-- **So a Tool that hangs keeps its call open for up to 5 minutes.** The agent needs [limits of its own](../../../docs/AGENT-GUIDE.md#time-limits). Once an Org's Tools share one address, a list of them needs a shorter limit ([issue 177](https://github.com/sachiachar/loopstrata/issues/177)).
+- **Without a time limit, 1.8.1 ends a tool call after 10 s.** The driver sets 5 minutes, the longest request of `agent-proxy`: in the rule for tool calls of each Org's route, and in the file of each small gateway. The limit holds until the answer begins. It has two fields. `backendRequest` limits each step at the Tool, and agentgateway can take three: open a session, confirm it, call. `request` limits all of them together. A call to a Model has no limit of 10 s: one of 14 s passed on 26 Dec 2026, in standalone mode. The driver sets none there.
+- **So a Tool that hangs keeps its call open for up to 5 minutes.** The agent needs [limits of its own](../../../docs/AGENT-GUIDE.md#time-limits). A list has [a shorter limit](#one-address-for-an-orgs-tools).
 - **In standalone mode, 1.8.1 starts with a plain OpenAPI 3.1.0 document,** and stops with others of 3.1. The driver refuses all of 3.1 itself.
 - **A wrong expression in `transformations` passes on every header,** and says nothing. So a test must look at what the API gets.
 - **A rule for MCP tools can't see a call's arguments.** 1.8.1 sends each query parameter that the model gives, also one that the document doesn't have. The rule that refuses it is on the route, and reads the body.
 - **Without a wait after a new pod is ready,** 4 to 6 of 900 calls failed at a switch to a new small gateway. Deploy now waits 1.5 s.
-- **Live can say `all` while calls to a new small gateway still fail for a moment.** It happens after a Tool's first start. In 15 first starts on 25 Dec, under 50 calls a second, it lasted from 0.02 to 16 s. In 7 of them, calls still failed when the test stopped looking, after 6 s. Many of these calls got no answer within 5 s. We don't know the cause. Changes of the document that began 6 s or more after a first start weren't affected. With the controller's loops, on 26 Dec, none of five first starts showed it once the Tool was `Published`. There, two Tools said `NotLive` for about 11 s although calls already worked.
+- **A small gateway that answers isn't enough.** The first gateway can still fail to reach it. Live asked the pod itself until 26 Dec 2026, and calls failed after it said `all`. agentgateway's logs showed four causes:
+  - *Its node doesn't know the new Service yet:* `Connection refused`, for up to 0.3 s after each first start.
+  - *It has an old address.* A Tool that's taken away and comes back has a small gateway with the same name, at another address. agentgateway 1.8.1 keeps an answer of DNS for as long as DNS says, and CoreDNS keeps it too: 30 s each on LKE. Calls to the old address got no answer for up to 25 s.
+  - *The network drops the packets of one copy* to the new pod for some seconds: `deadline has elapsed`. We saw it with Calico, and don't know why.
+  - *It has no keys yet.* agentgateway's controller fetches an issuer's keys only once a policy names them. Until then, the copies have the policy without a key, and each valid token gets 401: `token uses the unknown key`. The policy's status says `PartiallyValid`.
+
+  Live now asks through each copy, and also waits until the status of the Tool's policy says `Valid`. In twenty first starts on 26 Dec, under about 50 calls a second, none of 9,097 calls failed after Live said `all` ([the results](../../../tests/agentgateway/README.md#first-starts)). So never let Live ask a small gateway's pod itself.
+- **A Tool that comes back within about a minute can be out of use for as long as DNS keeps its old address.** Its status says `NotLive` until then.
 
 ## Not built or checked
 
@@ -128,7 +161,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **Without an Org, Live says `unknown`.** No route then answers with the hash, so a copy cut off from agentgateway's controller can keep the last Org's routes. A route of the provider's own needs an owner mark, such as the Platform's uid, which the driver isn't given.
 - **A model's key is found by its backend's name.** The controller can't list Secrets. If somebody else deletes the backend first, the key stays.
 - Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature such as limits or budgets; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
-- Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
+- Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. The rule for all agents of an Org's Tools is split instead. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load, or with many Orgs and the real agentgateway.

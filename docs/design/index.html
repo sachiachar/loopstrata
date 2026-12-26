@@ -306,14 +306,22 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>The wait before another try, which doubles</td><td>30 seconds, up to 10 minutes</td></tr>
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
-<p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash. A change of one Org changes only its own rules and these answers.</p>
+<p>It writes a route, a policy and a backend for each granted Model, and one of each for all of an Org's Tools. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash. One for each small gateway asks it for its name. A change of one Org changes only its own rules and these answers.</p>
+<h2>An Org's Tools have one address</h2>
+<p>An agent has one address for tools. So the gateway joins all Tools of an Org at one address, and shows each agent only what it may use. A tool's name there is <code>&lt;tool&gt;_&lt;operation&gt;</code>. For the operation, agentgateway shows the name that the backend uses.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
+<tr><td>Two Tools have an operation of the same name</td><td>The Tool's name keeps them apart, also in the rules</td></tr>
+<tr><td>A Tool's server hangs</td><td>A list leaves it out after some seconds. Only agents that are granted the Tool wait</td></tr>
+<tr><td>One Tool changes</td><td>What it loses goes first. The other Tools stay as they are</td></tr>
+<tr><td>An Org has more than 128 Tools</td><td>The first by name are served. The others are left out, with the reason</td></tr>
+</tbody></table></div>
 <h2>Each OpenAPI Tool gets a small gateway</h2>
 <figure data-d="small"><figcaption>The first gateway makes every check. The small one turns the call into a call of the Tool's API, and has only the approved operations.</figcaption></figure>
 <p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>
 <div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
 <tr><td>The document changes</td><td>A new small gateway starts, gets the calls, and then the old one goes. One that runs is never changed</td></tr>
 <tr><td>A tool call takes long</td><td>It may take 5 minutes, the longest request. The driver sets this limit at both gateways. agentgateway's own limit is 10 seconds</td></tr>
-<tr><td>A small gateway doesn't answer</td><td>Only its Tool isn't <code>Published</code>. The loop sends the same configuration again, after 30 seconds and then later and later</td></tr>
+<tr><td>A small gateway doesn't answer through each copy of the first one</td><td>Only its Tool isn't <code>Published</code>. The loop sends the same configuration again, after 30 seconds and then later and later</td></tr>
 <tr><td>An Org has more Tools than the provider's limit</td><td>The first by name are served. The others are left out, with the reason</td></tr>
 </tbody></table></div>
 <p class="note"><strong>The small gateways ran on 26 December</strong> with the controller's loops, for two Orgs on a real cluster. A test played the agent. Both gateways together added about 1 to 2 milliseconds to half of the calls. <a href="#security">Admission policies</a> limit what the controller may start in their namespace.</p>
@@ -410,6 +418,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>First ran on 17 December, by hand</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
+<tr><td>First starts of an OpenAPI Tool</td><td>agentgateway 1.8.1 on kind with Calico, the driver alone</td><td>Passed on 26 December. In twenty starts, no call failed once the driver said that the Tool was live. Before the correction, calls failed for up to 25 seconds</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
 <tr><td>The controller with all four products</td><td>An LKE cluster, two Orgs with users, Models only</td><td>Passed on 25 December. One Org's users and traces never reached the other's. The test did the part of the identity broker, and made the projects in Langfuse</td></tr>
 <tr><td>The same, with OpenAPI Tools and the reader</td><td>The LKE cluster, two Orgs with users and roles</td><td>Passed on 26 December. Calls reached only the Org's own API, and only as the policy and the user's role allow. Of eight addresses, a small gateway reached only its own API</td></tr>
@@ -420,7 +429,6 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Find out why calls can fail just after an OpenAPI Tool's first start</td><td>224</td></tr>
 <tr><td>Run an <code>mcp</code> Tool with a real gateway. The controller accepts such Tools</td><td>142, in part 246. Objections until 29 December</td></tr>
 <tr><td>Limits, budgets and OAuth in agentgateway's driver</td><td>119</td></tr>
 <tr><td>Make deploys and removals work at a large size</td><td>154 to 158</td></tr>

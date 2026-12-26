@@ -108,7 +108,8 @@ A ConfigMap `routes-<org>` for each Org, in the broker's namespace, and a Secret
 | `space` | The Org's atespace. Substrate's proof names it, and nothing else says which Org calls. If two Orgs have the same, neither is served |
 | `issuer`, `user` | The checks of the user's token, before and after the exchange. `user` is an expression, as in [`signin-<org>`](AGENT-PROXY.md#what-the-controller-gives-it) |
 | `requests` | [The token requests](DRIVERS.md#token-requests) of the identity driver, for that gateway |
-| `models` | Where each Model of the Org is served, and the path below `MODEL_URL` that an agent calls. The gateway's driver says both. So the broker knows no product |
+| `models` | Where each Model of the Org is served, and the path below `MODEL_URL` that an agent calls. The gateway's driver says both ([`Addresses`](../src/controller/drivers/gateway.go)). So the broker knows no product |
+| `tools` | The one MCP address of all the Org's Tools. The gateway's driver says it. The gateway shows an agent only [what it may use](../.claude/skills/driver-agentgateway/SKILL.md#one-address-for-an-orgs-tools) |
 | `audit` | `true` if the Org has an `audit`. The broker then answers `NotRecorded`, until there's an audit service |
 
 - **An address must be `https`,** or `http` to a Service in the cluster. If one part of a record is wrong, the whole record is refused.
@@ -142,7 +143,7 @@ An agent calls `MODEL_URL`, which is `https://<broker>/model`, or `MCP_URL`, whi
 | | Which |
 |---|---|
 | **To the gateway, from the agent** | `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Last-Event-ID` |
-| **To the gateway, from the broker** | `Authorization` with the new token, and `traceparent`. `Loopstrata-Tool-Call: true` if the call uses a tool, so that the gateway can [give it more time](https://github.com/sachiachar/loopstrata/issues/177) |
+| **To the gateway, from the broker** | `Authorization` with the new token, and `traceparent`. `Loopstrata-Tool-Call: true` if the call uses a tool, so that the gateway gives it more time than a list. agentgateway's driver [does](../.claude/skills/driver-agentgateway/SKILL.md#one-address-for-an-orgs-tools) |
 | **To the agent** | `Content-Type`, `Mcp-Session-Id`, and `Cache-Control: no-store` |
 | **Refused** | Two values for a header above. `Upgrade`. Another header that begins with `Loopstrata-`. A `traceparent` of another trace than the id's |
 

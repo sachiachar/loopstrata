@@ -135,7 +135,27 @@ Substrate's policy for Deployments was there too. The new policies and the Netwo
 | It deletes the NetworkPolicy `closed` | Refused by the policy |
 | A cluster admin creates a Secret there | Refused by the policy |
 | A pod there without a policy of its own calls the API, and a small gateway | No connection |
-| Calls just after a Tool's first start | **Some fail for a moment,** though `Live` says `all`. In 15 first starts, the last failed call began 0.02 to 16 s later. In 7 of them, the test looked for 6 s only, and calls still failed then. It was no better without `closed`. We don't know the cause |
+| Calls just after a Tool's first start | **Some failed for a moment,** though `Live` said `all`. In 15 first starts, the last failed call began 0.02 to 16 s later. In 7 of them, the test looked for 6 s only, and calls still failed then. It was no better without `closed`. [The cause](#first-starts) was found on 26 Dec |
+
+### First starts
+
+**26 Dec 2026: in twenty first starts, none of 9,097 calls failed after `Live` said `all`.** [first.sh](first.sh) made a kind cluster like the one on LKE: two workers, Calico 3.33.1, and CoreDNS with the same times. Kubernetes was 1.37.0. For each first start, the test took the Tool away and brought one back. Once `Live` said `all`, it sent 50 calls a second to both copies of the first gateway in turn.
+
+| Driver | Tool | First starts | Calls that failed after `all` | The last began |
+|---|---|---|---|---|
+| Before [issue 224](https://github.com/sachiachar/loopstrata/issues/224) | A new one | 2 | 12 and 9 of about 1,400 | 0.23 s after `all` |
+| | The same as before | 4 | 9, 452, 761 and 1,162 of about 1,400 | 0.19 to 24.8 s after `all` |
+| With a first correction, which didn't wait for the keys | New ones, and the same as before | 20 | 55 of about 1,400 in one start, all with 401. None in the others | 1.4 s after `all` |
+| Now | A new one | 6 | None | |
+| | The same as before | 10 | None | |
+| | A new one, and the issuer gives its keys only after 3 s | 4 | None | |
+
+The six starts with the driver from before ran on a cluster set up by hand, with the same settings. The last twenty had calls for 10 s each, and the starts before them for 30 s. Each row of failed calls began at once.
+
+- **The cause:** `Live` asked each small gateway's pod itself. The first gateway couldn't always reach it yet, or had no keys for the tokens. [The skill](../../.claude/skills/driver-agentgateway/SKILL.md#watch-out-for) has the four reasons.
+- **The earlier test brought back the same Tool each time.** So it met the worst of them, an old address in DNS. [The run with two customers](../two-customers/README.md#results) used new Tools only, and saw no failure.
+- **Now `Live` asks through each copy of the first gateway,** and also waits until agentgateway has the issuer's keys. Until then, it says `NotLive` for the Tool. It said `all` 1.9 to 14 s after the deploy of a new Tool, and 1.5 to 33 s after that of the same one.
+- **It doesn't make a Tool ready sooner.** A Tool that comes back at once can stay out of use for as long as DNS keeps its old address.
 
 **How much slower a call gets,** in ms, for half of the calls and for 99 of 100. This was measured before the driver, with a file made by hand and no token check. Each cell has the range of two rounds, with an MCP client of 2025-06-18 and one of 2026-07-28:
 
@@ -162,10 +182,16 @@ tests/agentgateway/run.sh          # KEEP=1 tests/agentgateway/run.sh keeps the 
 
 With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs the step `external` after `rights`. That sends four short requests to Anthropic, with `claude-haiku-5-5` and at most 16 tokens each. The key goes into a Secret in the cluster, and isn't printed. `ONLY_EXTERNAL=1` stops after that step. Without the script, `go test` skips the test.
 
+**[The first starts](#first-starts)** need the same programs, and take about 20 minutes. The cluster is `lt-224-first`, and the script deletes it at the end:
+
+```sh
+tests/agentgateway/first.sh        # ROUNDS="new again" tests/agentgateway/first.sh does only these two
+```
+
 **The joint run** needs the same programs, and takes about 20 minutes:
 
 ```sh
 tests/agentgateway/joint.sh        # STEPS="rights remove" tests/agentgateway/joint.sh runs only these steps
 ```
 
-It makes the kind cluster `lt-171-joint`, and deletes it at the end. The controller asks Anthropic's address whether it answers, without a key. Keep the computer awake: a computer that sleeps makes the times wrong. [cluster.sh](cluster.sh) has what the two scripts share, [gateway.sh](gateway.sh) what [the run on a real cluster](../two-customers/README.md) uses too, and [joint_test.go](../../src/controller/drivers/gateways/agentgateway/try/joint_test.go) the steps.
+It makes the kind cluster `lt-171-joint`, and deletes it at the end. The controller asks Anthropic's address whether it answers, without a key. Keep the computer awake: a computer that sleeps makes the times wrong. [cluster.sh](cluster.sh) has what the scripts here share, [gateway.sh](gateway.sh) what [the run on a real cluster](../two-customers/README.md) uses too, and [joint_test.go](../../src/controller/drivers/gateways/agentgateway/try/joint_test.go) the steps.

@@ -68,7 +68,6 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
 
 **Left:**
-- Find out why calls can fail just after an OpenAPI Tool's first start: [issue 224](https://github.com/sachiachar/loopstrata/issues/224).
 - Move Acme's own gateways from `akamai-ai-api-manager` to agentgateway: [issue 119](https://github.com/sachiachar/loopstrata/issues/119).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 

@@ -158,7 +158,7 @@ func TestTwoOrgsOnOneGatewayWithTheControllersRights(t *testing.T) {
 	}
 	routes := there(t, "HTTPRoute")
 	for _, n := range []string{"gateway.models.acme", "gateway.models.acme.qwen3-14b-awq", "gateway.models.globex.qwen3-14b-awq",
-		"gateway.tools.acme", "gateway.tools.acme.orders", "gateway.tools.globex.refunds"} {
+		"gateway.tools.acme", "gateway.tools.acme.all", "gateway.tools.globex.all"} {
 		if routes[n] == "" {
 			t.Errorf("no route %s: %v", n, routes)
 		}
@@ -182,18 +182,36 @@ func TestTwoOrgsOnOneGatewayWithTheControllersRights(t *testing.T) {
 		t.Errorf("the same configuration changed objects:\n%v\n%v", before, after)
 	}
 
-	// Acme's agent loses refunds: its route, policy and backend go. Globex's stay, and so do the models'.
+	// Acme's agent loses refunds: only orders stays in Acme's backend. Then it loses orders too, and the route, the policy and the backend go.
+	// Globex's stay, and so do the models'.
 	in := accepted("tools")
-	in.Orgs[0].Agents[0].Operations = []string{"orders.get_order_status"}
-	if err := d.Deploy(t.Context(), provider(80), render(t, d, in)); err != nil {
-		t.Fatal(err)
-	}
-	for kind, n := range map[string]string{"HTTPRoute": "gateway.tools.acme.refunds", "AgentgatewayPolicy": "gateway.tools.acme.refunds", "AgentgatewayBackend": "gateway.tools.acme.refunds"} {
-		if there(t, kind)[n] != "" {
-			t.Errorf("%s %s is still there", kind, n)
+	for _, left := range [][]string{{"orders.get_order_status"}, nil} {
+		in.Orgs[0].Agents[0].Operations = left
+		globex := there(t, "AgentgatewayBackend")["gateway.tools.globex.all"]
+		if err := d.Deploy(t.Context(), provider(80), render(t, d, in)); err != nil {
+			t.Fatal(err)
+		}
+		if len(left) > 0 {
+			b := &unstructured.Unstructured{}
+			b.SetAPIVersion("agentgateway.dev/v1alpha1")
+			b.SetKind("AgentgatewayBackend")
+			if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: "gateway.tools.acme.all"}, b); err != nil {
+				t.Fatal(err)
+			}
+			if spec := fmt.Sprint(b.Object["spec"]); strings.Contains(spec, "refunds") || !strings.Contains(spec, "orders") {
+				t.Errorf("acme's Tools are %s", spec)
+			}
+		}
+		for _, kind := range []string{"HTTPRoute", "AgentgatewayPolicy", "AgentgatewayBackend"} {
+			if there(t, kind)["gateway.tools.acme.all"] != "" != (len(left) > 0) {
+				t.Errorf("with the operations %v, the %s of acme's Tools is there: %v", left, kind, len(left) == 0)
+			}
+		}
+		if there(t, "AgentgatewayBackend")["gateway.tools.globex.all"] != globex {
+			t.Error("globex's backend changed")
 		}
 	}
-	for _, n := range []string{"gateway.tools.globex.refunds", "gateway.models.acme.qwen3-14b-awq"} {
+	for _, n := range []string{"gateway.tools.globex.all", "gateway.models.acme.qwen3-14b-awq"} {
 		if there(t, "HTTPRoute")[n] == "" {
 			t.Errorf("%s is gone", n)
 		}
@@ -221,8 +239,8 @@ func TestAnObjectOfAnotherOwnerStaysAsItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, labels := range map[string]map[string]string{
-		"shared.tools.acme.orders": {"made-by": "somebody"},
-		"theirs":                   nil,
+		"shared.tools.acme.all": {"made-by": "somebody"},
+		"theirs":                nil,
 	} {
 		o := &unstructured.Unstructured{}
 		o.SetAPIVersion("agentgateway.dev/v1alpha1")
@@ -240,13 +258,13 @@ func TestAnObjectOfAnotherOwnerStaysAsItIs(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	policies, routes := there(t, "AgentgatewayPolicy"), there(t, "HTTPRoute")
-	if policies["theirs"] == "" || policies["shared.tools.acme.orders"] == "" {
+	if policies["theirs"] == "" || policies["shared.tools.acme.all"] == "" {
 		t.Error("another's object was removed")
 	}
-	if routes["shared.tools.acme.orders"] != "" || routes["shared.tools.acme.refunds"] != "" {
+	if routes["shared.tools.acme.all"] != "" {
 		t.Error("the Org's routes were written, though one of its objects is another's")
 	}
-	if routes["shared.tools.globex.orders"] == "" {
+	if routes["shared.tools.globex.all"] == "" {
 		t.Error("another Org's routes weren't written")
 	}
 	if routes["shared.tools.globex"] != "" {

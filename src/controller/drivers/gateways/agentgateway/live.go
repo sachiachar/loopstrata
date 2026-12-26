@@ -22,7 +22,7 @@ import (
 // rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
 //
 // A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
-// controller, doesn't. So Live says `all` only when each copy that runs said so itself. Then it asks the small gateways (smalllive.go).
+// controller, doesn't. So Live says `all` only when each copy that runs said so itself. Then it asks the small gateways, through each copy (smalllive.go).
 func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -34,7 +34,7 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 	}
 	var paths []string
 	for _, o := range objects {
-		if o.GetKind() == "HTTPRoute" && o.GetLabels()[probeLabel] == "true" {
+		if o.GetKind() == "HTTPRoute" && o.GetLabels()[probeLabel] == "true" && o.GetLabels()[smallLabel] == "" {
 			if v, _, _ := unstructured.NestedSlice(o.Object, "spec", "rules"); len(v) == 1 {
 				if m, _, _ := unstructured.NestedSlice(v[0].(map[string]any), "matches"); len(m) == 1 {
 					if at, _, _ := unstructured.NestedString(m[0].(map[string]any), "path", "value"); path(at) {
@@ -53,6 +53,7 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		return drivers.Live{}, asked(err, "to list the copies of the gateway")
 	}
 	out := drivers.Live{Has: "some"}
+	var copies []string // where each answers
 	for _, pod := range pods.Items {
 		switch pod.Status.Phase {
 		case corev1.PodPending, corev1.PodSucceeded, corev1.PodFailed:
@@ -64,7 +65,9 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		case net.ParseIP(ip) == nil:
 			c.Problem = "it has no address yet"
 		case len(paths) > 0:
-			c.Hash, c.Problem = d.ask(ctx, net.JoinHostPort(ip, strconv.Itoa(s.port)), paths)
+			at := net.JoinHostPort(ip, strconv.Itoa(s.port))
+			copies = append(copies, at)
+			c.Hash, c.Problem = d.ask(ctx, at, paths)
 		}
 		out.Copies = append(out.Copies, c)
 	}
@@ -75,7 +78,7 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		out.Has, out.Wait = "unknown", stale
 	case len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }):
 		out.Has = "all"
-		if out.Left, err = d.silent(ctx, s, p.Name, objects); err != nil {
+		if out.Left, err = d.silent(ctx, s, p.Name, objects, copies); err != nil {
 			return drivers.Live{}, err
 		}
 	}

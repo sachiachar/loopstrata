@@ -41,8 +41,8 @@ const (
 // what another owner set up. An object of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and
 // written again at the next deploy.
 //
-// The routes that answer with the hash, and their policies, come last: after every other write and every removal, and only if all of those
-// succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`. It doesn't wait for the copies: Live says when
+// The routes that only Live asks, and their policies, come last. Those with the hash are among them: after every other write and every removal, and
+// only if all of those succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`. It doesn't wait for the copies: Live says when
 // they have it.
 func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rendered) error {
 	s, err := settingsOf(p)
@@ -89,7 +89,9 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			case "Deployment":
 				deployments[o.GetName()] = o
 			case "AgentgatewayBackend":
-				backends = append(backends, o)
+				if o.GetLabels()[probeLabel] == "" {
+					backends = append(backends, o)
+				}
 			}
 		}
 		now, wait := make([]*unstructured.Unstructured, len(backends)), make([][]string, len(backends))
@@ -130,8 +132,10 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			empty[o.GetName()] = true // the Org's route and policy have the same name
 		}
 	}
-	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool { return isSmall(o) || empty[o.GetName()] })
-	if len(empty) > 0 {
+	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool {
+		return isSmall(o) || empty[o.GetName()] || broken[o.GetLabels()[smallLabel]]
+	})
+	if len(broken) > 0 {
 		first = cmp.Or(first, d.prune(ctx, s, p.Name, r, objects, there))
 	}
 

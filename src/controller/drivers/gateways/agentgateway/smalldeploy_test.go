@@ -77,6 +77,7 @@ func smallNameOf(t *testing.T, r drivers.Rendered, org string) string {
 type starting struct {
 	client.Client
 	ready func(name string) bool
+	keys  func(owner string) string // the reason that agentgateway gives for a policy, or nothing if it hasn't looked at it
 	asked int
 	mu    sync.Mutex // Deploy reads some at the same time
 }
@@ -91,6 +92,21 @@ func (s *starting) Get(ctx context.Context, key client.ObjectKey, o client.Objec
 		s.asked++
 		if s.ready(key.Name) {
 			return unstructured.SetNestedField(u.Object, int64(1), "status", "availableReplicas")
+		}
+	}
+	return nil
+}
+
+// List gives each policy the status that agentgateway's controller writes.
+func (s *starting) List(ctx context.Context, l client.ObjectList, opts ...client.ListOption) error {
+	if err := s.Client.List(ctx, l, opts...); err != nil {
+		return err
+	}
+	if u, ok := l.(*unstructured.UnstructuredList); ok && u.GetKind() == "AgentgatewayPolicyList" {
+		for _, o := range u.Items {
+			if reason := s.keys(o.GetLabels()[ownerLabel]); reason != "" {
+				o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"conditions": []any{map[string]any{"type": "Accepted", "status": "True", "reason": reason}}}}}
+			}
 		}
 	}
 	return nil
@@ -111,7 +127,7 @@ func newSmallCluster(t *testing.T) *smallCluster {
 		}
 		return nil
 	})
-	c.kube, c.log = &starting{Client: kube, ready: func(string) bool { return true }}, log
+	c.kube, c.log = &starting{Client: kube, ready: func(string) bool { return true }, keys: func(string) string { return "Valid" }}, log
 	c.Driver = newDriver(c.kube, nil)
 	c.waits = waits{ready: 200 * time.Millisecond, reach: 20 * time.Millisecond, settle: time.Millisecond, gone: 50 * time.Millisecond, tick: time.Millisecond}
 	return c
@@ -511,7 +527,7 @@ func TestAnOrgHasAtMostSoManyOpenAPITools(t *testing.T) {
 		if o.GetKind() == "Deployment" {
 			served["Deployment "+o.GetLabels()[ownerLabel]]++
 		}
-		if o.GetKind() == "AgentgatewayBackend" {
+		if o.GetKind() == "AgentgatewayBackend" && o.GetLabels()[probeLabel] == "" {
 			served["servers "+o.GetLabels()[ownerLabel]] = len(serversOf(o))
 		}
 	}

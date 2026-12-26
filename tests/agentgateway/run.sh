@@ -15,7 +15,7 @@ kubectl -n loopstrata-system create serviceaccount controller >/dev/null
 { standin lt-run issuer standin-issuer; standin lt-run model standin-model; standin acme orders standin-mcp; standin acme stock standin-mcp; standin acme slow standin-hangs; standin acme books standin-api; standin globex orders standin-mcp; } | kubectl apply -f - >/dev/null
 
 make_gateway
-kubectl apply -f policies/controller.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml >/dev/null
+kubectl apply -f policies/controller-rights.yaml -f policies/controller.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml >/dev/null
 kubectl wait --for=condition=Ready pod --all -n lt-run --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod --all -n acme --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod --all -n globex --timeout=120s >/dev/null
@@ -27,7 +27,7 @@ step() {
   kubectl apply -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Pod
-metadata: { name: $name, namespace: loopstrata-system, labels: { app: controller } } # the small gateways answer only the controller
+metadata: { name: $name, namespace: loopstrata-system }
 spec:
   serviceAccountName: controller
   restartPolicy: Never
