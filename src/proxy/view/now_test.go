@@ -18,6 +18,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/follow"
 	"loopstrata.org/controller/status"
 )
 
@@ -33,16 +34,16 @@ func made(t *testing.T, objects ...metav1.Object) *View {
 	for _, o := range objects {
 		switch o := o.(type) {
 		case *v1alpha1.Org:
-			v.orgs.table.event(keyOf(o), 1, o)
+			v.orgs.Put(follow.KeyOf(o), 1, o)
 		case *v1alpha1.Agent:
-			v.agents.table.event(keyOf(o), 1, o)
+			v.agents.Put(follow.KeyOf(o), 1, o)
 		case *v1alpha1.Hold:
-			v.holds.table.event(keyOf(o), 1, o)
+			v.holds.Put(follow.KeyOf(o), 1, o)
 		case *corev1.ConfigMap:
-			v.records.table.event(keyOf(o), 1, readRecord(o))
+			v.records.Put(follow.KeyOf(o), 1, readRecord(o))
 		}
 	}
-	v.began, v.beganOnWall = time.Now(), time.Now().Round(0)
+	v.SetBegan(time.Now(), time.Now().Round(0))
 	return v
 }
 
@@ -240,7 +241,7 @@ func TestTheRecordsOfAllOrgs(t *testing.T) {
 	if s, err := v.SignIns(); err != nil || len(s) != 1 || s[0].Issuer != "acme" {
 		t.Errorf("the records are %+v, %v", s, err)
 	}
-	v.began = time.Time{}
+	v.SetBegan(time.Time{}, time.Time{})
 	if s, err := v.SignIns(); err != ErrOld || s != nil {
 		t.Errorf("an old view has %+v, %v", s, err)
 	}
@@ -271,7 +272,7 @@ func TestAnOldViewShowsNothing(t *testing.T) {
 		"the clock on the wall was set back": {long, short.Round(0), true},
 		"29 seconds":                         {short, short.Round(0), false},
 	} {
-		v.began, v.beganOnWall = c.began, c.onWall
+		v.SetBegan(c.began, c.onWall)
 		if err, ran := asked(); (err == ErrOld) != c.old || ran == c.old || v.Old() != c.old {
 			t.Errorf("%s: %v, and the function ran: %t", what, err, ran)
 		}
@@ -295,7 +296,7 @@ func TestAChangeWaitsForALook(t *testing.T) {
 	<-in // both are in at once
 	go func() {
 		h := aHold("acme", "h", v1alpha1.HoldSpec{Agent: "helper"})
-		v.holds.event(keyOf(h), 2, h)
+		v.holds.Put(follow.KeyOf(h), 2, h)
 		close(applied)
 	}()
 	select {
@@ -317,7 +318,7 @@ func TestAChangeWaitsForALook(t *testing.T) {
 	})
 }
 
-// The program has only the generated types from the controller, and what these need. docs/AGENT-PROXY.md#where-the-code-goes
+// The program has only the generated types from the controller, what these need, and the view that the broker uses too. docs/AGENT-PROXY.md#where-the-code-goes
 func TestNothingElseOfTheControllersIsInTheProgram(t *testing.T) {
 	cmd := exec.Command("go", "list", "-deps", "./...")
 	cmd.Dir = ".."
@@ -325,7 +326,7 @@ func TestNothingElseOfTheControllersIsInTheProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	may := []string{"loopstrata.org/controller/api/v1alpha1", "loopstrata.org/controller/status", "loopstrata.org/controller/catalogue"}
+	may := []string{"loopstrata.org/controller/api/v1alpha1", "loopstrata.org/controller/follow", "loopstrata.org/controller/status", "loopstrata.org/controller/catalogue"}
 	for name := range strings.Lines(string(b)) {
 		if name = strings.TrimSpace(name); strings.HasPrefix(name, "loopstrata.org/controller") && !slices.Contains(may, name) || strings.HasPrefix(name, "sigs.k8s.io/controller-runtime") {
 			t.Errorf("the program has %s", name)

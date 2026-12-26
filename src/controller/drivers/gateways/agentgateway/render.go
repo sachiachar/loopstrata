@@ -27,6 +27,8 @@ var (
 	claim = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`).MatchString
 	// operation is an operation's name here.
 	operation = regexp.MustCompile(`^[A-Za-z0-9_-]{1,63}$`).MatchString
+	// toolName is a tool's name as every model API takes it.
+	toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString
 	// path is a path that the gateway may send to: no query, no escapes.
 	path = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*/?$`).MatchString
 	// hashForm is the form of a configuration's hash.
@@ -39,11 +41,21 @@ const (
 	// mostExpressions is the most expressions in one rule of agentgateway 1.8.1, and mostExpression the longest.
 	mostExpressions = 256
 	mostExpression  = 16384
+	// mostTargets is the most servers in one MCP backend of agentgateway 1.8.1, so the most Tools of an Org.
+	mostTargets = 128
+	// mostGuardrails is the most guardrails of one MCP backend of agentgateway 1.8.1.
+	mostGuardrails = 16
+	// allTools is the last part of the names of the objects for an Org's Tools.
+	allTools = "all"
 	// hashHeader is in each answer of an Org's routes to Models and Tools, with the hash of the Org's own part of the configuration.
 	hashHeader = "x-loopstrata-config"
 	// longestTool is how long a Tool's call may take until its answer begins: the longest request that agent-proxy allows. Without a limit of ours,
 	// agentgateway 1.8.1 ends a Tool's call after 10 seconds. It has no such limit for a Model's call.
 	longestTool = "5m"
+	// longestStep and longestList are for the other requests to an Org's Tools, such as a list. A list waits for each server that the agent may
+	// use, and a server can take three steps. So one that hangs delays a list by three of these, and is then left out.
+	longestStep = "3s"
+	longestList = "15s"
 )
 
 // Render makes the configuration of one part. It's a JSON list of Kubernetes objects, in the order that Deploy writes them: backends, then
@@ -182,7 +194,8 @@ func encode(objects []map[string]any) ([]byte, error) {
 }
 
 // The names of objects have the provider, the part and the Org, with dots between them. None of those can have a dot, so two never share a
-// name. Each Org's route that answers with the hash has three parts, a Model's or a Tool's four, and the one to a Tool's small gateway five.
+// name. Each Org's route that answers with the hash has three parts, and a Model's four. So has the one of all its Tools, which ends in `all`. The
+// one to a Tool's small gateway has five.
 func (r *renderer) named(parts ...string) string {
 	return strings.Join(append([]string{r.provider, r.part}, parts...), ".")
 }
@@ -287,12 +300,27 @@ type agent struct {
 // who is the rule for a call by one of these clients, with a token of the Org's issuer. Both are checked together: a rule on the name alone
 // let another Org's client of that name in.
 func who(issuer string, t drivers.Token, clients []string) string {
-	slices.Sort(clients)
-	return issuer + " && jwt." + t.Agent + " in " + list(slices.Compact(clients))
+	clients = slices.Compact(slices.Sorted(slices.Values(clients)))
+	return issuer + " && jwt." + t.Agent + " in " + list(clients)
+}
+
+// whoAll is the same in as many rules as it takes, since the agents of all of an Org's Tools can be too many for one.
+func whoAll(issuer string, t drivers.Token, clients []string) []string {
+	clients = slices.Compact(slices.Sorted(slices.Values(clients)))
+	var out, some []string
+	empty := len(who(issuer, t, nil)) - 2 // the first client has no comma before it
+	length := empty
+	for _, c := range clients {
+		if len(some) > 0 && length+len(c)+2 > mostExpression {
+			out, some, length = append(out, who(issuer, t, some)), nil, empty
+		}
+		some, length = append(some, c), length+len(c)+2
+	}
+	return append(out, who(issuer, t, some))
 }
 
 // check is the policy of one of the Org's routes: only a token of its issuer, for this gateway, and only these agents.
-func (r *renderer) check(o drivers.Rules, rule string) map[string]any {
+func (r *renderer) check(o drivers.Rules, rules ...string) map[string]any {
 	header := map[string]any{"name": hashHeader, "value": ""}
 	r.headers = append(r.headers, header)
 	return map[string]any{
@@ -303,7 +331,7 @@ func (r *renderer) check(o drivers.Rules, rule string) map[string]any {
 				"jwks": map[string]any{"remote": map[string]any{"url": o.Token.Keys}},
 			}},
 		},
-		"authorization":  allow(rule),
+		"authorization":  allow(rules...),
 		"transformation": map[string]any{"response": map[string]any{"set": []any{header}}},
 	}
 }
@@ -362,7 +390,7 @@ func (r *renderer) models(given []drivers.Model) map[string]drivers.Model {
 		switch {
 		case !plain(m.Name) || m.UID == "":
 			r.leave(what, "NotSupported", "the Model has no name or uid that the driver can use")
-		case m.API != "openai-chat" && m.API != "anthropic-messages":
+		case endpoints[m.API] == "":
 			r.leave(what, "NotSupported", "agentgateway's driver serves the formats openai-chat and anthropic-messages only, and not %s", m.API)
 		case m.Upstream == "" || len(m.Upstream) > 253 || strings.ContainsFunc(m.Upstream, func(c rune) bool { return c < 0x20 || c == 0x7f }):
 			r.leave(what, "NotSupported", "its name at the service can't be used")
@@ -419,7 +447,7 @@ func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string
 			"targetRefs": targets("HTTPRoute", gwGroup, n),
 			"traffic":    r.check(o, rule),
 		})
-		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, "/models/"+o.Org.Name+"/"+m, "PathPrefix", r.named(m)))
+		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, modelPath(o.Org.Name, m), "PathPrefix", r.named(m)))
 		if models[m].Service.Auth == "api-key" {
 			versions = append(versions, r.version(models[m]))
 		}
@@ -437,7 +465,7 @@ func (r *renderer) modelBackend(m drivers.Model) {
 	format := map[string]string{"openai-chat": "openai", "anthropic-messages": "anthropic"}[m.API]
 	// The path is fixed too. Without it, agentgateway 1.8.1 sent the path of the call as it came, /models/<org>/<model>/..., to the service.
 	// So an agent reaches only the one endpoint of its format.
-	endpoint := map[string]string{"openai-chat": "/v1/chat/completions", "anthropic-messages": "/v1/messages"}[m.API]
+	endpoint := endpoints[m.API]
 	provider := map[string]any{format: map[string]any{"model": m.Upstream}, "host": u.Hostname(), "port": int64(port(u)), "path": endpoint}
 	// agentgateway 1.8.1 takes every call to an AI backend as OpenAI's completions unless a route says otherwise: a call in Anthropic's
 	// format got an answer in OpenAI's. The keys are path suffixes. So the agent calls the Model in its own format, and gets it back.
@@ -466,13 +494,17 @@ func port(u *url.URL) int {
 	return 80
 }
 
-// tools gives each of the Org's Tools a backend and a route. A call needs the issuer and the agent on the route, and at the backend the
-// agent's grant of that operation and a role that may use it, both together.
+// tools gives the Org one address for all of its Tools, with one backend: each Tool is a target there. A call needs the issuer and an agent of the
+// Org's on the route. At the backend it needs the agent's grant of that operation of that Tool, and a role that may use it, all together.
 func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 	agents := r.agents(o)
 	given := slices.Clone(o.Tools)
 	slices.SortFunc(given, func(a, b drivers.Tool) int { return strings.Compare(a.Name, b.Name) })
 	own := 0 // the Tools that have a small gateway
+	var servers []any
+	var conditions, rules, clients []string
+	var said []spoken
+	words, _ := guardrails(nil)
 	for i, t := range given {
 		what := "Tool " + o.Org.Name + "/" + t.Name
 		if (i > 0 && t.Name == given[i-1].Name) || (i+1 < len(given) && t.Name == given[i+1].Name) {
@@ -483,122 +515,209 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 		if !ok {
 			continue
 		}
-		var rules []string
-		var clients []string
-		for _, op := range slices.Sorted(maps.Keys(t.Operations)) {
-			at, ok := quoted(t.Operations[op])
-			if !operation(op) || !ok {
-				r.leave(what, "NotSupported", "an operation's name has a character that the driver doesn't put in a rule, so the operation is left out")
-				continue
-			}
-			var grantees []string
-			for _, a := range agents {
-				if slices.Contains(a.Operations, t.Name+"."+op) {
-					grantees = append(grantees, a.client)
-				}
-			}
-			var roles []string
-			for _, role := range o.Roles[t.Name+"."+op] {
-				if q, ok := quoted(role); ok {
-					roles = append(roles, q)
-				}
-			}
-			if len(grantees) == 0 || len(roles) == 0 {
-				continue // nobody may use it
-			}
-			slices.Sort(roles)
-			clients = append(clients, grantees...)
-			rules = append(rules, "mcp.tool.name == "+at+" && "+who(issuer, o.Token, grantees)+" && jwt."+o.Token.Roles+".exists(r, r in "+list(slices.Compact(roles))+")")
-		}
-		if len(rules) == 0 {
+		its, grantees := r.toolRules(o, issuer, t, what, agents)
+		if len(its) == 0 {
 			continue
 		}
-		if len(rules) > mostExpressions || slices.ContainsFunc(rules, func(x string) bool { return len(x) > mostExpression }) {
-			r.leave(what, "NotSupported", "its rules are more than agentgateway takes: at most %d operations, and a rule of at most %d characters", mostExpressions, mostExpression)
-			continue
-		}
-		// The route's rule has the agents of all operations, so it can be too long when no operation's rule is.
-		rule := who(issuer, o.Token, clients)
-		if len(rule) > mostExpression {
+		condition := who(issuer, o.Token, grantees)
+		if len(condition) > mostExpression || slices.ContainsFunc(its, func(x string) bool { return len(x) > mostExpression }) {
 			r.leave(what, "NotSupported", "too many agents may use it: their rule has more than the %d characters that agentgateway takes", mostExpression)
 			continue
 		}
-		n := r.named(o.Org.Name, t.Name)
-		var labels map[string]string
-		if small.name != "" { // Deploy finds by it which small gateway the Tool uses
+		if len(rules)+len(its) > mostExpressions {
+			r.leave(what, "NotSupported", "the Org's Tools need more than the %d rules that agentgateway takes. The first Tools by name are served", mostExpressions)
+			continue
+		}
+		if len(servers) == mostTargets {
+			r.leave(what, "NotSupported", "agentgateway serves at most %d Tools of an Org, the first by name", mostTargets)
+			continue
+		}
+		with := append(slices.Clone(said), spoken{t, "jwt." + o.Token.Agent + " in " + list(slices.Compact(slices.Sorted(slices.Values(grantees))))})
+		more, fits := guardrails(with)
+		if !fits {
+			r.leave(what, "NotSupported", "the descriptions of the Org's Tools are longer than agentgateway takes, together or one of them. The first Tools by name are served")
+			continue
+		}
+		if small.name != "" {
 			if own++; own > r.s.toolsPerOrg {
 				r.leave(what, "NotSupported", "the provider serves at most %d openapi Tools of an Org, the first by name. Its setting is openapi.toolsPerOrg", r.s.toolsPerOrg)
 				continue
 			}
-			labels = map[string]string{smallLabel: small.name}
 			r.objects = append(r.objects, small.objects...)
+			r.smallProbe(o.Org, r.named(o.Org.Name, t.Name, "live"), small)
 		}
-		words, ok := guardrails(t)
-		if !ok {
-			r.leave(what, "NotSupported", "the descriptions of its operations are longer together than the %d characters that agentgateway takes", mostExpression)
-			continue
+		static := map[string]any{"host": target.host, "port": int64(target.port), "path": target.path, "protocol": "StreamableHTTP"}
+		if target.tls {
+			static["policies"] = map[string]any{"tls": map[string]any{}}
 		}
-		policies := map[string]any{
+		servers = append(servers, map[string]any{"name": t.Name, "static": static})
+		conditions, rules, clients = append(conditions, condition), append(rules, its...), append(clients, grantees...)
+		said, words = with, more
+	}
+	if len(servers) == 0 {
+		return
+	}
+	// The gateway asks only the servers of Tools that the agent was granted. agentgateway refuses a condition where there's only one server.
+	if len(servers) > 1 {
+		for i, c := range conditions {
+			servers[i].(map[string]any)["condition"] = c
+		}
+	}
+	n := r.named(o.Org.Name, allTools)
+	r.add(agw, "AgentgatewayBackend", n, o.Org.UID, nil, map[string]any{
+		"mcp": map[string]any{
+			"sessionRouting": "Stateless",
+			"prefixMode":     "Always",   // `<tool>_<name>`, also for an Org with one Tool: a second one must not change the first one's names
+			"failureMode":    "FailOpen", // a server that fails is left out of a list, and the other Tools go on
+			"targets":        servers,
+		},
+		"policies": map[string]any{
 			"mcp": map[string]any{"authorization": allow(rules...), "guardrails": words},
 			// The backend sees the user's token: it acts as the user. That token is valid at this gateway, so the backend could use it here
 			// too. backendOf takes only a Service in the Org's own namespace for that reason.
 			"auth": map[string]any{"passthrough": map[string]any{}},
-		}
-		if target.tls {
-			policies["tls"] = map[string]any{}
-		}
-		r.add(agw, "AgentgatewayBackend", n, o.Org.UID, labels, map[string]any{
-			"mcp": map[string]any{
-				"sessionRouting": "Stateless",
-				"targets": []any{map[string]any{"name": t.Name, "static": map[string]any{
-					"host": target.host, "port": int64(target.port), "path": target.path, "protocol": "StreamableHTTP"}}},
-			},
-			"policies": policies,
-		})
-		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, labels, map[string]any{
-			"targetRefs": targets("HTTPRoute", gwGroup, n),
-			"traffic":    r.check(o, rule),
-		})
-		to := route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n)
-		// A call can take three steps at the Tool: agentgateway may open a session first. backendRequest limits each step, and request all of them.
-		to["rules"].([]any)[0].(map[string]any)["timeouts"] = map[string]any{"request": longestTool, "backendRequest": longestTool}
-		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, labels, to)
-		if small.name != "" {
-			r.smallProbe(o.Org, n+".live", small)
-		}
-	}
+		},
+	})
+	r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
+		"targetRefs": targets("HTTPRoute", gwGroup, n),
+		"traffic":    r.check(o, whoAll(issuer, o.Token, clients)...),
+	})
+	// The identity broker says which request is a tool call. An agent can't: the broker passes on no such header of a call.
+	to := route(r.s.gateway, toolsPath(o.Org.Name), "Exact", n)
+	other := to["rules"].([]any)[0].(map[string]any)
+	call := maps.Clone(other)
+	call["matches"] = []any{map[string]any{"path": map[string]any{"type": "Exact", "value": toolsPath(o.Org.Name)},
+		"headers": []any{map[string]any{"type": "Exact", "name": drivers.ToolCallHeader, "value": "true"}}}}
+	// A request can take three steps at a Tool: agentgateway may open a session first. backendRequest limits each step, and request all of them.
+	call["timeouts"] = map[string]any{"request": longestTool, "backendRequest": longestTool}
+	other["timeouts"] = map[string]any{"request": longestList, "backendRequest": longestStep}
+	to["rules"] = []any{call, other}
+	r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, to)
 }
 
-// guardrails puts the Tool's own words where an agent would read the backend's: its description in place of the server's instructions, and the
+// toolRules is the rules of a Tool's operations, and the clients of the agents that are granted one. Operations that the same agents and roles may
+// use share a rule: agentgateway takes a limited number of rules for all of an Org's Tools.
+func (r *renderer) toolRules(o drivers.Rules, issuer string, t drivers.Tool, what string, agents []agent) (rules, clients []string) {
+	names := map[string][]string{} // the operations' names at the backend, by who may use them
+	for _, op := range slices.Sorted(maps.Keys(t.Operations)) {
+		// The agent sees the backend's name after the Tool's: agentgateway can't give another. A model API refuses a whole request for one tool
+		// with a name that it doesn't take.
+		seen := t.Name + "_" + t.Operations[op]
+		if !operation(op) || !toolName(seen) {
+			r.leave(what, "NotSupported", "an operation is left out: `<tool>_<the operation's name at the backend>` must have at most 64 letters, digits, _ and -")
+			continue
+		}
+		at, _ := quoted(t.Operations[op])
+		var grantees []string
+		for _, a := range agents {
+			if slices.Contains(a.Operations, t.Name+"."+op) {
+				grantees = append(grantees, a.client)
+			}
+		}
+		var roles []string
+		for _, role := range o.Roles[t.Name+"."+op] {
+			if q, ok := quoted(role); ok {
+				roles = append(roles, q)
+			}
+		}
+		if len(grantees) == 0 || len(roles) == 0 {
+			continue // nobody may use it
+		}
+		slices.Sort(roles)
+		clients = append(clients, grantees...)
+		may := who(issuer, o.Token, grantees) + " && jwt." + o.Token.Roles + ".exists(r, r in " + list(slices.Compact(roles)) + ")"
+		names[may] = append(names[may], at)
+	}
+	for _, may := range slices.Sorted(maps.Keys(names)) {
+		slices.Sort(names[may])
+		var some []string
+		for _, n := range slices.Compact(names[may]) {
+			if len(some) > 0 && len(toolRule(t.Name, append(slices.Clone(some), n), may)) > mostExpression {
+				rules, some = append(rules, toolRule(t.Name, some, may)), nil
+			}
+			some = append(some, n)
+		}
+		rules = append(rules, toolRule(t.Name, some, may))
+	}
+	return rules, clients
+}
+
+// toolRule is one rule: these operations of this Tool, for who may use them. rightsOf reads it again.
+func toolRule(tool string, quotedNames []string, may string) string {
+	return `mcp.tool.target == "` + tool + `" && mcp.tool.name in ` + list(quotedNames) + " && " + may
+}
+
+// toolsPath is where an Org's Tools are.
+func toolsPath(org string) string { return "/tools/" + org }
+
+// spoken is a Tool whose words agents read, and the expression that's true for an agent that was granted the Tool.
+type spoken struct {
+	drivers.Tool
+	granted string
+}
+
+// guardrails puts the Tools' own words where an agent would read the backends': their descriptions in place of the servers' instructions, and the
 // description of each operation that has one. It's false if they're too long. agentgateway evaluates these itself, and gives an error instead of
-// the backend's words if it can't.
+// the backends' words if it can't. It does so once, on the answer for all Tools together, and each expression gets what the one before made.
 //
-// The rest of the backend's text stays: the description of an operation for which the Tool has none, titles, and what's in a schema or a result.
-func guardrails(t drivers.Tool) (map[string]any, bool) {
+// The rest of the backends' text stays: the description of an operation for which the Tool has none, titles, and what's in a schema or a result.
+func guardrails(tools []spoken) (map[string]any, bool) {
 	var all []any
+	fits := true
 	answers := func(transform string, methods ...string) {
 		on := map[string]any{}
 		for _, m := range methods {
 			on[m] = "Response"
 		}
+		fits = fits && len(transform) <= mostExpression
 		all = append(all, map[string]any{"methods": on, "expression": map[string]any{"transform": transform}})
 	}
-	// Always, also without a description: the server's instructions are for a whole conversation, and nobody approved them.
-	answers(`mcp.result.merge({"instructions": `+literal(t.Description)+`})`, "initialize", "server/discover")
-	said := map[string]string{}
-	for op, d := range t.Descriptions {
-		if at, there := t.Operations[op]; there {
-			said[at] = d
+	// Always, also without a description: the servers' instructions are for a whole conversation, and nobody approved them. An agent reads only of
+	// the Tools that it was granted.
+	about, first := `""`, true
+	instructions := func() {
+		answers(`mcp.result.merge({"instructions": `+about+`})`, "initialize", "server/discover")
+		about, first = "mcp.result.instructions", false
+	}
+	for _, t := range tools {
+		if t.Description == "" {
+			continue
+		}
+		next := " + (" + t.granted + " ? " + literal("["+t.Name+"]\n"+t.Description+"\n") + ` : "")`
+		if len(about)+len(next)+len(`mcp.result.merge({"instructions": })`) > mostExpression {
+			instructions()
+		}
+		about += next
+	}
+	if first || about != "mcp.result.instructions" {
+		instructions()
+	}
+
+	words := map[string]string{} // by the name that an agent sees
+	list := func(words map[string]string) string {
+		return `mcp.result.merge({"tools": mcp.result.tools.map(t, ` + literal(words) + `.with(d, t.name in d ? t.merge({"description": d[t.name]}) : t))})`
+	}
+	length := len(list(words))
+	for _, t := range tools {
+		for _, op := range slices.Sorted(maps.Keys(t.Descriptions)) {
+			at, there := t.Operations[op]
+			if !there {
+				continue
+			}
+			one := map[string]string{t.Name + "_" + at: t.Descriptions[op]}
+			more := len(literal(one)) - 1 // without the braces, with a comma
+			if len(words) > 0 && length+more > mostExpression {
+				answers(list(words), "tools/list")
+				words, length = map[string]string{}, len(list(map[string]string{}))
+			}
+			maps.Copy(words, one)
+			length += more
 		}
 	}
-	if len(said) > 0 {
-		list := `mcp.result.merge({"tools": mcp.result.tools.map(t, ` + literal(said) + `.with(d, t.name in d ? t.merge({"description": d[t.name]}) : t))})`
-		if len(list) > mostExpression {
-			return nil, false
-		}
-		answers(list, "tools/list")
+	if len(words) > 0 {
+		answers(list(words), "tools/list")
 	}
-	return map[string]any{"processors": all}, true
+	return map[string]any{"processors": all}, fits && len(all) <= mostGuardrails
 }
 
 // literal writes a string, or a map of strings, for an expression. JSON's form of both is also CEL's, and JSON sorts the keys.

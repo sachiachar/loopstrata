@@ -4,7 +4,7 @@
 
 When an agent calls a model or a tool, the call must carry a token for the right user. The **identity broker** adds it. It's a service of ours in the cluster, with several replicas, outside every sandbox. So an agent never holds a token.
 
-**Status: design.** It's part of version 1, and isn't built. Only [the code that opens an id](../src/requestid/) is. A small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026: 1.0.1 unless it says 1.1.
+**Status: built, and never run with the real products.** [src/broker/](../src/broker/README.md) has the program, for calls to models and to tools. Its tests use a real API server, and stand-ins for Substrate, the identity provider and the gateway. Nothing writes [its routes](#what-the-controller-gives-it) yet, so no agent can use it. It has no audit record, so it refuses the calls of an Org with an `audit`. Before that, a small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026: 1.0.1 unless it says 1.1.
 
 ```mermaid
 flowchart LR
@@ -80,14 +80,137 @@ It can ask for a token as any agent, so it's as sensitive as a key store. **If s
 - **In Kubernetes it may read only** that namespace, and Holds. It writes nothing there.
 - **It asks for tokens for the Org's gateways only,** at the addresses that the controller gives it.
 - **If it hasn't seen the newest Holds for 30 seconds, it refuses every call,** as the proxy does.
-- **It sends each call to [the audit service](ARCHITECTURE.md#the-audit-record),** if the Org has an `audit`, before it makes the call. If that fails, it refuses the call. The record has the id's `jti`, `issued` and `policy`. What a tool is asked goes with it only with `record: conversations`.
+- **(Not built.) It sends each call to [the audit service](ARCHITECTURE.md#the-audit-record),** if the Org has an `audit`, before it makes the call. If that fails, it refuses the call. The record has the id's `jti`, `issued` and `policy`. What a tool is asked goes with it only with `record: conversations`.
 - **It logs refusals** to [the decision log](DRIVERS.md#the-decision-log): which sandbox, and why. Its logs never hold content, a token or an id.
 - **Its private key has a successor.** An id names the key it was sealed with, so a new key can start before the old one stops ([the steps](AGENT-PROXY.md#the-requests-id)). The same holds for the proxy's public key, which is set when the broker is installed. Without one, it refuses every id. The broker refuses an id whose key was removed.
+
+## What the controller gives it
+
+A ConfigMap `routes-<org>` for each Org, in the broker's namespace, and a Secret for each agent. **No loop writes them yet.** [Its Go types](../src/controller/routes/routes.go) are the format, for the controller and the broker. This is the value of its key `record`. The addresses are made up:
+
+```json
+{
+  "format": 1,
+  "org": "acme", "orgUid": "3f9c21ab-…", "space": "acme-3f9c21ab",
+  "issuer": "https://login.example.net/realms/acme", "user": "claims.sub",
+  "models": {
+    "audience": "agw-models",
+    "requests": { "address": "…", "user": { "form": {}, "tokenIn": "subject_token" }, "agent": { "form": {} } },
+    "models": { "default": { "call": "chat/completions", "url": "https://gateway.example.net/models/acme/default/v1/chat/completions" } }
+  },
+  "tools": { "audience": "agw-tools", "requests": {}, "url": "https://gateway.example.net/tools/acme" },
+  "agents": { "my-agent": { "uid": "5d20fe91-…", "audience": "agent-acme--my-agent-5d20fe91" } }
+}
+```
+
+| Field | Is for |
+|---|---|
+| `space` | The Org's atespace. Substrate's proof names it, and nothing else says which Org calls. If two Orgs have the same, neither is served |
+| `issuer`, `user` | The checks of the user's token, before and after the exchange. `user` is an expression, as in [`signin-<org>`](AGENT-PROXY.md#what-the-controller-gives-it) |
+| `requests` | [The token requests](DRIVERS.md#token-requests) of the identity driver, for that gateway |
+| `models` | Where each Model of the Org is served, and the path below `MODEL_URL` that an agent calls. The gateway's driver says both ([`Addresses`](../src/controller/drivers/gateway.go)). So the broker knows no product |
+| `tools` | The one MCP address of all the Org's Tools. The gateway's driver says it. The gateway shows an agent only [what it may use](../.claude/skills/driver-agentgateway/SKILL.md#one-address-for-an-orgs-tools) |
+| `audit` | `true` if the Org has an `audit`. The broker then answers `NotRecorded`, until there's an audit service |
+
+- **An address must be `https`,** or `http` to a Service in the cluster. If one part of a record is wrong, the whole record is refused.
+- **An agent's Secret** is `<org>--<agent>`. It has the keys `id` and `secret`, the label `loopstrata.org/owner` with the Agent's uid, and the annotation `loopstrata.org/hosts` with the identity provider's host. The broker sends the credential to no other host.
+
+## The order of the checks
+
+An agent calls `MODEL_URL`, which is `https://<broker>/model`, or `MCP_URL`, which is `https://<broker>/mcp`. The broker takes these steps, and stops at the first that fails:
+
+1. **The form.** The path, the method, the headers, and one value for `Authorization` and for `Loopstrata-Request`.
+2. **The proof.** Substrate's token says which sandbox calls.
+3. **The agent.** The atespace in the proof gives the Org. The sandbox's name gives the agent: it's the part before `--`.
+4. **The id.** First its signature, then what's in it. Its sandbox, Org and agent must be those of the proof. Then the user's token in it: the issuer, the agent's audience, and its end. An id counts for no longer than [the longest request](CONTROLLER.md#settings).
+5. **A Hold,** and the audit.
+6. **The limits.**
+7. **The body.** For a model, the broker reads the field `model`, and takes the address of that Model. For a tool, it reads the field `method`.
+8. **The token.** The broker exchanges the user's token, or takes one that it kept.
+9. **A last look** at the Hold and the agent, since the exchange takes a while. Then it sends the call.
+
+**The broker makes a new request to the gateway.** The agent's path never gets there. A Model's name must be in the Org's routes. If no agent of the Org has the Model, the broker answers `NotGranted` itself. For all others, the gateway decides.
+
+### The exchange
+
+- **A token is kept for a short while,** in memory: for the same Org, Agent, user's token and gateway. It ends with the first of these: the id, the user's token, the new token, and 5 minutes.
+- **One exchange at a time** for the same token. Others wait for it. If the gateway refuses a call, the broker asks for no other token.
+- **A Hold removes the agent's tokens.** A token that's on its way then isn't kept.
+- **The new token is checked:** the issuer, the gateway's audience, the end, and the same user. If one is wrong, the call isn't made. An answer with a refresh token is refused too: that token would outlive the request.
+
+### Headers
+
+| | Which |
+|---|---|
+| **To the gateway, from the agent** | `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Last-Event-ID` |
+| **To the gateway, from the broker** | `Authorization` with the new token, and `traceparent`. `Loopstrata-Tool-Call: true` if the call uses a tool, so that the gateway gives it more time than a list. agentgateway's driver [does](../.claude/skills/driver-agentgateway/SKILL.md#one-address-for-an-orgs-tools) |
+| **To the agent** | `Content-Type`, `Mcp-Session-Id`, and `Cache-Control: no-store` |
+| **Refused** | Two values for a header above. `Upgrade`. Another header that begins with `Loopstrata-`. A `traceparent` of another trace than the id's |
+
+All other headers are ignored, and reach nobody. Substrate's egress gateway is an Envoy, and adds some of its own, such as `X-Forwarded-Proto`. So the broker can't refuse a call for those.
+
+### What it answers when it refuses
+
+The body is `{"error": "<name>"}`, and has nothing else. The logs have the reason.
+
+| Name | Status | Means |
+|---|---|---|
+| `NotSignedIn` | 403 | The proof, the id or the user's token isn't good. The agent doesn't learn which check failed |
+| `Held` | 403 | A Hold stops the agent |
+| `NotGranted` | 403 | No agent of the Org has this Model |
+| `LimitReached` | 429 | One of [the limits](#limits). Try again later |
+| `NotReady` | 503 | The broker's view is old, the Org has no such gateway, or the identity provider gave no good token |
+| `NotRecorded` | 503 | The call can't be recorded |
+| `NoAnswer` | 502 | The gateway didn't answer, or it sent the call elsewhere |
+| `BadRequest`, `TooLarge`, `NotFound`, `MethodNotAllowed` | 400, 413, 404, 405 | The call isn't as it must be |
+
+The gateway's own refusals arrive with the gateway's status and body. If an answer breaks off, the broker cuts the connection. So the agent sees an error, and not the end.
+
+## Limits
+
+Each limit counts in one replica. **The numbers are guesses,** and nobody has measured them with real agents.
+
+| What | Default | Why |
+|---|---|---|
+| Calls under way, for each sandbox | 50 | One agent can't take all places |
+| Calls under way in a replica | 2,000 | [The load that we design for](#test-first). With several Orgs, each gets half at most |
+| Exchanges in a minute, for each Org | 600 | They cost the identity provider work |
+| A body | 4 MiB | The broker keeps the whole body until the gateway answers |
+| All bodies together | 512 MiB | The memory of the pod |
+| An id, `Authorization`, all headers | 12 KiB, 8 KiB, 32 KiB | An id has 11.5 KiB at most |
+| The time to receive a call | 30 s | A slow sender takes a place |
+| The time to connect | 2 s, and 2 s more for TLS | A gateway that died doesn't answer |
+| The time for an exchange | 10 s. The answer has 64 KiB at most | The same for an identity provider |
+| A call | Until its id expires | Nothing of a request goes on after it |
+
+**There's no other limit for a silent gateway.** A tool can work for minutes [without a word](https://github.com/sachiachar/loopstrata/issues/243). So a call to a gateway that died in the middle takes its place until the id expires, 5 minutes at most.
+
+## Its view of the cluster
+
+It's [the proxy's](AGENT-PROXY.md#its-view-of-the-cluster), with the same code: a watch, and lists every 10 seconds. After 30 seconds without a complete round of lists, the broker refuses every call. It sees Holds, `routes-<org>` and the agents' Secrets.
+
+### Rights
+
+Its service account is `identity-broker`, in its own namespace. It writes nothing. [policies/identity-broker-rights.yaml](../policies/identity-broker-rights.yaml) has its rights, and the tests run with them.
+
+## Replacing it
+
+After `SIGTERM`, `/readyz` fails, and the broker goes on for 15 seconds. Then it takes no new connection. It ends when its last call has ended: after the longest request and 10 seconds, at most. So its pod needs a grace period of 330 seconds. That wasn't tried in a cluster.
+
+## What it trusts
+
+| It trusts | So | What limits it |
+|---|---|---|
+| Substrate's egress gateway | It sees each id and prompt. It could use an id again until that expires | The id ends after 5 minutes at most. The design accepts this, as for Substrate's router |
+| Its own node | The node's memory has the broker's key and every agent's credential | Whoever is root there is close to a cluster admin. [Issue 152](https://github.com/sachiachar/loopstrata/issues/152) |
+| `agent-proxy` | Whoever breaks into it can seal each token that passes, for as long as that token lives | No agent's credential is there |
+| The identity provider | Its administrator can act as anybody in each Org that uses it | A provider for each Org, with `use` |
+| Whoever controls the DNS zone of its public name | They could get a certificate for that name | A private authority, with Substrate 1.1 |
 
 ## What it costs
 
 - **It's shared.** If no replica answers, every agent's calls fail. So it has at least two, on different nodes.
-- **It adds one step to each call,** inside the cluster. With the test broker, [half of the calls gained 0.6 to 0.8 ms](#test-first). It exchanges no tokens and keeps no record, so the real one takes longer. It isn't the first shared part: all calls pass Substrate's egress gateway already.
+- **It adds one step to each call,** inside the cluster. With the test broker, [half of the calls gained 0.6 to 0.8 ms](#test-first). That one exchanges no tokens and keeps no record, so the real one takes longer. How long wasn't measured. It isn't the first shared part: all calls pass Substrate's egress gateway already.
 - **An id stays valid for a while after its request has ended:** until its expiry, which is [the longest request](CONTROLLER.md#settings) after its start, 5 minutes at most. For a run it's `task.timeout`.
 - **An agent must send `Authorization: Bearer none`.** Substrate replaces that header only if it's there. Without it there's no proof, and the call is refused. Most model libraries want a key, so they send it anyway.
 
@@ -121,18 +244,19 @@ We stopped one of two replicas while two sandboxes had 1,000 streams each:
 | **Dies suddenly** (its pod is deleted without a grace period) | **They hang.** All 982 had neither an end nor an error for more than 3 minutes. Then the test closed them | They go on at the other replica. 1 of 2,107 failed |
 | **Ends in order** (its pod is deleted as usual) | They fail at once, with an error. The test broker doesn't wait for its calls | They go on. None of 2,123 failed |
 
-The other replica lost no stream. We expect the same when a node, the egress gateway or a gateway dies suddenly, but didn't try it. **So an agent can't rely on an error.** It needs [time limits of its own](AGENT-GUIDE.md#time-limits). The broker needs them too, for a gateway or an identity provider that dies: [not designed yet](#not-designed-yet).
+The other replica lost no stream. We expect the same when a node, the egress gateway or a gateway dies suddenly, but didn't try it. **So an agent can't rely on an error.** It needs [time limits of its own](AGENT-GUIDE.md#time-limits). [The broker has some too](#limits), for a gateway or an identity provider that dies.
 
 ### What the test broker showed already
 
 On one computer, with 2,000 open streams, half of the calls gained about 0.3 ms. No call failed when one of two replicas was stopped, and the other lost no stream. That says something about the program, and nothing about Substrate. [The cluster](#test-first) showed the rest.
 
 **One fault would have been hard to find later.** At first, about one answer in several thousand was cut off as it began. Go's HTTP/1 server closes a request's body when the answer starts, while the broker may still be reading its end to forward it. The cure is
-`EnableFullDuplex` on each request. The real broker needs it too, and so does any other proxy of ours in Go. [A test](../tests/broker/broker_test.go) finds the fault in seconds.
+`EnableFullDuplex` on each request. The real broker reads the whole body before it sends anything, so it doesn't have this fault. Any other proxy of ours in Go that forwards a body as it comes needs the cure. [A test](../tests/broker/broker_test.go) finds the fault in seconds.
 
 ## Not designed yet
 
-- **How it ends a call to a gateway that died.** Otherwise such calls pile up in the broker, and one can outlive its id. The proposal: a short limit to connect, for the identity provider too. Each call ends when its id expires, at the latest. The test broker has no such limit.
-- **How a replica finishes its calls** when it's replaced in order. The test broker cuts them off.
+- **Metrics.** It has logs only.
+- **A call for the agent itself,** and one of an Eval's framework. [Version 1](#as-whom-a-call-is-made) refuses an id without a user's token.
+- **A Tool with `route: direct`.** The routes have none.
 - **A broker for one Org only,** for a customer who wants more distance.
 - **A knowledge base that calls the model gateway.** It isn't in a sandbox, so it has no proof from Substrate ([what it needs](CONTROLLER.md#a-knowledge-base-and-the-model-gateway)).

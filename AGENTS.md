@@ -5,7 +5,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 ## What this is
 
 Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
-exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun. Keycloak's and Substrate's do what an Org needs. Keycloak's can also keep a client for each agent, but nothing calls that. Those for model services say whether these answer. Langfuse's checks an Org's project and its key. The gateways' loop calls agentgateway's, and [the two ran together](tests/agentgateway/README.md#the-joint-run) on kind, for Models only. With Keycloak, Langfuse, Substrate and the reader too, [they ran for two Orgs](tests/two-customers/README.md#results) on a real cluster, with OpenAPI and MCP Tools. Of `agent-proxy`, only [its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and the request's id](src/proxy/README.md) exist. Its program sends a message on, but only to a stand-in for the router and the agent so far. No agent runs. Never write as if one did.
+exist. Of the controller, [its checks and its first seven loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun. Keycloak's and Substrate's do what an Org needs. Keycloak's can also keep a client for each agent, but nothing calls that. Those for model services say whether these answer. Langfuse's checks an Org's project and its key. The gateways' loop calls agentgateway's, and [the two ran together](tests/agentgateway/README.md#the-joint-run) on kind, for Models only. With Keycloak, Langfuse, Substrate and the reader too, [they ran for two Orgs](tests/two-customers/README.md#results) on a real cluster, with OpenAPI and MCP Tools. Of `agent-proxy`, only [its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and the request's id](src/proxy/README.md) exist. Its program sends a message on, but only to a stand-in for the router and the agent so far. [The identity broker](src/broker/README.md) exists too, and was tried only with stand-ins for the products. No loop writes its routes. No agent runs. Never write as if one did.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
 
@@ -19,7 +19,8 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/schema/references.py](src/schema/references.py) | Do resources fit together: a function for each kind. What's wrong is a [Finding](src/schema/findings.py), with [a reason](docs/CONTROLLER.md#the-reasons) | Yes |
 | [src/controller/](src/controller/README.md) | The start of the controller, in Go: the same checks as `references.py` ([change both together](src/controller/README.md#change-a-check)), and [a loop](src/controller/README.md#write-a-loop) for each of six kinds and one for the gateways, and [the reader](docs/CONTROLLER.md#reading-what-an-org-points-to) | Yes, except `catalogue/*.json` and `api/v1alpha1/types.go`: run `generate.py` |
 | [src/proxy/](src/proxy/README.md) | The start of [`agent-proxy`](docs/AGENT-PROXY.md), in Go: its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and the program. A module of its own | Yes |
-| [src/requestid/](src/requestid/) | [The request's id](docs/AGENT-PROXY.md#the-requests-id), in Go: `agent-proxy` seals it, and the identity broker will open it. A module of its own, with no dependency. [A fixed id](tests/fixtures/request-id.json) shows if the format changes | Yes |
+| [src/broker/](src/broker/README.md) | [The identity broker](docs/IDENTITY-BROKER.md), in Go: it checks which sandbox calls, opens the request's id, exchanges the user's token, and calls the gateway. A module of its own. It never becomes a part of `agent-proxy` | Yes |
+| [src/requestid/](src/requestid/) | [The request's id](docs/AGENT-PROXY.md#the-requests-id), in Go: `agent-proxy` seals it, and the identity broker opens it. A module of its own, with no dependency. [A fixed id](tests/fixtures/request-id.json) shows if the format changes | Yes |
 | [src/schema/generate.py](src/schema/generate.py) | Writes the generated files; checks the examples and the docs | Yes |
 | [crds/](crds/), [docs/REFERENCE.md](docs/REFERENCE.md) | Generated | **No:** run `generate.py` |
 | [examples/acme/](examples/acme/) | A platform with one Org, with only what [version 1](docs/CONTROLLER.md#what-version-1-covers) accepts | Yes |
@@ -29,7 +30,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [docs/decisions/](docs/decisions/README.md) | Why the design is as it is: a file for each decision that's hard to undo. Its YAML isn't checked | **Only for a maintainer.** For anyone else, propose it in an issue. In an accepted file, change only the status and the links |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. Its contact form posts to [a function](site/api/contact.mjs) that Vercel runs, and [tests/site/](tests/site/) tries it. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
-| [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller, of `agent-proxy` and of a Platform admin. Tested on a real API server only | Yes |
+| [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller, of `agent-proxy`, of the identity broker and of a Platform admin. Tested on a real API server only | Yes |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller and the proxy's token checks with a real Keycloak, and [tests/langfuse/](tests/langfuse/README.md) with a real Langfuse. [tests/two-customers/](tests/two-customers/README.md) runs the whole controller with all of these products on a real cluster. [tests/reader/](tests/reader/README.md) tries the reader and its NetworkPolicy on a kind cluster | Yes |
 | [changes/](changes/README.md) | The changelog entries for the next release: a file for each pull request. [src/release/changelog.py](src/release/changelog.py) checks them, and moves them into [CHANGELOG.md](CHANGELOG.md) for a release | Yes: add your own file. In CHANGELOG.md, only correct an entry |
@@ -46,7 +47,7 @@ When you learn something about a product, put it in its skill in the same change
 
 ## Commands
 
-You need [uv](https://docs.astral.sh/uv/). For `src/controller/`, `src/proxy/` and `src/requestid/` you also need Go, in the version of [go.mod](src/controller/go.mod) or a newer one.
+You need [uv](https://docs.astral.sh/uv/). For `src/controller/`, `src/proxy/`, `src/broker/` and `src/requestid/` you also need Go, in the version of [go.mod](src/controller/go.mod) or a newer one.
 
 ```sh
 # Regenerate, and check the examples and docs. With --check, only report what's out of date.
@@ -65,6 +66,8 @@ uv run pytest tests/console
 (cd src/controller && gofmt -l . && go vet ./... && go test -count=1 -race -timeout 25m ./...)
 # The tests of agent-proxy. They use the controller's types, policies/agent-proxy-rights.yaml and src/requestid/, so run them after a change to one of these.
 (cd src/proxy && gofmt -l . && go vet ./... && go test -count=1 -race ./...)
+# The tests of the identity broker. They use the controller's follow/, routes/ and drivers/, policies/identity-broker-rights.yaml and src/requestid/, so run them after a change to one of these.
+(cd src/broker && gofmt -l . && go vet ./... && go test -count=1 -race ./...)
 # The tests of the request's id.
 (cd src/requestid && gofmt -l . && go vet ./... && go test -count=1 -race ./...)
 ```

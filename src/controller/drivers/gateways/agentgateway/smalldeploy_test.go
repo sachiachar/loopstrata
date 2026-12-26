@@ -150,13 +150,20 @@ func (c *smallCluster) has(t *testing.T, apiVersion, kind, namespace, name strin
 	return err == nil
 }
 
+// backend is an Org's backend now.
+func (c *smallCluster) backend(t *testing.T, org string) *unstructured.Unstructured {
+	t.Helper()
+	o := object(agw, "AgentgatewayBackend")
+	if err := c.kube.Get(t.Context(), types.NamespacedName{Namespace: "loopstrata-gateways", Name: "gateway.tools." + org + ".all"}, o); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
 // sendsTo is the small gateway that the first gateway sends acme's calls to.
 func (c *smallCluster) sendsTo(t *testing.T) string {
 	t.Helper()
-	o := object(agw, "AgentgatewayBackend")
-	if err := c.kube.Get(t.Context(), types.NamespacedName{Namespace: "loopstrata-gateways", Name: "gateway.tools.acme.orders"}, o); err != nil {
-		t.Fatal(err)
-	}
+	o := c.backend(t, "acme")
 	targets, _, _ := unstructured.NestedSlice(o.Object, "spec", "mcp", "targets")
 	host, _, _ := unstructured.NestedString(targets[0].(map[string]any), "static", "host")
 	name, _, _ := strings.Cut(host, ".")
@@ -186,7 +193,7 @@ func TestASmallGatewayComesBeforeItsCalls(t *testing.T) {
 	n := smallNameOf(t, r, "acme")
 	c.deploy(t, r)
 	inOrder(t, *c.log, "create NetworkPolicy/"+n, "create ConfigMap/"+n, "create Service/"+n, "create Deployment/"+n,
-		"create AgentgatewayBackend/gateway.tools.acme.orders", "create AgentgatewayPolicy/gateway.tools.acme.orders", "create HTTPRoute/gateway.tools.acme.orders",
+		"create AgentgatewayBackend/gateway.tools.acme.all", "create AgentgatewayPolicy/gateway.tools.acme.all", "create HTTPRoute/gateway.tools.acme.all",
 		"create HTTPRoute/gateway.tools.acme")
 	if c.sendsTo(t) != n {
 		t.Errorf("the calls go to %s", c.sendsTo(t))
@@ -223,7 +230,7 @@ func TestANewDocumentStartsBeforeItGetsTheCalls(t *testing.T) {
 		return asked > 3
 	}
 	c.deploy(t, after)
-	inOrder(t, *c.log, "create Deployment/"+is, "update AgentgatewayBackend/gateway.tools.acme.orders", "delete Deployment/"+was, "delete Service/"+was,
+	inOrder(t, *c.log, "create Deployment/"+is, "update AgentgatewayBackend/gateway.tools.acme.all", "delete Deployment/"+was, "delete Service/"+was,
 		"delete ConfigMap/"+was, "delete NetworkPolicy/"+was, "update AgentgatewayPolicy/gateway.tools.acme")
 	if switched.Sub(started) < c.waits.reach {
 		t.Errorf("the calls go there %v after it started: a node may not know its address yet", switched.Sub(started))
@@ -260,16 +267,40 @@ func TestWhatIsTakenAwayDoesNotWait(t *testing.T) {
 			change(&in)
 			after := renderSmall(t, in)
 			is := smallNameOf(t, after, "acme")
-			c.waits.ready = time.Minute
+			allowed, _ := rightsOf(find(objectsOf(t, after), "AgentgatewayBackend", "gateway.tools.acme.all"))
+			looks := func() {
+				rights, all := rightsOf(c.backend(t, "acme"))
+				if len(rights) == 0 && !slices.Equal(expressions(c.backend(t, "acme")), []string{"false"}) {
+					t.Errorf("without a right, the rules are %v", expressions(c.backend(t, "acme")))
+				}
+				switch {
+				case c.sendsTo(t) == is:
+				case (name == "a call's path" || name == "the server") && len(rights) > 0:
+					t.Errorf("the old small gateway still gets %v", rights)
+				case !all && len(rights) > 0 || slices.ContainsFunc(rights, func(r right) bool { return !slices.Contains(allowed, r) }):
+					t.Errorf("it waits, and still gives %v", rights)
+				}
+			}
+			looked := false
+			c.fail = func(verb string, o client.Object) error {
+				if verb == "create" && o.GetName() == is {
+					looked = true
+					looks()
+				}
+				return nil
+			}
 			c.kube.ready = func(name string) bool {
-				if name == is && c.sendsTo(t) != is {
-					t.Error("it waits, and the calls still go to the old small gateway")
+				if name == is {
+					looks()
 				}
 				return true
 			}
 			c.deploy(t, after)
-			if c.sendsTo(t) != is {
+			if c.sendsTo(t) != is || !looked {
 				t.Errorf("the calls go to %s", c.sendsTo(t))
+			}
+			if rights, _ := rightsOf(c.backend(t, "acme")); !slices.Equal(rights, allowed) {
+				t.Errorf("at the end, the rights are %v", rights)
 			}
 		})
 	}
@@ -321,7 +352,7 @@ func TestAToolThatIsTakenAwayLosesItsRouteFirst(t *testing.T) {
 	after := renderSmall(t, in)
 	c.deploy(t, after)
 	was := smallNameOf(t, before, "acme")
-	inOrder(t, *c.log, "delete HTTPRoute/gateway.tools.acme.orders", "delete AgentgatewayPolicy/gateway.tools.acme.orders", "delete AgentgatewayBackend/gateway.tools.acme.orders",
+	inOrder(t, *c.log, "delete HTTPRoute/gateway.tools.acme.all", "delete AgentgatewayPolicy/gateway.tools.acme.all", "delete AgentgatewayBackend/gateway.tools.acme.all",
 		"delete Deployment/"+was, "delete NetworkPolicy/"+was, "update AgentgatewayPolicy/gateway.tools.acme")
 }
 
@@ -340,10 +371,10 @@ func TestASmallGatewayThatCannotBeWritten(t *testing.T) {
 				return nil
 			}
 			c.deploy(t, after)
-			if c.has(t, gwAPI, "HTTPRoute", "loopstrata-gateways", "gateway.tools.acme.orders") || c.has(t, "apps/v1", "Deployment", smallNamespace, was) {
+			if c.has(t, gwAPI, "HTTPRoute", "loopstrata-gateways", "gateway.tools.acme.all") || c.has(t, "apps/v1", "Deployment", smallNamespace, was) {
 				t.Error("the Tool still has its route, or its old small gateway")
 			}
-			if !c.has(t, gwAPI, "HTTPRoute", "loopstrata-gateways", "gateway.tools.globex.orders") || probeHash(t, c.kube, "globex") != after.Hash {
+			if !c.has(t, gwAPI, "HTTPRoute", "loopstrata-gateways", "gateway.tools.globex.all") || probeHash(t, c.kube, "globex") != after.Hash {
 				t.Error("the other Org's Tool is held up")
 			}
 			if slices.Contains(*c.log, "create Deployment/"+is) { // also if it was removed again
@@ -380,7 +411,7 @@ func TestASmallGatewayThatCannotBeWritten(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.deploy(t, after)
-		if c.has(t, agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.orders") {
+		if c.has(t, agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.all") {
 			t.Error("the user's token would go to another's Service")
 		}
 		if err := c.kube.Get(t.Context(), client.ObjectKeyFromObject(theirs), theirs); err != nil || theirs.GetLabels()["made-by"] != "somebody" {
@@ -496,11 +527,14 @@ func TestAnOrgHasAtMostSoManyOpenAPITools(t *testing.T) {
 	}
 	served := map[string]int{}
 	for _, o := range objectsOf(t, r) {
-		if o.GetKind() == "Deployment" || o.GetKind() == "HTTPRoute" && o.GetLabels()[smallLabel] != "" && o.GetLabels()[probeLabel] == "" {
-			served[o.GetKind()+" "+o.GetLabels()[ownerLabel]]++
+		if o.GetKind() == "Deployment" {
+			served["Deployment "+o.GetLabels()[ownerLabel]]++
+		}
+		if o.GetKind() == "AgentgatewayBackend" && o.GetLabels()[probeLabel] == "" {
+			served["servers "+o.GetLabels()[ownerLabel]] = len(serversOf(o))
 		}
 	}
-	if want := map[string]int{"Deployment uid-of-acme": 2, "HTTPRoute uid-of-acme": 2, "Deployment uid-of-globex": 1, "HTTPRoute uid-of-globex": 1}; !maps.Equal(served, want) {
+	if want := map[string]int{"Deployment uid-of-acme": 2, "servers uid-of-acme": 2, "Deployment uid-of-globex": 1, "servers uid-of-globex": 1}; !maps.Equal(served, want) {
 		t.Errorf("it serves %v, and not %v", served, want)
 	}
 	// The limit isn't part of a small gateway: another one starts none again.

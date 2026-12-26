@@ -32,6 +32,25 @@ type Gateway interface {
 	Live(ctx context.Context, p Provider, want Rendered) (Live, error)
 }
 
+// ToolCallHeader is on a request to an Org's Tools that calls a tool, with the value `true`. The identity broker sets it, and never passes on one of
+// the agent's. A gateway gives such a request a long time limit, and every other one, such as a list, a short one. It decides no right.
+const ToolCallHeader = "Loopstrata-Tool-Call"
+
+// Addresses is a gateway's driver that says where the gateway serves what it renders. The controller gives the addresses to the identity broker, in
+// `routes-<org>` (docs/IDENTITY-BROKER.md), so the broker knows no product. Nothing calls it yet: the loop that starts agents will.
+//
+// Provisional: issue 177 agreed that the driver says them, and not this interface.
+type Addresses interface {
+	Gateway
+
+	// ModelAt is where the Org's calls of a Model go, and the path below MODEL_URL that an agent calls it at, such as chat/completions. It says
+	// nothing about rights: a Model that Render left out has no route there.
+	ModelAt(p Provider, org string, m Model) (call, at string, err error)
+
+	// ToolsAt is the one MCP address of all the Org's Tools.
+	ToolsAt(p Provider, org string) (string, error)
+}
+
 // Accepted is what the gateways' loop gives a gateway's driver: the rules that were accepted for one part, for each Org that uses the
 // provider for it. Only accepted policies, Tools whose operations were found, and Agents with an identity client are here.
 //

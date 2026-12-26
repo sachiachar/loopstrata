@@ -76,7 +76,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
 <tr><td>agent-proxy</td><td><span class="p">Most of it</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. Chooses a sandbox, asks if it answers, and sends the message once. If the sandbox dies, the request ends. This was tried with a real Substrate. The program runs, and tells the controller which Holds it refuses for. No controller asks it yet. Its port for users lets only the edge in. It gives the agent's card, limits each user, and logs who was refused. It seals the user's token into the request's id, which goes to the agent with the message. The identity broker, which opens the id, is not built. So an agent can't call a model or a tool yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
-<tr><td>Identity broker, audit service</td><td><span class="d">Design only</span></td><td>Nothing. A small test broker ran on a cluster</td></tr>
+<tr><td>Identity broker</td><td><span class="p">Built, not used yet</span></td><td>Checks which sandbox calls, and opens the request's id. Looks for Holds. Exchanges the user's token, and makes a new call to the model or tool gateway. Passes the answer on as it comes. No loop writes its routes yet, and it refuses an Org with an audit</td></tr>
+<tr><td>Audit service</td><td><span class="d">Design only</span></td><td>Nothing</td></tr>
 </tbody></table></div>
 <h2>Five words to know</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>
@@ -242,7 +243,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <p>A server that wants a sign-in before it lists its tools can't be read. On 26 December, such Tools ran with a real gateway for two Orgs. A program of ours played the MCP server.</p>
 <h2>Whose words the agent reads</h2>
 <p>A model picks a tool by its description, so a server's text could steer the agent. agentgateway's driver puts the Tool's own words there.</p>
-<ul><li><strong>The server's instructions:</strong> always replaced by the Tool's description.</li><li><strong>An operation's description:</strong> replaced if the Tool has one. If not, the agent reads the server's.</li><li><strong>Titles, schemas and results:</strong> still the server's words.</li></ul>
+<ul><li><strong>The servers' instructions:</strong> always replaced by the descriptions of the Tools that the agent was granted.</li><li><strong>An operation's description:</strong> replaced if the Tool has one. If not, the agent reads the server's.</li><li><strong>Titles, schemas and results:</strong> still the server's words.</li></ul>
 <p class="src">Source: docs/CONTROLLER.md (Tool, Reading what an Org points to, The trimmed copy), src/controller/reader/, loops/tool.go.</p>
 </section>
 
@@ -308,7 +309,15 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>The wait before another try, which doubles</td><td>30 seconds, up to 10 minutes</td></tr>
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
-<p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash. One for each small gateway asks it for its name. A change of one Org changes only its own rules and these answers.</p>
+<p>It writes a route, a policy and a backend for each granted Model, and one of each for all of an Org's Tools. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash. One for each small gateway asks it for its name. A change of one Org changes only its own rules and these answers.</p>
+<h2>An Org's Tools have one address</h2>
+<p>An agent has one address for tools. So the gateway joins all Tools of an Org at one address, and shows each agent only what it may use. A tool's name there is <code>&lt;tool&gt;_&lt;operation&gt;</code>. For the operation, agentgateway shows the name that the backend uses.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
+<tr><td>Two Tools have an operation of the same name</td><td>The Tool's name keeps them apart, also in the rules</td></tr>
+<tr><td>A Tool's server hangs</td><td>A list leaves it out after some seconds. Only agents that are granted the Tool wait</td></tr>
+<tr><td>One Tool changes</td><td>What it loses goes first. The other Tools stay as they are</td></tr>
+<tr><td>An Org has more than 128 Tools</td><td>The first by name are served. The others are left out, with the reason</td></tr>
+</tbody></table></div>
 <h2>Each OpenAPI Tool gets a small gateway</h2>
 <figure data-d="small"><figcaption>The first gateway makes every check. The small one turns the call into a call of the Tool's API, and has only the approved operations.</figcaption></figure>
 <p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>
@@ -336,10 +345,10 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <figure data-d="driver"><figcaption>A driver has two halves. The description says what it can do, and the checks use it before anything is applied. The code does the work.</figcaption></figure>
 <h2>The six drivers that have code</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Driver</th><th>What it does today</th><th>Ran with the real product</th></tr></thead><tbody>
-<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Can keep a client for each agent, and says how to exchange a user's token. No loop or broker calls these two yet</td><td>Yes: 26.8.3, on 25 December. No gateway got an exchanged token yet</td></tr>
+<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Can keep a client for each agent, and says how to exchange a user's token. No loop calls these two yet</td><td>Yes: 26.8.3, on 25 December. No gateway got an exchanged token yet</td></tr>
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
-<tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. Both kinds on 26 December, with the loop</td></tr>
+<tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. Both kinds on 26 December, with the loop, when each Tool still had an address of its own. One address for an Org's Tools on 26 December, on kind, without the loop</td></tr>
 <tr><td>anthropic, openai-compatible</td><td>Say whether the address answers</td><td>Unit and loop tests only, as far as the documents say</td></tr>
 </tbody></table></div>
 <p>The catalogue also describes products that have no code in the controller yet, such as RAGFlow, METIS, S3 and PostgreSQL. The checks and the console use those descriptions.</p>
@@ -405,13 +414,14 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
 <tr><td>agent-proxy's view of the cluster</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. The connection was cut, delayed and silenced inside the test, and not in a real network</td></tr>
 <tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.3 in development mode, two Orgs</td><td>Passed on 25 December. The test set up the agent's audience itself. No loop makes agents' clients yet</td></tr>
-<tr><td>agent-proxy's path of a request</td><td>A real API server, with made-up issuers and tokens</td><td>Passed on 26 December, with the real request's id. A program played the router and the agent. The test opened the id itself, since no broker exists. It hasn't run in a cluster</td></tr>
+<tr><td>agent-proxy's path of a request</td><td>A real API server, with made-up issuers and tokens</td><td>Passed on 26 December, with the real request's id. A program played the router and the agent. The test opened the id itself, without the broker. It hasn't run in a cluster</td></tr>
 <tr><td>agent-proxy's program, and what it tells the controller</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. With 500 senders at once, nothing passed a Hold that it had named. A test played the controller. It hasn't run in a cluster</td></tr>
 <tr><td>agent-proxy's way to a sandbox</td><td>Substrate 1.0.1 on a cluster, with test agents</td><td>Passed on 25 December. When a sandbox died, its request ended after 39 to 43 seconds. The test wrote the Agent's status itself: no loop does yet</td></tr>
 <tr><td>Loops and Keycloak</td><td>Keycloak 26.8.3 in development mode</td><td>Passed on 17 December, and again on 25 December</td></tr>
 <tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>First ran on 17 December, by hand</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
+<tr><td>One address for all of an Org's Tools</td><td>agentgateway 1.8.1 on kind, two Orgs, the driver alone</td><td>Passed on 26 December. Each agent saw and called only what it was granted. A server that hangs delayed only the agents that may use it. The controller's loops haven't run with this address and a real agentgateway</td></tr>
 <tr><td>First starts of an OpenAPI Tool</td><td>agentgateway 1.8.1 on kind with Calico, the driver alone</td><td>Passed on 26 December. In twenty starts, no call failed once the driver said that the Tool was live. Before the correction, calls failed for up to 25 seconds</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
 <tr><td>The controller with all four products</td><td>An LKE cluster, two Orgs with users, Models only</td><td>Passed on 25 December. One Org's users and traces never reached the other's. The test did the part of the identity broker, and made the projects in Langfuse</td></tr>
@@ -419,6 +429,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>The same, with MCP Tools</td><td>The LKE cluster, two Orgs, a stand-in MCP server for each</td><td>Passed on 26 December. A tool that nobody approved was refused, and no refused call reached a server. The agent's client got the Tool's own words</td></tr>
 <tr><td>Reader's network limits</td><td>kind, Kubernetes 1.37.0</td><td>Passed on 18 December. Its newer answers, with the trimmed copy or for an MCP server, weren't tried there</td></tr>
 <tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
+<tr><td>The identity broker</td><td>A real API server, with stand-ins for Substrate, the identity provider and the gateway</td><td>Passed on 26 December. Each wrong proof, id or token was refused with the same answer. It hasn't run in a cluster, or with a real product</td></tr>
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
@@ -464,7 +475,7 @@ const D={
 overview:()=>graph('People write resources in git. Argo CD applies them. The controller reads them and sets up products through drivers.',[
  ['who',0,0,'Teams and admins','write what they want'],['git',1,0,'git','reviews, then|Argo CD applies'],['k8s',2,0,'Kubernetes API','resources and status'],['ctl',2,1,'Controller','seven loops','ours'],
  ['con',0,1,'Console','over a simulator','ours'],['pol',3,0,'Admission policies','refuse unsafe writes','ours'],['rd',3,1,'Reader','no rights','ours'],['drv',2,2,'Drivers','six begun','ours'],
- ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','not built','plan'],['ms',3,2,'Model services','do they answer?']],
+ ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','not in use yet','plan'],['ms',3,2,'Model services','do they answer?']],
  [['who','git','writes'],['git','k8s','applies'],['pol','k8s','guards'],['k8s','ctl','reads, writes status'],['ctl','rd','asks'],['ctl','drv','calls'],['drv','ms','GET'],['drv','kc','',{v:1}],['drv','ag','',{v:1}],['drv','lf','sets up and checks'],['drv','sub','',{v:1}]]),
 kinds:()=>graph('Platform lists providers used by Org and Model. AccessPolicy grants Models, Tools and egress to an Agent.',[
  ['p',0,0,'Platform','providers and their use'],['m',1,0,'Model','served by a provider'],['e',2,0,'EgressProfile','hosts to reach'],['o',0,1,'Org','roles and limits'],['a',1,1,'AccessPolicy','grants and roles','ours'],['t',2,1,'Tool','operations'],['g',1,2,'Agent','image and needs'],['api',3,1,'Business API','the Tool\'s backend']],

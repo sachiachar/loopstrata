@@ -341,7 +341,7 @@ BACKEND_CREDENTIAL = obj("A key the gateway adds, for a backend that doesn't tak
 }, required=("secret",))
 
 kind("Tool", "tools", "Namespaced",
-     "A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.",
+     "A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>_<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.",
      obj("The tool.", {
          "description": string("What it does: models read it to choose tools.", min_length=1, max_length=1024),
          "backend": obj("What serves it: exactly one.", {
@@ -401,8 +401,8 @@ kind("Tool", "tools", "Namespaced",
          "found": array(string("An operation's name."), "The operations the backend offers."),
      }),
      root_rules=[("self.metadata.name.matches('" + NAME + "')", "a Tool's name is a DNS label: no dots, which separate tool and operation"),
-                 ("self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 62)",
-                  "<tool>__<operation> is at most 64 characters: model APIs refuse longer names")],
+                 ("self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 63)",
+                  "<tool>_<operation> is at most 64 characters: model APIs refuse longer names")],
      columns=[("Acts as", ".spec.actsAs"), ("Published", '.status.conditions[?(@.type=="Published")].status')])
 
 GIT = obj("A folder in a git repository.", {
@@ -437,7 +437,7 @@ kind("Knowledge", "knowledges", "Namespaced",
                                   "Each source's revision last ingested."),
          "tool": string("The Tool published: `knowledge-<name>`."),
      }),
-     root_rules=[("size(self.metadata.name) <= 46", "knowledge-<name>__search is at most 64 characters: model APIs refuse longer names")],
+     root_rules=[("size(self.metadata.name) <= 47", "knowledge-<name>_search is at most 64 characters: model APIs refuse longer names")],
      columns=[("Documents", ".status.documents"), ("Ready", '.status.conditions[?(@.type=="Ready")].status')])
 
 # What a Memory's Tool offers, and the effect of each. All act as the user: a memory is always one person's.
@@ -457,8 +457,8 @@ kind("Memory", "memories", "Namespaced",
          "users": integer("Users it holds memories of."),
          "entries": integer("Memories stored, all users together."),
      }),
-     root_rules=[("self.metadata.name.matches('" + NAME + "') && size(self.metadata.name) <= 47",
-                  "a Memory's name is a DNS label of at most 47 characters: memory-<name>__remember is at most 64, and model APIs refuse longer names")],
+     root_rules=[("self.metadata.name.matches('" + NAME + "') && size(self.metadata.name) <= 48",
+                  "a Memory's name is a DNS label of at most 48 characters: memory-<name>_remember is at most 64, and model APIs refuse longer names")],
      columns=[("Users", ".status.users"), ("Entries", ".status.entries"), ("Ready", '.status.conditions[?(@.type=="Ready")].status')])
 
 

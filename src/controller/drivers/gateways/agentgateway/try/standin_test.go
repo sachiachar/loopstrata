@@ -23,8 +23,9 @@ import (
 //   - standin-model: a model service in the format openai-chat. It says which model was asked for, and whether the key came.
 //   - standin-api: an Org's API with an OpenAPI document (two_tools_test.go). It says what was called, and for which user and agent.
 //   - standin-dial: tries which addresses its pod can connect to, and ends.
-//   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says which Org it is, and whether a token came.
+//   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says its name and its Org, and whether a token came.
 //     The argument seconds says how long a call takes.
+//   - standin-hangs: a server that takes each request and never answers.
 //
 // None repeats a token or a key.
 
@@ -42,6 +43,8 @@ func TestStandIn(t *testing.T) {
 		return
 	case "standin-mcp":
 		h = http.HandlerFunc(mcpServer)
+	case "standin-hangs":
+		h = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	default:
 		t.Skip("not a stand-in")
 	}
@@ -148,6 +151,12 @@ func model(w http.ResponseWriter, r *http.Request) {
 		"usage": map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
 }
 
+// serverName is the name of the pod, which is that of its Tool.
+func serverName() string {
+	n, _ := os.Hostname()
+	return n
+}
+
 // mcpServer is an Org's MCP server, without sessions.
 func mcpServer(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -187,7 +196,7 @@ func mcpServer(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			token = "bearer"
 		}
-		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": in.Params.Name + " ran for " + os.Getenv("ORG") + ", token " + token}}}
+		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": in.Params.Name + " ran at " + serverName() + " of " + os.Getenv("ORG") + ", token " + token}}}
 	}
 	answer(w, map[string]any{"jsonrpc": "2.0", "id": in.ID, "result": result})
 }
