@@ -3,8 +3,10 @@ package agentgateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -74,7 +76,10 @@ func TestItKeepsAnObjectThatIsNoLongerItsAfterAnotherWrite(t *testing.T) {
 func writes(t *testing.T, fail func(verb string, o client.Object) error) (client.Client, *[]string) {
 	t.Helper()
 	var log []string
+	var mu sync.Mutex // Deploy writes some at the same time
 	record := func(verb string, o client.Object) error {
+		mu.Lock()
+		defer mu.Unlock()
 		kind := o.GetObjectKind().GroupVersionKind().Kind
 		if _, ok := o.(*corev1.Secret); ok {
 			kind = "Secret"
@@ -261,4 +266,173 @@ func TestAModelMadeAgainGetsItsObjects(t *testing.T) {
 	if err := kube.Get(t.Context(), key, theirs); err != nil || theirs.GetLabels()["made-by"] != "somebody" {
 		t.Errorf("another's object was changed or removed: %v", err)
 	}
+}
+
+// A right that's taken away goes also when nothing can be written: the removals come before every write.
+func TestARightThatIsTakenAwayGoesBeforeAnyWrite(t *testing.T) {
+	failing := false
+	var early []string
+	kube, log := writes(t, func(verb string, o client.Object) error {
+		if failing && verb != "delete" {
+			early = append(early, verb+" "+o.GetName())
+			return apierrors.NewTimeoutError("made up", 1)
+		}
+		if failing && len(early) > 0 {
+			t.Errorf("%s was removed after a write: %v", o.GetName(), early)
+		}
+		return nil
+	})
+	d := newDriver(kube, nil)
+	before := render(t, orgs("tools"))
+	if err := d.Deploy(t.Context(), gateway, before); err != nil {
+		t.Fatal(err)
+	}
+	in := orgs("tools")
+	in.Orgs[0].Tools = nil
+	*log, failing = nil, true
+	if err := d.Deploy(t.Context(), gateway, render(t, in)); err == nil {
+		t.Fatal("no error")
+	}
+	inOrder(t, *log, "delete HTTPRoute/gateway.tools.acme.orders", "delete AgentgatewayPolicy/gateway.tools.acme.orders", "delete AgentgatewayBackend/gateway.tools.acme.orders")
+	if len(early) == 0 || probeHash(t, kube, "acme") != before.Hash {
+		t.Errorf("the writes that failed are %v, and the hash is %s", early, probeHash(t, kube, "acme"))
+	}
+}
+
+// One route that can't be removed doesn't keep the others there. But no policy goes then: a route must never be there without its own.
+func TestARouteThatCantBeRemovedKeepsItsPolicy(t *testing.T) {
+	failing := false
+	kube, _ := writes(t, func(verb string, o client.Object) error {
+		if failing && verb == "delete" && o.GetName() == "gateway.tools.acme.orders" && o.GetObjectKind().GroupVersionKind().Kind == "HTTPRoute" {
+			return apierrors.NewTimeoutError("made up", 1)
+		}
+		return nil
+	})
+	d := newDriver(kube, nil)
+	if err := d.Deploy(t.Context(), gateway, render(t, orgs("tools"))); err != nil {
+		t.Fatal(err)
+	}
+	in := orgs("tools")
+	in.Orgs[0].Tools, in.Orgs[1].Tools = nil, nil
+	none := render(t, in)
+	there := func(kind, name string) bool {
+		o := object(map[string]string{"HTTPRoute": gwAPI, "AgentgatewayPolicy": agw}[kind], kind)
+		return kube.Get(t.Context(), types.NamespacedName{Namespace: "loopstrata-gateways", Name: name}, o) == nil
+	}
+	failing = true
+	if err := d.Deploy(t.Context(), gateway, none); err == nil {
+		t.Fatal("no error")
+	}
+	if there("HTTPRoute", "gateway.tools.globex.orders") {
+		t.Error("the other route is still there")
+	}
+	if !there("HTTPRoute", "gateway.tools.acme.orders") || !there("AgentgatewayPolicy", "gateway.tools.acme.orders") {
+		t.Error("the route that can't be removed lost its policy")
+	}
+	failing = false
+	if err := d.Deploy(t.Context(), gateway, none); err != nil {
+		t.Fatal(err)
+	}
+	if there("HTTPRoute", "gateway.tools.acme.orders") || there("AgentgatewayPolicy", "gateway.tools.acme.orders") {
+		t.Error("the next deploy doesn't finish the work")
+	}
+}
+
+// Policies get the new hash at each deploy. The one that takes a right away is among the first, wherever its name is in the order.
+func TestAPolicyThatTakesARightAwayIsWrittenFirst(t *testing.T) {
+	many := func() drivers.Accepted {
+		in := orgs("models")
+		org := in.Orgs[0]
+		in.Orgs = nil
+		for i := range 100 {
+			o := org
+			o.Org = drivers.Org{Name: fmt.Sprintf("org-%03d", i), UID: types.UID(fmt.Sprintf("uid-%03d", i))}
+			o.Agents = []drivers.Rights{{Name: "a", Client: "agent-a", Models: []string{"qwen3-14b-awq"}}, {Name: "b", Client: "agent-b", Models: []string{"qwen3-14b-awq"}}}
+			in.Orgs = append(in.Orgs, o)
+		}
+		return in
+	}
+	kube, log := writes(t, nil)
+	d := newDriver(kube, nil)
+	if err := d.Deploy(t.Context(), gateway, render(t, many())); err != nil {
+		t.Fatal(err)
+	}
+	in := many()
+	in.Orgs[99].Agents = in.Orgs[99].Agents[:1]
+	*log = nil
+	if err := d.Deploy(t.Context(), gateway, render(t, in)); err != nil {
+		t.Fatal(err)
+	}
+	if at := slices.Index(*log, "update AgentgatewayPolicy/gateway.models.org-099.qwen3-14b-awq"); at < 0 || at >= atOnce {
+		t.Errorf("it's write %d of %d", at, len(*log))
+	}
+}
+
+// Somebody else can write an object between the list and the driver's write. agentgateway's controller does, for a status: then it's written all
+// the same. If it isn't the driver's any more, it stays.
+func TestAnObjectThatChangedSinceTheList(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(o *unstructured.Unstructured)
+		reason string
+	}{
+		"a status":        {func(o *unstructured.Unstructured) { o.Object["status"] = map[string]any{"accepted": true} }, ""},
+		"another's label": {func(o *unstructured.Unstructured) { o.SetLabels(map[string]string{"made-by": "somebody"}) }, "NotOurs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kube, _ := writes(t, nil)
+			if err := newDriver(kube, nil).Deploy(t.Context(), gateway, render(t, orgs("tools"))); err != nil {
+				t.Fatal(err)
+			}
+			in := orgs("tools")
+			in.Orgs[0].Agents = in.Orgs[0].Agents[:1]
+			after := render(t, in)
+			key := types.NamespacedName{Namespace: "loopstrata-gateways", Name: "gateway.tools.acme.orders"}
+			changed := false
+			between := interceptor.NewClient(kube.(client.WithWatch), interceptor.Funcs{
+				Update: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
+					if o.GetName() == key.Name && o.GetObjectKind().GroupVersionKind().Kind == "AgentgatewayPolicy" && !changed {
+						changed = true
+						there := object(agw, "AgentgatewayPolicy")
+						if err := w.Get(ctx, key, there); err != nil {
+							return err
+						}
+						c.change(there)
+						if err := w.Update(ctx, there); err != nil {
+							return err
+						}
+					}
+					return w.Update(ctx, o, opts...)
+				}})
+			err := newDriver(between, nil).Deploy(t.Context(), gateway, after)
+			e, _ := errors.AsType[*drivers.Error](err)
+			if !changed || (c.reason == "") != (err == nil) || (e != nil && e.Reason != c.reason) {
+				t.Fatalf("changed: %v. The deploy says %v", changed, err)
+			}
+			there := object(agw, "AgentgatewayPolicy")
+			if err := kube.Get(t.Context(), key, there); err != nil {
+				t.Fatal(err)
+			}
+			if c.reason == "NotOurs" && there.GetLabels()["made-by"] != "somebody" {
+				t.Errorf("another's object has the labels %v", there.GetLabels())
+			}
+			if want := find(objectsOf(t, after), "AgentgatewayPolicy", key.Name); (c.reason == "") != slices.Equal(expressions(want), expressions(there)) {
+				t.Errorf("its rules are %v", expressions(there))
+			}
+		})
+	}
+}
+
+// A crash in one of the calls reaches the caller, and doesn't end the program.
+func TestACrashReachesTheCaller(t *testing.T) {
+	defer func() {
+		if v := recover(); v == nil || !strings.Contains(fmt.Sprint(v), "made up") {
+			t.Errorf("it says %v", v)
+		}
+	}()
+	each([]int{1, 2, 3}, func(i int) error {
+		if i == 2 {
+			panic("made up")
+		}
+		return nil
+	})
 }

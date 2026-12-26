@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,6 +78,7 @@ type starting struct {
 	client.Client
 	ready func(name string) bool
 	asked int
+	mu    sync.Mutex // Deploy reads some at the same time
 }
 
 func (s *starting) Get(ctx context.Context, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
@@ -84,6 +86,8 @@ func (s *starting) Get(ctx context.Context, key client.ObjectKey, o client.Objec
 		return err
 	}
 	if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "Deployment" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.asked++
 		if s.ready(key.Name) {
 			return unstructured.SetNestedField(u.Object, int64(1), "status", "availableReplicas")

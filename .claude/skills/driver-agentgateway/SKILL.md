@@ -14,7 +14,7 @@ Modules **gateways**, parts `models` and `tools`: [agentgateway.py](../../../src
 | Step | What the driver does |
 |---|---|
 | **Render** | Makes the rules of one part as Kubernetes objects, in one JSON list. The same input gives the same bytes. The hash covers them and the version of each Secret, but no secret |
-| **Deploy** | Writes them in the Gateway's namespace, and removes its own objects that the list doesn't have. The routes that answer with the hash come last, and only if every other write and removal succeeded. It doesn't wait for the copies. It does wait some seconds for a new [small gateway](#openapi-tools) |
+| **Deploy** | Lists its own objects in the Gateway's namespace. It first removes those that the configuration doesn't have, and then writes only what differs, 16 at a time. The routes that answer with the hash come last, and only if every other write and removal succeeded. It doesn't wait for the copies. It does wait some seconds for a new [small gateway](#openapi-tools) |
 | **Live** | Asks each copy of the gateway, at the pod's own address, which configuration it uses. It says `all` only when each running copy answered with the new hash |
 
 For each Org that uses the provider, it writes:
@@ -103,7 +103,9 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **The model's name is fixed in its backend.** Without it, an agent granted one model of a service could ask that service for another.
 - **So is the path.** Without `path` in the backend, agentgateway 1.8.1 sent the call's own path, such as `/models/acme/m1/v1/chat/completions`, to the model service.
 - **And so is the format.** An AI backend takes each call as OpenAI's completions unless `policies.ai.routes` names another type for the path's end. Without it, a call to Anthropic's API in Anthropic's format got an answer in OpenAI's, on 18 Dec. A call in OpenAI's format at `/v1/chat/completions` is still translated.
-- **agentgateway's controller writes each object's status,** also when a policy's route goes. So a delete with the `resourceVersion` that a list gave can fail. Deploy reads the object again, and removes it only if it's still the driver's.
+- **agentgateway's controller writes each object's status,** also when a policy's route goes. So a delete with the `resourceVersion` that a list gave can fail. Deploy reads the object again, and removes it only if it's still the driver's. It does the same for a write.
+- **A deploy can take longer than the 20 s that the loop gives it.** So removals come first, and policies whose rules change come before those that only get another hash. The loop sends the same configuration again, and that deploy goes on where the last one stopped. Keep this order: with writes first, 21 routes of an Org that left were still there after one deploy with 16,000 objects.
+- **A change of one Org still writes every Org's policies,** since each has the configuration's hash ([issue 155](https://github.com/sachiachar/loopstrata/issues/155)). On 26 Dec 2026, on a laptop with a real API server and stand-ins for agentgateway's kinds, a deploy without one Org took 1.6 s with 4,000 objects, and 14 s with 16,000.
 - **A copy cut off from the controller for a minute** needed about 115 s after its network came back to get the new rules, on 18 Dec. On 17 Dec, one needed 796 s.
 - The admin port, 15000, listens on the pod's loopback only. The driver doesn't use it.
 - **In standalone mode, 1.8.1 starts with a plain OpenAPI 3.1.0 document,** and stops with others of 3.1. The driver refuses all of 3.1 itself.
@@ -126,7 +128,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
-- Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load or with many Orgs.
+- Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load, or with many Orgs and the real agentgateway.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - **The small gateways aren't finished** ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)):
   - Their NetworkPolicy lets them reach the Org's whole namespace, and not only the API: it can't see which pods are behind a Service.

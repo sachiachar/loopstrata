@@ -277,7 +277,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>The three steps of a gateway driver</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>What it does</th><th>Rule</th></tr></thead><tbody>
 <tr><td>Render</td><td>Makes the configuration and its hash</td><td>The same input gives the same bytes. What can't be enforced is left out, with the reason</td></tr>
-<tr><td>Deploy</td><td>Sends it, and doesn't wait for the copies</td><td>It changes only its own objects</td></tr>
+<tr><td>Deploy</td><td>Sends it, and doesn't wait for the copies</td><td>It changes only its own objects. agentgateway's driver removes first, and then writes only what differs</td></tr>
 <tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool that doesn't go live</td></tr>
 </tbody></table></div>
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
