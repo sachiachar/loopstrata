@@ -85,16 +85,21 @@ func (j *joint) kc(path string, body any) {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequestWithContext(j.ctx, http.MethodPost, keycloakAt+"/admin/realms/"+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+j.form("master", url.Values{"grant_type": {"password"}, "client_id": {"admin-cli"}, "username": {"root"}, "password": {os.Getenv("KEYCLOAK_ADMIN_PASSWORD")}}))
+	req.Header.Set("Authorization", "Bearer "+j.admin())
 	r, err := plain.Do(req)
 	if err != nil {
 		j.t.Fatal(err)
 	}
 	defer r.Body.Close()
-	if r.StatusCode != http.StatusCreated && r.StatusCode != http.StatusConflict {
+	if r.StatusCode != http.StatusCreated && r.StatusCode != http.StatusNoContent && r.StatusCode != http.StatusConflict {
 		out, _ := io.ReadAll(io.LimitReader(r.Body, 300))
 		j.t.Fatalf("Keycloak, %s: %d %s", path, r.StatusCode, out)
 	}
+}
+
+// admin is a token of Keycloak's admin.
+func (j *joint) admin() string {
+	return j.form("master", url.Values{"grant_type": {"password"}, "client_id": {"admin-cli"}, "username": {"root"}, "password": {os.Getenv("KEYCLOAK_ADMIN_PASSWORD")}})
 }
 
 func (j *joint) form(realm string, f url.Values) string {
@@ -221,14 +226,22 @@ func (j *joint) untilDeployed(most time.Duration) time.Time {
 // grant changes which Models an Org's agent may use, in the AccessPolicy.
 func (j *joint) grant(org, agent string, models ...string) time.Time {
 	j.t.Helper()
+	return j.policy(org, func(p *v1alpha1.AccessPolicySpec) {
+		g := p.Agents[agent]
+		g.Models = models
+		p.Agents[agent] = g
+	})
+}
+
+// policy changes an Org's AccessPolicy.
+func (j *joint) policy(org string, change func(*v1alpha1.AccessPolicySpec)) time.Time {
+	j.t.Helper()
 	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		p := &v1alpha1.AccessPolicy{}
 		if err := j.git.Get(j.ctx, types.NamespacedName{Namespace: org, Name: "default"}, p); err != nil {
 			return err
 		}
-		g := p.Spec.Agents[agent]
-		g.Models = models
-		p.Spec.Agents[agent] = g
+		change(&p.Spec)
 		return j.git.Update(j.ctx, p)
 	}); err != nil {
 		j.t.Fatal(err)
@@ -278,11 +291,23 @@ type watch struct {
 	allowed int
 	last    map[string]time.Time // when the last call that a copy allowed began
 	others  map[int]int          // what else came back, but a 200
+	failed  []failure
 	stop    func()
 	stopped time.Time
 }
 
+// failure is a call that wasn't allowed: when it began, and what came back.
+type failure struct {
+	began time.Time
+	code  int
+}
+
 func (j *joint) watch(org, model, by, id string) *watch {
+	return j.watchCalls(func(ip string) int { return j.chat(ip, org, model, by, id) })
+}
+
+// watchCalls does it with any call: 200 means that it was allowed.
+func (j *joint) watchCalls(call func(ip string) int) *watch {
 	ctx, cancel := context.WithCancel(j.ctx)
 	var wg sync.WaitGroup
 	w := &watch{last: map[string]time.Time{}, others: map[int]int{}}
@@ -291,7 +316,7 @@ func (j *joint) watch(org, model, by, id string) *watch {
 		wg.Go(func() {
 			for ctx.Err() == nil {
 				began := time.Now()
-				code := j.chat(ip, org, model, by, id)
+				code := call(ip)
 				w.mu.Lock()
 				w.calls++
 				if code == http.StatusOK {
@@ -299,6 +324,7 @@ func (j *joint) watch(org, model, by, id string) *watch {
 					w.last[name] = began
 				} else {
 					w.others[code]++
+					w.failed = append(w.failed, failure{began, code})
 				}
 				w.mu.Unlock()
 				time.Sleep(50 * time.Millisecond)

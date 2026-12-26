@@ -144,7 +144,9 @@ Substrate's policy for Deployments was there too. The new policies and the Netwo
 
 A small gateway used 20 MB and under 1 millicore while idle. With a document of 931 KiB, it used 143 MB for a moment at its start.
 
-**Not tried:** the controller's loops with a real small gateway, a real sign-in, an agent, many small gateways, TLS to the API, a slow API and a long run.
+**The controller's loops and a real sign-in** came on 26 Dec, in [the run with two customers](../two-customers/README.md#results).
+
+**Not tried:** an agent, many small gateways, TLS to the API, a slow API and a long run.
 
 ## Run it
 
