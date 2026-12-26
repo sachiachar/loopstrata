@@ -313,3 +313,19 @@ func TestWhatDoesNotGoLive(t *testing.T) {
 		})
 	}
 }
+
+// A driver can leave a Model out for every Org, or for one Org only. An Org's record never has what was left out for another.
+func TestWhatIsLeftOutForOneOrgOnly(t *testing.T) {
+	from := drivers.Rendered{Left: []drivers.Left{
+		{What: "Model shared", Reason: "CannotSignIn"}, {What: "Model one/large", Reason: "NotSupported"}, {What: "Model unused", Reason: "NotSupported"}}}
+	for org, want := range map[string][]left{
+		"one": {{"Model one/large", "NotSupported"}, {"Model shared", "CannotSignIn"}},
+		"two": {{"Model shared", "CannotSignIn"}},
+	} {
+		rules := drivers.Rules{Org: drivers.Org{Name: org}, Agents: []drivers.Rights{{Name: "a", Models: []string{"large", "shared"}}}}
+		r := &round{ctx: t.Context()}
+		if got := r.leftOut(&orgPart{}, from, rules); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, and not %v", org, got, want)
+		}
+	}
+}

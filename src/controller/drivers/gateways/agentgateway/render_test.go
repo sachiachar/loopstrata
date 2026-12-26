@@ -423,3 +423,84 @@ func TestItCanDoWhatItsDescriptionSays(t *testing.T) {
 		t.Error("it sends a credential")
 	}
 }
+
+// crowd gives the first Org so many more agents that the rule for all of them has this many characters. The last agent's client fills the rest.
+func crowd(in *drivers.Accepted, length int, rights func(i int) drivers.Rights) {
+	o := &in.Orgs[0]
+	issuer, _ := quoted(o.Token.Issuer)
+	var clients []string
+	add := func(client string) {
+		a := rights(len(clients))
+		a.Name, a.UID, a.Client = fmt.Sprintf("agent-%04d", len(clients)), "agent-uid", client
+		o.Agents, clients = append(o.Agents, a), append(clients, `"`+client+`"`)
+	}
+	o.Agents = nil
+	size := func() int { return len(who("jwt.iss == "+issuer, o.Token, slices.Clone(clients))) }
+	for add("c0000"); size() < length-600; {
+		add(fmt.Sprintf("c%04d-%s", len(clients), strings.Repeat("x", 100)))
+	}
+	add("d" + strings.Repeat("x", length-size()-len(`, ""`)-1))
+}
+
+// agentgateway takes a rule of 16,384 characters, and no longer one. A Model's route with a longer one is left out for that Org only: the others
+// keep theirs. If no Org has a route to the Model, its key isn't copied to the gateway either.
+func TestAModelsRuleThatIsTooLongIsLeftOut(t *testing.T) {
+	const model, own = "gateway.models.qwen3-14b-awq", "gateway.models.acme.qwen3-14b-awq"
+	rights := func(int) drivers.Rights { return drivers.Rights{Models: []string{"qwen3-14b-awq"}} }
+
+	in := orgs("models")
+	crowd(&in, 16384, rights)
+	r := render(t, in)
+	if e := expressions(find(objectsOf(t, r), "AgentgatewayPolicy", own)); len(e) != 1 || len(e[0]) != 16384 || len(r.Left) > 0 {
+		t.Errorf("the longest rule isn't rendered: %d rules, left out %+v", len(e), r.Left)
+	}
+
+	in = orgs("models")
+	crowd(&in, 16385, rights)
+	r = render(t, in)
+	objects := objectsOf(t, r)
+	if find(objects, "HTTPRoute", own) != nil || find(objects, "AgentgatewayPolicy", own) != nil {
+		t.Error("a route with a rule that's too long is rendered")
+	}
+	if len(r.Left) != 1 || r.Left[0].What != "Model acme/qwen3-14b-awq" || r.Left[0].Reason != "NotSupported" {
+		t.Errorf("left out %+v", r.Left)
+	}
+	if find(objects, "HTTPRoute", "gateway.models.globex.qwen3-14b-awq") == nil || find(objects, "AgentgatewayBackend", model) == nil || len(r.Keys) != 1 {
+		t.Error("the other Org lost the Model")
+	}
+
+	in.Orgs = in.Orgs[:1]
+	r = render(t, in)
+	if find(objectsOf(t, r), "AgentgatewayBackend", model) != nil || len(r.Keys) > 0 {
+		t.Errorf("nobody has a route to the Model, but the gateway gets it, with the keys %+v", r.Keys)
+	}
+}
+
+// A Tool's route has the agents of all its operations. So its rule can be too long when each operation's is short enough.
+func TestAToolsRouteRuleThatIsTooLongIsLeftOut(t *testing.T) {
+	const own = "gateway.tools.acme.orders"
+	rights := func(i int) drivers.Rights {
+		return drivers.Rights{Operations: []string{[]string{"orders.get_order_status", "orders.issue_refund"}[i%2]}}
+	}
+	for length, there := range map[int]bool{16384: true, 16385: false} {
+		in := orgs("tools")
+		crowd(&in, length, rights)
+		r := render(t, in)
+		objects := objectsOf(t, r)
+		for _, kind := range []string{"HTTPRoute", "AgentgatewayPolicy", "AgentgatewayBackend"} {
+			if (find(objects, kind, own) != nil) != there {
+				t.Errorf("%d characters: the %s is there: %v", length, kind, !there)
+			}
+		}
+		if there {
+			if e := expressions(find(objects, "AgentgatewayPolicy", own)); len(e) != 1 || len(e[0]) != length || len(r.Left) > 0 {
+				t.Errorf("the longest rule isn't rendered: %d rules, left out %+v", len(e), r.Left)
+			}
+		} else if len(r.Left) != 1 || r.Left[0].What != "Tool acme/orders" || !strings.Contains(r.Left[0].Message, "too many agents") {
+			t.Errorf("left out %+v", r.Left)
+		}
+		if find(objects, "HTTPRoute", "gateway.tools.globex.orders") == nil {
+			t.Errorf("%d characters: the other Org lost its Tool", length)
+		}
+	}
+}

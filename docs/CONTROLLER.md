@@ -1178,7 +1178,7 @@ flowchart TD
 - A change of the Org's token, such as to another realm, takes the live token's trust away. Until that change is deployed, the Org gets no rights.
 - A refused Org's change is recorded in its `live-…` record. The record has only the driver's reason. The driver's words are about the whole configuration, and can name another Org's objects. The Platform's condition and the controller's log have them.
 - The wait after a failure grows only while the input is the same. Another input is tried at once.
-- **What the driver leaves out is recorded.** It can take a configuration and still leave out what it can't enforce, such as a Tool with a backend that it doesn't serve. The Org's record has the name and the reason of each piece of its own. The driver's words go to the log only. So neither the AccessPolicy nor that Tool is `Published`.
+- **What the driver leaves out is recorded.** It can take a configuration and still leave out what it can't enforce, such as a Tool with a backend that it doesn't serve. The Org's record has the name and the reason of each piece of its own. A Model can be left out for each Org that uses it, as `Model <model>`, or for one Org only, as `Model <org>/<model>`. The driver's words go to the log only. So neither the AccessPolicy nor that Tool is `Published`.
 - New rules can give the configuration that's live already. The record then names the new rules, and nothing is deployed.
 - An Org's rules that [don't fit in its record](#what-it-stores) are refused as if the gateway did, with `TooLarge`. The loop judges that again at each look.
 - Live can say `unknown`. The loop then takes the deploy as live after the driver's wait, and the message says it's a guess.
