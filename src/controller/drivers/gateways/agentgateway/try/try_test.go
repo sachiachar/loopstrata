@@ -37,7 +37,7 @@ import (
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, cut, heal or external.
+	// role is a stand-in's role, or the step of the run: rights, remove, cut, heal, external or first.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
@@ -343,6 +343,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 		remove(t)
 	case "cut":
 		cut(t)
+	case "first":
+		first(t)
 	case "heal":
 		heal(t)
 	case "external":

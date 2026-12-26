@@ -41,7 +41,7 @@ const (
 // what another owner set up. An object of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and
 // written again at the next deploy.
 //
-// The routes that answer with the hash, and their policies, come last: after every other write and every removal, and only if all of those
+// The routes that only Live asks, and their policies, come last. Those with the hash are among them: after every other write and every removal, and only if all of those
 // succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`. It doesn't wait for the copies: Live says when
 // they have it.
 func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rendered) error {

@@ -39,7 +39,7 @@ const (
 	ownerLabel   = "loopstrata.org/owner"
 	gatewayLabel = "loopstrata.org/gateway" // the provider's name
 	partLabel    = "loopstrata.org/part"    // models or tools
-	probeLabel   = "loopstrata.org/probe"   // on the route that says which configuration a copy uses
+	probeLabel   = "loopstrata.org/probe"   // on the routes that only Live asks
 	managedBy    = "app.kubernetes.io/managed-by"
 
 	// hostsAnnotation is drivers.HostsAnnotation, on the gateway's Secrets too: where their value goes.

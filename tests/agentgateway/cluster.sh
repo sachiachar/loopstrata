@@ -1,4 +1,4 @@
-# What run.sh and joint.sh share: a kind cluster on this computer, with agentgateway as the skill driver-agentgateway says. They source it.
+# What run.sh, joint.sh and first.sh share: a kind cluster on this computer, with agentgateway as the skill driver-agentgateway says. They source it.
 # It needs Docker, kind, helm, kubectl and Go. The cluster is deleted at the end. KEEP=1 keeps it.
 . tests/agentgateway/gateway.sh
 IMAGE=loopstrata-agentgateway-try:$CLUSTER
@@ -13,9 +13,11 @@ end() {
 }
 trap end EXIT
 
-# make_cluster: the cluster with agentgateway, and the test's own binary as an image: it's the runner and the stand-ins.
+# make_cluster [kind's config]: the cluster with agentgateway, and the test's own binary as an image: it's the runner and the stand-ins. A script
+# whose config leaves kind's own network out has a function `network` that installs another.
 make_cluster() {
-  kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1
+  kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" ${1:+--config "$1"} >/dev/null 2>&1
+  [ -z "${1:-}" ] || network
   kubectl apply --server-side --force-conflicts -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml" >/dev/null
   helm upgrade -i agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds --create-namespace --namespace agentgateway-system --version $AGENTGATEWAY >/dev/null
   helm upgrade -i agentgateway oci://cr.agentgateway.dev/charts/agentgateway --namespace agentgateway-system --version $AGENTGATEWAY --wait >/dev/null

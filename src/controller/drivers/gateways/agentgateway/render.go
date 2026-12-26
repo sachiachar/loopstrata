@@ -182,7 +182,7 @@ func encode(objects []map[string]any) ([]byte, error) {
 }
 
 // The names of objects have the provider, the part and the Org, with dots between them. None of those can have a dot, so two never share a
-// name. Each Org's route that answers with the hash has three parts, and the others four.
+// name. Each Org's route that answers with the hash has three parts, a Model's or a Tool's four, and the one to a Tool's small gateway five.
 func (r *renderer) named(parts ...string) string {
 	return strings.Join(append([]string{r.provider, r.part}, parts...), ".")
 }
@@ -340,6 +340,16 @@ func (r *renderer) probe(o drivers.Org) {
 		"targetRefs": targets("HTTPRoute", gwGroup, n),
 		"traffic":    map[string]any{"authorization": allow("true"), "directResponse": answer},
 	})
+}
+
+// smallProbe is a route that leads to a small gateway's port hashPort, without a token. The small gateway answers with its name. So Live sees what a
+// call from this copy of the first gateway meets on its way: the name in DNS, the Service, the node's rules and the NetworkPolicy. The answer is the
+// name in the path, so it tells nothing new.
+func (r *renderer) smallProbe(o drivers.Org, n string, g small) {
+	labels := map[string]string{probeLabel: "true", smallLabel: g.name}
+	r.add(agw, "AgentgatewayBackend", n, o.UID, labels, map[string]any{"static": map[string]any{"host": g.host, "port": int64(hashPort)}})
+	r.add(agw, "AgentgatewayPolicy", n, o.UID, labels, map[string]any{"targetRefs": targets("HTTPRoute", gwGroup, n), "traffic": map[string]any{"authorization": allow("true")}})
+	r.add(gwAPI, "HTTPRoute", n, o.UID, labels, route(r.s.gateway, smallPath(g.name), "Exact", n))
 }
 
 // models checks each Model, and gives those that the gateway can serve.
@@ -548,6 +558,9 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 		// A call can take three steps at the Tool: agentgateway may open a session first. backendRequest limits each step, and request all of them.
 		to["rules"].([]any)[0].(map[string]any)["timeouts"] = map[string]any{"request": longestTool, "backendRequest": longestTool}
 		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, labels, to)
+		if small.name != "" {
+			r.smallProbe(o.Org, n+".live", small)
+		}
 	}
 }
 

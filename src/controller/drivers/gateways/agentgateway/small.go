@@ -24,7 +24,7 @@ import (
 // keeps the old document when it can't load a new one, and would go on with calls that nobody approves any more.
 
 const (
-	// The ports of a small gateway. Only the first gateway reaches callsPort, and only the controller hashPort. The node asks readyPort. The
+	// The ports of a small gateway. Only the first gateway reaches callsPort and hashPort. The node asks readyPort. The
 	// ports for administration and statistics are off: by default, any pod can read the statistics.
 	callsPort = 3000
 	hashPort  = 3001
@@ -40,12 +40,14 @@ const (
 	// toolAnnotation is there too: the Tool, as `<org>/<tool>`. Live names it so.
 	toolAnnotation = "loopstrata.org/tool"
 
-	smallHashPath = "/.loopstrata/hash"
-	smallFiles    = "/etc/gateway" // where its two files are, in its container
+	smallFiles = "/etc/gateway" // where its two files are, in its container
 
 	// mostFiles is the most bytes of the two files. A ConfigMap holds 1 MiB, with its names and labels.
 	mostFiles = 1<<20 - 16<<10
 )
+
+// smallPath is where a small gateway answers with its name, at hashPort. The first gateway has a route with the same path that leads there.
+func smallPath(name string) string { return "/.loopstrata/small/" + name }
 
 // passed is every header of a call that the small gateway keeps. All others go before the call reaches the API, such as a cookie. The MCP
 // protocol of 2026-07-28 needs mcp-method and mcp-name. The API gets the user's token: it acts as the user.
@@ -58,15 +60,16 @@ var pinned = regexp.MustCompile(`^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$
 type smallSettings struct {
 	namespace string // their own, without Secrets
 	image     string // agentgateway's, with its digest: the first gateway's version
-	// Who may reach them: the first gateway's pods, by the name of its Gateway, and the controller's.
+	// Who may reach them: the first gateway's pods, by the name of its Gateway.
 	gatewayNamespace, gateway string
-	controllerNamespace       string
+	controllerNamespace       string // never theirs
 }
 
 // small is a Tool's small gateway.
 type small struct {
-	name    string // of each of its objects, and what it answers at smallHashPath
+	name    string // of each of its objects, and what it answers at smallPath
 	objects []map[string]any
+	host    string // where the first gateway reaches it
 	calls   target // where the first gateway sends the Tool's calls
 }
 
@@ -136,7 +139,8 @@ func smallGateway(s smallSettings, provider string, org drivers.Org, t drivers.T
 	if len(named)+len(served) > mostFiles {
 		return none, cannot("the document and its rules are too large for a ConfigMap")
 	}
-	out.calls = target{host: out.name + "." + s.namespace + ".svc.cluster.local", path: "/mcp", port: callsPort}
+	out.host = out.name + "." + s.namespace + ".svc.cluster.local"
+	out.calls = target{host: out.host, path: "/mcp", port: callsPort}
 	out.objects = smallObjects(s, provider, org, t, out.name, string(named), string(served), callsOf(t.API.Server, approved))
 	return out, nil
 }
@@ -307,7 +311,7 @@ func smallConfig(name, host string, port int, prefix string, arguments map[strin
 				// fetch an address itself.
 				"openapi": map[string]any{"host": host, "port": port, "path": prefix, "schema": map[string]any{"file": smallFiles + "/openapi.json"}},
 			}}}}}})),
-			bind(hashPort, route(smallHashPath, map[string]any{"directResponse": map[string]any{"status": 200, "body": name}}, nil)),
+			bind(hashPort, route(smallPath(name), map[string]any{"directResponse": map[string]any{"status": 200, "body": name}}, nil)),
 		},
 	})
 }
@@ -349,10 +353,14 @@ func smallObjects(s smallSettings, provider string, org drivers.Org, t drivers.T
 	in := func(namespace string) map[string]any {
 		return map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": namespace}}
 	}
-	from := func(namespace, label, value string, port int64) map[string]any {
+	from := func(namespace, label, value string, ports ...int64) map[string]any {
+		var open []any
+		for _, p := range ports {
+			open = append(open, map[string]any{"protocol": "TCP", "port": p})
+		}
 		return map[string]any{
 			"from":  []any{map[string]any{"namespaceSelector": in(namespace), "podSelector": map[string]any{"matchLabels": map[string]any{label: value}}}},
-			"ports": []any{map[string]any{"protocol": "TCP", "port": port}},
+			"ports": open,
 		}
 	}
 	pods := map[string]any{"matchLabels": map[string]any{smallLabel: name}}
@@ -360,8 +368,7 @@ func smallObjects(s smallSettings, provider string, org drivers.Org, t drivers.T
 		object("networking.k8s.io/v1", "NetworkPolicy", "spec", map[string]any{
 			"podSelector": pods, "policyTypes": []any{"Ingress", "Egress"},
 			"ingress": []any{
-				from(s.gatewayNamespace, copyLabel, s.gateway, callsPort),
-				from(s.controllerNamespace, "app", "controller", hashPort),
+				from(s.gatewayNamespace, copyLabel, s.gateway, callsPort, hashPort),
 			},
 			"egress": []any{
 				map[string]any{
@@ -376,7 +383,8 @@ func smallObjects(s smallSettings, provider string, org drivers.Org, t drivers.T
 		object("v1", "ConfigMap", "data", map[string]any{"config.json": config, "openapi.json": document}),
 		object("v1", "Service", "spec", map[string]any{
 			"selector": map[string]any{smallLabel: name},
-			"ports":    []any{map[string]any{"name": "calls", "protocol": "TCP", "port": int64(callsPort), "targetPort": int64(callsPort)}},
+			"ports": []any{map[string]any{"name": "calls", "protocol": "TCP", "port": int64(callsPort), "targetPort": int64(callsPort)},
+				map[string]any{"name": "hash", "protocol": "TCP", "port": int64(hashPort), "targetPort": int64(hashPort)}},
 		}),
 		object("apps/v1", "Deployment", "spec", map[string]any{
 			// One copy: a client's MCP session is in the memory of the copy that opened it. It wasn't tried with more.
