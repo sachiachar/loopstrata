@@ -25,8 +25,9 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0011](0011-shared-cases-for-two-languages.md) | The same checks in Python and Go, kept in step by shared cases | Accepted | 16 Dec 2026 |
 | [0012](0012-agent-proxy-the-only-way-in.md) | `agent-proxy` is the only way in, without streaming in version 1 | Merged, streaming open in [#36](https://github.com/sachiachar/loopstrata/issues/36) | 17 Dec 2026 |
 | [0013](0013-act-as-the-signed-in-user.md) | An agent acts as the signed-in user, and the gateways check each call | Accepted | 11 Dec 2026 |
+| [0014](0014-openapi-tools.md) | Each OpenAPI Tool gets a checked document and a gateway of its own | Accepted | 26 Dec 2026 |
 
-**These thirteen were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time".
+**0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time".
 
 **The date** is the day when a commit or a pull request brought the decision into the documents.
 

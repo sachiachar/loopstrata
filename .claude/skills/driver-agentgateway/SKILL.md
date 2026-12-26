@@ -130,7 +130,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load, or with many Orgs and the real agentgateway.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
-- **The small gateways aren't finished** ([issue 84](https://github.com/sachiachar/loopstrata/issues/84)):
+- **What the small gateways still lack** ([decision 0014](../../../docs/decisions/0014-openapi-tools.md) has the reasons for the design):
   - Their NetworkPolicy lets them reach the Org's whole namespace, and not only the API: it can't see which pods are behind a Service.
   - Each has one copy. While its pod moves to another node, the Tool doesn't answer.
   - `Check` looks for the namespace, and whether the controller may list there. It can't see whether the controller may write, or whether a Secret is there.
