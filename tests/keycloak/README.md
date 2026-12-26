@@ -6,7 +6,7 @@ This runs the controller's loops with [the driver for Keycloak](../../src/contro
 
 | Real | Stand-in |
 |---|---|
-| Keycloak 26.8.3, over https | The gateways |
+| Keycloak 26.8.4, over https | The gateways |
 | The API server, with the admission policies and the controller's own rights | The sandboxes |
 | The controller's loops and the driver | |
 
@@ -21,7 +21,7 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 
 ## Results
 
-**It passed on 17 Dec 2026, and again on 25 Dec,** with `quay.io/keycloak/keycloak:26.8.3` in its development mode, and an API server of Kubernetes 1.37.0.
+**It passed on 26 Dec 2026** with `quay.io/keycloak/keycloak:26.8.4` in its development mode, and an API server of Kubernetes 1.37.0. It passed with 26.8.3 on 17 and 25 Dec.
 
 | Tried | Result |
 |---|---|
@@ -54,7 +54,7 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | Two calls at the same time make a client, for 110 agents | One client for each, and all are listed |
 | 130 roles, then 120 | All are there, then 10 are gone |
 
-**`agent-proxy`'s token checks passed on 25 Dec 2026,** with the record that the driver gives. The test made the clients and the audience itself, since no loop makes agents' clients yet.
+**`agent-proxy`'s token checks passed on 25 Dec 2026 with 26.8.3, and on 26 Dec with 26.8.4,** with the record that the driver gives. The test made the clients and the audience itself, since no loop makes agents' clients yet.
 
 | Tried | Result |
 |---|---|
