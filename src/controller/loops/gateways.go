@@ -55,7 +55,7 @@ var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 		engine.Status{Object: &v1alpha1.Model{}, Reads: func(o client.Object) any { return holds(o.(*v1alpha1.Model), "Available") }},
 		engine.Status{Object: &v1alpha1.Tool{}, Reads: func(o client.Object) any {
 			t := o.(*v1alpha1.Tool)
-			return []any{holds(t, "OperationsFound"), t.Status.Found}
+			return []any{usable(t), t.Status.Found}
 		}})(mgr, k)
 }
 
@@ -888,11 +888,8 @@ type member struct {
 	org *v1alpha1.Org
 	// blocked is an Org whose record's name has another owner, such as an earlier Org of that name. Nothing of it is rendered until that
 	// record is gone, after a deploy without the earlier Org is live.
-	blocked bool
-	full    drivers.Rules // its accepted rules
-	// kept is the same, with the Tools that are left out only because their document gives no answer now. That's no right that somebody took
-	// away. So the Tool goes with the next batch, and a short fault doesn't take it out.
-	kept       drivers.Rules
+	blocked    bool
+	full       drivers.Rules   // its accepted rules
 	policy     json.RawMessage // the policy record that they come from
 	policyHash string          // its hash
 	chosen     *orgRules       // what this deploy gives it
@@ -977,11 +974,6 @@ func (r *round) load(orgs []*v1alpha1.Org) error {
 func (r *round) accept(m *member) error {
 	o := m.org
 	m.full = drivers.Rules{Org: drivers.Org{Name: o.Name, UID: o.UID}}
-	defer func() {
-		if m.kept.Org.Name == "" {
-			m.kept = m.full
-		}
-	}()
 	token, ok, err := r.token(m)
 	if err != nil || !ok {
 		return err
@@ -1005,25 +997,27 @@ func (r *round) accept(m *member) error {
 	if err != nil {
 		return err
 	}
-	m.full = r.rules(m, accepted, agents.Items, tools.Items, apis, func(t *v1alpha1.Tool) bool { return holds(t, "OperationsFound") })
-	m.kept = r.rules(m, accepted, agents.Items, tools.Items, apis, func(t *v1alpha1.Tool) bool { return holds(t, "OperationsFound") || noAnswer(t) })
+	m.full = r.rules(m, accepted, agents.Items, tools.Items, apis)
 	return nil
 }
 
-// noAnswer says whether a Tool's operations were found for its present spec, and its document gives no answer now.
-func noAnswer(t *v1alpha1.Tool) bool {
-	return t.Status.ObservedGeneration == t.Generation && slices.ContainsFunc(t.Status.Conditions, func(c status.Condition) bool {
-		return c.Type == "OperationsFound" && c.ObservedGeneration == t.Generation && (c.Reason == "NoAnswer" || c.Reason == "NoPlatform")
-	})
+// usable says whether a Tool's operations count: its document has them all, or had them all when it was last read, and can't be read now. The
+// gateway then serves from the copy that was checked and approved, so a fault of the reader or of the document's server stops no call. If the
+// last read found only some, the Tool was taken away, and a fault after that doesn't bring it back. docs/CONTROLLER.md#tool.
+func usable(t *v1alpha1.Tool) bool {
+	return holds(t, "OperationsFound") || t.Status.ObservedGeneration == t.Generation && len(t.Status.Found) == len(t.Spec.Operations) &&
+		slices.ContainsFunc(t.Status.Conditions, func(c status.Condition) bool {
+			return c.Type == "OperationsFound" && c.ObservedGeneration == t.Generation && (c.Reason == "NoAnswer" || c.Reason == "NoPlatform")
+		})
 }
 
-// rules is what the accepted policy gives with these Tools and Agents. `found` says whether a Tool's operations count.
-func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]drivers.API, found func(*v1alpha1.Tool) bool) drivers.Rules {
+// rules is what the accepted policy gives with these Tools and Agents.
+func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent, tools []v1alpha1.Tool, apis map[types.UID]drivers.API) drivers.Rules {
 	out := drivers.Rules{Org: m.full.Org, Token: m.full.Token}
 	// An operation counts only if it was found, and is as it was accepted. Nobody gets another, and the Tool goes without it.
 	counts, effects := accepted.effects(tools, apis, nil), map[string]string{}
 	for _, t := range tools {
-		if t.Spec.Backend.OpenAPI == nil || !found(&t) {
+		if t.Spec.Backend.OpenAPI == nil || !usable(&t) {
 			continue
 		}
 		rendered := asRendered(&t, slices.DeleteFunc(slices.Clone(t.Status.Found), func(op string) bool { return counts[t.Name+"."+op] == "" }), apis[t.UID])
@@ -1394,7 +1388,7 @@ func (r *round) urgent() (bool, error) {
 		}
 	}
 	for _, m := range r.members {
-		if !m.blocked && takes(m.part(r.part).Live, m.kept) {
+		if !m.blocked && takes(m.part(r.part).Live, m.full) {
 			return true, nil
 		}
 	}
@@ -1413,10 +1407,10 @@ func (r *round) outdated(d *deploying) (bool, error) {
 		if m.blocked {
 			continue
 		}
-		if takes(m.chosen, m.kept) {
+		if takes(m.chosen, m.full) {
 			return true, nil
 		}
-		full = append(full, m.kept)
+		full = append(full, m.full)
 	}
 	for _, h := range r.leaving {
 		if p := h.rec.Parts[r.part]; p != nil && p.Deploying != nil && p.Deploying.Hash == d.Hash && !nothing(p.Deploying.Rules) {

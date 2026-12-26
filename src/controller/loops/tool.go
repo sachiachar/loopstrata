@@ -86,8 +86,8 @@ func tool(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (time.Duration, 
 	}
 	switch c := judged["OperationsFound"]; {
 	case (c.Reason == "NoAnswer" || c.Reason == "NoPlatform") && t.Status.ObservedGeneration == t.Generation:
-		// What was found before stays published, but only for the spec that it was found for. If the spec changed since, such as its address,
-		// nobody has read the new one: then nothing stays.
+		// What was found before stays, and the gateway goes on serving it: see usable. But only for the spec that it was found for. If the spec
+		// changed since, such as its address, nobody has read the new one: then nothing stays.
 		after.Status.Found = t.Status.Found
 	case c.Reason == "NoAnswer" || c.Reason == "NoPlatform":
 		after.Status.Found = nil
