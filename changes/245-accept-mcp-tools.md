@@ -1,6 +1,6 @@
 ### Added
 
-- The controller accepts Tools with an `mcp` backend. It asks [the reader](docs/CONTROLLER.md#the-tools-of-an-mcp-server) which tools the MCP server offers, and gives an approved Tool to the gateway. No such Tool has run with a real gateway and the controller together yet ([issue 245](https://github.com/sachiachar/loopstrata/issues/245)).
+- The controller accepts Tools with an `mcp` backend. It asks [the reader](docs/CONTROLLER.md#the-tools-of-an-mcp-server) which tools the MCP server offers, and gives an approved Tool to the gateway ([issue 245](https://github.com/sachiachar/loopstrata/issues/245)).
 
 ### Changed
 

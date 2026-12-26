@@ -533,8 +533,13 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			labels = map[string]string{smallLabel: small.name}
 			r.objects = append(r.objects, small.objects...)
 		}
+		words, ok := guardrails(t)
+		if !ok {
+			r.leave(what, "NotSupported", "the descriptions of its operations are longer together than the %d characters that agentgateway takes", mostExpression)
+			continue
+		}
 		policies := map[string]any{
-			"mcp": map[string]any{"authorization": allow(rules...)},
+			"mcp": map[string]any{"authorization": allow(rules...), "guardrails": words},
 			// The backend sees the user's token: it acts as the user. That token is valid at this gateway, so the backend could use it here
 			// too. backendOf takes only a Service in the Org's own namespace for that reason.
 			"auth": map[string]any{"passthrough": map[string]any{}},
@@ -562,6 +567,44 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			r.smallProbe(o.Org, n+".live", small)
 		}
 	}
+}
+
+// guardrails puts the Tool's own words where an agent would read the backend's: its description in place of the server's instructions, and the
+// description of each operation that has one. It's false if they're too long. agentgateway evaluates these itself, and gives an error instead of
+// the backend's words if it can't.
+//
+// The rest of the backend's text stays: the description of an operation for which the Tool has none, titles, and what's in a schema or a result.
+func guardrails(t drivers.Tool) (map[string]any, bool) {
+	var all []any
+	answers := func(transform string, methods ...string) {
+		on := map[string]any{}
+		for _, m := range methods {
+			on[m] = "Response"
+		}
+		all = append(all, map[string]any{"methods": on, "expression": map[string]any{"transform": transform}})
+	}
+	// Always, also without a description: the server's instructions are for a whole conversation, and nobody approved them.
+	answers(`mcp.result.merge({"instructions": `+literal(t.Description)+`})`, "initialize", "server/discover")
+	said := map[string]string{}
+	for op, d := range t.Descriptions {
+		if at, there := t.Operations[op]; there {
+			said[at] = d
+		}
+	}
+	if len(said) > 0 {
+		list := `mcp.result.merge({"tools": mcp.result.tools.map(t, ` + literal(said) + `.with(d, t.name in d ? t.merge({"description": d[t.name]}) : t))})`
+		if len(list) > mostExpression {
+			return nil, false
+		}
+		answers(list, "tools/list")
+	}
+	return map[string]any{"processors": all}, true
+}
+
+// literal writes a string, or a map of strings, for an expression. JSON's form of both is also CEL's, and JSON sorts the keys.
+func literal(v any) string {
+	b, _ := json.Marshal(v) // no string can fail
+	return string(b)
 }
 
 // toolTarget is where the first gateway sends a Tool's calls: to an mcp backend itself, and to the small gateway of an openapi one.

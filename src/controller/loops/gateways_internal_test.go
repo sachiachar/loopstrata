@@ -113,6 +113,29 @@ func TestAnOrgWhoseRulesDoNotFit(t *testing.T) {
 	}
 }
 
+// An operation that's taken away takes its description with it. Other words for one that stays take nothing away, so they wait for the batch.
+func TestWhatStaysOfAToolsDescriptions(t *testing.T) {
+	rules := func(description string, words map[string]string, ops ...string) drivers.Rules {
+		tool := drivers.Tool{Name: "orders", Backend: "mcp", Description: description, Descriptions: words, Operations: map[string]string{}}
+		for _, op := range ops {
+			tool.Operations[op] = op
+		}
+		return normal(drivers.Rules{Org: drivers.Org{Name: "acme"}, Token: drivers.Token{Issuer: "https://auth.example.net"}, Tools: []drivers.Tool{tool}})
+	}
+	live := &orgRules{Rules: rules("Orders.", map[string]string{"get": "Reads.", "refund": "Pays."}, "get", "refund")}
+	less := rules("Orders.", map[string]string{"get": "Reads."}, "get")
+	if got := removals(live, less); hashOf(got) != hashOf(less) || adds(live, &orgRules{Rules: less, Full: true}) || !takes(live, less) {
+		t.Errorf("without refund, it keeps %+v", got.Tools)
+	}
+	other := rules("Orders and refunds.", map[string]string{"get": "Finds."}, "get", "refund")
+	if got := removals(live, other); hashOf(got) != hashOf(live.Rules) || !adds(live, &orgRules{Rules: other, Full: true}) || takes(live, other) {
+		t.Errorf("with other words, it keeps %+v", got.Tools)
+	}
+	if len(live.Rules.Tools[0].Descriptions) != 2 {
+		t.Error("it changed the live rules")
+	}
+}
+
 // While an Org's change is left out, only what it takes away is deployed. A call that goes elsewhere now is taken away too, and the others keep the
 // document that's live.
 func TestWhatStaysOfAToolWithADocument(t *testing.T) {

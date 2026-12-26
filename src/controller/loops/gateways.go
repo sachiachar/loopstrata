@@ -1075,10 +1075,17 @@ func limitsOf(o *v1alpha1.Org) map[string]any {
 func asRendered(t *v1alpha1.Tool, operations []string, api drivers.API) drivers.Tool {
 	b := t.Spec.Backend
 	key := b.OpenAPI != nil && b.OpenAPI.Credential != nil || b.MCP != nil && b.MCP.Credential != nil
-	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: backendOf(t), URL: addressOf(t), ActsAs: actsAsOf(t), Credential: key, Operations: map[string]string{}}
+	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: backendOf(t), URL: addressOf(t), ActsAs: actsAsOf(t), Credential: key, Operations: map[string]string{},
+		Description: t.Spec.Description}
 	for _, op := range operations {
 		if spec, there := t.Spec.Operations[op]; there {
 			out.Operations[op] = cmp.Or(spec.BackendName, op)
+			if spec.Description != nil && *spec.Description != "" {
+				if out.Descriptions == nil {
+					out.Descriptions = map[string]string{}
+				}
+				out.Descriptions[op] = *spec.Description
+			}
 		}
 	}
 	return withCalls(out, &api)
@@ -1322,15 +1329,21 @@ func removals(live *orgRules, full drivers.Rules) drivers.Rules {
 		if i < 0 {
 			continue
 		}
-		ops := map[string]string{}
+		ops, words := map[string]string{}, map[string]string(nil)
 		for name, backend := range t.Operations {
 			server, call := callOf(&t, backend)
 			nowServer, nowCall := callOf(&full.Tools[i], backend)
 			if full.Tools[i].Operations[name] == backend && server == nowServer && call == nowCall {
 				ops[name] = backend
+				if said, there := t.Descriptions[name]; there {
+					if words == nil {
+						words = map[string]string{}
+					}
+					words[name] = said
+				}
 			}
 		}
-		t.Operations = ops
+		t.Operations, t.Descriptions = ops, words
 		out.Tools = append(out.Tools, withCalls(t, t.API)) // with the document that's live
 	}
 	return normal(out)
