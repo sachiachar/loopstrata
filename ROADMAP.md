@@ -60,7 +60,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 
 **Details:** build steps 2b and 3.
 
-**Built so far,** in tests, with stand-ins for most products:
+**Built so far,** in tests:
 - The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's can also keep an account for each agent, but nothing calls that yet. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
 - Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. One customer's users, models, tools and traces never reached the other's. No agent ran: a test played it.
@@ -68,7 +68,9 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
 
 **Left:**
-- Move Acme's own gateways from `akamai-ai-api-manager` to agentgateway: [issue 119](https://github.com/sachiachar/loopstrata/issues/119).
+- Run MCP Tools with a real gateway: [issue 142](https://github.com/sachiachar/loopstrata/issues/142). The controller accepts them already.
+- Wait for an issuer's keys before a Model or an MCP Tool is live: [issue 252](https://github.com/sachiachar/loopstrata/issues/252).
+- Make the gateways work at a large size: issues [155](https://github.com/sachiachar/loopstrata/issues/155), [156](https://github.com/sachiachar/loopstrata/issues/156) and [158](https://github.com/sachiachar/loopstrata/issues/158).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 
 ### 0.3.0
@@ -87,6 +89,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - A release, a crash and a right that's taken away each have a test. After a right is taken away, no running sandbox keeps it.
 
 **Adds:** agents that answer requests, the identity broker, the proxy in front of each agent, and versions of an agent.
+Also limits, budgets and OAuth in agentgateway's driver: [issue 119](https://github.com/sachiachar/loopstrata/issues/119). Acme's own gateways can then move to agentgateway: [issue 118](https://github.com/sachiachar/loopstrata/issues/118).
 
 **Not in it:** tests before a release, the audit record, documents, and work that runs for a long time. Answers come whole, not streamed.
 
