@@ -71,6 +71,8 @@ Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a ba
 
 **Run again on 25 Dec 2026,** with the setup that it now shares with the joint run: each step passed. With the network given back to the copy that was cut off, Live said `all` 117 s later.
 
+**Run again on 26 Dec 2026,** after the change for [issue 243](https://github.com/sachiachar/loopstrata/issues/243): each step passed. The step `rights` has a new check. A tool call that takes 14 s gets its answer, at each copy. Before the change, agentgateway ended a tool call after 10 s. That was seen outside a cluster, and not in this run. With the network given back to the copy that was cut off, Live said `all` 110 s later.
+
 ## The joint run
 
 [joint.sh](joint.sh) runs the controller's program, unchanged, with a real agentgateway and a real Keycloak. Two replicas run with the controller's own rights and the admission policies. The rights come from two Orgs' AccessPolicies.

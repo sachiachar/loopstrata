@@ -300,6 +300,7 @@ func smallConfig(name, host string, port int, prefix string, arguments map[strin
 				"authorization":   allow(rule),
 				// The first gateway decides who may call what. This only refuses what the document shouldn't have.
 				"mcpAuthorization": allow("mcp.tool.name in " + list(names)),
+				"timeout":          map[string]any{"requestTimeout": longestTool, "backendRequestTimeout": longestTool},
 			}, map[string]any{"backends": []any{map[string]any{"mcp": map[string]any{"targets": []any{map[string]any{
 				"name": "api",
 				// The host is the approved one, and never the document's. The document is a file: 1.8.1 would replace variables in inline text, and

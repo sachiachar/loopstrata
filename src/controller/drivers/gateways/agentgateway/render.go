@@ -41,6 +41,9 @@ const (
 	mostExpression  = 16384
 	// hashHeader is in each answer of an Org's routes to Models and Tools, with the hash of the Org's own part of the configuration.
 	hashHeader = "x-loopstrata-config"
+	// longestTool is how long a Tool's call may take until its answer begins: the longest request that agent-proxy allows. Without a limit of ours,
+	// agentgateway 1.8.1 ends a Tool's call after 10 seconds. It has no such limit for a Model's call.
+	longestTool = "5m"
 )
 
 // Render makes the configuration of one part. It's a JSON list of Kubernetes objects, in the order that Deploy writes them: backends, then
@@ -541,7 +544,10 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			"targetRefs": targets("HTTPRoute", gwGroup, n),
 			"traffic":    r.check(o, rule),
 		})
-		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, labels, route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n))
+		to := route(r.s.gateway, "/tools/"+o.Org.Name+"/"+t.Name, "PathPrefix", n)
+		// A call can take three steps at the Tool: agentgateway may open a session first. backendRequest limits each step, and request all of them.
+		to["rules"].([]any)[0].(map[string]any)["timeouts"] = map[string]any{"request": longestTool, "backendRequest": longestTool}
+		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, labels, to)
 	}
 }
 

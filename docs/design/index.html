@@ -304,6 +304,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>
 <div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
 <tr><td>The document changes</td><td>A new small gateway starts, gets the calls, and then the old one goes. One that runs is never changed</td></tr>
+<tr><td>A tool call takes long</td><td>It may take 5 minutes, the longest request. The driver sets this limit at both gateways. agentgateway's own limit is 10 seconds</td></tr>
 <tr><td>A small gateway doesn't answer</td><td>Only its Tool isn't <code>Published</code>. The loop sends the same configuration again, after 30 seconds and then later and later</td></tr>
 <tr><td>An Org has more Tools than the provider's limit</td><td>The first by name are served. The others are left out, with the reason</td></tr>
 </tbody></table></div>

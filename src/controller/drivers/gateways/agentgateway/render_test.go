@@ -389,6 +389,24 @@ func TestTheHashRouteDoesntShowTheOrgsName(t *testing.T) {
 	}
 }
 
+// Without a limit in the route, agentgateway ends a Tool's call after 10 seconds. A Model's call has no such limit.
+func TestAToolsCallMayTakeAsLongAsARequest(t *testing.T) {
+	limits := func(part, name string) any {
+		o := find(objectsOf(t, render(t, orgs(part))), "HTTPRoute", name)
+		rules, _, _ := unstructured.NestedSlice(o.Object, "spec", "rules")
+		if len(rules) != 1 {
+			t.Fatalf("%s has the rules %v", name, rules)
+		}
+		return rules[0].(map[string]any)["timeouts"]
+	}
+	if got := fmt.Sprint(limits("tools", "gateway.tools.acme.orders")); got != "map[backendRequest:5m request:5m]" {
+		t.Errorf("the Tool's route has the limits %s", got)
+	}
+	if got := limits("models", "gateway.models.acme.qwen3-14b-awq"); got != nil {
+		t.Errorf("the Model's route has the limits %v", got)
+	}
+}
+
 func TestAnHTTPSBackendGetsTLS(t *testing.T) {
 	in := orgs("tools")
 	in.Orgs[0].Tools[0].URL = "https://orders.acme.svc/mcp/v2"
