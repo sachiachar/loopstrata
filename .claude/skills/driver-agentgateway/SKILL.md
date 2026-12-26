@@ -33,7 +33,7 @@ For each Org that uses the provider, it writes:
 - A Tool's backend must be a Service in the Org's own namespace. The gateway resolves the name itself, and sends the backend the user's token.
 - The issuer's keys, and a model service that takes a key, need https, or http to a Service in the cluster.
 - What it can't enforce is left out, with the reason: see [Not built or checked](#not-built-or-checked). Leaving out takes rights away, and never gives one.
-- Every response of an Org's route has the header `x-loopstrata-config`, with the hash.
+- **There are two hashes.** Each Org's route at `/.loopstrata/` answers with the hash of the whole configuration, and Live asks for that one. Every response of an Org's other routes has the header `x-loopstrata-config`, with the hash of that Org's own part: its objects, and the versions of the keys that its Models use.
 
 **Set up agentgateway first.** The driver makes no Gateway and no pod:
 1. Install agentgateway 1.8.1, and make a namespace for the Gateway. The default is `loopstrata-gateways`.
@@ -105,7 +105,8 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **And so is the format.** An AI backend takes each call as OpenAI's completions unless `policies.ai.routes` names another type for the path's end. Without it, a call to Anthropic's API in Anthropic's format got an answer in OpenAI's, on 18 Dec. A call in OpenAI's format at `/v1/chat/completions` is still translated.
 - **agentgateway's controller writes each object's status,** also when a policy's route goes. So a delete with the `resourceVersion` that a list gave can fail. Deploy reads the object again, and removes it only if it's still the driver's. It does the same for a write.
 - **A deploy can take longer than the 20 s that the loop gives it.** So removals come first, and policies whose rules change come before those that only get another hash. The loop sends the same configuration again, and that deploy goes on where the last one stopped. Keep this order: with writes first, 21 routes of an Org that left were still there after one deploy with 16,000 objects.
-- **A change of one Org still writes every Org's policies,** since each has the configuration's hash ([issue 155](https://github.com/sachiachar/loopstrata/issues/155)). On 26 Dec 2026, on a laptop with a real API server and stand-ins for agentgateway's kinds, a deploy without one Org took 1.6 s with 4,000 objects, and 14 s with 16,000.
+- **Never put an Org's own hash in the routes that Live asks.** If an Org leaves, or a Model that Orgs share changes, no other Org's own hash changes. A copy that's cut off would then pass for one that has the new configuration.
+- **A change of one Org writes that Org's objects, and one small policy for each Org:** the one with the hash. On 26 Dec 2026, on a laptop with a real API server and stand-ins for agentgateway's kinds, a deploy without one Org took 0.4 s with 4,000 objects, and 1.6 s with 16,000. Most of that is the list.
 - **A copy cut off from the controller for a minute** needed about 115 s after its network came back to get the new rules, on 18 Dec. On 17 Dec, one needed 796 s.
 - The admin port, 15000, listens on the pod's loopback only. The driver doesn't use it.
 - **In standalone mode, 1.8.1 starts with a plain OpenAPI 3.1.0 document,** and stops with others of 3.1. The driver refuses all of 3.1 itself.

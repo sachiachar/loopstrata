@@ -298,7 +298,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>The wait before another try, which doubles</td><td>30 seconds, up to 10 minutes</td></tr>
 </tbody></table></div>
 <h2>What agentgateway's driver writes</h2>
-<p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash.</p>
+<p>It writes a route, a policy and a backend for each granted Model and Tool. Each rule checks the token's issuer and agent together. For a Tool, it also checks the user's role for each operation. A route for each Org answers with the configuration's hash. A change of one Org changes only its own rules and these answers.</p>
 <h2>Each OpenAPI Tool gets a small gateway</h2>
 <figure data-d="small"><figcaption>The first gateway makes every check. The small one turns the call into a call of the Tool's API, and has only the approved operations.</figcaption></figure>
 <p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>

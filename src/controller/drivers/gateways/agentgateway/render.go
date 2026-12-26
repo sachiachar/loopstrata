@@ -39,7 +39,7 @@ const (
 	// mostExpressions is the most expressions in one rule of agentgateway 1.8.1, and mostExpression the longest.
 	mostExpressions = 256
 	mostExpression  = 16384
-	// hashHeader is in each answer of a route of the driver, with the configuration's hash.
+	// hashHeader is in each answer of an Org's routes to Models and Tools, with the hash of the Org's own part of the configuration.
 	hashHeader = "x-loopstrata-config"
 )
 
@@ -49,6 +49,10 @@ const (
 //
 // Each Org gets a route that answers with the configuration's hash, at /.loopstrata/<part>/<the Org's uid>: Live asks each copy there. The
 // path has the uid and not the name, so that nobody who reaches the gateway can find which Orgs it serves. Deploy writes these routes last.
+//
+// That hash is the whole configuration's, for every Org. With a hash of the Org's own there, nothing would change for the others when an Org leaves,
+// or when a Model that Orgs share changes. A copy that's cut off would then pass for one that has the new configuration. The Org's other routes have
+// a hash of its own part, so a change of one Org changes no rule of another's.
 func (d *Driver) Render(p drivers.Provider, in drivers.Accepted) (drivers.Rendered, error) {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -62,43 +66,52 @@ func (d *Driver) Render(p drivers.Provider, in drivers.Accepted) (drivers.Render
 		return drivers.Rendered{}, &drivers.Error{Reason: "UrlMissing", Message: "provider " + p.Name + " needs a url with a host: agents reach the gateway there"}
 	}
 	r := &renderer{s: s, provider: p.Name, part: in.Part, gateway: strings.ToLower(gw.Hostname())}
-	// The hash covers the configuration without it, and the version of each Secret it uses. Then it goes into the configuration.
-	r.run(in)
+	// The hash covers the configuration without it, and the version of each Secret it uses. Then it goes into the routes that answer with it.
+	if err := r.run(in); err != nil {
+		return drivers.Rendered{}, err
+	}
 	before, err := r.encode()
 	if err != nil {
 		return drivers.Rendered{}, err
 	}
-	sum := sha256.New()
-	sum.Write(before)
-	for _, v := range r.versions {
-		sum.Write([]byte("\n" + v))
+	hash := hashOf(before, r.versions)
+	for _, a := range r.answers {
+		a["body"] = hash
 	}
-	r.hash = "1-" + hex.EncodeToString(sum.Sum(nil))[:16]
-	r.run(in)
 	config, err := r.encode()
 	if err != nil {
 		return drivers.Rendered{}, err
 	}
-	return drivers.Rendered{Part: in.Part, Config: config, Hash: r.hash, Left: r.left, Keys: r.keys}, nil
+	return drivers.Rendered{Part: in.Part, Config: config, Hash: hash, Left: r.left, Keys: r.keys}, nil
+}
+
+// hashOf is the hash of objects and of the versions of the Secrets that they use.
+func hashOf(objects []byte, versions []string) string {
+	sum := sha256.New()
+	sum.Write(objects)
+	for _, v := range versions {
+		sum.Write([]byte("\n" + v))
+	}
+	return "1-" + hex.EncodeToString(sum.Sum(nil))[:16]
 }
 
 type renderer struct {
 	s                       settings
 	provider, part, gateway string
-	hash                    string
 
 	objects  []map[string]any
+	answers  []map[string]any // the answer of each Org's route that has the configuration's hash. Render puts it in
+	headers  []map[string]any // the header of each route of the Org that's being rendered. run puts the Org's hash in
 	left     []drivers.Left
 	keys     []drivers.Key
-	versions []string // `<secret>=<version>`, for the hash
+	versions []string // `<secret>=<version>`, for the configuration's hash
 }
 
 func (r *renderer) leave(what, reason, format string, args ...any) {
 	r.left = append(r.left, drivers.Left{What: what, Reason: reason, Message: fmt.Sprintf(format, args...)})
 }
 
-func (r *renderer) run(in drivers.Accepted) {
-	r.objects, r.left, r.keys, r.versions = nil, nil, nil, nil
+func (r *renderer) run(in drivers.Accepted) error {
 	models := map[string]drivers.Model{}
 	if r.part == "models" {
 		models = r.models(in.Models)
@@ -119,10 +132,18 @@ func (r *renderer) run(in drivers.Accepted) {
 			continue
 		}
 		r.probe(o.Org)
-		if r.part == "models" {
-			r.modelRoutes(o, who, models, used)
+		from, versions := len(r.objects), []string(nil)
+		if r.headers = nil; r.part == "models" {
+			versions = r.modelRoutes(o, who, models, used)
 		} else {
 			r.tools(o, who, in)
+		}
+		own, err := encode(r.objects[from:])
+		if err != nil {
+			return err
+		}
+		for _, h := range r.headers {
+			h["value"] = "'" + hashOf(own, versions) + "'"
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(used)) {
@@ -137,6 +158,7 @@ func (r *renderer) run(in drivers.Accepted) {
 	slices.SortFunc(r.left, func(a, b drivers.Left) int { return strings.Compare(a.What+a.Message, b.What+b.Message) })
 	slices.SortFunc(r.keys, func(a, b drivers.Key) int { return strings.Compare(a.Secret, b.Secret) })
 	slices.Sort(r.versions)
+	return nil
 }
 
 // rank is the order in which Deploy writes the kinds. It removes in the other order.
@@ -144,11 +166,13 @@ var rank = map[string]int{"NetworkPolicy": -4, "ConfigMap": -3, "Service": -2, "
 
 func name(o map[string]any) string { return o["metadata"].(map[string]any)["name"].(string) }
 
-func (r *renderer) encode() ([]byte, error) {
+func (r *renderer) encode() ([]byte, error) { return encode(r.objects) }
+
+func encode(objects []map[string]any) ([]byte, error) {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
-	if err := e.Encode(r.objects); err != nil {
+	if err := e.Encode(objects); err != nil {
 		return nil, &drivers.Error{Reason: "NotSupported", Message: "the configuration can't be written as JSON"}
 	}
 	return b.Bytes(), nil
@@ -266,6 +290,8 @@ func who(issuer string, t drivers.Token, clients []string) string {
 
 // check is the policy of one of the Org's routes: only a token of its issuer, for this gateway, and only these agents.
 func (r *renderer) check(o drivers.Rules, rule string) map[string]any {
+	header := map[string]any{"name": hashHeader, "value": ""}
+	r.headers = append(r.headers, header)
 	return map[string]any{
 		"jwtAuthentication": map[string]any{
 			"mode": "Strict", // the other modes let a call without a token through
@@ -275,7 +301,7 @@ func (r *renderer) check(o drivers.Rules, rule string) map[string]any {
 			}},
 		},
 		"authorization":  allow(rule),
-		"transformation": map[string]any{"response": map[string]any{"set": []any{map[string]any{"name": hashHeader, "value": "'" + r.hash + "'"}}}},
+		"transformation": map[string]any{"response": map[string]any{"set": []any{header}}},
 	}
 }
 
@@ -304,10 +330,12 @@ func targets(kind, group, name string) []any {
 // its name: a name that anyone could try would show which Orgs the gateway serves.
 func (r *renderer) probe(o drivers.Org) {
 	n := r.named(o.Name)
+	answer := map[string]any{"status": int64(200), "body": ""}
+	r.answers = append(r.answers, answer)
 	r.add(gwAPI, "HTTPRoute", n, o.UID, map[string]string{probeLabel: "true"}, route(r.s.gateway, "/.loopstrata/"+r.part+"/"+string(o.UID), "Exact", ""))
 	r.add(agw, "AgentgatewayPolicy", n, o.UID, map[string]string{probeLabel: "true"}, map[string]any{
 		"targetRefs": targets("HTTPRoute", gwGroup, n),
-		"traffic":    map[string]any{"authorization": allow("true"), "directResponse": map[string]any{"status": int64(200), "body": r.hash}},
+		"traffic":    map[string]any{"authorization": allow("true"), "directResponse": answer},
 	})
 }
 
@@ -353,8 +381,9 @@ func (r *renderer) models(given []drivers.Model) map[string]drivers.Model {
 	return out
 }
 
-// modelRoutes gives each Model that one of the Org's agents is granted a route, which only those agents pass.
-func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string]drivers.Model, used map[string]bool) {
+// modelRoutes gives each Model that one of the Org's agents is granted a route, which only those agents pass. It returns the versions of the keys of
+// those Models, for the Org's hash.
+func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string]drivers.Model, used map[string]bool) (versions []string) {
 	granted := map[string][]string{}
 	for _, a := range r.agents(o) {
 		for _, m := range a.Models {
@@ -378,8 +407,15 @@ func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string
 			"traffic":    r.check(o, rule),
 		})
 		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, "/models/"+o.Org.Name+"/"+m, "PathPrefix", r.named(m)))
+		if models[m].Service.Auth == "api-key" {
+			versions = append(versions, r.version(models[m]))
+		}
 	}
+	return versions
 }
+
+// version names a Model's key and the version of its Secret. Another version gives another hash, or a new key would never be deployed.
+func (r *renderer) version(m drivers.Model) string { return r.named(m.Name) + "=" + m.Service.Version }
 
 // modelBackend is a Model's service, with the Model's name there fixed: a call can't choose another model of the same service. The key goes
 // in a Secret of the gateway's, which Deploy writes, and which has the name of the backend.
@@ -401,7 +437,7 @@ func (r *renderer) modelBackend(m drivers.Model) {
 	if m.Service.Auth == "api-key" {
 		policies["auth"] = map[string]any{"secretRef": map[string]any{"name": n}}
 		r.keys = append(r.keys, drivers.Key{Secret: n, Owner: m.UID, Credential: m.Service.Credential, Key: "api-key", To: u})
-		r.versions = append(r.versions, n+"="+m.Service.Version)
+		r.versions = append(r.versions, r.version(m))
 	}
 	spec := map[string]any{"ai": map[string]any{"provider": provider}, "policies": policies}
 	r.add(agw, "AgentgatewayBackend", n, m.UID, nil, spec)

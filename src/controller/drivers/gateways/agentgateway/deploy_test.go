@@ -338,18 +338,19 @@ func TestARouteThatCantBeRemovedKeepsItsPolicy(t *testing.T) {
 	}
 }
 
-// Policies get the new hash at each deploy. The one that takes a right away is among the first, wherever its name is in the order.
+// All policies of an Org get its new hash. The one that takes a right away is among the first, wherever its name is in the order.
 func TestAPolicyThatTakesARightAwayIsWrittenFirst(t *testing.T) {
 	many := func() drivers.Accepted {
 		in := orgs("models")
-		org := in.Orgs[0]
-		in.Orgs = nil
+		in.Orgs = in.Orgs[:1]
+		first, names := in.Models[0], []string(nil)
+		in.Models = nil
 		for i := range 100 {
-			o := org
-			o.Org = drivers.Org{Name: fmt.Sprintf("org-%03d", i), UID: types.UID(fmt.Sprintf("uid-%03d", i))}
-			o.Agents = []drivers.Rights{{Name: "a", Client: "agent-a", Models: []string{"qwen3-14b-awq"}}, {Name: "b", Client: "agent-b", Models: []string{"qwen3-14b-awq"}}}
-			in.Orgs = append(in.Orgs, o)
+			m := first
+			m.Name, m.UID = fmt.Sprintf("model-%03d", i), types.UID(fmt.Sprintf("uid-%03d", i))
+			in.Models, names = append(in.Models, m), append(names, m.Name)
 		}
+		in.Orgs[0].Agents = []drivers.Rights{{Name: "a", Client: "agent-a", Models: names}, {Name: "b", Client: "agent-b", Models: names}}
 		return in
 	}
 	kube, log := writes(t, nil)
@@ -358,14 +359,33 @@ func TestAPolicyThatTakesARightAwayIsWrittenFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := many()
-	in.Orgs[99].Agents = in.Orgs[99].Agents[:1]
+	in.Orgs[0].Agents[1].Models = in.Orgs[0].Agents[1].Models[:99]
 	*log = nil
 	if err := d.Deploy(t.Context(), gateway, render(t, in)); err != nil {
 		t.Fatal(err)
 	}
-	if at := slices.Index(*log, "update AgentgatewayPolicy/gateway.models.org-099.qwen3-14b-awq"); at < 0 || at >= atOnce {
+	if at := slices.Index(*log, "update AgentgatewayPolicy/gateway.models.acme.model-099"); at < 0 || at >= atOnce || len(*log) != 101 {
 		t.Errorf("it's write %d of %d", at, len(*log))
 	}
+}
+
+// A new key of a Model is written, though nothing else of the configuration changes but the hash.
+func TestANewKeyIsDeployed(t *testing.T) {
+	kube, log := writes(t, nil)
+	d := newDriver(kube, nil)
+	if err := d.Deploy(t.Context(), gateway, render(t, orgs("models"))); err != nil {
+		t.Fatal(err)
+	}
+	in := orgs("models")
+	in.Models[0].Service.Version = "42"
+	in.Models[0].Service.Credential = drivers.NewCredential(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "in-house",
+		Annotations: map[string]string{drivers.HostsAnnotation: "models.internal.example.net,gateway.example-gateways.svc.cluster.local"}},
+		Data: map[string][]byte{"api-key": []byte("another-made-up-key")}})
+	*log = nil
+	if err := d.Deploy(t.Context(), gateway, render(t, in)); err != nil {
+		t.Fatal(err)
+	}
+	inOrder(t, *log, "update Secret/gateway.models.qwen3-14b-awq", "update AgentgatewayPolicy/gateway.models.acme.qwen3-14b-awq", "update AgentgatewayPolicy/gateway.models.acme")
 }
 
 // Somebody else can write an object between the list and the driver's write. agentgateway's controller does, for a status: then it's written all
