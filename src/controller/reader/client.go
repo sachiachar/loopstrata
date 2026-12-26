@@ -58,31 +58,10 @@ type Read struct {
 //     Its message never says what answered at the address.
 func (c *Client) Operations(ctx context.Context, address, org string, operations []string) (Read, error) {
 	none := Read{}
-	if c == nil || c.address == "" {
-		return none, drivers.TryAgain("the controller has no reader. Set --reader")
-	}
-	body, err := json.Marshal(Question{Address: address, Org: org, Operations: operations})
+	a, err := c.ask(ctx, Path, address, org, operations)
 	if err != nil {
 		return none, err
 	}
-	q, err := http.NewRequestWithContext(ctx, http.MethodPost, c.address+Path, bytes.NewReader(body))
-	if err != nil {
-		return none, drivers.TryAgain("the reader's address can't be used")
-	}
-	q.Header.Set("Content-Type", "application/json")
-	got, err := c.http.Do(q)
-	if err != nil {
-		return none, drivers.TryAgain("the reader gives no answer")
-	}
-	defer got.Body.Close()
-	if got.StatusCode == http.StatusServiceUnavailable {
-		return none, drivers.TryAgain("the reader is busy")
-	}
-	var a Answer
-	if err := json.NewDecoder(io.LimitReader(got.Body, largestAnswer)).Decode(&a); got.StatusCode != http.StatusOK || err != nil {
-		return none, drivers.TryAgain("the reader's answer can't be read")
-	}
-	unreadable := drivers.TryAgain("the reader's answer can't be read")
 	shown := checks.Shown(address)
 	switch {
 	case a.Unread:
@@ -91,21 +70,19 @@ func (c *Client) Operations(ctx context.Context, address, org string, operations
 		if e := documentRefused(a, shown, operations); e != nil {
 			return none, e
 		}
-		return none, unreadable
+		return none, errAnswer
 	case a.Refused != "":
 		why, known := whys[a.Why]
 		if !known || a.Refused != "address" && a.Refused != "server" {
-			return none, unreadable
+			return none, errAnswer
 		}
 		if a.Refused == "server" {
 			return none, &drivers.Error{Reason: "HostNotAllowed", Message: "openapi " + shown + ": a server that the document names " + why}
 		}
 		return none, &drivers.Error{Reason: "HostNotAllowed", Message: "openapi " + shown + " " + why}
 	}
-	for i, f := range a.Found { // only what was asked, and each once
-		if i >= len(operations) || !slices.Contains(operations, f) || slices.Contains(a.Found[:i], f) {
-			return none, unreadable
-		}
+	if !onlyAsked(a.Found, operations) {
+		return none, errAnswer
 	}
 	// Nothing here trusts the reader. An answer needs its copy, with its hash and its server, and the copy must be one that trim makes.
 	sum := sha256.Sum256(a.Document)
@@ -145,4 +122,73 @@ func documentRefused(a Answer, shown string, operations []string) error {
 		return &drivers.Error{Reason: "TooLarge", Message: fmt.Sprintf("openapi %s: the copy of the document with only the Tool's operations has more than %d KiB. That's the most that fits in a ConfigMap", shown, mostCopy>>10)}
 	}
 	return nil
+}
+
+// errAnswer is an answer of the reader that the controller doesn't take.
+var errAnswer = drivers.TryAgain("the reader's answer can't be read")
+
+// Tools asks which of these operations are tools of the MCP server at an address, and gives those. Each error is an *drivers.Error:
+//   - HostNotAllowed, if the address is refused;
+//   - UnsafeDocument, if the server offers two tools with the name of one of the operations;
+//   - NoAnswer, if the server's list can't be read, such as when it wants a sign-in first, or if the reader gives no answer or one that can't
+//     be right. Its message never says what answered at the address.
+func (c *Client) Tools(ctx context.Context, address, org string, operations []string) ([]string, error) {
+	a, err := c.ask(ctx, ToolsPath, address, org, operations)
+	if err != nil {
+		return nil, err
+	}
+	shown := checks.Shown(address)
+	why, known := whys[a.Why]
+	switch {
+	case a.Unread:
+		return nil, drivers.TryAgain("mcp %s: the server's list of tools could not be read", shown)
+	case a.Refused == "address" && known:
+		return nil, &drivers.Error{Reason: "HostNotAllowed", Message: "mcp " + shown + " " + why}
+	case a.Refused == "tools" && a.Why == "duplicate" && slices.Contains(operations, a.Operation):
+		return nil, &drivers.Error{Reason: "UnsafeDocument", Message: "mcp " + shown + ": the server offers two tools with the name " + a.Operation +
+			". A gateway couldn't tell which one was approved"}
+	case a.Refused != "" || !onlyAsked(a.Found, operations):
+		return nil, errAnswer
+	}
+	return a.Found, nil
+}
+
+// onlyAsked is whether each operation found was asked for, and is there once.
+func onlyAsked(found, asked []string) bool {
+	for i, f := range found {
+		if i >= len(asked) || !slices.Contains(asked, f) || slices.Contains(found[:i], f) {
+			return false
+		}
+	}
+	return true
+}
+
+// ask sends the reader one question. Each error is a NoAnswer.
+func (c *Client) ask(ctx context.Context, path, address, org string, operations []string) (Answer, error) {
+	none := Answer{}
+	if c == nil || c.address == "" {
+		return none, drivers.TryAgain("the controller has no reader. Set --reader")
+	}
+	body, err := json.Marshal(Question{Address: address, Org: org, Operations: operations})
+	if err != nil {
+		return none, err
+	}
+	q, err := http.NewRequestWithContext(ctx, http.MethodPost, c.address+path, bytes.NewReader(body))
+	if err != nil {
+		return none, drivers.TryAgain("the reader's address can't be used")
+	}
+	q.Header.Set("Content-Type", "application/json")
+	got, err := c.http.Do(q)
+	if err != nil {
+		return none, drivers.TryAgain("the reader gives no answer")
+	}
+	defer got.Body.Close()
+	if got.StatusCode == http.StatusServiceUnavailable {
+		return none, drivers.TryAgain("the reader is busy")
+	}
+	var a Answer
+	if err := json.NewDecoder(io.LimitReader(got.Body, largestAnswer)).Decode(&a); got.StatusCode != http.StatusOK || err != nil {
+		return none, errAnswer
+	}
+	return a, nil
 }
