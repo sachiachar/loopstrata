@@ -2,10 +2,13 @@ package loops_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -292,7 +295,20 @@ type ate struct {
 	inForce  map[reader]bool // the list as it was read at the start
 	restarts int
 	share    time.Duration // how long a change of the list waits for others. It's a minute in docs/CONTROLLER.md#org
+
+	templates map[string]drivers.Template // these two by space and name
+	boxes     map[string]*box
+	starts    func(space, name string) error // says how a start ends. notYet for one that goes on. Without it, each one answers
 }
+
+// box is a sandbox.
+type box struct {
+	drivers.Sandbox
+	only []drivers.Reach
+	runs int // how often it was started
+}
+
+var notYet = errors.New("it goes on")
 
 type reader struct{ space, namespace string }
 
@@ -383,6 +399,127 @@ func (d ateDriver) LetRead(ctx context.Context, _ drivers.Provider, space, names
 	return d.write(ctx, d.fuse, func() { d.inForce, d.changed, d.restarts = maps.Clone(d.readers), time.Time{}, d.restarts+1 })
 }
 
+func (d ateDriver) KeepTemplate(ctx context.Context, _ drivers.Provider, space string, t drivers.Template) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return err
+	}
+	if there, is := d.templates[space+"/"+t.Name]; is {
+		if !reflect.DeepEqual(there, t) {
+			return drivers.Refused("there's another template with the name %s", t.Name)
+		}
+		return nil
+	}
+	return d.write(ctx, d.fuse, func() { d.templates[space+"/"+t.Name] = t })
+}
+
+func (d ateDriver) Templates(ctx context.Context, _ drivers.Provider, space string) (names []string, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for name := range d.templates {
+		if in, of, _ := strings.Cut(name, "/"); in == space {
+			names = append(names, of)
+		}
+	}
+	return names, d.ask(ctx, d.fuse)
+}
+
+func (d ateDriver) RemoveTemplate(ctx context.Context, _ drivers.Provider, space, name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, is := d.templates[space+"/"+name]; !is {
+		return d.ask(ctx, d.fuse)
+	}
+	return d.write(ctx, d.fuse, func() { delete(d.templates, space+"/"+name) })
+}
+
+func (d ateDriver) Sandboxes(ctx context.Context, _ drivers.Provider, space string) (all []drivers.Sandbox, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for name, b := range d.boxes {
+		if strings.HasPrefix(name, space+"/") {
+			all = append(all, b.Sandbox)
+		}
+	}
+	return all, d.ask(ctx, d.fuse)
+}
+
+// Start does one write for each step, so that a test can stop the controller after any of them.
+func (d ateDriver) Start(ctx context.Context, _ drivers.Provider, space string, s drivers.Start) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return false, err
+	}
+	key := space + "/" + s.Name
+	if _, is := d.templates[space+"/"+s.Template]; !is {
+		return false, drivers.Refused("there's no template %s", s.Template)
+	}
+	if d.boxes[key] == nil {
+		if err := d.write(ctx, d.fuse, func() {
+			d.boxes[key] = &box{Sandbox: drivers.Sandbox{Name: s.Name, Template: s.Template, State: drivers.Stopped}}
+		}); err != nil {
+			return false, err
+		}
+	}
+	b := d.boxes[key]
+	switch {
+	case b.Template != s.Template:
+		return false, drivers.Refused("the sandbox %s is of another template", s.Name)
+	case b.State == drivers.Crashed:
+		return false, &drivers.Error{Reason: "Crashed", Message: "the sandbox " + s.Name + " has crashed"}
+	}
+	if err := d.limit(ctx, b, s.Only); err != nil {
+		return false, err
+	}
+	if b.State == drivers.Stopped {
+		if err := d.write(ctx, d.fuse, func() { b.State, b.runs = drivers.Starting, b.runs+1 }); err != nil {
+			return false, err
+		}
+	}
+	if b.State == drivers.Starting && d.starts != nil {
+		if err := d.starts(space, s.Name); errors.Is(err, notYet) {
+			return false, nil
+		} else if err != nil {
+			b.State = drivers.Crashed
+			return false, err
+		}
+	}
+	b.State = drivers.Running
+	return true, nil
+}
+
+func (d ateDriver) limit(ctx context.Context, b *box, only []drivers.Reach) error {
+	want := append([]drivers.Reach{}, only...) // never nil: nil is a sandbox without a policy
+	if reflect.DeepEqual(b.only, want) {
+		return nil
+	}
+	return d.write(ctx, d.fuse, func() { b.only = want })
+}
+
+func (d ateDriver) Limit(ctx context.Context, _ drivers.Provider, space, name string, only []drivers.Reach) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return err
+	}
+	b := d.boxes[space+"/"+name]
+	if b == nil {
+		return drivers.TryAgain("there's no sandbox %s", name)
+	}
+	return d.limit(ctx, b, only)
+}
+
+func (d ateDriver) Remove(ctx context.Context, _ drivers.Provider, space, name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.boxes[space+"/"+name] == nil {
+		return d.ask(ctx, d.fuse)
+	}
+	return d.write(ctx, d.fuse, func() { delete(d.boxes, space+"/"+name) })
+}
+
 // --- traces ---
 
 // tracing is a trace store without an API for projects: a person makes them. By the provider's name, it has whose each project is, and which
@@ -434,7 +571,8 @@ type products struct {
 }
 
 func newProducts() products {
-	return products{&login{places: map[string]place{}}, &ate{spaces: map[string]bool{}, readers: map[reader]bool{}, inForce: map[reader]bool{}, share: 1500 * time.Millisecond},
+	return products{&login{places: map[string]place{}}, &ate{spaces: map[string]bool{}, readers: map[reader]bool{}, inForce: map[reader]bool{}, share: 1500 * time.Millisecond,
+		templates: map[string]drivers.Template{}, boxes: map[string]*box{}},
 		&tracing{owners: map[string]types.UID{}, reads: map[string]bool{}}}
 }
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -155,7 +156,85 @@ type Sandboxes interface {
 	// It gives nil only once that's in force. If the product must restart first, it's TryAgain until then, and the product keeps when that's
 	// due: a new controller mustn't forget it. Without a change, nothing restarts. If another space may read that namespace, it's NotOurs.
 	LetRead(ctx context.Context, p Provider, space, namespace string) error
+
+	// KeepTemplate makes a template. It never changes one: if the space has another with that name, it's Refused.
+	KeepTemplate(ctx context.Context, p Provider, space string, t Template) error
+
+	// Templates gives the names of the templates in a space.
+	Templates(ctx context.Context, p Provider, space string) ([]string, error)
+
+	// RemoveTemplate is done when there's no such template, also if there never was.
+	RemoveTemplate(ctx context.Context, p Provider, space, name string) error
+
+	// Sandboxes gives all sandboxes in a space.
+	Sandboxes(ctx context.Context, p Provider, space string) ([]Sandbox, error)
+
+	// Start makes a sandbox if there's none, limits what it may reach, and only then starts it. It doesn't wait: it's called again until it
+	// gives true, and the start goes on between the calls. True says that the agent in it has answered at its template's Ready.
+	// One that failed gives the error once, and the next call begins again: StartFailed if it didn't answer in time or ended, and TryAgain if
+	// there was no room. A crashed one isn't started, and gives Crashed: Remove it first. One of another template is Refused.
+	Start(ctx context.Context, p Provider, space string, s Start) (answers bool, err error)
+
+	// Limit replaces what a sandbox may reach. New connections follow it soon, and open ones stay. Without such a sandbox, it's TryAgain.
+	Limit(ctx context.Context, p Provider, space, sandbox string, only []Reach) error
+
+	// Remove ends a sandbox, also one that's running or starting, and what it had open. It's done when there's none.
+	Remove(ctx context.Context, p Provider, space, sandbox string) error
 }
+
+// Template is what sandboxes are started from.
+type Template struct {
+	Name   string
+	Image  string            // with its digest
+	Port   int               // where the agent listens
+	Ready  string            // the path that answers 200 once it can work
+	Env    map[string]string // the driver adds what the product needs, such as where its certificates are
+	CPU    int64             // in thousandths of a core
+	Memory int64             // in bytes
+	Within time.Duration     // how long Ready may take to answer
+}
+
+// Start is a sandbox to start.
+type Start struct {
+	Name, Template string
+	Only           []Reach       // all that it may reach
+	Within         time.Duration // how long the whole start may take. Longer than the template's, or the product can't say what went wrong
+}
+
+// Reach is hosts that a sandbox may connect to, and what's added outside it to the requests that go there.
+type Reach struct {
+	Hosts []string
+	Ports []int // none is the usual one
+	Plain bool  // http, and not https
+	Add   *Added
+}
+
+// Added is a header whose value is replaced outside the sandbox. A request without that header stays without it.
+type Added struct {
+	Header, Prefix string
+	Secret         *SecretKey // where the value is. Or:
+	Proof          string     // the value proves which sandbox calls, to whoever has this name: a token's audience
+}
+
+// SecretKey is a key of a Secret.
+type SecretKey struct{ Namespace, Name, Key string }
+
+// Sandbox is a sandbox as the product knows it.
+type Sandbox struct {
+	Name, Template string
+	State          SandboxState
+}
+
+// SandboxState is what a sandbox does.
+type SandboxState string
+
+const (
+	Stopped  SandboxState = "Stopped"  // also one that was never started
+	Starting SandboxState = "Starting" // the agent in it doesn't answer yet
+	Running  SandboxState = "Running"  // the agent in it has answered
+	Crashed  SandboxState = "Crashed"
+	Leaving  SandboxState = "Leaving"
+)
 
 // Traces is the part `traces`.
 type Traces interface {

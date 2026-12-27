@@ -1,7 +1,8 @@
 // Package substrate is the driver for Agent Substrate, which runs the sandboxes. docs/DRIVERS.md has the contract, and the skill
 // driver-substrate what to watch out for. It's written against 1.0.1 exactly.
 //
-// So far it does what an Org needs: its atespace, and the right of that to read the Org's Secrets (secrets.go).
+// It does what an Org needs: its atespace, and the right of that to read the Org's Secrets (secrets.go). And what an Agent needs: templates,
+// sandboxes and what these may reach (sandboxes.go).
 package substrate
 
 import (
@@ -26,8 +27,9 @@ type Driver struct {
 	kube client.Client // reads live, and not from a copy in memory
 	dial func() (*grpc.ClientConn, error)
 
-	mu   sync.Mutex
-	conn *grpc.ClientConn // made at the first call, and kept
+	mu     sync.Mutex
+	conn   *grpc.ClientConn  // made at the first call, and kept
+	starts map[string]*start // by atespace and name. A new controller has none, and begins them again
 
 	share, settle time.Duration // secrets.go says what for
 }
@@ -36,7 +38,7 @@ var _ drivers.Sandboxes = (*Driver)(nil)
 
 // New is the driver for the Substrate in this cluster, at its usual address. The client must not have a copy in memory.
 func New(kube client.Client) *Driver {
-	return &Driver{kube: kube, dial: dial, share: time.Minute, settle: 10 * time.Second}
+	return &Driver{kube: kube, dial: dial, starts: map[string]*start{}, share: time.Minute, settle: 10 * time.Second}
 }
 
 // Hosts is none: it sends no credential of a provider. It shows ateapi the controller's own certificate.

@@ -57,7 +57,11 @@ func TestMain(m *testing.M) {
 
 // --- the stand-ins ---
 
-type standIn struct{}
+// What isn't written here isn't called.
+type standIn struct {
+	drivers.Identity
+	drivers.Sandboxes
+}
 
 func (standIn) Hosts(drivers.Provider) []string               { return nil }
 func (standIn) Check(context.Context, drivers.Provider) error { return nil }

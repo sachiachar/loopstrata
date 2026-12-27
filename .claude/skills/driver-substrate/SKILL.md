@@ -18,7 +18,7 @@ sandbox. [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#how-each-archetype-maps
 Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#on-substrate).
 
 **What's built,** in Go: [substrate.go](../../../src/controller/drivers/sandboxes/substrate/substrate.go) keeps an Org's atespace, and [secrets.go](../../../src/controller/drivers/sandboxes/substrate/secrets.go) keeps
-the credential provider's list and restarts the provider. Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
+the credential provider's list and restarts the provider. [sandboxes.go](../../../src/controller/drivers/sandboxes/substrate/sandboxes.go) keeps templates, sandboxes and their egress policies. No loop calls it yet. Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
 
 ## Watch out for
 
@@ -32,6 +32,10 @@ the credential provider's list and restarts the provider. Try a change on a clus
 - **A `CRASHED` actor won't resume** until it has been reverted to its last snapshot. What came after that is lost: say so, and don't repeat the call.
 - **A template's warm ("golden") snapshot comes from a sandbox with no egress policy** in 1.0.1, unless the preview feature `GoldenEgressPolicy` is on. A `/readyz` that needs
   the gateways never answers there, so a `service` has these snapshots [turned off](../../../docs/CONTROLLER.md#sandboxes-of-a-service).
+- **`ResumeActor` returns only when the wake-up probe has answered.** If its caller leaves, the worker stops the start. The loop's calls are short, so the driver makes this call apart from them, on a connection of its own. After a restart, the same call goes on with a sandbox that's `RESUMING`.
+- **A start that fails gives `Internal`,** and the sandbox is `CRASHED`. So does a program that ends at once: Substrate finds that out only when the probe's time is over. Without room for it, the call gives `ResourceExhausted` at once.
+- **After a start that was cut off, the first `DeleteActor` can fail** with `Internal`, since `runsc delete` ends with 128. The sandbox stays `DELETING`. A second call about a second later worked each time. So the driver says `TryAgain`.
+- **Substrate changes a header only if the request has it,** and adds none. Agents send `Authorization: Bearer none`.
 - **An atespace's name mustn't be used twice,** so it has part of the Org's uid. Take it from `status.scopes.sandboxes`.
 - **The credential provider reads its namespace policy only when it starts** (1.0.1). Restart it after a change, and expect token requests to fail meanwhile. On LKE the new pod was ready after 3 to 6 seconds.
 - **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic.
@@ -72,7 +76,7 @@ the credential provider's list and restarts the provider. Try a change on a clus
 
 ## Not built or checked
 
-- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker, and with the driver's part for an Org. [The whole controller used it](../../../tests/two-customers/README.md#results) for two Orgs on 25 Dec 2026. No sandbox has read a Secret through the list that the driver writes. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
+- Designed against **1.0.1 exactly**, read in its docs and code. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker, and with the driver's part for an Org. [The whole controller used it](../../../tests/two-customers/README.md#results) for two Orgs on 25 Dec 2026. On 27 Dec 2026 a sandbox called a Service with a Secret's value added, through the list that the driver writes. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
 - **Half of the starts there took about 0.5 s cold and 0.6 s warm.** The image was small, and the nodes had it already. The first start on a node also fetches the image and gVisor, which wasn't measured. The network worked after a warm start.
 - **1.1** changes egress and the form of `credentialUri`: [what to check](../../../docs/COMPATIBILITY.md#substrate-11) before moving.
 - The code service and its image aren't built. The 15-minute limit is our choice, not Substrate's, and its own image's time to start isn't measured.
