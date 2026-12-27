@@ -36,7 +36,7 @@ import (
 // The server, the methods and the paths come from the kept copy of the Tool's document. The server of an mcp backend is its own address. So a version that names a Tool whose document isn't
 // read yet waits for it, a minute at most. The version before stays in force meanwhile.
 //
-// The gateways' records and the statuses of Tools and Agents wake no loop. So it looks again every 30 s, and every 10 s until the version is
+// The gateways' records and the statuses of Tools and Agents don't wake this loop. So it looks again every 30 s, and every 10 s until the version is
 // Published.
 var AccessPolicy = engine.For(accessPolicy, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.Agent{}, &v1alpha1.Tool{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{})
 

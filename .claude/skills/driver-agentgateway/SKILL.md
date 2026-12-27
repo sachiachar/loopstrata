@@ -59,7 +59,7 @@ spec:
 
 ## One address for an Org's Tools
 
-An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [issue 177](https://github.com/sachiachar/loopstrata/issues/177) agreed. The Org's backend has a target for each Tool. `ToolsAt` gives the address, and `ModelAt` gives a Model's. Nothing calls these two yet.
+An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [issue 177](https://github.com/sachiachar/loopstrata/issues/177) agreed. The Org's backend has a target for each Tool. `ToolsAt` gives the address, and `ModelAt` gives a Model's. The controller writes both in `routes-<org>`. That ran with a stand-in for this driver only.
 
 | Question | Answer |
 |---|---|

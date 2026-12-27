@@ -2,6 +2,7 @@ package loops_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -114,9 +115,11 @@ func (p *product) write(ctx context.Context, f *fuse, do func()) error {
 // --- identity ---
 
 type login struct {
-	noAgents
 	product
-	places map[string]place
+	places   map[string]place
+	accounts map[string]account // by `<org>/<agent>`
+	secrets  int
+	kept     int
 }
 
 type place struct {
@@ -204,25 +207,78 @@ func (loginDriver) SignIn(p drivers.Provider, o drivers.Org, place string) (driv
 
 var _ drivers.Tokens = loginDriver{}
 
-// noAgents is for what no loop calls yet: agents' clients.
-type noAgents struct{}
-
-var errNoAgents = drivers.Refused("the stand-in keeps no clients")
-
-func (noAgents) KeepAgent(context.Context, drivers.Provider, drivers.Org, string, drivers.Agent, []string, bool) (drivers.AgentClient, error) {
-	return drivers.AgentClient{}, errNoAgents
+// account is an agent's client. Its id has the uid, as Keycloak's driver does it, and its secret is another one each time that it's made or renewed.
+type account struct {
+	mark      types.UID // the Org's
+	agent     types.UID
+	id        string
+	secret    string
+	audiences []string
 }
 
-func (noAgents) RemoveAgent(context.Context, drivers.Provider, drivers.Org, string, drivers.Agent) error {
-	return errNoAgents
+func (l *login) accountOf(org, agent string) (account, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a, there := l.accounts[org+"/"+agent]
+	return a, there
 }
 
-func (noAgents) Agents(context.Context, drivers.Provider, drivers.Org, string) ([]drivers.Agent, error) {
-	return nil, errNoAgents
+// asks is how often KeepAgent was called.
+func (l *login) asks() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.kept
 }
 
-func (noAgents) TokenRequests(drivers.Provider, drivers.Org, string, string) (drivers.TokenRequests, error) {
-	return drivers.TokenRequests{}, errNoAgents
+func (d loginDriver) KeepAgent(ctx context.Context, p drivers.Provider, o drivers.Org, place string, a drivers.Agent, audiences []string, renew bool) (drivers.AgentClient, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.kept++
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return drivers.AgentClient{}, err
+	}
+	if place != "org/"+o.Name {
+		return drivers.AgentClient{}, drivers.Refused("the Org %s has no place of its own yet", o.Name)
+	}
+	key := o.Name + "/" + a.Name
+	there, ok := d.accounts[key]
+	if ok && there.mark != o.UID {
+		return drivers.AgentClient{}, drivers.NotOurs("client "+key, o.UID)
+	}
+	want := there
+	if !ok || there.agent != a.UID || renew {
+		d.secrets++
+		want = account{mark: o.UID, agent: a.UID, id: "agent-" + o.Name + "--" + a.Name + "-" + string(a.UID[:8]), secret: fmt.Sprintf("%s-%d", password, d.secrets)}
+	}
+	want.audiences = slices.Sorted(slices.Values(audiences))
+	if !ok || there.agent != want.agent || there.secret != want.secret || !slices.Equal(there.audiences, want.audiences) {
+		if err := d.write(ctx, d.fuse, func() {
+			if d.accounts == nil {
+				d.accounts = map[string]account{}
+			}
+			d.accounts[key] = want
+		}); err != nil {
+			return drivers.AgentClient{}, err
+		}
+	}
+	return drivers.AgentClient{ID: want.id, Audience: "for-" + want.id, Secret: drivers.SecretText(want.secret)}, nil
+}
+
+func (loginDriver) RemoveAgent(context.Context, drivers.Provider, drivers.Org, string, drivers.Agent) error {
+	return drivers.Refused("no loop removes a client yet")
+}
+
+func (loginDriver) Agents(context.Context, drivers.Provider, drivers.Org, string) ([]drivers.Agent, error) {
+	return nil, drivers.Refused("no loop asks for the clients yet")
+}
+
+func (loginDriver) TokenRequests(p drivers.Provider, o drivers.Org, place, audience string) (drivers.TokenRequests, error) {
+	if p.Credential.Has("password") {
+		panic("the credential is given to a method that calls nobody")
+	}
+	form := map[string]string{"grant_type": "exchange", "audience": audience}
+	return drivers.TokenRequests{Address: "https://auth.example.net/" + place + "/token", User: drivers.TokenRequest{Form: form, TokenIn: "subject_token"},
+		Agent: drivers.TokenRequest{Form: map[string]string{"grant_type": "client_credentials"}}}, nil
 }
 
 // --- sandboxes ---

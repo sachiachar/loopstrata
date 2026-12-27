@@ -4,7 +4,8 @@
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
 Of step 3, [the reader](#reading-what-an-org-points-to), the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), and [the gateways' loop](#what-the-gateways-loop-does-now) are built. These were tested with a stand-in for the gateway. They also ran with a real one, [for two Orgs on a real cluster](../tests/two-customers/README.md#results).
-**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's can also keep [an agent's client](DRIVERS.md#token-requests), but no loop calls that yet. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
+Of step 4, only [an agent's account and its routes](#what-is-built-of-an-agent) are built. Nothing starts an agent.
+**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's also keeps [an agent's client](DRIVERS.md#token-requests). Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
 0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
@@ -197,12 +198,13 @@ flowchart LR
 | Tool | Platform, Orgs. For `Published` also the Platform's status and the AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
 | Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
 | AccessPolicy | Org, Platform, Tools, Models, Agents, EgressProfiles | 30 s, and 10 s until it's `Published`: its gateways going live wakes no loop |
-| Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents |
+| Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents. Today it's 10 s until its rights are live, then 1 min: no loop lists sandboxes, and gateways that go live wake no loop |
+| An Org's routes for the identity broker | Org, Platform, Models, Agents, AccessPolicy | 1 min |
 | Eval | Its ConfigMap, Org, Agents | 10 min |
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
 | A gateway | Everything in its configuration, but the Secrets | 1 s in the first 30 s of a deploy, then 10 s. Else 30 s |
 
-**In the loops that are built, a status wakes no other loop, with two exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The loop that reads a Tool's document is woken by no status, so a deploy at a gateway doesn't have every document read again. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
+**In the loops that are built, a status wakes no other loop, with a few exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The Agents' loop and the routes' loop also read parts of a status: an Org's places, the conditions of an AccessPolicy, a Tool's operations and an Agent's audience. The loop that reads a Tool's document is woken by no status, so a deploy at a gateway doesn't have every document read again. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
 
 `ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
 
@@ -246,7 +248,7 @@ src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `follow/`, `routes/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`. Of the other programs, [most of `src/proxy/`](../src/proxy/README.md), [`src/broker/`](../src/broker/README.md) and `src/requestid/` exist.
+**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `follow/`, `routes/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and nine loops in `loops/`. Two of them are for no kind of their own: `loops/gateways.go`, and `loops/routes.go` for the identity broker. agentgateway's driver is in `drivers/gateways/`. Of the other programs, [most of `src/proxy/`](../src/proxy/README.md), [`src/broker/`](../src/broker/README.md) and `src/requestid/` exist.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -319,7 +321,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool and an AccessPolicy only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -943,6 +945,23 @@ The steps from `RevisionReady` on are in [Releasing](#releasing).
 - **The identity provider limits what an agent's client may exchange a token for:** the audiences of its Org's gateways only. Only the broker uses
   that client, and asks for nothing else. This second limit holds if somebody gets the credential.
 
+#### What is built of an Agent
+
+The Agents' loop goes as far as `GatewaysReady`. **It starts no agent,** so `RevisionReady` stays `Unknown`, with the reason `NotChecked`. It was tested on a real API server, with stand-ins for the products.
+
+| Step | What the loop does |
+|---|---|
+| The archetype | Only a `service` goes on. Another one gets `NotInThisVersion`, and nothing is made for it |
+| `IdentityReady` | It keeps the client at the identity provider, and writes its credential in [the broker's namespace](#what-the-controller-does-for-the-identity-broker). The client's id and audience go in the status |
+| `Granted` | It compares the needs with the policy **in force**, and not only with the AccessPolicy as it's written. `status.missingGrants` has what's missing |
+| `GatewaysReady` | It reads the live record of each gateway, and the broker's routes. Both must have all that the Agent needs |
+
+- **An Agent that was made again gets nothing** of what the earlier one was granted. `Granted` is `False`, with the reason `NewOwner`, until the security owner changes the AccessPolicy.
+- **A new version of the AccessPolicy that isn't judged yet** gives `Waiting`, and not `NotGranted`.
+- **The identity provider is asked again every 10 minutes,** and at once if something that the client depends on changes. A person can change a client there.
+- **If the identity provider fails,** the id and the audience stay in the status. The Agent may still serve with them. Only `NotOurs` removes both.
+- **The Secret of an earlier Agent stays,** since [nothing is cleaned up yet](#deleting-and-cleaning-up). A new Agent of that name gets `NotOurs`, until a person deletes the Secret.
+
 #### When a right is taken away
 
 The agent continues to serve, without that right. Nothing new is released until it is `Granted` again. To stop the agent itself, use a Hold.
@@ -1035,7 +1054,8 @@ test user is asking, and answer differently. What protects users is the grants, 
 **None of this is built before [step 9](#the-order-to-build-it-in).** Until then:
 - No resource has a finalizer, so a deleted one is gone at once.
 - If something else holds it, no loop runs for it. So the controller makes nothing new for it.
-- What was made for it stays, with its [owner mark](#the-owner-mark): an Org's namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. A new Org of the same name gets `NotOurs`, until a person removes them.
+- What was made for it stays, with its [owner mark](#the-owner-mark): an Org's namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. Its `routes-<org>` stays too, so delete that by hand. A new Org of the same name gets `NotOurs`, until a person removes them.
+- An Agent's client and its Secret in `loopstrata-broker` stay too. A new Agent of the same name gets `NotOurs`, until a person deletes the Secret.
 - One thing goes: [the copies of the documents](#the-trimmed-copy) of a Tool that's gone.
 
 [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
@@ -1213,7 +1233,7 @@ A token's audience says which gateway the token is for. The gateways' loop makes
 - **A code sandbox that's reached directly** has its provider's `audience`, or its name, as it is.
 - **No two providers may get the same one.** If two do, the Platform's `ConfigValid` is `False`, with `SameAudience`, and the message names both. Until that's corrected, a gateway that already has an Org's rules with that audience continues to follow the Org's policy, also with what the policy takes away. At any other gateway with that audience, the Org gets no rights.
 - **A change of `audience` is deployed at once,** like [a right that's taken away](#a-right-thats-taken-away-at-a-gateway). Tokens for the old name are refused when the deploy is live. So calls fail until the callers ask for the new name.
-- **The identity broker must ask for the same name.** It takes the name from [`routes-<org>`](IDENTITY-BROKER.md#what-the-controller-gives-it), which no loop writes yet.
+- **The identity broker must ask for the same name.** It takes the name from [`routes-<org>`](IDENTITY-BROKER.md#what-the-controller-gives-it), where the controller writes the same name as in the gateway's rules.
 
 **Full, or removals only.** In each deploy, an Org gets either its accepted rules in full, or only its live rules less what the new ones take away. The second gives nothing new.
 
@@ -1346,14 +1366,19 @@ turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself ne
 
 #### What the controller does for the identity broker
 
-[IDENTITY-BROKER.md](IDENTITY-BROKER.md) has its design. No loop does this yet. The controller gives it, in the namespace `loopstrata-broker`:
+[IDENTITY-BROKER.md](IDENTITY-BROKER.md) has its design. The controller gives it, in the namespace `loopstrata-broker`:
 
 | | What |
 |---|---|
 | A Secret `<org>--<agent>` for each Agent | Its client credential, with [the owner mark](#the-owner-mark) |
 | A ConfigMap `routes-<org>` for each Org | The addresses and audiences of its gateways, and the two token requests. Also the Org's uid, issuer and atespace, and each Agent's uid and audience, to compare with [the request's id](AGENT-PROXY.md#the-requests-id). [The format](IDENTITY-BROKER.md#what-the-controller-gives-it). Later also the Tools with `route: direct` |
 
-It also puts the broker's address in each sandbox's egress policy, with the rule that adds the proof. A sandbox gets no address of a gateway or of the identity provider.
+**Both are built.** No broker has used them in a cluster yet.
+- **If one part can't be made, only that part is left out:** one Model, or the whole of one gateway. The Agents that need it get `GatewaysReady` `False`, with the reason. One bad address must not stop the Org's other agents.
+- **If nothing can be said of the Org, the record is removed.** This is so if it has no place at its identity provider, or no space for sandboxes. The broker then refuses all its calls.
+- **The record has only Models that the policy in force grants** to an agent that's there.
+
+**Not built:** it also puts the broker's address in each sandbox's egress policy, with the rule that adds the proof. A sandbox gets no address of a gateway or of the identity provider.
 
 #### When the platform's part changes
 
@@ -1451,7 +1476,7 @@ In version 1 it needs **no rights at `ateapi`**: the controller makes every sand
 ## Security
 
 The controller has more rights than any other part of the platform. [API.md](API.md#credentials-the-controller-holds) lists its credentials. These are its rights in the whole of version 1.
-[policies/controller-rights.yaml](../policies/controller-rights.yaml) has only those that step 2 needs, and each step adds its own:
+[policies/controller-rights.yaml](../policies/controller-rights.yaml) has only those that the built loops need, and each step adds its own:
 
 | Where | It may |
 |---|---|
@@ -1460,7 +1485,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 | RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only. For that it has the right `bind` on this one role, and can't change it |
 | An Org's namespace, through that role | Create Secrets; get, change and delete [the Secret `traces`](#the-key-for-traces) and those of later steps; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
 | Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease; create Events, which the election of a leader writes |
-| The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps |
+| The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps. No list or watch of Secrets ([identity-broker-rights.yaml](../policies/identity-broker-rights.yaml)). It can't delete a Secret there yet |
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
 | `agent-proxy`'s namespace, `loopstrata-proxy` | List the proxy's pods |
 | The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |
@@ -1885,7 +1910,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 ## Loopholes closed
 
-A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only seven loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
+A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only nine loops and parts of some drivers are built, so most aren't in force. The checks for 1 and 13 run in CI and the console, and the policies for 6 and 7 are in [policies/](../policies/). The questions in [To try first](#to-try-first) can still change the rest.**
 
 | # | Loophole | Fix |
 |---|---|---|
@@ -1969,7 +1994,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They [ran together](../tests/two-customers/README.md#results) on 25 Dec 2026. The drivers for [model services](#model) say whether these answer. [Langfuse's](#the-key-for-traces) checks the Org's project and its key. It [ran with a real Langfuse](../tests/langfuse/README.md#results) | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results). There it also [ran with the loops](../tests/agentgateway/README.md#the-joint-run), for Models only. Later it ran [on LKE](../tests/two-customers/README.md#results), with OpenAPI Tools and the reader too | Questions: the tunnel, what a backend receives |
-| 4 | Agents without Evals: start, switch, roll, crash, turns | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, and the sandboxes to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
+| 4 | Agents without Evals: start, switch, roll, crash, turns. **In part:** [an agent's account and its routes](#what-is-built-of-an-agent), tested with stand-ins. Nothing starts | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, and the sandboxes to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
 | 7 | Holds | Nothing more |

@@ -8,7 +8,7 @@
 |---|---|---|
 | [Its own tests](../../src/controller/drivers/gateways/agentgateway/) | The API server, with the admission policies and the controller's own rights | agentgateway's kinds and those of the Gateway API, which take any spec. The copies of the gateway |
 | [A run on a cluster](#run-it), on a computer | agentgateway, Kubernetes, the controller's rights and the admission policies | The issuer of tokens, the model service and the MCP servers |
-| [The joint run](#the-joint-run) on a cluster, on a computer | The same, and the controller as it is, with its loops, and Keycloak | The model service. The test writes each Agent's identity client, since no loop does |
+| [The joint run](#the-joint-run) on a cluster, on a computer | The same, and the controller as it is, with its loops, and Keycloak | The model service. The test writes each Agent's identity client. The run was before the loop that does this |
 
 The first shows what the controller may do, and what the driver writes and removes. Only the other two show what agentgateway enforces. Only the third shows that the rights come from the AccessPolicies.
 

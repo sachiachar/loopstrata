@@ -70,13 +70,13 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Feature</th><th>State</th><th>What it does today</th></tr></thead><tbody>
 <tr><td><a href="#resources">Resources</a></td><td><span class="b">Built</span></td><td>12 kinds with fields, defaults, limits and rules</td></tr>
 <tr><td><a href="#checks">Checks</a></td><td><span class="b">Built</span></td><td>The same rules in Python and Go, kept equal by shared cases</td></tr>
-<tr><td><a href="#controller">Controller</a></td><td><span class="p">Seven loops</span></td><td>Platform, Org, Model, EgressProfile, Tool, AccessPolicy and the gateways</td></tr>
+<tr><td><a href="#controller">Controller</a></td><td><span class="p">Nine loops</span></td><td>Platform, Org, Model, EgressProfile, Tool, AccessPolicy, the gateways, and an Agent's account and routes. It starts no agent</td></tr>
 <tr><td><a href="#tools">Reader</a></td><td><span class="p">OpenAPI and MCP</span></td><td>Opens addresses that a customer's team wrote, with no rights</td></tr>
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
 <tr><td>agent-proxy</td><td><span class="p">Most of it</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. Chooses a sandbox, asks if it answers, and sends the message once. If the sandbox dies, the request ends. This was tried with a real Substrate. The program runs, and tells the controller which Holds it refuses for. No controller asks it yet. Its port for users lets only the edge in. It gives the agent's card, limits each user, and logs who was refused. It seals the user's token into the request's id, which goes to the agent with the message. The identity broker, which opens the id, is not built. So an agent can't call a model or a tool yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
-<tr><td>Identity broker</td><td><span class="p">Built, not used yet</span></td><td>Checks which sandbox calls, and opens the request's id. Looks for Holds. Exchanges the user's token, and makes a new call to the model or tool gateway. Passes the answer on as it comes. No loop writes its routes yet, and it refuses an Org with an audit</td></tr>
+<tr><td>Identity broker</td><td><span class="p">Built, not used yet</span></td><td>Checks which sandbox calls, and opens the request's id. Looks for Holds. Exchanges the user's token, and makes a new call to the model or tool gateway. Passes the answer on as it comes. The controller writes its routes, but the two never ran together. It refuses an Org with an audit</td></tr>
 <tr><td>Audit service</td><td><span class="d">Design only</span></td><td>Nothing</td></tr>
 </tbody></table></div>
 <h2>Five words to know</h2>
@@ -151,7 +151,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h1>The controller compares, then takes the next step</h1>
 <p class="lead">It's one Go program with a loop for each kind. It uses no model and handles no user's request. If it stops, what it set up continues.</p>
 <figure data-d="loop"><figcaption>One run of a loop. It never relies on an event, so a missed event only costs time.</figcaption></figure>
-<h2>The seven loops</h2>
+<h2>The nine loops</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Loop</th><th>Makes or judges</th><th>Looks again after</th></tr></thead><tbody>
 <tr><td><a href="#platform">Platform</a></td><td>Whether drivers, settings and providers are right</td><td>1 minute</td></tr>
 <tr><td><a href="#platform">Org</a></td><td>Namespace, sign-in, sandbox space, trace key</td><td>10 minutes</td></tr>
@@ -160,6 +160,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#tools">Tool</a></td><td>Its operations, and whether the gateway has it</td><td>10 minutes; 30 seconds for <code>Published</code></td></tr>
 <tr><td><a href="#access">AccessPolicy</a></td><td>The policy in force</td><td>30 seconds; 10 until published</td></tr>
 <tr><td><a href="#gateways">Gateways</a></td><td>Each gateway's configuration</td><td>30 seconds; 1 to 10 during a deploy</td></tr>
+<tr><td>Agent</td><td>Its client for sign-in, with the credential for the identity broker. Whether it has its rights, and whether the live gateways and the broker have them too. It starts no agent</td><td>1 minute; 10 seconds until its rights are live</td></tr>
+<tr><td>Routes</td><td><code>routes-&lt;org&gt;</code> for the identity broker: the Org's gateways, how to get a token for each, and its agents</td><td>1 minute</td></tr>
 </tbody></table></div>
 <h2>How it stays safe when things fail</h2>
 <ul>
@@ -177,8 +179,10 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><code>live--&lt;provider&gt;</code></td><td>Where the last deploy went, its hash and its tries</td><td>The controller deploys again</td></tr>
 <tr><td><code>openapi-&lt;uid&gt;-&lt;hash&gt;</code></td><td>The trimmed copy of a Tool's OpenAPI document</td><td>The Tool's loop makes it again when it next reads the document</td></tr>
 <tr><td>Secret <code>traces</code></td><td>The key to send the Org's traces</td><td>The Org's loop writes it again</td></tr>
+<tr><td><code>routes-&lt;org&gt;</code></td><td>What the identity broker must know of an Org</td><td>The routes' loop writes it again</td></tr>
+<tr><td>Secret <code>&lt;org&gt;--&lt;agent&gt;</code></td><td>The credential of an agent's client, for the identity broker</td><td>The Agent's loop writes it again, with a new credential</td></tr>
 </tbody></table></div>
-<p>The three records and the copies are ConfigMaps in the controller's namespace. They hold no secret.</p>
+<p>The first three records and the copies are ConfigMaps in the controller's namespace. They hold no secret. The last two are in the identity broker's namespace.</p>
 <h2>How it is packaged</h2>
 <p>There are two images: the controller and the reader. Each Deployment has two replicas. The images have no shell, and run as an ordinary user. The manifest pins an image by its digest.</p>
 <p class="src">Source: docs/CONTROLLER.md (The shape, What it stores), src/controller/engine/, src/controller/loops/, src/controller/deployment.yaml.</p>
@@ -346,7 +350,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <figure data-d="driver"><figcaption>A driver has two halves. The description says what it can do, and the checks use it before anything is applied. The code does the work.</figcaption></figure>
 <h2>The six drivers that have code</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Driver</th><th>What it does today</th><th>Ran with the real product</th></tr></thead><tbody>
-<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Can keep a client for each agent, and says how to exchange a user's token. No loop calls these two yet</td><td>Yes: 26.8.4, on 26 December. No gateway got an exchanged token yet</td></tr>
+<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Keeps a client for each agent, and says how to exchange a user's token. The loops call these two, but only a stand-in for Keycloak answered them</td><td>Yes: 26.8.4, on 26 December. No gateway got an exchanged token yet</td></tr>
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets</td><td>Yes: 1.0.1, on 17 December, on a test cluster</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
 <tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. Both kinds on 26 December, with the loop, when each Tool still had an address of its own. One address for an Org's Tools on 26 December, on kind, without the loop</td></tr>
@@ -414,10 +418,10 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>With</th><th>Result</th></tr></thead><tbody>
 <tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
 <tr><td>agent-proxy's view of the cluster</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. The connection was cut, delayed and silenced inside the test, and not in a real network</td></tr>
-<tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.4 in development mode, two Orgs</td><td>Passed on 26 December, and with 26.8.3 on 25 December. The test set up the agent's audience itself. No loop makes agents' clients yet</td></tr>
+<tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.4 in development mode, two Orgs</td><td>Passed on 26 December, and with 26.8.3 on 25 December. The test set up the agent's audience itself, and not the controller</td></tr>
 <tr><td>agent-proxy's path of a request</td><td>A real API server, with made-up issuers and tokens</td><td>Passed on 26 December, with the real request's id. A program played the router and the agent. The test opened the id itself, without the broker. It hasn't run in a cluster</td></tr>
 <tr><td>agent-proxy's program, and what it tells the controller</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. With 500 senders at once, nothing passed a Hold that it had named. A test played the controller. It hasn't run in a cluster</td></tr>
-<tr><td>agent-proxy's way to a sandbox</td><td>Substrate 1.0.1 on a cluster, with test agents</td><td>Passed on 25 December. When a sandbox died, its request ended after 39 to 43 seconds. The test wrote the Agent's status itself: no loop does yet</td></tr>
+<tr><td>agent-proxy's way to a sandbox</td><td>Substrate 1.0.1 on a cluster, with test agents</td><td>Passed on 25 December. When a sandbox died, its request ended after 39 to 43 seconds. The test wrote the Agent's status itself: no loop starts sandboxes yet</td></tr>
 <tr><td>Loops and Keycloak</td><td>Keycloak 26.8.4 in development mode</td><td>Passed on 26 December, and with 26.8.3 on 17 and 25 December</td></tr>
 <tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>First ran on 17 December, by hand</td></tr>
@@ -474,7 +478,7 @@ const seq=(label,who,steps)=>{
 };
 const D={
 overview:()=>graph('People write resources in git. Argo CD applies them. The controller reads them and sets up products through drivers.',[
- ['who',0,0,'Teams and admins','write what they want'],['git',1,0,'git','reviews, then|Argo CD applies'],['k8s',2,0,'Kubernetes API','resources and status'],['ctl',2,1,'Controller','seven loops','ours'],
+ ['who',0,0,'Teams and admins','write what they want'],['git',1,0,'git','reviews, then|Argo CD applies'],['k8s',2,0,'Kubernetes API','resources and status'],['ctl',2,1,'Controller','nine loops','ours'],
  ['con',0,1,'Console','over a simulator','ours'],['pol',3,0,'Admission policies','refuse unsafe writes','ours'],['rd',3,1,'Reader','no rights','ours'],['drv',2,2,'Drivers','six begun','ours'],
  ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','not in use yet','plan'],['ms',3,2,'Model services','do they answer?']],
  [['who','git','writes'],['git','k8s','applies'],['pol','k8s','guards'],['k8s','ctl','reads, writes status'],['ctl','rd','asks'],['ctl','drv','calls'],['drv','ms','GET'],['drv','kc','',{v:1}],['drv','ag','',{v:1}],['drv','lf','sets up and checks'],['drv','sub','',{v:1}]]),

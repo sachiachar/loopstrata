@@ -530,6 +530,11 @@ func gatewayRecordName(provider string) string  { return "live--" + provider }
 
 // keep writes a record if it changed: a new ConfigMap, or the version that was read. It gives the ConfigMap as it is then.
 func keep(ctx context.Context, k *engine.Kit, cm *corev1.ConfigMap, name string, labels map[string]string, record any) (*corev1.ConfigMap, error) {
+	return keepIn(ctx, k, k.Namespace, cm, name, labels, record)
+}
+
+// keepIn is keep, in another namespace than the controller's own.
+func keepIn(ctx context.Context, k *engine.Kit, namespace string, cm *corev1.ConfigMap, name string, labels map[string]string, record any) (*corev1.ConfigMap, error) {
 	b, err := json.Marshal(record)
 	if err != nil {
 		return cm, err
@@ -538,7 +543,7 @@ func keep(ctx context.Context, k *engine.Kit, cm *corev1.ConfigMap, name string,
 		return cm, nil
 	}
 	if cm == nil {
-		cm = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: k.Namespace, Labels: labels}, Data: map[string]string{recordKey: string(b)}}
+		cm = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels}, Data: map[string]string{recordKey: string(b)}}
 		if err := k.Create(ctx, cm); err != nil {
 			return nil, err
 		}

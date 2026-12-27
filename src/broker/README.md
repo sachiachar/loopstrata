@@ -1,6 +1,6 @@
 # The identity broker, in Go
 
-This is the program that [IDENTITY-BROKER.md](../../docs/IDENTITY-BROKER.md) describes. It adds the user's token to an agent's calls, outside the agent's sandbox. **It never ran in a cluster, or with a real Substrate, Keycloak or agentgateway.** No loop writes its routes yet, so no agent can use it. It keeps no audit record, so an Org with an `audit` gets `NotRecorded`.
+This is the program that [IDENTITY-BROKER.md](../../docs/IDENTITY-BROKER.md) describes. It adds the user's token to an agent's calls, outside the agent's sandbox. **It never ran in a cluster, or with a real Substrate, Keycloak or agentgateway.** [The controller writes its routes](../../docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker), but the two never ran together. Nothing starts an agent, so none can use it. It keeps no audit record, so an Org with an `audit` gets `NotRecorded`.
 
 | Here | What |
 |---|---|

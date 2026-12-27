@@ -54,7 +54,7 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | Two calls at the same time make a client, for 110 agents | One client for each, and all are listed |
 | 130 roles, then 120 | All are there, then 10 are gone |
 
-**`agent-proxy`'s token checks passed on 25 Dec 2026 with 26.8.3, and on 26 Dec with 26.8.4,** with the record that the driver gives. The test made the clients and the audience itself, since no loop makes agents' clients yet.
+**`agent-proxy`'s token checks passed on 25 Dec 2026 with 26.8.3, and on 26 Dec with 26.8.4,** with the record that the driver gives. The test made the clients and the audience itself, and not the controller's loop.
 
 | Tried | Result |
 |---|---|

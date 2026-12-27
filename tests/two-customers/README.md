@@ -10,7 +10,7 @@
 | The reader, two replicas, with its NetworkPolicy | Each Org's API, with an OpenAPI document. It says which call came, and for which user and agent |
 | The controller's program from this source, two replicas, with its own rights and the admission policies | The Orgs' projects and keys in Langfuse. Without a licence, Langfuse has no API for that |
 | Keycloak, in its development mode over http | Each Org's MCP server. It speaks 2026-07-28 at one address, and 2025-06-18 with a session at another. It says which tool was called, and for which user and agent |
-| | Each agent's client in Keycloak, made with [the driver](../../docs/DRIVERS.md#token-requests), and its id in the Agent's status. No loop of Agents exists yet |
+| | Each agent's client in Keycloak, made with [the driver](../../docs/DRIVERS.md#token-requests), and its id in the Agent's status. The run was before the loop of Agents |
 | agentgateway: one Gateway with two copies, and a small gateway for each OpenAPI Tool | [The identity broker](../../docs/IDENTITY-BROKER.md). The test exchanges a user's token as the broker will do it |
 | Langfuse with its stores, one for both Orgs, with a project each | |
 | Substrate, with its credential provider | |

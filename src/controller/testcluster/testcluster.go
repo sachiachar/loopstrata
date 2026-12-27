@@ -58,8 +58,8 @@ type Cluster struct {
 	Git client.Client
 	// Controller is the controller's service account, with the rights in policies/controller-rights.yaml and no others.
 	Controller client.Client
-	// Status writes any status in the controller's name, with the rights of a cluster admin. It's for a test that needs a status that no
-	// loop writes yet, such as an Agent's identity client.
+	// Status writes any status in the controller's name, with the rights of a cluster admin. It's for a test that needs a status
+	// and doesn't run the loop that writes it.
 	Status client.Client
 	// Config is how the controller reaches the API server.
 	Config *rest.Config

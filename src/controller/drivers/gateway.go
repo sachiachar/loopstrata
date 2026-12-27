@@ -37,7 +37,7 @@ type Gateway interface {
 const ToolCallHeader = "Loopstrata-Tool-Call"
 
 // Addresses is a gateway's driver that says where the gateway serves what it renders. The controller gives the addresses to the identity broker, in
-// `routes-<org>` (docs/IDENTITY-BROKER.md), so the broker knows no product. Nothing calls it yet: the loop that starts agents will.
+// `routes-<org>` (docs/IDENTITY-BROKER.md), so the broker knows no product. loops/routes.go calls it.
 //
 // Provisional: issue 177 agreed that the driver says them, and not this interface.
 type Addresses interface {

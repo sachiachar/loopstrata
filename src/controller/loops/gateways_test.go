@@ -58,6 +58,8 @@ type gate struct {
 	clings    bool                        // such a Tool still answers as it did before, so the driver can't name it yet
 	names     []drivers.Left              // what Live names besides, whether it's right or not
 	serves    map[string]drivers.Tool     // what answers for each Tool, as each has a process of its own
+	modelAt   string                      // ModelAt gives this address
+	toolsAt   string                      // ToolsAt gives this address
 	leaves    bool                        // Render leaves out each Tool, as agentgateway's driver does with openapi Tools, and hashes only the rest
 }
 
@@ -170,7 +172,23 @@ type gateDriver struct {
 	fuse *fuse
 }
 
-var _ drivers.Gateway = gateDriver{}
+var _ drivers.Addresses = gateDriver{}
+
+func (d gateDriver) ModelAt(p drivers.Provider, org string, m drivers.Model) (string, string, error) {
+	if d.modelAt != "" {
+		return "chat/completions", d.modelAt, nil
+	}
+	return "chat/completions", "https://" + p.Name + ".example.net/models/" + org + "/" + m.Name + "/v1/chat/completions", nil
+}
+
+func (d gateDriver) ToolsAt(p drivers.Provider, org string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.toolsAt != "" {
+		return d.toolsAt, nil
+	}
+	return "https://" + p.Name + ".example.net/tools/" + org, nil
+}
 
 func (gateDriver) Hosts(drivers.Provider) []string { return nil }
 

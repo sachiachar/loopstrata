@@ -1,7 +1,7 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, and the two [ran together](../../tests/agentgateway/README.md#the-joint-run) on kind, for Models only. Langfuse's checks [an Org's project and its key](../../docs/CONTROLLER.md#the-key-for-traces). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have. They also ran [with a real Keycloak](../../tests/keycloak/README.md). They also ran on a computer [with a real Langfuse](../../tests/langfuse/README.md#results), which ran in a test cluster.
+the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. Of step 4, [an Agent's account and its routes](../../docs/CONTROLLER.md#what-is-built-of-an-agent) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, and the two [ran together](../../tests/agentgateway/README.md#the-joint-run) on kind, for Models only. Langfuse's checks [an Org's project and its key](../../docs/CONTROLLER.md#the-key-for-traces). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have. They also ran [with a real Keycloak](../../tests/keycloak/README.md). They also ran on a computer [with a real Langfuse](../../tests/langfuse/README.md#results), which ran in a test cluster.
 
 So in a cluster, the program would do only this today:
 
@@ -13,7 +13,8 @@ So in a cluster, the program would do only this today:
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | Tool | Asks the reader which of its operations the OpenAPI document or the MCP server has, and says so in `OperationsFound`. The reader also gives back [a trimmed copy](../../docs/CONTROLLER.md#the-trimmed-copy). The loop checks it again, and [keeps it in a ConfigMap](../../docs/CONTROLLER.md#keeping-the-copy). The gateways' loop gives it to the driver. The AccessPolicy's loop takes each operation's method and path from it. The reader refuses a document that no gateway can serve safely. With an `openapi` backend, it's `Published` when the Org's tool gateway has it live, as [the policy in force](../../docs/CONTROLLER.md#accesspolicy) approved it. With agentgateway, that needs [the setting `openapi`](../../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools) |
 | AccessPolicy | Accepts a version that the gateways can enforce, and keeps it in `policy-<org>`. [The record](../../docs/AGENT-PROXY.md#who-may-use-an-agent) has the uid of each Agent and Tool. It also has each Tool's kind of backend, host, server and `actsAs`, and each operation's effect, name at the backend, method and path. A version waits [a minute at most](../../docs/CONTROLLER.md#waiting-for-a-document) for a document that isn't read yet. The version is `Published` when each gateway of the Org has it live. A version that's refused leaves the one before in force |
-| The other six | Reads them, and writes nothing |
+| Agent | For a `service`, makes its client at the identity provider, and puts the credential in the broker's namespace. Then it says whether the policy in force grants all that the Agent needs, and whether the live gateways and [the broker's routes](../../docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker) have it. [It starts nothing](../../docs/CONTROLLER.md#what-is-built-of-an-agent) |
+| The other five | Reads them, and writes nothing |
 
 | Here | What |
 |---|---|
@@ -22,11 +23,11 @@ So in a cluster, the program would do only this today:
 | [status/](status/) | A resource's conditions in their order, and how `Ready` sums them up |
 | [api/v1alpha1/](api/v1alpha1/) | The kinds as Go types. [gotypes.py](../schema/gotypes.py) writes `types.go`: don't edit it |
 | [follow/](follow/) | A view of the cluster that knows how old it is. `agent-proxy` and the identity broker use it, and the controller doesn't |
-| [routes/](routes/) | [The format of `routes-<org>`](../../docs/IDENTITY-BROKER.md#what-the-controller-gives-it), which the broker reads. No loop writes it yet |
+| [routes/](routes/) | [The format of `routes-<org>`](../../docs/IDENTITY-BROKER.md#what-the-controller-gives-it), which the broker reads and [loops/routes.go](loops/routes.go) writes |
 | [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, and writing a status |
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
 | [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
-| [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, also for agents' clients, which no loop calls yet. And a test that [tries it with a real one](../../tests/keycloak/README.md) |
+| [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, also for agents' clients. And a test that [tries it with a real one](../../tests/keycloak/README.md) |
 | [drivers/traces/langfuse/](drivers/traces/langfuse/) | The driver for Langfuse, and a test that [tries it with a real one](../../tests/langfuse/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |
@@ -41,7 +42,7 @@ So in a cluster, the program would do only this today:
 - The loops of the other kinds, the other drivers and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
-- What only a running controller can check of an Agent, such as `NewOwner` ([the reasons](../../docs/CONTROLLER.md#the-reasons)). A Tool has it. An Agent that was made again gets no right, but only its AccessPolicy says so.
+- Starting an Agent: its templates, its sandboxes and its egress policies.
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
 
 ## See it work

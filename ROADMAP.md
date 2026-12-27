@@ -61,7 +61,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 **Details:** build steps 2b and 3.
 
 **Built so far,** in tests:
-- The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's can also keep an account for each agent, but nothing calls that yet. agentgateway's ran on kind.
+- The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's also keeps an account for each agent. The loop that calls this ran with a stand-in only. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
 - Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. One customer's users, models, tools and traces never reached the other's. No agent ran: a test played it.
 - agentgateway's driver serves OpenAPI Tools, each through a small gateway of its own. It ran [with the controller, for two customers](tests/two-customers/README.md#results). [Admission policies](docs/CONTROLLER.md#what-the-admission-policies-refuse) limit what the controller may start for them.
