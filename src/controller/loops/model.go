@@ -16,7 +16,7 @@ import (
 
 // Model says whether a Model's provider can serve it. The Platform's loop asks the provider, and its answer wakes this one. So many Models at one
 // provider ask it once, and one that's slow holds up no Model of another.
-var Model = engine.For(model, &v1alpha1.Platform{}, &v1alpha1.Org{})
+var Model = engine.For("model", model, &v1alpha1.Platform{}, &v1alpha1.Org{})
 
 func model(ctx context.Context, k *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
 	judged, err := k.Check(ctx, m)

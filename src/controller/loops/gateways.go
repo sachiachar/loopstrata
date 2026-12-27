@@ -49,7 +49,7 @@ import (
 var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 	g := &gateways{seen: map[string]time.Time{}, sent: map[string]time.Time{}, said: map[string]verdict{}, asked: map[string]*question{}, repairs: map[string]*repair{},
 		documents: map[string]map[types.UID][]byte{}}
-	return engine.For(g.run, engine.Called, &v1alpha1.Platform{}, &v1alpha1.AccessPolicy{},
+	return engine.For("gateways", g.run, engine.Called, &v1alpha1.Platform{}, &v1alpha1.AccessPolicy{},
 		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Org).Status.Scopes["identity"] }},
 		engine.Status{Object: &v1alpha1.Agent{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Agent).Status.IdentityClient }},
 		engine.Status{Object: &v1alpha1.Model{}, Reads: func(o client.Object) any { return holds(o.(*v1alpha1.Model), "Available") }},

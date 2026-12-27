@@ -27,7 +27,7 @@ import (
 // docs/CONTROLLER.md#org.
 //
 // An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share every trace store.
-var Org = engine.For(org, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
+var Org = engine.For("org", org, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
 
 // longestStep ends a step at a provider that hangs. It's short enough that all steps of a run, and the status, fit in the engine's limit.
 const longestStep = 15 * time.Second

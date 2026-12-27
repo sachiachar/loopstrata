@@ -67,7 +67,7 @@ func platform() *v1alpha1.Platform {
 func TestALoopJudgesAndWritesOnlyWhatChanged(t *testing.T) {
 	create(t, cluster.Git, platform())
 	var runs, own, writes atomic.Int64
-	cluster.Start(t, nil, engine.For(func(ctx context.Context, k *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
+	cluster.Start(t, nil, engine.For("model", func(ctx context.Context, k *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
 		runs.Add(1)
 		if m.Name == "loop-good" {
 			own.Add(1)
@@ -163,7 +163,7 @@ func has(m *v1alpha1.Model, condition, is, reason string) error {
 
 func TestAFailedRunIsTriedAgainAndOneThatIsBeingDeletedIsNotRun(t *testing.T) {
 	var tries, going atomic.Int64
-	cluster.Start(t, nil, engine.For(func(_ context.Context, _ *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
+	cluster.Start(t, nil, engine.For("model", func(_ context.Context, _ *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
 		if m.Name == "loop-going" {
 			going.Add(1)
 		}
@@ -216,7 +216,7 @@ func counting(t *testing.T, at *testcluster.Cluster, name string) (runs func() m
 	t.Helper()
 	var mu sync.Mutex
 	seen := map[types.UID]int{}
-	at.Start(t, nil, engine.For(func(_ context.Context, _ *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
+	at.Start(t, nil, engine.For("model", func(_ context.Context, _ *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if m.Name == name {
@@ -329,7 +329,7 @@ func withKit(t *testing.T, set drivers.Set, run func(context.Context, *engine.Ki
 	create(t, cluster.Git, once)
 	ended := make(chan struct{})
 	var began atomic.Bool
-	cluster.Start(t, set, engine.For(func(ctx context.Context, k *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
+	cluster.Start(t, set, engine.For("model", func(ctx context.Context, k *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
 		if m.Name == once.Name && began.CompareAndSwap(false, true) {
 			defer close(ended)
 			run(ctx, k)

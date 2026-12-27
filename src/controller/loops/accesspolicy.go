@@ -38,7 +38,7 @@ import (
 //
 // The gateways' records and the statuses of Tools and Agents don't wake this loop. So it looks again every 30 s, and every 10 s until the version is
 // Published.
-var AccessPolicy = engine.For(accessPolicy, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.Agent{}, &v1alpha1.Tool{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{})
+var AccessPolicy = engine.For("accesspolicy", accessPolicy, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.Agent{}, &v1alpha1.Tool{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{})
 
 const (
 	// mostPolicy is the size of a policy's spec, in bytes of JSON: docs/CONTROLLER.md#what-it-stores.

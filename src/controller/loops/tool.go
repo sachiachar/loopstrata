@@ -32,9 +32,9 @@ import (
 // Only a Tool with an `openapi` or `mcp` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
 var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 	return errors.Join(
-		engine.For(tool, specOnly, &v1alpha1.Org{})(mgr, k),
-		engine.For(publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k),
-		engine.For(goneTools, &v1alpha1.Tool{})(mgr, k))
+		engine.For("tool", tool, specOnly, &v1alpha1.Org{})(mgr, k),
+		engine.For("tool-published", publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k),
+		engine.For("tool-gone", goneTools, &v1alpha1.Tool{})(mgr, k))
 }
 
 // specOnly is the Platform without its status. That changes with each deploy at a gateway, and each run of the first loop has the reader open the

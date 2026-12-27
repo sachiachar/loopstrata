@@ -64,7 +64,7 @@ func start(t *testing.T, program, kubeconfig string) *replica {
 	}
 	r := &replica{health: l.Addr().String(), ended: make(chan error, 1)}
 	l.Close()
-	r.Cmd = exec.Command(program, "--kubeconfig", kubeconfig, "--health-address", r.health, "--identity-broker", "https://broker.example.net", "--agent-proxy", "agents.example.net")
+	r.Cmd = exec.Command(program, "--kubeconfig", kubeconfig, "--health-address", r.health, "--metrics-address", "127.0.0.1:0", "--identity-broker", "https://broker.example.net", "--agent-proxy", "agents.example.net")
 	r.Stdout, r.Stderr = r, r
 	if err := r.Start(); err != nil {
 		t.Fatal(err)

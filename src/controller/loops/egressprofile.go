@@ -12,7 +12,7 @@ import (
 )
 
 // EgressProfile says whether a profile is valid, and counts the Agents that use it. Without a Platform nothing is checked, so that wakes it too.
-var EgressProfile = engine.For(egressProfile, &v1alpha1.Platform{}, &v1alpha1.Agent{}, &v1alpha1.Org{})
+var EgressProfile = engine.For("egressprofile", egressProfile, &v1alpha1.Platform{}, &v1alpha1.Agent{}, &v1alpha1.Org{})
 
 func egressProfile(ctx context.Context, k *engine.Kit, e *v1alpha1.EgressProfile) (time.Duration, error) {
 	judged, err := k.Check(ctx, e)

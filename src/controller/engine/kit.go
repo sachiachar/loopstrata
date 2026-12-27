@@ -45,6 +45,7 @@ type Kit struct {
 	Documents *reader.Client
 
 	calls chan event.GenericEvent // for the loop with Called
+	late  late
 }
 
 // Call wakes the loop that has Called. Call it after what that loop must see is written. It never waits: if a call is on its way already, that
