@@ -45,6 +45,7 @@ type gate struct {
 	salt      string                      // Render makes another configuration of the same input, as another version of a driver can
 	hangs     time.Duration               // Live takes this long
 	cut       string                      // copy two is cut off, and keeps this configuration of the part tools. Copy one goes on
+	more      int                         // this many healthy copies more than two
 	unknown   time.Duration               // if not 0, the driver can't tell what a copy uses, and says to wait this long
 	foreign   string                      // a configuration of the part tools that one copy uses, and the controller didn't deploy. A deploy replaces it
 	refuses   string                      // Deploy fails for a configuration that grants an agent of this name
@@ -284,6 +285,9 @@ func (d gateDriver) Live(ctx context.Context, _ drivers.Provider, want drivers.R
 		other = cmp.Or(d.foreign, d.cut, other)
 	}
 	l := drivers.Live{Has: "all", Copies: []drivers.Copy{{Name: "one", Hash: d.has[want.Part]}, {Name: "two", Hash: other}}}
+	for i := range d.more {
+		l.Copies = append(l.Copies, drivers.Copy{Name: fmt.Sprintf("more-%d", i), Hash: d.has[want.Part]})
+	}
 	for _, c := range l.Copies {
 		if c.Hash != want.Hash {
 			l.Has = "some"
@@ -679,7 +683,7 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 
 	gw, _ := recordOf(t, "live--gw")
 	keysAre(t, "the gateway's record", gw, "format", "provider", "parts")
-	keysAre(t, "parts.tools", field(gw, "parts", "tools"), "target", "live")
+	keysAre(t, "parts.tools", field(gw, "parts", "tools"), "target", "live", "deployed")
 	keysAre(t, "parts.tools.target", field(gw, "parts", "tools", "target"), "driver", "url", "config")
 	keysAre(t, "parts.tools.live", field(gw, "parts", "tools", "live"), "hash")
 	if bad := goNames(gw, "record"); len(bad) > 0 {
@@ -843,6 +847,64 @@ func TestAConfigurationThatNobodyDeployedIsReplaced(t *testing.T) {
 	deploysAre(t, g, 2)
 	gatewaysAre(t, "True", "GatewaysDeployed")
 	liveIs(t, g, map[string][]string{"gw-foreign": {"helper:orders.get_order"}})
+}
+
+// twoDeploys is a gateway with ten copies that had two configurations. It gives the hash of the first.
+func twoDeploys(t *testing.T, g *gate, name string) (first string) {
+	t.Helper()
+	g.more = 8
+	w := newWorld(t, name)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+	liveIs(t, g, map[string][]string{name: {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	g.set(func(g *gate) { first = g.has["tools"] })
+	w.grant(t, map[string][]string{"helper": {"orders.issue_refund"}})
+	liveIs(t, g, map[string][]string{name: {"helper:orders.issue_refund"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	deploysAre(t, g, 2)
+	return first
+}
+
+// Issue 156: a copy that has the configuration before this one is behind. Another deploy would only give each copy more work.
+func TestACopyThatIsBehindCausesNoDeploy(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	loops.SlowRetries(t, time.Minute, 10*time.Minute)
+	gatewayPlatform(t)
+	g := newGate()
+	first := twoDeploys(t, g, "gw-behind")
+	g.set(func(g *gate) { g.cut = first })
+	gatewaysSay(t, "Unknown", "NoAnswer", "9 of 10 copies")
+	gatewaysSay(t, "Unknown", "NoAnswer", "two: it still has the earlier configuration "+first)
+	looksAgain(t, g, 5)
+	deploysAre(t, g, 2)
+
+	// It's False once that lasts, and the copy is still waited for. What's live was sent again meanwhile, but isn't a deploy in the records.
+	forward(16 * time.Minute)
+	gatewaysSay(t, "False", "NoAnswer", "9 of 10 copies")
+	deploysAre(t, g, 3)
+	looksAgain(t, g, 5)
+	deploysAre(t, g, 3)
+	gatewaysAre(t, "False", "NoAnswer")
+	if gw, _ := recordOf(t, "live--gw"); field(gw, "parts", "tools", "deploying") != nil {
+		t.Errorf("a deploy is under way: %v", gw)
+	}
+	g.set(func(g *gate) { g.cut = "" })
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	deploysAre(t, g, 3)
+}
+
+// Somebody can put an earlier configuration of the controller's back, with the rights that it had. Waiting doesn't help then.
+func TestAnEarlierConfigurationThatIsPutBackIsReplaced(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	loops.SlowRetries(t, time.Minute, 10*time.Minute)
+	gatewayPlatform(t)
+	g := newGate()
+	first := twoDeploys(t, g, "gw-put-back")
+	g.set(func(g *gate) { g.foreign = first })
+	gatewaysAre(t, "Unknown", "NoAnswer")
+	forward(61 * time.Second)
+	deploysAre(t, g, 3)
+	gatewaysAre(t, "True", "GatewaysDeployed")
 }
 
 // Without a policy record of its own, an Org gets no rights. An Agent or a Tool that isn't the one that was accepted gets none either.
@@ -1574,6 +1636,9 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 					switch {
 					case k == "since" || k == "next":
 						out[k] = "<time>"
+					case k == "deployed": // how many there are differs, and the gateway can have refused the newest. The copies' must be there
+						all, _ := inner.([]any)
+						out[k] = slices.Contains(all, any(copies))
 					case (k == "hash" || k == "input" || k == "inputs") && s != "" && s == copies:
 						out[k] = "<the copies'>"
 					case k == "hash" || k == "input" || k == "inputs":
