@@ -21,7 +21,7 @@ jobs:
   ready:
     name: The commit is on main, and its checks passed
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 50               # more than the wait for the checks below
     permissions:
       contents: read
       packages: read                  # to read the commit of the last images
@@ -61,10 +61,18 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_SHA isn't on main"; exit 1; }
-          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Checks%20passed" \
-            --jq '[.check_runs[].conclusion] | if length > 0 and all(. == "success") then "success" else "not passed: \(.)" end')
-          echo "Checks passed: $result"
-          [ "$result" = success ]
+          # After a merge, the checks take about 15 minutes, and "Checks passed" is there only at their end. So wait for
+          # it, for up to 40 minutes: the tests in Go alone may take 30. Any result but success refuses at once.
+          result=waiting
+          for _ in $(seq 80); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Checks%20passed" \
+              --jq '[.check_runs[].conclusion] | if any(. != null and . != "success") then "not passed: \(.)"
+                elif length == 0 or any(. == null) then "waiting" else "success" end') || result=waiting
+            echo "Checks passed: $result"
+            [ "$result" = waiting ] || break
+            sleep 30
+          done
+          [ "$result" = success ] || { echo "::error::the checks of $GITHUB_SHA: $result"; exit 1; }
           # A daily image is named after the next release: the lowest open milestone that is newer than the newest
           # release tag. A milestone that stays open after its release is passed over.
           if [ "$GITHUB_REF_TYPE" != tag ]; then

@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the checks of the one before. On main, each commit has a group of its own, so a
+# merge cancels nothing: images.yaml needs the result of the commit that it builds.
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
