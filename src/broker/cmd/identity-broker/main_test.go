@@ -257,11 +257,12 @@ func newWorld(dir string) (*world, error) {
 
 // end stops the program, and searches its logs.
 func (w *world) end() error {
+	counts := w.metrics()
 	w.stop()
 	if err := <-w.ended; err != nil {
 		return err
 	}
-	for what, text := range map[string]string{"log": w.log.String(), "decision log": w.decisions.String()} {
+	for what, text := range map[string]string{"log": w.log.String(), "decision log": w.decisions.String(), "metrics": counts} {
 		if text == "" {
 			return fmt.Errorf("the %s is empty", what)
 		}
@@ -274,6 +275,16 @@ func (w *world) end() error {
 		w.mu.Unlock()
 	}
 	return nil
+}
+
+func (w *world) metrics() string {
+	a, err := http.Get(w.health + "/metrics")
+	if err != nil {
+		return ""
+	}
+	defer a.Body.Close()
+	b, _ := io.ReadAll(a.Body)
+	return string(b)
 }
 
 func free() string {
@@ -1142,5 +1153,79 @@ func TestTheBrokerMayNotDoMore(t *testing.T) {
 		if !apierrors.IsForbidden(err) {
 			t.Errorf("it may %s: %v", what, err)
 		}
+	}
+}
+
+// The metrics count each answer and each exchange. They name only an Org and an agent of a good proof.
+func TestTheMetrics(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, "metrics")
+	has := func(lines ...string) {
+		t.Helper()
+		for _, line := range lines {
+			for end := time.Now().Add(5 * time.Second); !strings.Contains(one.metrics(), "\n"+line+"\n"); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Errorf("the metrics don't have %s", line)
+					break
+				}
+			}
+		}
+	}
+	calls := func(gateway, answer, status string) string {
+		return fmt.Sprintf(`loopstrata_broker_calls_total{agent="helper",answer=%q,gateway=%q,org="metrics",status=%q} 1`, answer, gateway, status)
+	}
+	sends := func(change func(*ask)) {
+		t.Helper()
+		a := p.ask("ada-of-metrics")
+		change(a)
+		if r, err := a.send(t); err == nil {
+			io.Copy(io.Discard, r.Body)
+			r.Body.Close()
+		}
+	}
+	for _, name := range []string{"forbids", "breaks", "moves", "made-up-model"} {
+		sends(func(a *ask) { a.body = `{"model": "` + name + `"}` })
+	}
+	sends(func(a *ask) { a.path, a.body = "/mcp", `{"method": "tools/list"}` })
+	sends(func(a *ask) { a.id.Issued, a.id.Expires = a.id.Issued-100, a.id.Issued-1 })
+	sends(func(a *ask) { a.proof["sub"] = "actor/made-up-space/made-up-agent--v1-a1b2c3" })
+	sends(func(a *ask) { a.path = "/made-up-path" })
+	has(calls("models", "Passed", "4xx"), calls("models", "BrokeOff", ""), calls("models", "NoAnswer", "5xx"), calls("models", "NotGranted", "4xx"),
+		calls("tools", "Passed", "2xx"), calls("models", "NotSignedIn", "4xx"),
+		`loopstrata_broker_refusals_total{answer="NotGranted",org="metrics",why="model"} 1`,
+		`loopstrata_broker_refusals_total{answer="NoAnswer",org="metrics",why="a redirect"} 1`,
+		`loopstrata_broker_calls_under_way{org="metrics"} 0`, "loopstrata_broker_calls_under_way_limit 40", "loopstrata_broker_proof_keys_ready 1")
+
+	a := p.ask("ada-of-metrics") // it has a place until its answer ends
+	a.body = `{"model": "thinks"}`
+	r, err := a.send(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(`loopstrata_broker_calls_under_way{org="metrics"} 1`)
+	r.Body.Close()
+	has(`loopstrata_broker_calls_under_way{org="metrics"} 0`)
+
+	one.mu.Lock()
+	one.answers[p.client("helper")] = func(map[string]any) string { return `{"error":"invalid_grant"}` }
+	one.mu.Unlock()
+	sends(func(*ask) {})
+	has(`loopstrata_broker_exchanges_total{answer="NotSignedIn",org="metrics"} 1`)
+	text := one.metrics()
+	for _, name := range []string{`loopstrata_broker_exchanges_total{answer="Exchanged",org="metrics"} `, `loopstrata_broker_added_seconds_count{gateway="tools"} `,
+		"loopstrata_broker_view_age_seconds ", "go_goroutines "} {
+		if !strings.Contains(text, "\n"+name) {
+			t.Error("the metrics have no", name)
+		}
+	}
+	for _, secret := range []string{"made-up", "of-metrics", "a1b2c3", traces, "metrics-space"} {
+		if strings.Contains(text, secret) {
+			t.Error("the metrics have", secret)
+		}
+	}
+	a = p.ask("ada-of-metrics")
+	a.method, a.path, a.body = "GET", "/metrics", ""
+	if status, _, _ := a.answer(t); status != 404 {
+		t.Error("the agents' port answers /metrics with", status)
 	}
 }

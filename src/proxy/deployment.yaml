@@ -53,6 +53,7 @@ spec: { maxUnavailable: 1, selector: { matchLabels: { app: agent-proxy } } }
 ---
 # The edge's client certificate decides who may use the users' port. Add `from` there, if your edge has fixed addresses. The controller asks each
 # replica for /state, and nobody else may. The node asks for the two probes.
+# The metrics have no token, so the network says who may read them.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: agent-proxy, namespace: loopstrata-proxy }
@@ -63,3 +64,6 @@ spec:
     - ports: [{ port: users }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: loopstrata-system } }, podSelector: { matchLabels: { app: controller } } }]
       ports: [{ port: controller }]
+    # The metrics' collector is in a namespace with this label. Without one, only the node reaches this port.
+    - from: [{ namespaceSelector: { matchLabels: { loopstrata.org/collects-metrics: "true" } } }]
+      ports: [{ port: health }]

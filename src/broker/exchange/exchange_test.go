@@ -44,7 +44,7 @@ func started(t *testing.T, s Settings) (*provider, *Exchanger, *time.Time) {
 		json.NewEncoder(w).Encode(map[string]string{"access_token": token(map[string]any{"iss": "i", "aud": r.FormValue("scope"), "sub": "ada", "exp": p.ends.Unix()})})
 	}))
 	t.Cleanup(p.Close)
-	x, err := New(s, p.Client(), slog.New(slog.DiscardHandler))
+	x, err := New(s, p.Client(), slog.New(slog.DiscardHandler), func(string, string, time.Duration) {})
 	if err != nil {
 		t.Fatal(err)
 	}

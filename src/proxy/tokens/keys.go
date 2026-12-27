@@ -151,6 +151,18 @@ func (c *Checker) ask(ctx context.Context, address string) ([]jose.JSONWebKey, e
 	return keys, nil
 }
 
+// Unread is how many issuers didn't give their keys the last time.
+func (c *Checker) Unread() (count int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, i := range c.issuers {
+		if i.wrong != "" {
+			count++
+		}
+	}
+	return count
+}
+
 // usable says whether a key can check a signature: a public one with a name, for signatures. Never a shared secret.
 func usable(k jose.JSONWebKey) bool {
 	if k.KeyID == "" || k.Use != "" && k.Use != "sig" || !k.Valid() {

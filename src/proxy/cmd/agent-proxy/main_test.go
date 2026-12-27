@@ -284,6 +284,15 @@ func TestTheProgram(t *testing.T) {
 		return a.StatusCode
 	}
 	eventually(t, "it's ready", func() bool { return get("/readyz") == 200 && get("/healthz") == 200 })
+	counts := func() string {
+		a, err := http.Get("http://" + forHealth + "/metrics")
+		if err != nil {
+			return ""
+		}
+		defer a.Body.Close()
+		b, _ := io.ReadAll(a.Body)
+		return string(b)
+	}
 	if get("/state") != 404 {
 		t.Error("the port without a token says the state")
 	}
@@ -358,6 +367,27 @@ func TestTheProgram(t *testing.T) {
 		status, body := sends(through(edge), "POST", "message:send")
 		return status == 200 && body == `{"says":"hi"}`
 	})
+	eventually(t, "the metrics have the reply", func() bool {
+		return strings.Contains(counts(), `loopstrata_proxy_requests_total{agent="helper",answer="Answered",org="acme"} `)
+	})
+	for _, name := range []string{"loopstrata_proxy_view_age_seconds ", "loopstrata_proxy_issuers_unread 0", "loopstrata_proxy_added_seconds_count ", "go_goroutines "} {
+		if !strings.Contains(counts(), "\n"+name) {
+			t.Error("the metrics have no", name)
+		}
+	}
+	// They're on the port for the node and the collector only.
+	for name, r := range map[string]func() (*http.Response, error){
+		"controller's": func() (*http.Response, error) { return asks.Get("https://" + forController + "/metrics") },
+		"users'":       func() (*http.Response, error) { return through(edge).Get("https://" + forUsers + "/metrics") },
+	} {
+		a, err := r()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Body.Close(); a.StatusCode == 200 {
+			t.Errorf("the %s port has the metrics", name)
+		}
+	}
 	got := router.last()
 	org, agent := &v1alpha1.Org{}, &v1alpha1.Agent{}
 	if err := errors.Join(admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, org), admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: "helper"}, agent)); err != nil {
@@ -413,6 +443,11 @@ func TestTheProgram(t *testing.T) {
 	eventually(t, "it isn't ready", func() bool { return get("/readyz") == 503 })
 	if status, body := sends(through(edge), "GET", card); status != 403 || !strings.Contains(body, "HELD") {
 		t.Error("while it stops, a user gets", status, body)
+	}
+	for _, secret := range []string{user, header, "private", "ada-id", "It's wrong", controller} {
+		if text := counts(); text == "" || strings.Contains(text, secret) {
+			t.Errorf("there are no metrics, or they have %.12s", secret)
+		}
 	}
 	if get("/healthz") != 200 || !names() {
 		t.Error("it answers nobody while it stops")

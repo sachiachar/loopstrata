@@ -488,3 +488,15 @@ func TestAuthoritiesThatCannotBeRead(t *testing.T) {
 		t.Error("it starts without the authorities that somebody gave it")
 	}
 }
+
+// An issuer that doesn't answer counts until it does.
+func TestUnreadIssuers(t *testing.T) {
+	one := public(rsaKey(t, 2048), "one")
+	good, bad := newMaker(t, one), newMaker(t, one)
+	bad.set(func() { bad.answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) } })
+	c, now := checker(t, silent, []*maker{good, bad}, always(good.record(), bad.record()))
+	eventually(t, "one issuer is unread", func() bool { return good.times() > 0 && c.Unread() == 1 })
+	bad.set(func() { bad.answer = nil })
+	now.add(readAgain)
+	eventually(t, "no issuer is unread", func() bool { return c.Unread() == 0 })
+}

@@ -51,7 +51,7 @@ kind: PodDisruptionBudget
 metadata: { name: identity-broker, namespace: loopstrata-broker }
 spec: { maxUnavailable: 1, selector: { matchLabels: { app: identity-broker } } }
 ---
-# Only Substrate's egress gateway connects to it, and the node for the two probes.
+# Only Substrate's egress gateway sends it calls. The node asks for the two probes. The metrics have no token, so the network says who may read them.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: identity-broker, namespace: loopstrata-broker }
@@ -61,3 +61,6 @@ spec:
   ingress:
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ate-system } }, podSelector: { matchLabels: { app: atenet-egress } } }]
       ports: [{ port: agents }]
+    # The metrics' collector is in a namespace with this label. Without one, only the node reaches this port.
+    - from: [{ namespaceSelector: { matchLabels: { loopstrata.org/collects-metrics: "true" } } }]
+      ports: [{ port: health }]

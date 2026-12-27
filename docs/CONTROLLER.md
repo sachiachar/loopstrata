@@ -1803,7 +1803,7 @@ Status is for the people who wrote a resource. Metrics are for the Platform admi
 | `DeployFailed`, `NewOwner`, `NotApproved` | A change that's left out, and waits for a person | There's one for 10 minutes |
 | A hash at a gateway that the controller doesn't know | Someone else deployed | There's one |
 
-controller-runtime has metrics for its queues and errors. The others are ours to write.
+controller-runtime has metrics for its queues and errors. The others are ours to write. **Only [the identity broker's](IDENTITY-BROKER.md#metrics) are built,** in the broker itself. [Issue 283](https://github.com/sachiachar/loopstrata/issues/283) has the controller's.
 
 - **Events** on a resource say what the controller did: a release started, a switch, a sandbox replaced. A retry makes no new Event.
 - **A log line for each change at a provider** says what changed, for which resource and generation. Keep these logs: they're the record of what the controller did with its rights.

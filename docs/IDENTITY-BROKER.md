@@ -185,6 +185,27 @@ Each limit counts in one replica. **The numbers are guesses,** and nobody has me
 
 **There's no other limit for a silent gateway.** A tool can work for minutes [without a word](https://github.com/sachiachar/loopstrata/issues/243). So a call to a gateway that died in the middle takes its place until the id expires, 5 minutes at most.
 
+## Metrics
+
+`/metrics` is on port 9090, beside `/healthz` and `/readyz`. It has the text format of Prometheus, and needs no token. A NetworkPolicy lets in only the node, and namespaces with the label `loopstrata.org/collects-metrics: "true"`. Each name begins with `loopstrata_broker_`:
+
+| Metric | Name | Alert when |
+|---|---|---|
+| Calls, by Org, agent, gateway, answer and kind of status | `calls_total` | `NotReady` or `NoAnswer` rises |
+| Refused calls, by Org, answer and reason. The agent never learns the reason | `refusals_total` | Those without a proof rise |
+| Calls under way by Org, and the most that a replica takes | `calls_under_way`, `calls_under_way_limit` | It's near [the limit](#limits). With several Orgs, half of it is one Org's limit |
+| How long calls take | `call_duration_seconds` | — |
+| Time that the broker adds before it calls the gateway. It includes the time in which the agent sends the body | `added_seconds` | — |
+| Exchanges by Org and answer, and how long they take | `exchanges_total`, `exchange_duration_seconds` | `NotReady` rises, or an Org is near its limit |
+| The age of the view | `view_age_seconds` | It's more than 20 s for 1 minute |
+| Whether it has the keys of Substrate's issuer | `proof_keys_ready` | It's 0 for 1 minute |
+
+- **No metric holds** a user, a token, a trace's id, a sandbox's name or anything of a call's content.
+- **An Org and an agent are named only after a good proof.** Otherwise anybody could make metrics without end.
+- An answer that the gateway gave counts as `Passed`, also if it's an error. `BrokeOff` is one that began and didn't end well.
+- **The alerts are proposals.** Nothing collects the metrics yet: [the hosted platform](https://github.com/sachiachar/loopstrata-platform/issues/21) has to add that.
+- The time that the audit service takes isn't there, since that service isn't built.
+
 ## Its view of the cluster
 
 It's [the proxy's](AGENT-PROXY.md#its-view-of-the-cluster), with the same code: a watch, and lists every 10 seconds. After 30 seconds without a complete round of lists, the broker refuses every call. It sees Holds, `routes-<org>` and the agents' Secrets.
@@ -255,7 +276,6 @@ On one computer, with 2,000 open streams, half of the calls gained about 0.3 ms.
 
 ## Not designed yet
 
-- **Metrics.** It has logs only.
 - **A call for the agent itself,** and one of an Eval's framework. [Version 1](#as-whom-a-call-is-made) refuses an id without a user's token.
 - **A Tool with `route: direct`.** The routes have none.
 - **A broker for one Org only,** for a customer who wants more distance.

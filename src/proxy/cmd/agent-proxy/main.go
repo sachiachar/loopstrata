@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/klog/v2"
 
+	"loopstrata.org/proxy/metrics"
 	"loopstrata.org/proxy/sandboxes"
 	"loopstrata.org/proxy/serve"
 	"loopstrata.org/proxy/state"
@@ -58,7 +59,7 @@ func main() {
 	flag.StringVar(&s.namespace, "controller-namespace", "loopstrata-system", "the controller's namespace. The records signin-<org> and policy-<org> are there")
 	flag.StringVar(&s.account, "controller-account", "controller", "the controller's service account there. Only this one may use the controller's port")
 	flag.StringVar(&s.controllerAddress, "controller-address", ":8444", "where the controller asks for /state")
-	flag.StringVar(&s.healthAddress, "health-address", ":9090", "where /healthz and /readyz are")
+	flag.StringVar(&s.healthAddress, "health-address", ":9090", "where /healthz, /readyz and /metrics are")
 	flag.StringVar(&s.sandboxes.Router, "router", "atenet-router.ate-system.svc:8444", "the address for tunnels of Substrate's router. The host is the name in its certificate")
 	flag.StringVar(&s.sandboxes.Certificate, "certificate", "/run/substrate/credential-bundle.pem", "this pod's certificate and key, for the router and for the controller")
 	flag.StringVar(&s.sandboxes.Authorities, "router-authorities", "/run/substrate/trust-bundle.pem", "those that sign the router's certificate")
@@ -171,13 +172,14 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	if err := listen(s.controllerAddress, short(state.Handler(replica, caller, agents.State, log)), mine); err != nil {
 		return err
 	}
-	if err := listen(s.healthAddress, short(health(func() bool { return !stopping.Load() && !cluster.Old() })), nil); err != nil {
+	counts := metrics.New(metrics.Now{Age: cluster.Age, Unread: checker.Unread, Limit: s.serve.PerReplica})
+	if err := listen(s.healthAddress, short(health(func() bool { return !stopping.Load() && !cluster.Old() }, counts.Handler())), nil); err != nil {
 		return err
 	}
 	// The handler sets the times for the message and the reply. HTTP/2 isn't offered.
 	users := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &serve.Server{Settings: s.serve, Look: cluster.Look, Check: checker.Check, Send: agents.Send,
 		ID:  ids.seal,
-		Log: log, Decisions: os.Stdout}}
+		Log: log, Decisions: os.Stdout, Metrics: counts}}
 	if err := listen(s.userAddress, users, forUsers); err != nil {
 		return err
 	}
@@ -239,8 +241,9 @@ func clusterConfig(file string) (*rest.Config, error) {
 }
 
 // health answers without a token. A network policy says who may ask.
-func health(ready func() bool) http.Handler {
+func health(ready func() bool, metrics http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !ready() {

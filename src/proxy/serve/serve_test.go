@@ -42,6 +42,7 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/status"
+	"loopstrata.org/proxy/metrics"
 	"loopstrata.org/proxy/sandboxes"
 	"loopstrata.org/proxy/tokens"
 	"loopstrata.org/proxy/view"
@@ -873,6 +874,56 @@ func TestSettings(t *testing.T) {
 		s := good
 		if change(&s); s.Good() == nil {
 			t.Error(name, "is taken")
+		}
+	}
+}
+
+// The metrics count each answer, and name only an Org and an agent that exist. Nobody can make a label with an address or a token.
+func TestTheMetrics(t *testing.T) {
+	p := newPlace(t, nil)
+	p.server.Metrics = metrics.New(metrics.Now{Age: func() time.Duration { return 7 * time.Second }, Unread: func() int { return 2 }, Limit: 200})
+	in, out := make(chan struct{}, 1), make(chan struct{})
+	at := p.server.Send
+	p.server.Send = func(ctx context.Context, r sandboxes.Request) ([]byte, error) {
+		in <- struct{}{}
+		<-out
+		return at(ctx, r)
+	}
+	text := func() string {
+		w := httptest.NewRecorder()
+		p.server.Metrics.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+		return w.Body.String()
+	}
+	has := func(lines ...string) {
+		t.Helper()
+		for _, line := range lines {
+			eventually(t, line, func() bool { return strings.Contains(text(), "\n"+line+"\n") })
+		}
+	}
+	good := p.token(nil)
+	var all sync.WaitGroup
+	all.Go(func() { p.send(good) })
+	<-in
+	has(`loopstrata_proxy_requests_under_way{org="`+p.name+`"} 1`, "loopstrata_proxy_requests_under_way_limit 200", "loopstrata_proxy_view_age_seconds 7", "loopstrata_proxy_issuers_unread 2")
+	close(out)
+	all.Wait()
+
+	const body = `{"message":{"messageId":"1","role":"ROLE_USER","parts":[{"text":"private"}]}}`
+	p.is(p.send(p.token(map[string]any{"roles": []string{"made-up-role"}, "sub": "ben-id"})), 403, "loopstrata.org/ROLE_MISSING")
+	p.is(p.send("made-up-token"), 401, "loopstrata.org/NOT_SIGNED_IN")
+	for _, path := range []string{"/" + p.name + "/made-up-agent/message:send", "/made-up-org/helper/message:send", "/made-up-path", "/" + p.name + "/helper/made-up-operation"} {
+		p.ask("POST", path, good, body)
+	}
+	requests := func(org, agent, answer string, n int) string {
+		return fmt.Sprintf("loopstrata_proxy_requests_total{agent=%q,answer=%q,org=%q} %d", agent, answer, org, n)
+	}
+	has(requests(p.name, "helper", metrics.Answered, 1), requests(p.name, "helper", view.RoleMissing, 1), requests(p.name, "helper", notFound, 1),
+		requests(p.name, "", notSignedIn, 2), requests("", "", notSignedIn, 2),
+		`loopstrata_proxy_request_duration_seconds_count{operation="message:send"} 5`, `loopstrata_proxy_request_duration_seconds_count{operation=""} 2`,
+		"loopstrata_proxy_added_seconds_count 1", `loopstrata_proxy_requests_under_way{org="`+p.name+`"} 0`)
+	for _, secret := range []string{"made-up", "ada-id", "ben-id", "private", good, "the-id"} {
+		if strings.Contains(text(), secret) {
+			t.Error("the metrics have", secret)
 		}
 	}
 }
