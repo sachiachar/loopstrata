@@ -1,0 +1,73 @@
+# The Gateway for models and tools, as an operator installs it. The skill driver-agentgateway, "Copies that come and go", says why each setting is there.
+# tests/agentgateway/scale.sh runs with this file. A test in tests/drivers/ checks it.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata: { name: gateway, namespace: loopstrata-gateways }
+spec:
+  image: { tag: v1.8.1, digest: "sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695", pullPolicy: IfNotPresent }
+  # In seconds. `max` is also the pod's terminationGracePeriodSeconds: don't set that one too. agentgateway cuts what's open 5 s before it.
+  shutdown: { min: 15, max: 330 }
+  resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 1Gi } }
+  service: { spec: { type: ClusterIP } }
+  deployment:
+    spec: # no `replicas`: the autoscaler sets it
+      strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+      template:
+        spec:
+          topologySpreadConstraints:
+            - topologyKey: kubernetes.io/hostname
+              maxSkew: 1
+              whenUnsatisfiable: DoNotSchedule
+              nodeTaintsPolicy: Honor
+              labelSelector: { matchLabels: { gateway.networking.k8s.io/gateway-name: gateway } }
+              matchLabelKeys: [pod-template-hash]
+  podDisruptionBudget: { spec: { maxUnavailable: 1 } }
+  horizontalPodAutoscaler:
+    spec:
+      minReplicas: 2
+      maxReplicas: 10
+      metrics:
+        - type: Pods
+          pods: { metric: { name: agentgateway_requests_active }, target: { type: AverageValue, averageValue: "100" } }
+      behavior: { scaleDown: { policies: [{ type: Pods, value: 1, periodSeconds: 60 }] } }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: gateway, namespace: loopstrata-gateways }
+spec:
+  gatewayClassName: agentgateway
+  infrastructure: { parametersRef: { group: agentgateway.dev, kind: AgentgatewayParameters, name: gateway } }
+  listeners: [{ name: http, protocol: HTTP, port: 80, allowedRoutes: { namespaces: { from: Same } } }]
+---
+# Refuses every call that no route of the driver allows. agentgateway joins it with each route's rules.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: { name: loopstrata-deny, namespace: loopstrata-gateways }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: gateway }]
+  traffic:
+    authorization: { action: Allow, policy: { matchExpressions: ["false"] } }
+---
+# Keeps the image on each node, so that a new copy doesn't wait for it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: gateway-image, namespace: loopstrata-gateways }
+spec:
+  selector: { matchLabels: { app: gateway-image } }
+  updateStrategy: { rollingUpdate: { maxUnavailable: "100%" } }
+  template:
+    metadata: { labels: { app: gateway-image } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        - name: pull
+          image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+          args: [--version]
+          resources: { requests: { cpu: 1m, memory: 16Mi }, limits: { memory: 64Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      containers:
+        - name: wait
+          image: registry.k8s.io/pause:3.10.1
+          resources: { requests: { cpu: 1m, memory: 4Mi }, limits: { memory: 16Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }

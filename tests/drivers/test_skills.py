@@ -64,3 +64,28 @@ def test_a_broken_link_is_found(tmp_path):
     f = tmp_path / "a.md"
     f.write_text("# One thing\n[a](#one-thing) [b](#another) [c](missing.md) [d](a.md#one-thing)\n")
     assert broken(f) == ["#another", "missing.md"]
+
+
+def test_the_gateways_install_file_cuts_no_call_and_scales():
+    """agentgateway's settings in its skill. Its numbers follow from the longest request, 5 minutes."""
+    f = ROOT / "src/controller/drivers/gateways/agentgateway/gateway.yaml"
+    found = {d["kind"]: d for d in yaml.safe_load_all(f.read_text())}
+    assert all(d["metadata"]["namespace"] == "loopstrata-gateways" for d in found.values())
+    spec = found["AgentgatewayParameters"]["spec"]
+    stop, deployment = spec["shutdown"], spec["deployment"]["spec"]
+    # A request can begin until `min`, and takes 300 s at most. agentgateway cuts 5 s before `max`.
+    assert stop["min"] + 300 < stop["max"] - 5
+    pod = deployment["template"]["spec"]
+    assert "terminationGracePeriodSeconds" not in pod, "it comes from shutdown.max"
+    assert "replicas" not in deployment, "the autoscaler sets it"
+    assert spec["horizontalPodAutoscaler"]["spec"]["minReplicas"] >= 2
+    assert spec["podDisruptionBudget"]["spec"] == {"maxUnavailable": 1}
+    assert [c["topologyKey"] for c in pod["topologySpreadConstraints"]] == ["kubernetes.io/hostname"]
+    # The nodes keep the image that the copies run, and the small gateways of the tests have it too.
+    image, pulled = spec["image"], found["DaemonSet"]["spec"]["template"]["spec"]["initContainers"][0]["image"]
+    assert pulled == f"cr.agentgateway.dev/agentgateway:{image['tag']}@{image['digest']}"
+    tests = (ROOT / "tests/agentgateway/gateway.sh").read_text()
+    assert f"AGENTGATEWAY={image['tag']}\n" in tests and image["digest"] in tests
+    used = found["Gateway"]["spec"]["infrastructure"]["parametersRef"]["name"]
+    assert used == found["AgentgatewayParameters"]["metadata"]["name"]
+    assert found["AgentgatewayPolicy"]["spec"]["traffic"]["authorization"]["policy"]["matchExpressions"] == ["false"]

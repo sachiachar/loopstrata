@@ -457,7 +457,7 @@ Any product that forwards HTTP can stand there, such as a web application firewa
 - **Be the only way in.** `agent-proxy` accepts users' connections from it alone, by a client certificate or a private link. The controller has [a port of its own](AGENT-PROXY.md#the-address-for-the-controller). Otherwise anyone who finds the address goes round it.
 - **Tell programs from browsers.** An A2A client can't run a page's script or solve a challenge, so a rule made for browsers blocks it. Challenge only the pages people use. For agents' addresses, use
   the token, limits for each client, and a list of known ones.
-- **Not hold back or cut off an answer.** Nothing may come for as long as [the longest request](AGENT-PROXY.md#streaming-and-time), 5 minutes at most.
+- **Not hold back or cut off an answer.** Nothing may come for as long as [the longest request](AGENT-PROXY.md#streaming-and-time), 5 minutes at most. The gateways inside the cluster [keep to this too](../.claude/skills/driver-agentgateway/SKILL.md#copies-that-come-and-go) when a copy stops.
 - **Never repeat a `POST` by itself.** The agent could act twice. Many such products repeat a request that failed, unless that's switched off.
 - **Not log bodies or tokens.**
 

@@ -6,9 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -232,6 +234,66 @@ func TestACopyInThePhaseUnknownMustAnswer(t *testing.T) {
 	live, err := d.Live(t.Context(), gateway, want)
 	if err != nil || live.Has != "some" || len(live.Copies) != 2 || live.Copies[1].Hash != "" {
 		t.Errorf("%+v, %v", live, err)
+	}
+}
+
+// A copy that's told to stop finishes its open calls for up to 5 minutes. It holds nothing up once its port is closed, and only then.
+func TestACopyThatEndsMustAnswerUntilItsPortIsClosed(t *testing.T) {
+	want := render(t, orgs("tools"))
+	in := orgs("tools")
+	in.Orgs[0].Agents[0].Operations = nil
+	old := render(t, in)
+	both := []string{"uid-of-acme", "uid-of-globex"}
+	refused := &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	for name, c := range map[string]struct {
+		ends   bool
+		answer http.HandlerFunc
+		err    error
+		has    string
+		copies int
+	}{
+		"it ends, and its port is closed":        {true, nil, refused, "all", 1},
+		"it ends, and has the old configuration": {true, serves(old.Hash, both...), nil, "some", 2},
+		"it ends, and has the new one":           {true, serves(want.Hash, both...), nil, "all", 2},
+		"it ends, and is cut off":                {true, nil, context.DeadlineExceeded, "some", 2},
+		"its port is closed, and it doesn't end": {false, nil, refused, "some", 2},
+	} {
+		there, second := copyAt("gateway-a", "10.0.0.1", corev1.PodRunning), copyAt("gateway-b", "10.0.0.2", corev1.PodRunning)
+		if c.ends {
+			second.DeletionTimestamp, second.Finalizers = new(metav1.Now()), []string{"made-up.example.net/stays"} // the API server's stand-in needs one
+		}
+		answer := map[string]http.HandlerFunc{"10.0.0.1": serves(want.Hash, both...)}
+		if c.answer != nil {
+			answer["10.0.0.2"] = c.answer
+		}
+		d := copies(t, answer, append(taken(t, want, nil), there, second)...)
+		if c.err != nil {
+			t0 := d.probe.Transport.(*http.Transport)
+			dial := t0.DialContext
+			t0.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				if address == "10.0.0.2:80" {
+					return nil, c.err
+				}
+				return dial(ctx, network, address)
+			}
+		}
+		if live, err := d.Live(t.Context(), gateway, want); err != nil || live.Has != c.has || len(live.Copies) != c.copies {
+			t.Errorf("%s: %+v %v", name, live, err)
+		}
+	}
+}
+
+// If the only copy ends, nobody has said that the configuration is live.
+func TestOnlyACopyThatEndsIsNotAll(t *testing.T) {
+	want := render(t, orgs("tools"))
+	pod := copyAt("gateway-a", "10.0.0.1", corev1.PodRunning)
+	pod.DeletionTimestamp, pod.Finalizers = new(metav1.Now()), []string{"made-up.example.net/stays"}
+	d := copies(t, nil, append(taken(t, want, nil), pod)...)
+	d.probe.Transport.(*http.Transport).DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	}
+	if live, err := d.Live(t.Context(), gateway, want); err != nil || live.Has != "some" || len(live.Copies) != 0 {
+		t.Errorf("%+v %v", live, err)
 	}
 }
 

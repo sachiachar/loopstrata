@@ -311,6 +311,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool or a Model that doesn't go live, such as while the keys of the Org's issuer are missing</td></tr>
 </tbody></table></div>
 <p>Live asks up to 16 copies at the same time. A copy that still has an earlier configuration of the controller's is behind: the loop waits for it, and starts no new deploy. Only a configuration that the controller doesn't know starts one.</p>
+<p>A copy that stops can finish its open calls for up to 5 minutes. Live leaves it out as soon as it takes no new call. So copies can come and go, and no deploy waits for them.</p>
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
 <h2>One customer can't block another</h2>
 <figure data-d="suspect"><figcaption>If a deploy fails, the loop finds whose change causes it. A right that was taken away is never held back, also for the Org that is refused.</figcaption></figure>
@@ -452,6 +453,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
 <tr><td>One address for all of an Org's Tools</td><td>agentgateway 1.8.1 on kind, two Orgs, the driver alone</td><td>Passed on 26 December. Each agent saw and called only what it was granted. A server that hangs delayed only the agents that may use it. With the controller's loops, see the row on agents</td></tr>
 <tr><td>First Model or MCP Tool of an Org</td><td>agentgateway 1.8.1 on LKE, the driver alone</td><td>Passed on 26 December. In eight starts, no valid call failed once the driver said that it was live. With late keys, only this Org waited. Passed again on 27 December on kind, with one policy for all of an Org's Tools</td></tr>
+<tr><td>Copies of the gateway that stop, come and go</td><td>agentgateway 1.8.1 on LKE, two nodes, the driver alone</td><td>Passed on 27 December. A copy that stopped finished 55 calls of 4 to 5 minutes. With agentgateway's own settings, it cut them after 55 seconds. An autoscaler went from two copies to three and back, and cut none of 960 streams. Nobody tried it with the controller's loops</td></tr>
 <tr><td>First starts of an OpenAPI Tool</td><td>agentgateway 1.8.1 on kind with Calico, the driver alone</td><td>Passed on 26 December. In twenty starts, no call failed once the driver said that the Tool was live. Before the correction, calls failed for up to 25 seconds</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
 <tr><td>The controller with all four products</td><td>An LKE cluster, two Orgs with users, Models only</td><td>Passed on 25 December. One Org's users and traces never reached the other's. The test did the part of the identity broker, and made the projects in Langfuse</td></tr>
@@ -466,7 +468,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Make deploys and removals work at a large size</td><td>158</td></tr>
+<tr><td>The release itself. Its planned work is done</td><td>None yet</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
 <ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits, budgets and OAuth in agentgateway's driver (issue 119). The example customer can then move to agentgateway (issue 118).</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
@@ -561,8 +563,8 @@ request:()=>graph('Requesting an agent creates two changes, one for the team and
 small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
  ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
  [['a','f',''],['f','s','allowed'],['s','p','']]),
-gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools, MCP Tools and a test agent. Large sizes are still to come before the release.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','Tools, a test agent','yes'],['m',2,2,'Large sizes','not finished','plan'],['r',3,1,'0.2.0','can be released','plan']],
+gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools, MCP Tools and a test agent. The work for large sizes is built. It is measured in 0.3.0. The release itself is still to come.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','Tools, a test agent','yes'],['m',2,2,'Large sizes','built, not measured','yes'],['r',3,1,'0.2.0','can be released','plan']],
  [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b',''],['t','b',''],['b','r','',{dash:1}],['m','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());

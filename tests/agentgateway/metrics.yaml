@@ -1,0 +1,120 @@
+# For scale.sh only: a small Prometheus, and the adapter that gives its numbers to Kubernetes' autoscaler. Not for an installation: nothing here is
+# kept, and the API server doesn't check the adapter's certificate.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: metrics, namespace: lt-metrics }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: lt-metrics, labels: { loopstrata.org/test: gateway-scale } }
+rules:
+  - { apiGroups: [""], resources: [pods, namespaces, services], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: lt-metrics, labels: { loopstrata.org/test: gateway-scale } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lt-metrics }
+subjects: [{ kind: ServiceAccount, name: metrics, namespace: lt-metrics }]
+---
+# The adapter asks the API server whether a caller may read.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: lt-metrics-delegator, labels: { loopstrata.org/test: gateway-scale } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:auth-delegator" }
+subjects: [{ kind: ServiceAccount, name: metrics, namespace: lt-metrics }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: lt-metrics, namespace: kube-system, labels: { loopstrata.org/test: gateway-scale } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: extension-apiserver-authentication-reader }
+subjects: [{ kind: ServiceAccount, name: metrics, namespace: lt-metrics }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: lt-metrics-reader, labels: { loopstrata.org/test: gateway-scale } }
+rules: [{ apiGroups: [custom.metrics.k8s.io], resources: ["*"], verbs: [get, list] }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: lt-metrics-reader, labels: { loopstrata.org/test: gateway-scale } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lt-metrics-reader }
+subjects: [{ kind: ServiceAccount, name: horizontal-pod-autoscaler, namespace: kube-system }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: metrics, namespace: lt-metrics }
+data:
+  prometheus.yml: |
+    global: { scrape_interval: 10s }
+    scrape_configs:
+      - job_name: gateway
+        kubernetes_sd_configs: [{ role: pod, namespaces: { names: [loopstrata-gateways] } }]
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_pod_label_gateway_networking_k8s_io_gateway_name], regex: gateway, action: keep }
+          - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep }
+          - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+  config.yaml: |
+    rules:
+      - seriesQuery: agentgateway_requests_active{namespace!="",pod!=""}
+        resources: { overrides: { namespace: { resource: namespace }, pod: { resource: pod } } }
+        metricsQuery: sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: prometheus, namespace: lt-metrics }
+spec:
+  selector: { matchLabels: { app: prometheus } }
+  template:
+    metadata: { labels: { app: prometheus } }
+    spec:
+      serviceAccountName: metrics
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+          args: [--config.file=/etc/metrics/prometheus.yml, --storage.tsdb.path=/prometheus]
+          ports: [{ containerPort: 9090 }]
+          readinessProbe: { httpGet: { path: /-/ready, port: 9090 } }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          volumeMounts: [{ name: config, mountPath: /etc/metrics }, { name: data, mountPath: /prometheus }]
+      volumes: [{ name: config, configMap: { name: metrics } }, { name: data, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: prometheus, namespace: lt-metrics }
+spec: { selector: { app: prometheus }, ports: [{ port: 9090 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: adapter, namespace: lt-metrics }
+spec:
+  selector: { matchLabels: { app: adapter } }
+  template:
+    metadata: { labels: { app: adapter } }
+    spec:
+      serviceAccountName: metrics
+      containers:
+        - name: adapter
+          image: registry.k8s.io/prometheus-adapter/prometheus-adapter:v0.12.0
+          args: [--config=/etc/metrics/config.yaml, --prometheus-url=http://prometheus.lt-metrics.svc:9090, --secure-port=6443, --cert-dir=/tmp/cert, --metrics-relist-interval=30s]
+          ports: [{ containerPort: 6443 }]
+          readinessProbe: { httpGet: { path: /readyz, port: 6443, scheme: HTTPS } }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          volumeMounts: [{ name: config, mountPath: /etc/metrics }, { name: tmp, mountPath: /tmp }]
+      volumes: [{ name: config, configMap: { name: metrics } }, { name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: adapter, namespace: lt-metrics }
+spec: { selector: { app: adapter }, ports: [{ port: 443, targetPort: 6443 }] }
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata: { name: v1beta1.custom.metrics.k8s.io, labels: { loopstrata.org/test: gateway-scale } }
+spec:
+  group: custom.metrics.k8s.io
+  version: v1beta1
+  service: { name: adapter, namespace: lt-metrics }
+  groupPriorityMinimum: 100
+  versionPriority: 100
+  insecureSkipTLSVerify: true

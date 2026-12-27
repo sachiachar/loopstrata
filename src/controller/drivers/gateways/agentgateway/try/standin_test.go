@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +23,7 @@ import (
 //
 //   - standin-issuer: an issuer of tokens for each Org, with a key each. It signs what the test asks: so the test can also forge.
 //   - standin-model: a model service in the format openai-chat. It says which model was asked for, and whether the key came.
+//     It can also stream, or take long.
 //   - standin-api: an Org's API with an OpenAPI document (two_tools_test.go). It says what was called, and for which user and agent.
 //   - standin-dial: tries which addresses its pod can connect to, and ends.
 //   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says its name and its Org, and whether a token came.
@@ -48,7 +51,11 @@ func TestStandIn(t *testing.T) {
 	default:
 		t.Skip("not a stand-in")
 	}
-	t.Fatal(http.ListenAndServe(":9000", h))
+	// Also HTTP/2 without TLS: agentgateway calls a backend in the version that its own client used.
+	both := new(http.Protocols)
+	both.SetHTTP1(true)
+	both.SetUnencryptedHTTP2(true)
+	t.Fatal((&http.Server{Addr: ":9000", Handler: h, Protocols: both}).ListenAndServe())
 }
 
 // jwks is a key set with one key.
@@ -135,9 +142,15 @@ func model(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Model string `json:"model"`
+		Model    string `json:"model"`
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<26)).Decode(&in)
+	if len(in.Messages) > 0 && takesLong(w, r, in.Messages[0].Content) {
+		return
+	}
 	key := "none"
 	if a := r.Header.Get("Authorization"); a != "" {
 		key = "wrong"
@@ -149,6 +162,46 @@ func model(w http.ResponseWriter, r *http.Request) {
 		"choices": []any{map[string]any{"index": 0, "finish_reason": "stop",
 			"message": map[string]any{"role": "assistant", "content": "model=" + in.Model + " key=" + key + " path=" + r.URL.Path}}},
 		"usage": map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+}
+
+// takesLong does what a message asks for. `stream <n>` is an answer in n pieces, one a second. `wait <n>` says nothing for n seconds, and then answers
+// as always. It says whether it answered.
+func takesLong(w http.ResponseWriter, r *http.Request, message string) bool {
+	how, n, _ := strings.Cut(message, " ")
+	seconds, err := strconv.Atoi(n)
+	if err != nil || seconds < 1 || seconds > 600 {
+		return false
+	}
+	pause := func() bool {
+		select {
+		case <-r.Context().Done():
+			return false
+		case <-time.After(time.Second):
+			return true
+		}
+	}
+	switch how {
+	case "wait":
+		for range seconds {
+			if !pause() {
+				return true
+			}
+		}
+	case "stream":
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := range seconds {
+			b, _ := json.Marshal(map[string]any{"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m",
+				"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": strconv.Itoa(i) + " "}}}})
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			w.(http.Flusher).Flush()
+			if !pause() {
+				return true
+			}
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		return true
+	}
+	return false
 }
 
 // serverName is the name of the pod, which is that of its Tool.
@@ -174,7 +227,7 @@ func mcpServer(w http.ResponseWriter, r *http.Request) {
 			} `json:"arguments"`
 		} `json:"params"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<26)).Decode(&in)
 	if in.ID == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -191,7 +244,7 @@ func mcpServer(w http.ResponseWriter, r *http.Request) {
 		}
 		result = map[string]any{"tools": tools}
 	case "tools/call":
-		time.Sleep(time.Duration(min(in.Params.Arguments.Seconds, 60)) * time.Second)
+		time.Sleep(time.Duration(min(in.Params.Arguments.Seconds, 300)) * time.Second)
 		token := "none"
 		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			token = "bearer"

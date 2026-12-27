@@ -37,8 +37,8 @@ For each Org that uses the provider, it writes:
 
 **Set up agentgateway first.** The driver makes no Gateway and no pod:
 1. Install agentgateway 1.8.1, and make a namespace for the Gateway. The default is `loopstrata-gateways`.
-2. Make a Gateway of the class `agentgateway`, with one HTTP listener, which takes routes from its own namespace only.
-3. Make the policy below, with the Gateway's name. The driver's `Check` refuses the provider without it.
+2. Apply [gateway.yaml](../../../src/controller/drivers/gateways/agentgateway/gateway.yaml). It makes the Gateway, with one HTTP listener that takes routes from its own namespace only. [Its settings](#copies-that-come-and-go) let copies come and go without cutting a call.
+3. The same file has the policy `loopstrata-deny`, which refuses every call that no route of the driver allows. The driver's `Check` refuses the provider without it. If you change the Gateway's name, change it there too.
 4. Apply [controller-agentgateway.yaml](../../../policies/controller-agentgateway.yaml), with the namespace changed if you use another.
 5. For Tools with an `openapi` backend, [set up their namespace](#openapi-tools) too.
 6. Keep the Gateway's certificates and agentgateway's own Secrets in another namespace. The controller can get any Secret in this one by name.
@@ -46,16 +46,29 @@ For each Org that uses the provider, it writes:
 
 **To move to another namespace or Gateway,** keep the first Gateway and the controller's rights there. The loop takes the rights away there first, with the settings of the last deploy ([how](../../../docs/CONTROLLER.md#what-the-gateways-loop-does-now)). Remove them when `GatewaysDeployed` is `True`.
 
-```yaml
-# Refuses every call that no route of the driver allows. agentgateway joins it with each route's rules.
-apiVersion: agentgateway.dev/v1alpha1
-kind: AgentgatewayPolicy
-metadata: { name: loopstrata-deny, namespace: loopstrata-gateways }
-spec:
-  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: gateway }]
-  traffic:
-    authorization: { action: Allow, policy: { matchExpressions: ["false"] } }
-```
+## Copies that come and go
+
+A call can take 5 minutes, the longest request. A copy that stops must first finish its open calls. agentgateway's own settings give it 60 s. [gateway.yaml](../../../src/controller/drivers/gateways/agentgateway/gateway.yaml) has these instead:
+
+| Setting | Value | Why |
+|---|---|---|
+| `shutdown.min` | 15 s | The copy still takes new calls for this long, until no node sends it any. Then it closes its port |
+| `shutdown.max` | 330 s | A call can begin 15 s after the signal and take 300 s. agentgateway cuts what's open 5 s before `max`: so 325 s, and 10 s are left |
+| `terminationGracePeriodSeconds` | Not set | agentgateway's controller sets it to `shutdown.max`. One that you set can be shorter, and then Kubernetes kills the copy |
+| `podDisruptionBudget` | `maxUnavailable: 1` | Work on the nodes takes one copy at a time |
+| `topologySpreadConstraints` | Evenly over the nodes, `DoNotSchedule` | A node that fails takes only its share of the copies. With `nodeTaintsPolicy: Honor`, a node that's being emptied doesn't count |
+| `rollingUpdate` | `maxUnavailable: 0` | An update starts the new copy first |
+| `horizontalPodAutoscaler` | 2 to 10 copies, at `agentgateway_requests_active` 100 each | The number of open requests: a stream counts until its end. CPU says little about calls that wait for a model |
+| `replicas` | Not set | The autoscaler sets it. With both, each change of the Gateway would set the number back |
+| `image` | The tag and its digest | A tag can move. The DaemonSet `gateway-image` keeps the image on each node, so that a new copy starts at once. Change both together |
+| `resources` | 128 MiB, 1 GiB at most | On 27 Dec 2026, a copy used 19 MiB when idle, 115 MiB with 1,000 streams and 215 MiB with 2,000: about 100 KiB for each. Prompts come on top: see `maxBufferSize` |
+
+- **The autoscaler needs a source for its number.** Kubernetes has none for `Pods` metrics. Install Prometheus and [its adapter](https://github.com/kubernetes-sigs/prometheus-adapter), or another that serves `custom.metrics.k8s.io`. [The test's settings](../../../tests/agentgateway/metrics.yaml) show the rule. Without a source, the autoscaler keeps two copies, and adds none.
+- **100 is a first value,** and not from a real load. [Issue 164](https://github.com/sachiachar/loopstrata/issues/164) measures more.
+- **To move from fixed `replicas` to the autoscaler** can take the Gateway to one copy for a moment: Kubernetes then sets the number to 1, until the autoscaler sets 2. This is Kubernetes' documented behaviour, and wasn't tried. Do it when few people ask.
+- **`maxBufferSize` isn't set,** on purpose. agentgateway 1.8.1 keeps a model call of up to 32 MiB in memory, and other calls of up to 2 MiB. A larger one gets 413. On 27 Dec 2026, a prompt of 31 MiB passed, and one of 33 MiB and a tool call of 3 MiB got 413. The setting replaces both limits with one. agentgateway's own description says that the default is 2 MB, and doesn't name the 32. If many large prompts come at once, 1 GiB isn't enough: raise it, or set a lower `maxBufferSize`.
+- **A copy that finishes its calls doesn't hold back a deploy.** Once its port is closed, no new call reaches it, and Live leaves it out. Until then, it must have the newest rules as any other copy. Live leaves it out only if Kubernetes told it to stop and it refuses the connection. One that gives no answer still counts.
+- **agentgateway's own tests** at 1.8.1 stop a copy with one open request, with HTTP/1.1 and HTTP/2, of 1 s. They don't have a stream (SSE). [Ours](../../../tests/agentgateway/README.md#copies-that-come-and-go) do.
 
 ## One address for an Org's Tools
 
@@ -135,6 +148,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **Never put an Org's own hash in the routes that Live asks.** If an Org leaves, or a Model that Orgs share changes, no other Org's own hash changes. A copy that's cut off would then pass for one that has the new configuration.
 - **A change of one Org writes that Org's objects, and one small policy for each Org:** the one with the hash. On 26 Dec 2026, on a laptop with a real API server and stand-ins for agentgateway's kinds, a deploy without one Org took 0.4 s with 4,000 objects, and 1.6 s with 16,000. Most of that is the list.
 - **A copy cut off from the controller for a minute** needed about 115 s after its network came back to get the new rules, on 18 Dec. On 17 Dec, one needed 796 s.
+- **The gateway calls a backend in the HTTP version of its own client.** With HTTP/2 without TLS from the client, 1.8.1 sent HTTP/2 to a model service that spoke only HTTP/1.1, and answered 503. Seen on 27 Dec 2026. The identity broker uses HTTP/1.1 there.
 - The admin port, 15000, listens on the pod's loopback only. The driver doesn't use it.
 - **Without a time limit, 1.8.1 ends a tool call after 10 s.** The driver sets 5 minutes, the longest request of `agent-proxy`: in the rule for tool calls of each Org's route, and in the file of each small gateway. The limit holds until the answer begins. It has two fields. `backendRequest` limits each step at the Tool, and agentgateway can take three: open a session, confirm it, call. `request` limits all of them together. A call to a Model has no limit of 10 s: one of 14 s passed on 26 Dec 2026, in standalone mode. The driver sets none there.
 - **So a Tool that hangs keeps its call open for up to 5 minutes.** The agent needs [limits of its own](../../../docs/AGENT-GUIDE.md#time-limits). A list has [a shorter limit](#one-address-for-an-orgs-tools).
@@ -175,6 +189,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **What the small gateways still lack** ([decision 0014](../../../docs/decisions/0014-openapi-tools.md) has the reasons for the design):
   - Their NetworkPolicy lets them reach the Org's whole namespace, and not only the API: it can't see which pods are behind a Service.
   - Each has one copy. While its pod moves to another node, the Tool doesn't answer.
+  - Each stops within 5 s. So when a new document replaces one, or its pod moves, a tool call that's still open is cut. Read in the code, not tried.
   - `Check` looks for the namespace, and whether the controller may list there. It can't see whether the controller may write, or whether a Secret is there.
   - Not tried: many of them at once, a slow API, a long run, and a real agent.
 - The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
