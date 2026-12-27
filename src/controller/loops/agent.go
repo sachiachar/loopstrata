@@ -36,7 +36,7 @@ func Agent(mgr ctrl.Manager, k *engine.Kit) error {
 
 func newAgents() *agents {
 	return &agents{known: map[types.UID]account{}, starts: starts{under: map[string]time.Time{}, failed: map[string]attempt{}, up: map[string]time.Time{}, crashes: map[string][]time.Time{}, left: map[string]time.Time{},
-		taken: map[string]time.Time{}, still: map[types.UID]time.Time{}, reach: map[types.UID][]drivers.Reach{}}}
+		listed: map[string]time.Time{}, hung: map[string]time.Time{}, taken: map[string]time.Time{}, still: map[types.UID]time.Time{}, reach: map[types.UID][]drivers.Reach{}}}
 }
 
 // agentsWith is the loop with all that wakes it.
@@ -65,6 +65,7 @@ type agents struct {
 	mu     sync.Mutex
 	known  map[types.UID]account
 	starts starts
+	where  where
 }
 
 type account struct {

@@ -136,6 +136,22 @@ find_kubectl() { # sets $KUBECTL: yours, or the first on PATH that fits
 need_kubectl() { find_kubectl || stop "kubectl 1.36, 1.37 or 1.38 is needed, and ${KUBECTL:-none on PATH} isn't one. Install it, or set KUBECTL to its path"; }
 
 k() { "$KUBECTL" --kubeconfig "$KUBE" "$@"; }
+# ate_setup deploy <part> [flags]: Substrate's own installer, as install.sh uses it. A part can be deployed again with other flags.
+# --kind is the only profile that keeps snapshots in the cluster: the other one needs Google's storage and account.
+# It refuses to start unless `docker info` works. It uses Docker for nothing else here, so a stand-in answers that one question.
+# CONTROLLER=1 is for driver.sh and two-customers: with the credential provider, and with the controller as an owner beside the installer's own account.
+ate_setup() {
+    local credentials='{"enabled":false}' owners=system:serviceaccount:ate-system:ate-client
+    if [ -n "${CONTROLLER:-}" ]; then credentials='{"name":"k8s.io"}' owners=$owners,spiffe://cluster.local/ns/loopstrata-system/sa/controller; fi
+    mkdir -p "$WORK/stand-in"
+    printf '#!/bin/sh\n[ "$*" = info ]\n' >"$WORK/stand-in/docker"
+    chmod 700 "$WORK/stand-in/docker"
+    (cd "${SUBSTRATE_DIR:-$DIR/substrate-$SUBSTRATE}" && env -i HOME="$HOME" PATH="$WORK/stand-in:$PATH" TMPDIR="${TMPDIR:-/tmp}" ATE_API_AUTHZ_BOOTSTRAP_OWNERS="$owners" "$DIR/bin/ate-setup" "$@" \
+        --kind --kubeconfig "$KUBE" --context "$(k config current-context)" --record-dir "$DIR/ate-setup" --no-report-defaults \
+        --image-repo ghcr.io/agent-substrate/substrate --image-tag "$SUBSTRATE" --rollout-timeout 10m --credential-provider "$credentials")
+}
+ROUTER_CLIENT=spiffe://cluster.local/ns/ate-system/sa/atenet-client # the only one that Substrate's router lets in by default
+
 # The gVisor releases that a new sandbox can start with, one a line. A version that's disabled isn't one. One without a release in its address is "unknown".
 gvisor() {
     k get sandboxconfigs.ate.dev -o json | jq -r '[.items[].spec | select(.sandboxClass == "gvisor") | .versions[] | select(.state != "Disabled") | .assets[].gvisor.url

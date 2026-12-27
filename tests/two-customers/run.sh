@@ -3,6 +3,7 @@
 # README.md here says what it tries.
 #   run.sh            install, run every step, and remove all of it again
 #   run.sh --check    only say whether it could run. It changes nothing
+#   run.sh --steps    run STEPS again on what KEEP=1 left, with new images of our programs. It leaves everything there
 #   run.sh --remove   only remove what an earlier run left
 # KEEP=1 leaves everything there. STEPS="rights traces" runs only these steps.
 # It never makes or deletes a cluster, and it doesn't install Substrate: run CONTROLLER=1 tests/cluster/install.sh first.
@@ -10,7 +11,7 @@ export -n LINODE_TOKEN
 . "$(dirname "$0")/../cluster/lib.sh"
 cd "$REPO"
 mode=${1-}
-case $mode in '' | --check | --remove) ;; *) stop "run.sh [--check | --remove]" ;; esac
+case $mode in '' | --check | --steps | --remove) ;; *) stop "run.sh [--check | --steps | --remove]" ;; esac
 lock
 need_cluster
 need go helm openssl
@@ -25,9 +26,9 @@ LANGFUSE=4.101.0                            # tests/langfuse/cluster.yaml has it
 gateway_api=https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml
 orgs="acme globex"
 # lt-run is the last: its label says that the others are this script's too.
-namespaces="acme globex loopstrata-gateways loopstrata-gateways-openapi loopstrata-system argocd lt-langfuse agentgateway-system lt-run"
+namespaces="acme globex loopstrata-gateways loopstrata-gateways-openapi loopstrata-system loopstrata-proxy loopstrata-broker lt-workers argocd lt-langfuse agentgateway-system lt-run"
 mark=loopstrata.org/test=two-customers
-policies=(policies/controller-rights.yaml policies/controller.yaml policies/controller-agentgateway.yaml policies/controller-openapi.yaml policies/git.yaml policies/holds.yaml policies/controller-substrate.yaml)
+policies=(policies/controller-rights.yaml policies/controller.yaml policies/controller-agentgateway.yaml policies/controller-openapi.yaml policies/git.yaml policies/holds.yaml policies/controller-substrate.yaml policies/agent-proxy-rights.yaml policies/identity-broker-rights.yaml)
 
 # What the cluster was before, for the end: also for --remove, after KEEP=1. It has no secret.
 before=$DIR/two-customers-before.txt list=$DIR/two-customers-list.json
@@ -37,13 +38,17 @@ everything() {
     k get namespaces,customresourcedefinitions,clusterroles,clusterrolebindings,validatingadmissionpolicies,validatingadmissionpolicybindings,validatingwebhookconfigurations,mutatingwebhookconfigurations,apiservices,priorityclasses,persistentvolumes -o name | sort
     k -n ate-system get roles,rolebindings,configmaps,secrets,deployments -o name | sort
     k -n kube-system get roles,rolebindings -o name | sort
+    k -n ate-system get deployments atenet-router atenet-egress -o json | jq -r '.items[] | .metadata.name as $n | .spec.template.spec.containers[] | "\($n) \(.name): \(.args // [] | sort | join(" "))"'
 }
 
 # --- before anything changes ---
 
 there=$(for n in $namespaces; do k get namespace "$n" --ignore-not-found -o name; done
     k get customresourcedefinitions,validatingadmissionpolicies,clusterroles,clusterrolebindings -o name | grep -E 'loopstrata\.org|loopstrata-|agentgateway|gateway\.networking\.k8s\.io|/lt-' || true)
-if [ "$mode" != --remove ]; then
+if [ "$mode" = --steps ]; then
+    [ -n "$(k get namespace -l $mark -o name)" ] && [ -s "$before" ] || stop "nothing is installed. Run it with KEEP=1 first"
+    KEEP=1
+elif [ "$mode" != --remove ]; then
     [ -z "$there" ] || stop "the cluster has some of what this installs. If an earlier run left it, run it with --remove. It could also be somebody else's:
 $there"
     [ -x "$DIR/bin/crane" ] && k -n ate-system get deployment kind-registry >/dev/null 2>&1 || stop "run tests/cluster/image.sh first: it makes the registry, and crane"
@@ -57,6 +62,17 @@ fi
 
 # --- at the end ---
 
+empty() { # empty <space>: deletes an Org's space in Substrate, with the sandboxes and templates in it. A sandbox that runs must be suspended first
+    local kind one
+    for kind in actor actor-template; do
+        "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" get "${kind}s" -a "$1" -o json </dev/null 2>/dev/null | jq -r '.. | objects | .metadata? // empty | .name // empty' | sort -u | while read -r one; do
+            if [ $kind = actor ]; then "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" suspend actor "$one" -a "$1" --mode=sync </dev/null >/dev/null 2>&1; fi
+            "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" delete $kind "$one" -a "$1" </dev/null >/dev/null 2>&1 ||
+                { sleep 2; "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" delete $kind "$one" -a "$1" </dev/null >/dev/null 2>&1; }
+        done
+    done
+    "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" delete atespace "$1" </dev/null >/dev/null 2>&1
+}
 remove() { # nothing here may stop it: what's left must be shown
     set +e
     say "Removing it, $(date -u +%T)"
@@ -73,22 +89,25 @@ remove() { # nothing here may stop it: what's left must be shown
     for n in ${namespaces% lt-run}; do k delete namespace "$n" --ignore-not-found --wait=false >/dev/null 2>&1; done
     for n in ${namespaces% lt-run}; do k wait --for=delete "namespace/$n" --timeout=180s >/dev/null 2>&1; done
     k delete -f "$gateway_api" --ignore-not-found --timeout=120s >/dev/null 2>&1
-    k delete -f policies/controller-rights.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml -f policies/controller-substrate.yaml --ignore-not-found >/dev/null 2>&1
-    k delete clusterrolebinding lt-admins lt-agent-status --ignore-not-found >/dev/null 2>&1
-    k delete clusterrole lt-agent-status --ignore-not-found >/dev/null 2>&1
+    k delete -f policies/controller-rights.yaml -f policies/controller-agentgateway.yaml -f policies/controller-openapi.yaml -f policies/controller-substrate.yaml -f policies/agent-proxy-rights.yaml -f policies/identity-broker-rights.yaml --ignore-not-found >/dev/null 2>&1
+    k delete clusterrolebinding lt-admins --ignore-not-found >/dev/null 2>&1
     if [ -s "$WORK/spaces" ]; then
-        grep . "$WORK/spaces" | while read -r n; do "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" delete atespace "$n" </dev/null >/dev/null 2>&1 || say "LEFT  the space $n in Substrate"; done
+        grep . "$WORK/spaces" | while read -r n; do empty "$n" || say "LEFT  the space $n in Substrate"; done
     fi
     if [ -z "$(for n in ${namespaces% lt-run}; do k get namespace "$n" --ignore-not-found -o name; done)" ]; then
         k delete namespace lt-run --ignore-not-found --timeout=180s >/dev/null 2>&1
     else
         say "LEFT  a namespace isn't gone yet, so lt-run stays too. Run --remove again"
     fi
+    if [ -n "$(k -n ate-system get configmap lt-egress-roots --ignore-not-found -o name)" ]; then
+        if CONTROLLER=1 ate_setup deploy atenet --ingress-allowed-spiffe-ids $ROUTER_CLIENT >"$WORK/atenet" 2>&1; then k -n ate-system delete configmap lt-egress-roots >/dev/null
+        else say "LEFT  Substrate's gateways trust this test's authority and let agent-proxy in: $(tail -3 "$WORK/atenet")"; fi
+    fi
     if [ -s "$list" ]; then k -n ate-system patch configmap $policy --type=merge --patch-file="$list" >/dev/null 2>&1 || say "LEFT  entries of the Orgs in the ConfigMap $policy"; fi
     if [ -s "$before" ]; then
         everything >"$WORK/after"
         if diff "$before" "$WORK/after" >"$WORK/left"; then
-            say "Nothing is left, but the three images in the cluster's registry"
+            say "Nothing is left, but the images in the cluster's registry"
             rm -f "$before" "$list"
         else
             say "LEFT  what differs from before (< gone, > new):"
@@ -102,8 +121,10 @@ $there}"
     remove
     exit 0
 fi
-everything >"$before"
-k -n ate-system get configmap $policy -o json | jq '{data, binaryData}' >"$list"
+if [ "$mode" != --steps ]; then
+    everything >"$before"
+    k -n ate-system get configmap $policy -o json | jq '{data, binaryData}' >"$list"
+fi
 # shellcheck disable=SC2329
 end() {
     code=$?
@@ -119,9 +140,9 @@ mkdir -p "$DIR/results"
 log=$DIR/results/two-customers-$(date -u +%Y%m%d-%H%M%S).txt
 exec > >(tee "$log") 2>&1
 say "Two customers, $(date -u +%FT%TZ), commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' with changes')"
-say "Keycloak ${KEYCLOAK##*:}, agentgateway $AGENTGATEWAY, Gateway API $GATEWAY_API, Langfuse $LANGFUSE, Substrate $(sed -n 's/^version=\([^ ]*\) .*/\1/p' tests/cluster/install.sh)"
+say "Keycloak ${KEYCLOAK##*:}, agentgateway $AGENTGATEWAY, Gateway API $GATEWAY_API, Langfuse $LANGFUSE, Substrate $SUBSTRATE"
 
-# --- the images: the controller's program, the reader's, and the test's own binary. As driver.sh does it, without Docker ---
+# --- the images: our four programs, the test agent, and the test's own binary. As driver.sh does it, without Docker ---
 
 "$KUBECTL" --kubeconfig "$KUBE" -n ate-system port-forward service/kind-registry 5001:5000 >"$WORK/forward" 2>&1 9>&- &
 started+=($!)
@@ -131,10 +152,14 @@ for i in {1..30}; do
     sleep 1
 done
 export DOCKER_CONFIG=$WORK/docker           # your own registries' passwords stay out of this
-mkdir -p "$DOCKER_CONFIG" "$WORK/controller" "$WORK/reader" "$WORK/try"
-(cd src/controller && export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 && go build -trimpath -o "$WORK/controller/program" ./cmd/controller &&
+mkdir -p "$DOCKER_CONFIG" "$WORK"/{controller,reader,try,proxy,broker,agent}
+export CGO_ENABLED=0
+(cd src/controller && export GOOS=linux GOARCH=amd64 && go build -trimpath -o "$WORK/controller/program" ./cmd/controller &&
     go build -trimpath -o "$WORK/reader/program" ./cmd/reader &&
     go test -c -trimpath -o "$WORK/try/program" ./drivers/gateways/agentgateway/try)
+(cd src/proxy && GOOS=linux GOARCH=amd64 go build -trimpath -o "$WORK/proxy/program" ./cmd/agent-proxy)
+(cd src/broker && GOOS=linux GOARCH=amd64 go build -trimpath -o "$WORK/broker/program" ./cmd/identity-broker)
+(cd tests/two-customers/agent && GOOS=linux GOARCH=amd64 go build -trimpath -o "$WORK/agent/program" .)
 publish() { # publish <name>: sets $image
     chmod 755 "$WORK/$1/program"
     COPYFILE_DISABLE=1 tar --format ustar --numeric-owner -C "$WORK/$1" -cf "$WORK/$1.tar" program
@@ -143,13 +168,20 @@ publish() { # publish <name>: sets $image
     image=$("$DIR/bin/crane" mutate --entrypoint /program --tag "localhost:5001/two-customers-$1:1" "$image" 2>"$WORK/crane") || stop "crane: $(tail -3 "$WORK/crane")"
     [[ $image =~ ^localhost:5001/two-customers-$1@sha256:[0-9a-f]{64}$ ]] || stop "crane gave no digest: $image"
 }
+publish try
+IMAGE=$image
+publish agent
+AGENT_IMAGE=$image
 publish controller
 CONTROLLER=$image
 publish reader
 READER=$image
-publish try
-IMAGE=$image
-
+publish proxy
+PROXY_IMAGE=$image
+publish broker
+BROKER_IMAGE=$image
+argo() { k --as=system:serviceaccount:argocd:argocd-application-controller apply -f - >/dev/null; }
+install() { # its text isn't indented, for what goes to kubectl as it stands
 # --- the products ---
 
 say "Installing the products, $(date -u +%T)"
@@ -202,8 +234,7 @@ k wait --for=condition=Established -f crds/ --timeout=60s >/dev/null
 for p in "${policies[@]}"; do k apply -f "$p" >/dev/null; done
 # What the file asks the operator for. A small gateway is one pod, and the old and the new ones run together for a moment.
 k -n loopstrata-gateways-openapi create quota small-gateways --hard=pods=40 >/dev/null
-# The test's own accounts. lt-agent-status is a group that only the runner takes on, to write an Agent's identity client: the controller has no
-# loop for that, and no right.
+# The test's own accounts.
 k apply -f - >/dev/null <<'YAML'
 apiVersion: v1
 kind: ServiceAccount
@@ -220,17 +251,6 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster
 subjects:
   - { kind: ServiceAccount, name: argocd-application-controller, namespace: argocd }
   - { kind: ServiceAccount, name: runner, namespace: lt-run }
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata: { name: lt-agent-status }
-rules: [{ apiGroups: [loopstrata.org], resources: [agents/status], verbs: [update] }]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata: { name: lt-agent-status }
-roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lt-agent-status }
-subjects: [{ apiGroup: rbac.authorization.k8s.io, kind: Group, name: lt-agent-status }]
 YAML
 k wait --for=condition=Ready pod --all -n lt-run --timeout=300s >/dev/null
 gateway_ready
@@ -247,6 +267,56 @@ JSON
 kc add-roles -r master --uusername service-account-loopstrata-controller --rolename create-realm
 scope=$(kc get client-scopes -r master --fields id,name --format csv --noquotes | sed -n 's/,kc-admin-api$//p')
 kc update "clients/$client/default-client-scopes/$scope" -r master
+
+# --- agent-proxy and the identity broker, as their deployment.yaml has them ---
+
+# A private authority signs both servers' certificates, and another one the edge's. Neither key leaves this computer.
+BROKER=identity-broker.loopstrata-broker.svc.cluster.local EDGE=agents.example.net
+(
+    cd "$WORK"
+    for a in ca edge-authority; do openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=two-customers $a" -addext keyUsage=critical,keyCertSign -keyout $a.key -out $a.crt 2>/dev/null; done
+    certificate() { # certificate <file> <name> <authority> <use>
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$1" -keyout "$1.key" -out "$1.csr" 2>/dev/null
+        openssl x509 -req -in "$1.csr" -CA "$3.crt" -CAkey "$3.key" -CAcreateserial -days 2 -extfile <(printf 'subjectAltName=DNS:%s\nextendedKeyUsage=%s\n' "$2" "$4") -out "$1.crt" 2>/dev/null
+    }
+    certificate tls $BROKER ca serverAuth
+    certificate host $EDGE ca serverAuth
+    certificate edge $EDGE edge-authority clientAuth
+    openssl genpkey -algorithm x25519 -out broker.key 2>/dev/null
+    openssl pkey -in broker.key -pubout -out broker.pub
+    openssl genpkey -algorithm ed25519 -out signing.key 2>/dev/null
+    openssl pkey -in signing.key -pubout -out signing.pub
+)
+from() { local f; for f in "$@"; do printf -- '--from-file=%s\n' "$WORK/$f"; done; }
+# shellcheck disable=SC2046
+{
+    k -n loopstrata-broker create secret generic identity-broker $(from tls.crt tls.key broker.key signing.pub)
+    k -n loopstrata-proxy create secret generic agent-proxy $(from host.crt host.key edge-authority.crt broker.pub signing.key)
+    k -n lt-run create secret generic edge $(from ca.crt edge.crt edge.key)
+} >/dev/null
+# With the longest request at a minute, a sandbox that must go goes sooner. One user asks more than a person would.
+manifest() { # manifest <file> <image> [flag]...
+    k create --dry-run=client -o json -f "$1" | jq -s --arg i "$2" '
+        [.[] | (.items // [.])[] | if .kind == "Deployment" then .spec.template.spec.containers[0] |= (.image = $i | .args = [.args[] | select(startswith("--host=") | not)] + $ARGS.positional) else . end]
+        | {apiVersion: "v1", kind: "List", items: .}' --args -- "${@:3}" | k apply -f - >/dev/null
+}
+manifest src/broker/deployment.yaml "$BROKER_IMAGE" --longest-request=1m
+manifest src/proxy/deployment.yaml "$PROXY_IMAGE" --longest-request=1m --host=$EDGE --per-user-minute=100000
+# Substrate's egress gateway must trust the broker's certificate, and its router must let agent-proxy in. Both are set back at the end.
+k -n ate-system exec deployment/atenet-egress -c envoy -- cat /etc/ssl/certs/ca-certificates.crt >"$WORK/roots.crt"
+grep -q BEGIN "$WORK/roots.crt" || stop "the egress gateway's public authorities can't be read"
+cat "$WORK/roots.crt" "$WORK/ca.crt" >"$WORK/egress-roots.crt"
+k -n ate-system create configmap lt-egress-roots --from-file=ca.crt="$WORK/egress-roots.crt" >/dev/null
+CONTROLLER=1 ate_setup deploy atenet --ingress-allowed-spiffe-ids "$ROUTER_CLIENT,spiffe://cluster.local/ns/loopstrata-proxy/sa/agent-proxy" --egress-upstream-ca-bundle-configmap=lt-egress-roots >"$WORK/atenet" 2>&1 || stop "ate-setup: $(tail -5 "$WORK/atenet")"
+# Where the sandboxes run.
+find_worker
+k create namespace lt-workers >/dev/null
+k apply -f - >/dev/null <<YAML
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata: { name: agents, namespace: lt-workers }
+spec: { replicas: 2, workerImage: "$worker", sandboxClasses: [{ name: gvisor }] }
+YAML
 
 # --- the controller, and what people write ---
 
@@ -269,20 +339,34 @@ own=$({
     curl -q -sk --max-time 20 -o /dev/null -w '%{remote_ip}\n' "$server"
 } | sort -u | jq -Rn '[inputs | select(. != "") | . + (if contains(":") then "/128" else "/32" end)]')
 [ "$(jq length <<<"$own")" -ge 2 ] || stop "the nodes' and the API server's addresses can't be found, which the reader must refuse"
-k create --dry-run=client -o json -f src/controller/deployment.yaml | jq -s --arg c "$CONTROLLER" --arg r "$READER" --argjson own "$own" '
+k create --dry-run=client -o json -f src/controller/deployment.yaml | jq -s --arg c "$CONTROLLER" --arg r "$READER" --arg b $BROKER --arg e $EDGE --argjson own "$own" '
     [.[] | (.items // [.])[]
      | if .kind == "Deployment" then .spec.template.spec.containers[0] |= (.image = if .name == "reader" then $r else $c end
              | .args |= map(if startswith("--also-refuse=") then "--also-refuse=" + ($own | join(","))
-                 elif startswith("--identity-broker=") then "--identity-broker=https://identity-broker.loopstrata-broker.svc.cluster.local"
-                 elif startswith("--agent-proxy=") then "--agent-proxy=agents.example.net" else . end))
+                 elif startswith("--identity-broker=") then "--identity-broker=https://" + $b
+                 elif startswith("--agent-proxy=") then "--agent-proxy=" + $e else . end)
+             | if .name == "controller" then .args += ["--longest-request=1m"] else . end)
        elif .kind == "NetworkPolicy" and .metadata.name == "reader" then
          .spec.egress[].to[] |= (if .ipBlock then (.ipBlock.cidr | contains(":")) as $six | .ipBlock.except += [$own[] | select(contains(":") == $six)] else . end)
        else . end] | {apiVersion: "v1", kind: "List", items: .}' | k apply -f - >/dev/null
 k -n loopstrata-system rollout status deployment/reader --timeout=180s >/dev/null
 k -n loopstrata-system rollout status deployment/controller --timeout=180s >/dev/null
 
+line() { # line <org>: the Service that says how long a sandbox's connections stayed open
+    cat <<YAML
+apiVersion: v1
+kind: Pod
+metadata: { name: line, namespace: $1, labels: { app: line } }
+spec: { containers: [{ name: line, image: "$AGENT_IMAGE", args: [lines], readinessProbe: { tcpSocket: { port: 9000 }, periodSeconds: 1 } }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: line, namespace: $1 }
+spec: { selector: { app: line }, ports: [{ port: 9000 }] }
+---
+YAML
+}
 # As Argo CD applies it: first the Platform, its Models and the Orgs. Then what's in each Org's namespace, once that's there.
-argo() { k --as=system:serviceaccount:argocd:argocd-application-controller apply -f - >/dev/null; }
 {
     cat <<YAML
 apiVersion: loopstrata.org/v1alpha1
@@ -307,8 +391,8 @@ for org in $orgs; do
         sleep 1
     done
     # Its API and its MCP server. The policy waits a minute at most for what a Tool has behind it, so these come first.
-    { standin "$org" orders standin-api; standin "$org" stock standin-stock; } | k apply -f - >/dev/null
-    k -n "$org" wait --for=condition=Ready pod/orders pod/stock --timeout=120s >/dev/null
+    { standin "$org" orders standin-api; standin "$org" stock standin-stock; line "$org"; } | k apply -f - >/dev/null
+    k -n "$org" wait --for=condition=Ready pod/orders pod/stock pod/line --timeout=120s >/dev/null
     if [ $org = acme ]; then a="m1, m2, m3" b=m2 may="orders.get_order, orders.refund, stock.get_stock, stock.order_stock, stock-old.get_stock, stock-old.order_stock" may_b="orders.get_order, stock.get_stock, stock-old.get_stock"
     else a=m1 b='' may="orders.get_order, stock.get_stock, stock-old.get_stock" may_b=''; fi
     {
@@ -319,11 +403,13 @@ kind: Agent
 metadata: { name: $name, namespace: $org }
 spec:
   archetype: service
-  image: "registry.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  image: "$AGENT_IMAGE"
   port: 8080
-  resources: { cpu: "1", memory: 1Gi }
+  resources: { cpu: 250m, memory: 256Mi }
 ---
 YAML
+            # Agent a neither asks for it nor gets it here. The steps `taken` and `hold` change that.
+            if [ $org-$name = acme-a ]; then printf 'apiVersion: loopstrata.org/v1alpha1\nkind: EgressProfile\nmetadata: { name: lines }\nspec: { internal: true, rules: [{ http: { hosts: [line.acme.svc.cluster.local], ports: [9000] } }] }\n---\n'; fi
         done
         cat <<YAML
 apiVersion: loopstrata.org/v1alpha1
@@ -372,6 +458,15 @@ for org in $orgs; do
     k -n lt-langfuse rollout status deployment/web --timeout=600s >/dev/null
 done
 say "Installed, $(date -u +%T)"
+}
+if [ "$mode" != --steps ]; then install; else
+    k -n loopstrata-system set image deployment/controller controller="$CONTROLLER" >/dev/null
+    k -n loopstrata-system set image deployment/reader reader="$READER" >/dev/null
+    k -n loopstrata-proxy set image deployment/agent-proxy agent-proxy="$PROXY_IMAGE" >/dev/null
+    k -n loopstrata-broker set image deployment/identity-broker identity-broker="$BROKER_IMAGE" >/dev/null
+    for d in loopstrata-system/controller loopstrata-system/reader loopstrata-proxy/agent-proxy loopstrata-broker/identity-broker; do k -n "${d%/*}" rollout status "deployment/${d#*/}" --timeout=300s >/dev/null; done
+    for org in $orgs; do for name in a b; do k -n "$org" get agent $name -o json | jq --arg i "$AGENT_IMAGE" '{apiVersion, kind, metadata: (.metadata | {name, namespace}), spec: (.spec | .image = $i)}' | argo; done; done
+fi
 
 # --- the steps ---
 
@@ -397,6 +492,10 @@ spec:
         - { name: KEYCLOAK_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: run, key: keycloak-admin } } }
         - { name: LANGFUSE_ADMIN, valueFrom: { secretKeyRef: { name: run, key: langfuse-admin } } }
         - { name: CLIENT_SECRET, valueFrom: { secretKeyRef: { name: run, key: client-secret } } }
+        - { name: MODEL_KEY, valueFrom: { secretKeyRef: { name: model-key, key: key } } }
+        - { name: TEST_CA, valueFrom: { secretKeyRef: { name: edge, key: ca.crt } } }
+        - { name: EDGE_CERTIFICATE, valueFrom: { secretKeyRef: { name: edge, key: edge.crt } } }
+        - { name: EDGE_KEY, valueFrom: { secretKeyRef: { name: edge, key: edge.key } } }
 YAML
     k -n lt-run wait --for=jsonpath='{.status.phase}'=Running "pod/$name" --timeout=60s >/dev/null 2>&1 || true
     k -n lt-run logs -f "$name" || true
@@ -449,8 +548,8 @@ after_the_leader() { # gives the copy its network back 20 s after another replic
     give_back
 }
 
-step keys                                   # each Org's keys in Langfuse: every other step needs the Orgs' traces
-for s in ${STEPS:-rights traces tools reach bad take first mcp mcptake mcpgone remove stop cut}; do
+[ "$mode" = --steps ] || step keys          # each Org's keys in Langfuse: every other step needs the Orgs' traces
+for s in ${STEPS:-rights traces agents roll crash taken hold tools reach bad take first mcp mcptake mcpgone remove stop cut}; do
     case $s in
     stop)
         cut_off
@@ -464,8 +563,16 @@ for s in ${STEPS:-rights traces tools reach bad take first mcp mcptake mcpgone r
         step cut "$victim"
         give_back
         step heal ;;
+    crash)                                  # the worker under the sandbox of Acme's agent a
+        space=$(k get org acme -o jsonpath='{.status.scopes.sandboxes}')
+        sandbox=$(k -n acme get agent a -o jsonpath='{.status.revisions.current.sandboxes[0]}')
+        step crash "$("$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" get actor "$sandbox" -a "$space" -o json 2>/dev/null | jq -r '.status.workerAssignment.workerPod // empty')" ;;
     *) step "$s" ;;
     esac
+done
+for p in loopstrata-proxy/agent-proxy loopstrata-broker/identity-broker; do
+    say "What ${p#*/} answered, and how often:"
+    k -n "${p%/*}" logs -l "app=${p#*/}" --tail=-1 --prefix=false | jq -Rr 'fromjson? | select(.msg == "a request" or .msg == "a call") | "\(.org // "") \(.agent // .sandbox // "") \(.status) \(.answer // "") \(.why // "")"' | sort | uniq -c | sort -rn | head -40
 done
 say "What the controller logged as an error, or as forbidden:"
 k -n loopstrata-system logs -l app=controller --tail=-1 --prefix=false | { grep -E '"level":"ERROR"|forbidden' || true; } |

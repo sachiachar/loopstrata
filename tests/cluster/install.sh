@@ -50,18 +50,7 @@ https://kubernetes.default.svc | https://kubernetes.default.svc.cluster.local | 
     ;;
 esac
 
-# --kind is the only profile that keeps snapshots in the cluster: the other one needs Google's storage and account.
-# It refuses to start unless `docker info` works. It uses Docker for nothing else here, so a stand-in answers that one question.
-mkdir -p "$WORK/docker"
-printf '#!/bin/sh\n[ "$*" = info ]\n' >"$WORK/docker/docker"
-chmod 700 "$WORK/docker/docker"
-# CONTROLLER=1 is for driver.sh: with the credential provider, and with the controller as an owner beside the installer's own account.
-credentials='{"enabled":false}' owners=system:serviceaccount:ate-system:ate-client
-if [ -n "${CONTROLLER:-}" ]; then credentials='{"name":"k8s.io"}' owners=$owners,spiffe://cluster.local/ns/loopstrata-system/sa/controller; fi
-(cd "$source" && env -i HOME="$HOME" PATH="$WORK/docker:$PATH" TMPDIR="${TMPDIR:-/tmp}" ATE_API_AUTHZ_BOOTSTRAP_OWNERS="$owners" "$DIR/bin/ate-setup" deploy ate-system \
-    --kind --kubeconfig "$KUBE" --context "$(k config current-context)" --record-dir "$DIR/ate-setup" --no-report-defaults \
-    --image-repo ghcr.io/agent-substrate/substrate --image-tag $version --sandbox-classes gvisor --rollout-timeout 10m \
-    --credential-provider "$credentials" --ingress-allowed-spiffe-ids spiffe://cluster.local/ns/ate-system/sa/atenet-client)
+ate_setup deploy ate-system --sandbox-classes gvisor --ingress-allowed-spiffe-ids $ROUTER_CLIENT
 
 k -n ate-system get pods -o wide
 # The pods can be ready while every call is refused. So ask it something.

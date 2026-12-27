@@ -180,6 +180,31 @@ func TestCrashes(t *testing.T) {
 	crash(false)
 }
 
+// A sandbox made again has the name of the one before. A replica that missed the time between them can speak of the old one.
+func TestAFailureOfTheSandboxBefore(t *testing.T) {
+	was := now
+	defer func() { now = was }()
+	at := time.Now()
+	now = func() time.Time { return at }
+	s := &newAgents().starts
+	s.answered("k")
+	at = at.Add(20 * time.Second)
+	if s.hangs("k", at.Add(-40*time.Second)) || s.isHung("k") {
+		t.Error("a failure from before it was on the list counts")
+	}
+	if !s.hangs("k", at.Add(-10*time.Second)) || !s.isHung("k") {
+		t.Error("its own failure doesn't count")
+	}
+	s.deleted("k")
+	if s.isHung("k") {
+		t.Error("the mark stays after it's deleted")
+	}
+	at = at.Add(time.Minute) // each replica has asked the new one by now, so this one never answered it
+	if !s.hangs("k", at.Add(-2*time.Minute)) {
+		t.Error("a failure that goes on for a minute after it got on the list doesn't count")
+	}
+}
+
 func TestPlaces(t *testing.T) {
 	for name, want := range map[string]int{"a--v1-abcdef": 1, "a--v1-abcdef-2": 2, "a--v1-abcdef-12": 12} {
 		if got := place("a--v1-abcdef", name); got != want {

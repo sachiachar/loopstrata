@@ -63,20 +63,20 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <main>
 
 <section class="page" id="overview" data-t="Overview">
-<h1>The controller sets up a customer. No agent runs yet.</h1>
+<h1>The controller sets up a customer. A test agent has run.</h1>
 <p class="lead">Loopstrata runs AI agents for several customers on Kubernetes. People write what they want in git. A controller sets up the products to match, and reports what is true.</p>
 <figure data-d="overview"><figcaption>Blue boxes are ours and are built, some in part. White boxes are other products or people. Dashed boxes are designed, and not built.</figcaption></figure>
 <h2>What is built</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Feature</th><th>State</th><th>What it does today</th></tr></thead><tbody>
 <tr><td><a href="#resources">Resources</a></td><td><span class="b">Built</span></td><td>12 kinds with fields, defaults, limits and rules</td></tr>
 <tr><td><a href="#checks">Checks</a></td><td><span class="b">Built</span></td><td>The same rules in Python and Go, kept equal by shared cases</td></tr>
-<tr><td><a href="#controller">Controller</a></td><td><span class="p">Nine loops</span></td><td>Platform, Org, Model, EgressProfile, Tool, AccessPolicy, the gateways, and an Agent's account, routes and versions. It starts sandboxes, so far only with stand-ins</td></tr>
+<tr><td><a href="#controller">Controller</a></td><td><span class="p">Nine loops</span></td><td>Platform, Org, Model, EgressProfile, Tool, AccessPolicy, the gateways, and an Agent's account, routes and versions. It starts sandboxes, and makes one again if its agent hangs</td></tr>
 <tr><td><a href="#tools">Reader</a></td><td><span class="p">OpenAPI and MCP</span></td><td>Opens addresses that a customer's team wrote, with no rights</td></tr>
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
 <tr><td>agent-proxy</td><td><span class="p">Most of it</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. Chooses a sandbox, asks if it answers, and sends the message once. If the sandbox dies, the request ends. This was tried with a real Substrate. The program runs, and tells the controller which Holds it refuses for. The controller asks it before it deletes a sandbox, so far only in tests. Its port for users lets only the edge in. It gives the agent's card, limits each user, and logs who was refused. It seals the user's token into the request's id, which goes to the agent with the message. The identity broker, which opens the id, is not built. So an agent can't call a model or a tool yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
-<tr><td>Identity broker</td><td><span class="p">Built, not used yet</span></td><td>Checks which sandbox calls, and opens the request's id. Looks for Holds. Exchanges the user's token, and makes a new call to the model or tool gateway. Passes the answer on as it comes. The controller writes its routes, but the two never ran together. It refuses an Org with an audit</td></tr>
+<tr><td>Identity broker</td><td><span class="p">Built</span></td><td>Checks which sandbox calls, and opens the request's id. Looks for Holds. Exchanges the user's token, and makes a new call to the model or tool gateway. Passes the answer on as it comes. The controller writes its routes. A test agent used it on a cluster. It refuses an Org with an audit</td></tr>
 <tr><td>Audit service</td><td><span class="d">Design only</span></td><td>Nothing</td></tr>
 </tbody></table></div>
 <h2>Five words to know</h2>
@@ -164,7 +164,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Routes</td><td><code>routes-&lt;org&gt;</code> for the identity broker: the Org's gateways, how to get a token for each, and its agents</td><td>1 minute</td></tr>
 </tbody></table></div>
 <h2>How a new version of an agent goes live</h2>
-<figure data-d="release"><figcaption>The old version serves until the new one answers. The switch is one write of the status. So far, this ran only with stand-ins for the products.</figcaption></figure>
+<figure data-d="release"><figcaption>The old version serves until the new one answers. The switch is one write of the status. It ran on a real cluster with a test agent.</figcaption></figure>
 <ul>
 <li><strong>Each number is written first.</strong> The controller can stop at any step, and the next one goes on. A test stops it after each write.</li>
 <li><strong>The limits come before all other steps.</strong> A right that was taken away leaves each sandbox, also if nothing new may be released.</li>
@@ -174,7 +174,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><strong>Fewer replicas cut off no request.</strong> The sandboxes that are too many get no new requests first. They're deleted later, as after a release.</li>
 <li><strong>A sandbox that keeps crashing waits.</strong> After three crashes in 10 minutes, the controller tries again every 5 minutes, and the Agent says so.</li>
 <li><strong>A version that doesn't start changes nothing.</strong> The old one goes on. The controller tries again, after 5 seconds and later after 5 minutes at most.</li>
-<li><strong>Not built:</strong> Evals, and replacing an agent that hangs.</li>
+<li><strong>An agent that hangs or ends counts as a crash.</strong> Every copy of agent-proxy must say that it doesn't answer. Then its sandbox is made again.</li>
+<li><strong>Not built:</strong> Evals, and suspending the sandboxes of an agent that a person stopped. agent-proxy already refuses its requests.</li>
 </ul>
 <h2>How it stays safe when things fail</h2>
 <ul>
@@ -363,8 +364,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <figure data-d="driver"><figcaption>A driver has two halves. The description says what it can do, and the checks use it before anything is applied. The code does the work.</figcaption></figure>
 <h2>The six drivers that have code</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Driver</th><th>What it does today</th><th>Ran with the real product</th></tr></thead><tbody>
-<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Keeps a client for each agent, and says how to exchange a user's token. The loops call these two, but only a stand-in for Keycloak answered them</td><td>Yes: 26.8.4, on 26 December. No gateway got an exchanged token yet</td></tr>
-<tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets. Makes templates, starts and removes sandboxes, and limits what each may reach. The Agent's loop calls it, but the two never ran together</td><td>Yes: 1.1.0, on 27 December, on a test cluster, with test agents</td></tr>
+<tr><td>keycloak</td><td>Makes a realm for each Org, with its mark and roles. Says how to check a user's token, and tells a gateway how to know the Org's tokens. Keeps a client for each agent, and says how to exchange a user's token. The loops and the identity broker use these two</td><td>Yes: 26.8.4, on 27 December, with the loops, the broker and agentgateway</td></tr>
+<tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets. Makes templates, starts and removes sandboxes, and limits what each may reach. The Agent's loop calls it</td><td>Yes: 1.1.0, on 27 December, on a test cluster, with test agents</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
 <tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. Both kinds on 26 December, with the loop, when each Tool still had an address of its own. One address for an Org's Tools on 26 December, on kind, without the loop</td></tr>
 <tr><td>anthropic, openai-compatible</td><td>Say whether the address answers</td><td>Unit and loop tests only, as far as the documents say</td></tr>
@@ -425,21 +426,21 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 
 <section class="page" id="status" data-t="Tests and gaps">
 <h1>Two customers ran on a real cluster, with models and tools.</h1>
-<p class="lead">The controller ran with Keycloak, agentgateway, Langfuse, Substrate and the reader together. No agent has run: a test played it.</p>
-<figure data-d="gap"><figcaption>The main path to the first full run. Dashed boxes and arrows have not been done. The table below has the other gaps.</figcaption></figure>
+<p class="lead">The controller ran with Keycloak, agentgateway, Langfuse, Substrate and the reader together. On 27 December, <code>agent-proxy</code>, the identity broker and a test agent ran there too.</p>
+<figure data-d="gap"><figcaption>The main path to 0.2.0. Dashed boxes and arrows have not been done. The table below has the other gaps.</figcaption></figure>
 <h2>What was tried with something real</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>With</th><th>Result</th></tr></thead><tbody>
 <tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
 <tr><td>agent-proxy's view of the cluster</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. The connection was cut, delayed and silenced inside the test, and not in a real network</td></tr>
 <tr><td>agent-proxy's checks of a token</td><td>Keycloak 26.8.4 in development mode, two Orgs</td><td>Passed on 26 December, and with 26.8.3 on 25 December. The test set up the agent's audience itself, and not the controller</td></tr>
-<tr><td>agent-proxy's path of a request</td><td>A real API server, with made-up issuers and tokens</td><td>Passed on 26 December, with the real request's id. A program played the router and the agent. The test opened the id itself, without the broker. It hasn't run in a cluster</td></tr>
-<tr><td>agent-proxy's program, and what it tells the controller</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. With 500 senders at once, nothing passed a Hold that it had named. A test played the controller. It hasn't run in a cluster</td></tr>
+<tr><td>agent-proxy's path of a request</td><td>A real API server, with made-up issuers and tokens</td><td>Passed on 26 December, with the real request's id. A program played the router and the agent. The test opened the id itself, without the broker</td></tr>
+<tr><td>agent-proxy's program, and what it tells the controller</td><td>A real API server, with the proxy's own rights</td><td>Passed on 25 December. With 500 senders at once, nothing passed a Hold that it had named. A test played the controller</td></tr>
 <tr><td>agent-proxy's way to a sandbox</td><td>Substrate on a cluster, with test agents</td><td>Passed on 25 December with 1.0.1, and on 27 December with 1.1.0. When a sandbox died, its request ended after 39 to 46 seconds. The test wrote the Agent's status itself, and not the controller</td></tr>
 <tr><td>Loops and Keycloak</td><td>Keycloak 26.8.4 in development mode</td><td>Passed on 26 December, and with 26.8.3 on 17 and 25 December</td></tr>
 <tr><td>An agent's client at Keycloak</td><td>The same Keycloak, with the driver alone</td><td>Passed on 25 December. A user's token became one for the agent's own gateway. Another gateway, another agent and another Org were refused</td></tr>
 <tr><td>Controller in a cluster</td><td>A throwaway LKE cluster with Substrate 1.0.1</td><td>First ran on 17 December, by hand</td></tr>
 <tr><td>agentgateway's driver</td><td>agentgateway 1.8.1 on kind, two Orgs</td><td>Passed on 18 December. The other Org's calls were refused</td></tr>
-<tr><td>One address for all of an Org's Tools</td><td>agentgateway 1.8.1 on kind, two Orgs, the driver alone</td><td>Passed on 26 December. Each agent saw and called only what it was granted. A server that hangs delayed only the agents that may use it. The controller's loops haven't run with this address and a real agentgateway</td></tr>
+<tr><td>One address for all of an Org's Tools</td><td>agentgateway 1.8.1 on kind, two Orgs, the driver alone</td><td>Passed on 26 December. Each agent saw and called only what it was granted. A server that hangs delayed only the agents that may use it. With the controller's loops, see the row on agents</td></tr>
 <tr><td>First Model or MCP Tool of an Org</td><td>agentgateway 1.8.1 on LKE, the driver alone</td><td>Passed on 26 December. In eight starts, no valid call failed once the driver said that it was live. With late keys, only this Org waited. Passed again on 27 December on kind, with one policy for all of an Org's Tools</td></tr>
 <tr><td>First starts of an OpenAPI Tool</td><td>agentgateway 1.8.1 on kind with Calico, the driver alone</td><td>Passed on 26 December. In twenty starts, no call failed once the driver said that the Tool was live. Before the correction, calls failed for up to 25 seconds</td></tr>
 <tr><td>The controller, agentgateway and Keycloak together</td><td>kind, two Orgs, Models only</td><td>Passed on 25 December. Each Org's agent reached only its own Models. One cut-off copy and a crash of the controller were tried too</td></tr>
@@ -448,7 +449,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>The same, with MCP Tools</td><td>The LKE cluster, two Orgs, a stand-in MCP server for each</td><td>Passed on 26 December. A tool that nobody approved was refused, and no refused call reached a server. The agent's client got the Tool's own words</td></tr>
 <tr><td>Reader's network limits</td><td>kind, Kubernetes 1.37.0</td><td>Passed on 18 December. Its newer answers, with the trimmed copy or for an MCP server, weren't tried there</td></tr>
 <tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
-<tr><td>The identity broker</td><td>A real API server, with stand-ins for Substrate, the identity provider and the gateway</td><td>Passed on 26 December. Each wrong proof, id or token was refused with the same answer. It hasn't run in a cluster, or with a real product</td></tr>
+<tr><td>The identity broker</td><td>A real API server, with stand-ins for Substrate, the identity provider and the gateway</td><td>Passed on 26 December. Each wrong proof, id or token was refused with the same answer. With the real products, see the row on agents</td></tr>
+<tr><td>A suspend of a sandbox</td><td>Substrate 1.1.0 on the LKE cluster, with a test agent</td><td>Tried on 27 December. It ended the open connection. A host that was removed meanwhile could be reached for 7 seconds at most after the start, in five tries. The controller waits 15 seconds</td></tr>
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
@@ -547,8 +549,8 @@ request:()=>graph('Requesting an agent creates two changes, one for the team and
 small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
  ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
  [['a','f',''],['f','s','allowed'],['s','p','']]),
-gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools and MCP Tools. Large sizes are still to come before the release.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','with Tools too','yes'],['m',2,2,'Large sizes','not finished','plan'],['r',3,1,'0.2.0','can be released','plan']],
+gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools, MCP Tools and a test agent. Large sizes are still to come before the release.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','Tools, a test agent','yes'],['m',2,2,'Large sizes','not finished','plan'],['r',3,1,'0.2.0','can be released','plan']],
  [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b',''],['t','b',''],['b','r','',{dash:1}],['m','r','',{dash:1}]])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());

@@ -1,0 +1,63 @@
+# The identity broker: two replicas, both at work. Install Substrate, crds/, policies/ and policies/identity-broker-rights.yaml first. Set the
+# digest of an image. Put these in the Secret `identity-broker`: README.md#in-a-cluster.
+# Substrate's egress gateway must trust the certificate's authority. By default, it trusts only the public ones.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: identity-broker, namespace: loopstrata-broker, labels: { app: identity-broker } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: identity-broker } }
+  template:
+    metadata: { labels: { app: identity-broker } }
+    spec:
+      serviceAccountName: identity-broker
+      # The longest request and 30 seconds.
+      terminationGracePeriodSeconds: 330
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: identity-broker } } }
+      containers:
+        - name: identity-broker
+          image: ghcr.io/sachiachar/loopstrata/identity-broker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          args: [--certificate=/run/identity-broker/tls.crt, --certificate-key=/run/identity-broker/tls.key,
+                 --broker-key=/run/identity-broker/broker.key, --proxy-key=/run/identity-broker/signing.pub]
+          ports: [{ name: agents, containerPort: 8443 }, { name: health, containerPort: 9090 }]
+          livenessProbe: { httpGet: { path: /healthz, port: health } }
+          readinessProbe: { httpGet: { path: /readyz, port: health }, periodSeconds: 2 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 1Gi } } # 512 MiB of bodies (--body-memory), and the rest
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: substrate, mountPath: /run/substrate, readOnly: true }
+            - { name: keys, mountPath: /run/identity-broker, readOnly: true }
+      volumes:
+        # Those that sign the certificate of Substrate's issuer, which says which sandbox calls.
+        - name: substrate
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
+                  path: trust-bundle.pem
+        - { name: keys, secret: { secretName: identity-broker } }
+---
+# The controller has this name in --identity-broker.
+apiVersion: v1
+kind: Service
+metadata: { name: identity-broker, namespace: loopstrata-broker }
+spec: { selector: { app: identity-broker }, ports: [{ name: agents, port: 443, targetPort: agents }] }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: identity-broker, namespace: loopstrata-broker }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: identity-broker } } }
+---
+# Only Substrate's egress gateway connects to it, and the node for the two probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: identity-broker, namespace: loopstrata-broker }
+spec:
+  podSelector: { matchLabels: { app: identity-broker } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ate-system } }, podSelector: { matchLabels: { app: atenet-egress } } }]
+      ports: [{ port: agents }]

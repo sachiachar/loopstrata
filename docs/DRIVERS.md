@@ -7,7 +7,7 @@ knowledge base, the trace store, the sandboxes. To support another vendor, write
 CRDs and everyone's resources stay as they are.
 
 **Status: design.** These drivers are built in part:
-- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. Substrate's can also start an agent's sandboxes and limit what they reach. [The Agents' loop](CONTROLLER.md#what-is-built-of-an-agent) asks for that, but the two never ran together. Keycloak's also tells a gateway how to know an Org's tokens. It keeps a client for each agent, and gives [the token requests](#token-requests). The loops that call these two ran with a stand-in for Keycloak only;
+- [Keycloak's](../src/controller/drivers/identity/keycloak/keycloak.go) and [Substrate's](../src/controller/drivers/sandboxes/substrate/substrate.go), for what an Org needs. Substrate's can also start an agent's sandboxes and limit what they reach. [The Agents' loop](CONTROLLER.md#what-is-built-of-an-agent) asks for that, and the two [ran together](../tests/two-customers/README.md#results). Keycloak's also tells a gateway how to know an Org's tokens. It keeps a client for each agent, and gives [the token requests](#token-requests). The loops that call these two ran with a stand-in for Keycloak only;
 - [those for model services](../src/controller/drivers/modelservices/modelservices.go), `anthropic` and `openai-compatible`: whether the service answers;
 - [Langfuse's](../src/controller/drivers/traces/langfuse/langfuse.go): it checks an Org's project and its key, and makes neither. It [ran with a real Langfuse](../tests/langfuse/README.md#results);
 - [agentgateway's](../src/controller/drivers/gateways/agentgateway/agentgateway.go), for both gateways: render, deploy and live. It was [run against agentgateway 1.8.1](../tests/agentgateway/README.md#results) on kind, with a stand-in issuer. [The gateways' loop](CONTROLLER.md#what-the-gateways-loop-does-now) calls it. The two [ran together](../tests/agentgateway/README.md#the-joint-run) on kind, with a real Keycloak, for Models only. For `openapi` Tools, it runs [a small gateway for each](../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools). With those, and with `mcp` Tools, the two ran [on LKE](../tests/two-customers/README.md#results). It has no decision log yet, which the contract requires.
@@ -159,7 +159,7 @@ This is what [Keycloak's driver](../src/controller/drivers/identity/keycloak/tok
 - **It signs in with HTTP Basic,** with the agent's client id and secret, each URL-encoded first ([RFC 6749, 2.3.1](https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1)).
 - **The answer has `access_token` and `expires_in`.**
 
-A test sent exactly these requests to [a real Keycloak](../tests/keycloak/README.md#results). [The broker](IDENTITY-BROKER.md#the-exchange) sends them too, but was only tried with a stand-in for the provider.
+A test sent exactly these requests to [a real Keycloak](../tests/keycloak/README.md#results). [The broker](IDENTITY-BROKER.md#the-exchange) sends them too, and [did so with a real one](../tests/two-customers/README.md#results).
 
 ## The decision log
 

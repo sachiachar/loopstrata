@@ -8,7 +8,7 @@ This page says what each release must achieve, and how we see that it does. It h
 
 ## Where it is today
 
-The API, its checks and a [console over a simulated platform](src/console/README.md) exist. The [controller](src/controller/README.md) sets up a platform and its customers, with their models, tools and rights. It also has the loop that starts agents, which ran only with stand-ins for the products. Its first drivers are begun. **No agent runs yet.** [CHANGELOG.md](CHANGELOG.md) says what each release added.
+The API, its checks and a [console over a simulated platform](src/console/README.md) exist. The [controller](src/controller/README.md) sets up a platform and its customers, with their models, tools and rights. It also starts agents. Its first drivers are begun. **Only a test agent has run,** [on a test cluster](tests/two-customers/README.md#results). [CHANGELOG.md](CHANGELOG.md) says what each release added.
 
 ## Releases
 
@@ -61,9 +61,9 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 **Details:** build steps 2b and 3.
 
 **Built so far,** in tests:
-- The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's also keeps an account for each agent. The loop that calls this ran with a stand-in only. agentgateway's ran on kind.
+- The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's also keeps an account for each agent. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
-- Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. One customer's users, models, tools and traces never reached the other's. No agent ran: a test played it.
+- Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. One customer's users, models, tools and traces never reached the other's. A test played the agent at first. Later [a test agent](tests/two-customers/README.md#results) ran.
 - agentgateway's driver serves OpenAPI Tools, each through a small gateway of its own. It ran [with the controller, for two customers](tests/two-customers/README.md#results). [Admission policies](docs/CONTROLLER.md#what-the-admission-policies-refuse) limit what the controller may start for them.
 - Tools with an MCP server behind them ran there too, with a stand-in for the MCP server. An agent reads the Tool's own descriptions in place of the server's, where the Tool has them.
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.

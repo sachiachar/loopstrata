@@ -102,6 +102,7 @@ tests/cluster/broker-tests.sh           # proof, streams, load: about 15 minutes
 tests/cluster/questions.sh              # cold, warm, healthz, policy, usage, port: about 18 minutes
 tests/cluster/proxy-questions.sh        # identity, once, dead, late, replaced, silence, longer: about 45 minutes
 tests/cluster/sandboxes.sh              # agent-proxy's own code: about 5 minutes. It needs ENVTEST, see below
+tests/cluster/suspend.sh                # open, old: what a suspend ends, about 4 minutes
 ```
 
 ### The driver
@@ -187,7 +188,14 @@ A question has an answer, and neither answer is an error. `NO ANSWER` means that
 | `replaced` | Answers come after 20, 60 and 180 seconds, while the router is replaced. Then again with a longer `--drain-timeout` |
 | `silence`, `longer` | Replies come after 4 minutes 50 and after 6 minutes of silence. `longer` sets `--route-timeout` to 10 minutes |
 
-These take long, so don't let the computer sleep meanwhile: a script that stops halfway leaves a wrong time behind.
+`suspend.sh` has two questions for [the controller](../../docs/CONTROLLER.md#connections-that-stay-open). Its agent is [the one of two-customers](../two-customers/agent/main.go). A Service outside the sandbox writes down when each byte came:
+
+| Question | How it's tried |
+|---|---|
+| `open` | A sandbox has a connection open, and makes new ones all the time. It's suspended, and starts again |
+| `old` | A host leaves the policy of a suspended sandbox, which starts again at once. Five times: `TRIES` changes the number |
+
+The questions of `proxy-questions.sh` take long, so don't let the computer sleep meanwhile: a script that stops halfway leaves a wrong time behind.
 
 To use the cluster by hand, with `kubectl ate` too:
 
@@ -308,6 +316,15 @@ Not tried:
 | `longer` | The same with `--route-timeout=10m`: the reply after 6 minutes was cut at 301 seconds. So the flag doesn't help against silence |
 
 The first runs were started from a Mac that went to sleep. What they measured then doesn't count, and those questions ran again from a pod in the cluster. The times come from the client in the cluster.
+
+### What a suspend ends
+
+`suspend.sh` ran on 27 Dec 2026, on LKE with Kubernetes 1.37.4, kernel 6.12.118, Substrate 1.1.0 with Envoy and gVisor 20261207.3.
+
+| Question | Answer |
+|---|---|
+| `open` | **Yes, a suspend ends the open connections,** in the one try that we made. The last byte came 0.6 s after the call, which took 1.3 s. After the start, the old connection sent nothing more. The program made new ones again, as its policy allowed |
+| `old` | **The old policy stays in use for some seconds.** The sandbox ran again 0.5 to 0.8 s after the change. It reached the removed host until 0.7, 6.9, 6.7, 6.2 and 6.9 s after the change. The controller [waits 15 seconds](../../docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer) |
 
 ### agent-proxy's own code
 
