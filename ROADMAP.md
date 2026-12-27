@@ -8,7 +8,7 @@ This page says what each release must achieve, and how we see that it does. It h
 
 ## Where it is today
 
-The API, its checks and a [console over a simulated platform](src/console/README.md) exist. The [controller](src/controller/README.md) sets up a platform and its customers, with their models, tools and rights. It also starts agents. Its first drivers are begun. **Only a test agent has run,** [on a test cluster](tests/two-customers/README.md#results). [CHANGELOG.md](CHANGELOG.md) says what each release added.
+The API, its checks and a [console over a simulated platform](src/console/README.md) exist. So does [an MCP server](src/assistant/README.md) that checks the resources which an AI tool writes. The [controller](src/controller/README.md) sets up a platform and its customers, with their models, tools and rights. It also starts agents. Its first drivers are begun. **Only a test agent has run,** [on a test cluster](tests/two-customers/README.md#results). No release can run an agent yet. [CHANGELOG.md](CHANGELOG.md) says what each release added.
 
 ## Releases
 
@@ -67,10 +67,10 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - agentgateway's driver serves OpenAPI Tools, each through a small gateway of its own. It ran [with the controller, for two customers](tests/two-customers/README.md#results). [Admission policies](docs/CONTROLLER.md#what-the-admission-policies-refuse) limit what the controller may start for them.
 - Tools with an MCP server behind them ran there too, with a stand-in for the MCP server. An agent reads the Tool's own descriptions in place of the server's, where the Tool has them.
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
+- [The MCP server](src/assistant/README.md) lets an AI tool describe, read and check resources. It saves nothing.
 
 **Left:**
 - Make the gateways work at a large size: [issue 158](https://github.com/sachiachar/loopstrata/issues/158).
-- Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 
 ### 0.3.0
 

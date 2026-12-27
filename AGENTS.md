@@ -4,7 +4,7 @@ For any coding agent that changes this repository. People start with [CONTRIBUTI
 
 ## What this is
 
-Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks and a console over a simulated platform
+Loopstrata is a Kubernetes API, and later a controller, for running AI agents for several customers. **It's at the design stage:** the schema, its checks, a console over a simulated platform and [an MCP server for AI tools](src/assistant/README.md)
 exist. Of the controller, [its checks and its first nine loops](src/controller/README.md) exist, in Go: Platform, Org, Model, EgressProfile, Tool, AccessPolicy, the gateways, an Agent's account, rights and releases, and the identity broker's routes, tested with stand-ins for the products. So does the reader, which opens the addresses that an Org's team writes. These drivers are begun. Keycloak's and Substrate's do what an Org needs. Keycloak's also keeps a client for each agent. Those for model services say whether these answer. Langfuse's checks an Org's project and its key. The gateways' loop calls agentgateway's, and [the two ran together](tests/agentgateway/README.md#the-joint-run) on kind, for Models only. With Keycloak, Langfuse, Substrate and the reader too, [they ran for two Orgs](tests/two-customers/README.md#results) on a real cluster, with OpenAPI and MCP Tools. Of `agent-proxy`, only [its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and the request's id](src/proxy/README.md) exist. [The identity broker](src/broker/README.md) exists too. The Agent's loop starts a `service`. All of these [ran together on a real cluster](tests/two-customers/README.md#results) for two Orgs, with [a small test agent](tests/two-customers/agent/main.go), and stand-ins for the model and the tools. No agent for real work has run, and no image of `agent-proxy` or the broker is published. Never write as if one had.
 
 The product is called Loopstrata, and its API group `loopstrata.org`.
@@ -29,6 +29,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [docs/design/index.html](docs/design/index.html) | The design pages: what is built so far, with diagrams. It's one file, with no build step. Keep it in step with each change ([rule 7](#rules)) | Yes |
 | [docs/decisions/](docs/decisions/README.md) | Why the design is as it is: a file for each decision that's hard to undo. Its YAML isn't checked | **Only for a maintainer.** For anyone else, propose it in an issue. In an accepted file, change only the status and the links |
 | [src/console/](src/console/README.md) | The web console, over a simulated platform | Yes |
+| [src/assistant/](src/assistant/README.md) | An MCP server for Claude Code, OpenCode and others: it describes, reads and checks resources, and saves nothing. It shares [drafts.py](src/console/drafts.py) with the console | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. Its contact form posts to [a function](site/api/contact.mjs) that Vercel runs, and [tests/site/](tests/site/) tries it. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller, of `agent-proxy`, of the identity broker and of a Platform admin. Tested on a real API server only | Yes |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
@@ -58,8 +59,8 @@ uv run python tests/schema/cases.py
 uv run pytest tests/schema tests/drivers
 # Check the changelog entries in changes/. Run with no option, it shows the next release's entries.
 python3 src/release/changelog.py --check
-# The console's tests. It uses the schema and the drivers, so run them after a change to either.
-uv run pytest tests/console
+# The console's tests, and the assistant's. Both use the schema and the drivers, so run them after a change to either.
+uv run pytest tests/console tests/assistant
 # The controller's tests. They compare with Python, so run them after a change to the schema's checks or to a driver.
 # Keep -count=1: Go's cache doesn't see a change in Python or in the shared cases.
 # Keep -timeout: Go stops a package after 10 minutes without it, and the tests of loops/ can take longer.
@@ -130,7 +131,7 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 ## Before you say it's done
 
 1. `generate.py` ran, and `--check` passes.
-2. The schema's, the console's and the controller's tests pass.
+2. The schema's, the console's, the assistant's and the controller's tests pass.
 3. The docs, the design pages, the examples and any driver's skill match the change. [changes/](changes/README.md) has your file for it, and `python3 src/release/changelog.py --check` passes. The check doesn't see a missing file.
 4. `git diff --check` is clean, and the diff has only what you meant to change.
 5. You've told the user what you didn't check.
