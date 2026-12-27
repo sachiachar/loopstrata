@@ -24,6 +24,8 @@ import (
 	"loopstrata.org/controller/checks"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
+	"loopstrata.org/controller/proxies"
+	"loopstrata.org/controller/status"
 )
 
 // A release, one step at a time: docs/CONTROLLER.md#releasing. A run reads the status, does what the status says already, and writes what it
@@ -37,20 +39,25 @@ var (
 	longestStart = 120 * time.Second
 	// A sandbox that didn't start is tried again after startFirst, and then twice as long each time, up to startLast.
 	startFirst, startLast = 5 * time.Second, 5 * time.Minute
+	// After mostCrashes in crashWindow, a sandbox is made again only after crashWait.
+	crashWindow, crashWait = 10 * time.Minute, 5 * time.Minute
 )
 
 const (
 	startsAtOnce = 10 // sandboxes, for all Orgs
 	mostHistory  = 10 // revisions before the current one
+	mostCrashes  = 3
 	proofFor     = "loopstrata-broker"
 )
 
 // starts is what this program remembers of sandboxes. A new controller knows nothing of it: it tries again at once, and waits the full time.
 type starts struct {
-	mu     sync.Mutex
-	under  map[string]time.Time // since when a start is under way, by space and name
-	failed map[string]attempt
-	left   map[types.UID]leaving
+	mu      sync.Mutex           // all of these are by space and name
+	under   map[string]time.Time // since when a start is under way
+	failed  map[string]attempt
+	up      map[string]time.Time   // when it was last seen running, after it answered
+	crashes map[string][]time.Time // of the last crashWindow
+	left    map[string]time.Time   // since when no replica of agent-proxy sends requests to it
 }
 
 // attempt is a sandbox's starts that failed.
@@ -58,12 +65,6 @@ type attempt struct {
 	times int
 	next  time.Time
 	why   error
-}
-
-// leaving is since when every replica of agent-proxy has sent an Agent's requests to a template.
-type leaving struct {
-	to    string
-	since time.Time
 }
 
 // begin takes a place for a start. It's false if there's none.
@@ -101,20 +102,48 @@ func (s *starts) last(key string) attempt {
 	return s.failed[key]
 }
 
-// agreed is how long all have sent the requests to this template. forget begins again.
-func (s *starts) agreed(a types.UID, to string) time.Duration {
+// running notes that a sandbox works. So a crash of it is one that nobody counted yet.
+func (s *starts) running(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.left[a].to != to {
-		s.left[a] = leaving{to, now()}
-	}
-	return now().Sub(s.left[a].since)
+	maps.DeleteFunc(s.up, func(_ string, at time.Time) bool { return now().Sub(at) > crashWindow }) // of Agents that are gone
+	s.up[key] = now()
 }
 
-func (s *starts) forget(a types.UID) {
+// crashed counts a crash of a sandbox that worked, once. One that crashed too often waits. A start that failed isn't one: ended has it.
+func (s *starts) crashed(key, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.left, a)
+	if _, was := s.up[key]; !was {
+		return
+	}
+	delete(s.up, key)
+	old := func(at time.Time) bool { return now().Sub(at) > crashWindow }
+	maps.DeleteFunc(s.crashes, func(_ string, all []time.Time) bool { return old(all[len(all)-1]) })
+	s.crashes[key] = append(slices.DeleteFunc(s.crashes[key], old), now())
+	if n := len(s.crashes[key]); n >= mostCrashes {
+		s.failed[key] = attempt{next: now().Add(crashWait), why: &drivers.Error{Reason: "Crashing",
+			Message: fmt.Sprintf("the sandbox %s crashed %d times in %s. It's tried again every %s", name, n, inWords(crashWindow), inWords(crashWait))}}
+	}
+}
+
+func inWords(d time.Duration) string { return fmt.Sprintf("%.0f minutes", d.Minutes()) }
+
+// unused is how long no replica has sent requests to a sandbox. forget begins again.
+func (s *starts) unused(key string) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, has := s.left[key]; !has {
+		maps.DeleteFunc(s.left, func(_ string, at time.Time) bool { return now().Sub(at) > time.Hour }) // of Agents that are gone
+		s.left[key] = now()
+	}
+	return now().Sub(s.left[key])
+}
+
+func (s *starts) forget(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.left, key)
 }
 
 // release is what one run knows of an Agent's sandboxes.
@@ -235,14 +264,14 @@ func (r *release) run(ctx context.Context, judged engine.Judged, may bool) time.
 	if c := revs.Current; c != nil { // it goes on, whatever becomes of the next one
 		listed := slices.Clone(c.Sandboxes)
 		up, why := r.keep(ctx, *c.Number, c.Template, c.Hash, replicas(r.a), &c.Sandboxes)
-		if len(c.Sandboxes) < len(listed) {
+		if !slices.Equal(c.Sandboxes, listed) {
 			look = min(look, nextStep)
 		} else if !up {
 			look = min(look, releaseLooks)
 		}
 		if c.Hash == r.hash {
 			switch {
-			case len(c.Sandboxes) > 0:
+			case len(c.Sandboxes) > 0 && !isCrashing(why):
 				judged.True("RevisionReady")
 				if why != nil {
 					r.notes = append(r.notes, why.Error())
@@ -256,6 +285,9 @@ func (r *release) run(ctx context.Context, judged engine.Judged, may bool) time.
 			if revs.Candidate != nil { // the change was taken back
 				r.giveUp()
 				return nextStep
+			}
+			if to := r.templateFor(*c.Number); c.Template != to && may && len(r.a.Status.HeldBy) == 0 {
+				look = min(look, r.roll(ctx, to))
 			}
 			return look
 		}
@@ -271,6 +303,28 @@ func (r *release) run(ctx context.Context, judged engine.Judged, may bool) time.
 		return look
 	}
 	return min(look, r.next(ctx))
+}
+
+// roll brings the revision that serves to a new template, whose sandboxes start beside the old ones. The template's name has the revision's
+// number, which the status has already. So the next controller knows whose they are.
+func (r *release) roll(ctx context.Context, to string) time.Duration {
+	c := r.a.Status.Revisions.Current
+	var on []string // no status has them before the switch, so each run asks all of them
+	up, why := r.keep(ctx, *c.Number, to, c.Hash, replicas(r.a), &on)
+	switch {
+	case why != nil:
+		if r.judged["RevisionReady"].Status == status.True {
+			r.judged.False("RevisionReady", "RollFailed", "the platform's part changed, and a sandbox with the new one doesn't start: "+why.Error())
+		} else {
+			r.notes = append(r.notes, "a sandbox with the platform's new part doesn't start either: "+why.Error())
+		}
+		return releaseLooks
+	case !up:
+		r.notes = append(r.notes, fmt.Sprintf("the platform's part changed, so new sandboxes start: %d of %d answer", len(on), replicas(r.a)))
+		return releaseLooks
+	}
+	c.Template, c.Sandboxes = to, on
+	return nextStep
 }
 
 // next brings the candidate one step on.
@@ -399,6 +453,16 @@ func (r *release) has(number int64) bool {
 	return false
 }
 
+// uses says whether a template still has sandboxes. After a roll, a revision has had two.
+func (r *release) uses(template string) bool {
+	for _, s := range r.there {
+		if s.Template == template {
+			return true
+		}
+	}
+	return false
+}
+
 // waiting says what goes on, if nothing is wrong.
 func (r *release) waiting(format string, args ...any) {
 	if _, there := r.judged["RevisionReady"]; !there {
@@ -412,8 +476,23 @@ func replicas(a *v1alpha1.Agent) int { return int(max(a.Spec.Replicas, 1)) }
 
 func port(a *v1alpha1.Agent) int64 { return cmp.Or(a.Spec.Port, 8080) }
 
+// place is a sandbox's number: 1 for the one with the template's name, and n for `<template>-<n>`.
+func place(template, name string) int {
+	if name == template {
+		return 1
+	}
+	n, _ := strconv.Atoi(strings.TrimPrefix(name, template+"-"))
+	return n
+}
+
+func isCrashing(err error) bool {
+	e, is := errors.AsType[*drivers.Error](err)
+	return is && e.Reason == "Crashing"
+}
+
 // keep has `count` sandboxes of a template, and their names in `list` once they answer. A name leaves the list before anything is done with its
 // sandbox: agent-proxy sends to those on the list, and any request would start a stopped one. It's true once all answer. `why` is why one didn't.
+// Those above `count` leave the list then, and clean deletes them later.
 func (r *release) keep(ctx context.Context, number int64, template, hash string, count int, list *[]string) (up bool, why error) {
 	on := slices.DeleteFunc(slices.Clone(*list), func(name string) bool { return r.there[name].State != drivers.Running })
 	if len(on) < len(*list) {
@@ -427,6 +506,7 @@ func (r *release) keep(ctx context.Context, number int64, template, hash string,
 			name = fmt.Sprintf("%s-%d", template, n)
 		}
 		if slices.Contains(on, name) {
+			r.g.starts.running(r.space + "/" + name)
 			continue
 		}
 		answers, err := false, error(nil)
@@ -435,7 +515,7 @@ func (r *release) keep(ctx context.Context, number int64, template, hash string,
 				answers, err = r.start(ctx, name, template)
 			}
 		}
-		if why == nil {
+		if why == nil || isCrashing(err) {
 			why = err
 		}
 		if answers {
@@ -443,7 +523,10 @@ func (r *release) keep(ctx context.Context, number int64, template, hash string,
 		}
 		up = up && answers
 	}
-	if len(on) > len(*list) {
+	if up {
+		on = slices.DeleteFunc(on, func(name string) bool { return place(template, name) > count })
+	}
+	if !slices.Equal(on, *list) {
 		slices.SortFunc(on, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
 		*list = on
 	}
@@ -476,7 +559,8 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 	last := r.g.starts.last(key)
 	switch state := r.there[name].State; {
 	case state == drivers.Crashed:
-		return false, cmp.Or(r.remove(ctx, name), last.why)
+		r.g.starts.crashed(key, name)
+		return false, cmp.Or(r.remove(ctx, name), r.g.starts.last(key).why)
 	case state == drivers.Leaving, state != drivers.Running && now().Before(last.next):
 		return false, last.why
 	case state != drivers.Running && !r.g.starts.begin(key):
@@ -491,6 +575,7 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 		r.g.starts.ended(key, err, answers)
 	}
 	if answers {
+		r.g.starts.running(key)
 		return true, nil
 	}
 	return false, cmp.Or(err, last.why) // while it's tried again, the status says what went wrong
@@ -499,21 +584,28 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 func (r *release) remove(ctx context.Context, name string) error {
 	err := engine.Ask(ctx, longestStep, func(ctx context.Context) error { return r.d.Remove(ctx, r.p, r.space, name) })
 	if err == nil {
+		r.g.starts.forget(r.space + "/" + name)
 		r.g.starts.ended(r.space+"/"+name, nil, false)
 	}
 	return err
 }
 
-// clean deletes what serves no more. A sandbox that never served goes at once. One that did waits until every replica of the proxy sends the
-// Agent's requests elsewhere, and then for the longest request. If a replica doesn't say so, it stays: that costs capacity, and cuts off nobody.
-// It gives when to look again, and 0 if nothing is left to do.
+// clean deletes what serves no more: an earlier revision's sandboxes, those from before a roll, and those above `replicas`. One that never served
+// goes at once. One that may have served waits until every replica of the proxy sends the Agent's requests elsewhere, and then for the longest
+// request. If a replica doesn't say so, it stays: that costs capacity, and cuts off nobody. It gives when to look again, and 0 if nothing is left.
 func (r *release) clean(ctx context.Context) (look time.Duration) {
 	revs := r.a.Status.Revisions
 	current, candidate := or(revs.Current), or(revs.Candidate)
+	next := "" // the template of a roll. It's empty if the revision that serves isn't the one that's asked for
+	if revs.Current != nil && current.Hash == r.hash {
+		next = r.templateFor(*current.Number)
+	}
 	var waiting, going []string
 	for _, name := range slices.Sorted(maps.Keys(r.there)) {
 		t := r.there[name].Template
-		if !r.owns(t) || t == current.Template || t == candidate.Template {
+		tooMany := place(t, name) > replicas(r.a)
+		if !r.owns(t) || t == candidate.Template || t == current.Template && (!tooMany || slices.Contains(current.Sandboxes, name)) || t == next && !tooMany {
+			r.g.starts.forget(r.space + "/" + name)
 			continue
 		}
 		n := numberOf(r.a.Name, t)
@@ -523,13 +615,13 @@ func (r *release) clean(ctx context.Context) (look time.Duration) {
 			going = append(going, name)
 		}
 	}
-	if len(waiting) == 0 {
-		r.g.starts.forget(r.a.UID)
-	} else if why := r.stillUsed(ctx, current.Template); why != "" {
-		r.notes = append(r.notes, "sandboxes of an earlier version stay for now: "+why)
-		look = agentLooks
-	} else {
-		going = append(going, waiting...)
+	if len(waiting) > 0 {
+		free, why := r.unused(ctx, current.Template, waiting)
+		going = append(going, free...)
+		if why != "" {
+			r.notes = append(r.notes, "sandboxes that serve no more stay for now: "+why)
+			look = agentLooks
+		}
 	}
 	for _, name := range going {
 		if err := r.remove(ctx, name); err != nil {
@@ -541,7 +633,7 @@ func (r *release) clean(ctx context.Context) (look time.Duration) {
 	}
 
 	for _, t := range slices.Clone(r.templates) {
-		if !r.owns(t) || t == current.Template || t == candidate.Template || r.has(numberOf(r.a.Name, t)) ||
+		if !r.owns(t) || t == current.Template || t == candidate.Template || t == next || r.uses(t) ||
 			slices.ContainsFunc(revs.History, func(h v1alpha1.AgentStatusRevisionsHistory) bool { return h.Template == t && or(h.Ready) }) {
 			continue
 		}
@@ -552,23 +644,33 @@ func (r *release) clean(ctx context.Context) (look time.Duration) {
 	return look
 }
 
-// stillUsed says why a request can still be under way at a revision that serves no more. It's empty if none can.
-func (r *release) stillUsed(ctx context.Context, to string) string {
+// unused gives those of the sandboxes that no request can be under way at, and `why` for the others. `to` is the template that serves: a replica
+// that says another one hasn't seen the change yet.
+func (r *release) unused(ctx context.Context, to string, names []string) (free []string, why string) {
 	states, err := r.k.Settings.Proxies.Ask(ctx)
 	if err != nil {
-		r.g.starts.forget(r.a.UID)
-		return "a replica of agent-proxy doesn't say where it sends requests: " + strings.ReplaceAll(err.Error(), "\n", "; ")
+		why = "a replica of agent-proxy doesn't say where it sends requests: " + strings.ReplaceAll(err.Error(), "\n", "; ")
 	}
-	for _, s := range states {
-		if serves, known := s.Serves(r.a.UID); !known || serves != to {
-			r.g.starts.forget(r.a.UID)
-			return "the replica " + s.Replica + " of agent-proxy can still send requests there"
+	for _, name := range names {
+		key, sends := r.space+"/"+name, err != nil
+		for _, s := range states {
+			serves, known := s.Serves(r.a.UID)
+			if known && serves.Template == to && !slices.Contains(serves.Sandboxes, proxies.Sandbox{Name: name}) {
+				continue
+			}
+			sends = true
+			why = cmp.Or(why, "the replica "+s.Replica+" of agent-proxy can still send requests there")
+		}
+		switch {
+		case sends:
+			r.g.starts.forget(key)
+		case r.g.starts.unused(key) < r.k.Settings.LongestRequest:
+			why = cmp.Or(why, "requests that began before the change can still be under way")
+		default:
+			free = append(free, name)
 		}
 	}
-	if r.g.starts.agreed(r.a.UID, to) < r.k.Settings.LongestRequest {
-		return "requests that began before the change can still be under way"
-	}
-	return ""
+	return free, why
 }
 
 // --- what a sandbox gets ---

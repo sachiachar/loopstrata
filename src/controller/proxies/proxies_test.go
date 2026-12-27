@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -96,7 +97,7 @@ func good(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	_, _ = w.Write([]byte(`{"replica":"one","age":1,"refusesAll":false,"holds":[],"agents":[{"org":"acme","agent":"helper","uid":"u1","template":"helper--v1-abcdef","sandboxes":[]},{"org":"acme","agent":"new","uid":"u2","sandboxes":[]}]}`))
+	_, _ = w.Write([]byte(`{"replica":"one","age":1,"refusesAll":false,"holds":[],"agents":[{"org":"acme","agent":"helper","uid":"u1","template":"helper--v1-abcdef","sandboxes":[{"name":"helper--v1-abcdef"},{"name":"helper--v1-abcdef-2","failingFor":41}]},{"org":"acme","agent":"new","uid":"u2","sandboxes":[]}]}`))
 }
 
 func TestWhereAReplicaSends(t *testing.T) {
@@ -107,8 +108,8 @@ func TestWhereAReplicaSends(t *testing.T) {
 		t.Fatalf("it says %+v, %v", states, err)
 	}
 	for uid, want := range map[string]string{"u1": "helper--v1-abcdef", "u2": "", "u3": ""} {
-		if got, known := states[0].Serves(types.UID(uid)); got != want || !known {
-			t.Errorf("%s goes to %q, %t", uid, got, known)
+		if got, known := states[0].Serves(types.UID(uid)); got.Template != want || !known || (want != "") != slices.Equal(got.Sandboxes, []Sandbox{{want}, {want + "-2"}}) {
+			t.Errorf("%s goes to %+v, %t", uid, got, known)
 		}
 	}
 	states[0].RefusesAll, states[0].Agents = true, nil
