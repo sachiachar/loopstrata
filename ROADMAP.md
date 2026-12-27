@@ -8,7 +8,7 @@ This page says what each release must achieve, and how we see that it does. It h
 
 ## Where it is today
 
-The API, its checks and a [console over a simulated platform](src/console/README.md) exist. The [controller](src/controller/README.md) sets up a platform and a customer's space. Its first drivers are begun. **No agent runs yet.** [CHANGELOG.md](CHANGELOG.md) says what each release added.
+The API, its checks and a [console over a simulated platform](src/console/README.md) exist. The [controller](src/controller/README.md) sets up a platform and its customers, with their models, tools and rights. It also has the loop that starts agents, which ran only with stand-ins for the products. Its first drivers are begun. **No agent runs yet.** [CHANGELOG.md](CHANGELOG.md) says what each release added.
 
 ## Releases
 
@@ -70,6 +70,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 
 **Left:**
 - Make the gateways work at a large size: issues [155](https://github.com/sachiachar/loopstrata/issues/155) and [158](https://github.com/sachiachar/loopstrata/issues/158).
+- Settle the three rules for every driver: [issue 32](https://github.com/sachiachar/loopstrata/issues/32).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 
 ### 0.3.0
