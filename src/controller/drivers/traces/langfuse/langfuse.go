@@ -75,7 +75,7 @@ func (d *Driver) KeepProject(ctx context.Context, p drivers.Provider, o drivers.
 	if err != nil {
 		return drivers.Project{}, err
 	}
-	return drivers.Project{ID: id, Host: to.Hostname(), Headers: drivers.SecretHeaders{"Authorization": authorization}, WriteOnly: writeOnly}, nil
+	return drivers.Project{ID: id, Host: to.Hostname(), Address: to.String(), Headers: drivers.SecretHeaders{"Authorization": authorization}, WriteOnly: writeOnly}, nil
 }
 
 // project is the id of the one project that the key is for.

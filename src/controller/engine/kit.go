@@ -40,6 +40,7 @@ type Kit struct {
 
 	Drivers   drivers.Set
 	Namespace string // the controller's own
+	Settings  Settings
 	// Documents opens what an Org's team points to, through the reader. The controller never opens such an address itself.
 	Documents *reader.Client
 
@@ -293,7 +294,11 @@ func (k *Kit) WriteStatus(ctx context.Context, before, after v1alpha1.Object, ju
 	if before.GetResourceVersion() == "" || before.GetResourceVersion() != after.GetResourceVersion() {
 		return errors.New("a status is written only on the version that was read")
 	}
-	conditions, err := status.Conditions(status.Resource{Kind: kind, Generation: before.GetGeneration(), Old: before.Head().Conditions}, judged, time.Now())
+	var heldBy []string
+	if a, is := after.(*v1alpha1.Agent); is {
+		heldBy = a.Status.HeldBy
+	}
+	conditions, err := status.Conditions(status.Resource{Kind: kind, Generation: before.GetGeneration(), Old: before.Head().Conditions, HeldBy: heldBy}, judged, time.Now())
 	if err != nil {
 		return err
 	}

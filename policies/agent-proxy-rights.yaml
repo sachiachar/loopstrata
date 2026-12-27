@@ -35,3 +35,16 @@ kind: RoleBinding
 metadata: { name: agent-proxy, namespace: loopstrata-system }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-proxy }
 subjects: [{ kind: ServiceAccount, name: agent-proxy, namespace: loopstrata-proxy }]
+---
+# The controller asks each replica where it sends requests, before it deletes a sandbox. So it must find their pods: docs/AGENT-PROXY.md#the-address-for-the-controller.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: controller, namespace: loopstrata-proxy }
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: controller, namespace: loopstrata-proxy }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]

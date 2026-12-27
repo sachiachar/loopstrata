@@ -510,7 +510,7 @@ The watch brings a Hold at once. If the watch is broken, the next list does, aft
 
 ## The address for the controller
 
-**Built,** in [src/proxy/state/](../src/proxy/state/): `GET /state`, and the check of the controller's token. No controller asks it yet, and [Evals' way in](#an-evals-way-in) isn't built.
+**Built,** in [src/proxy/state/](../src/proxy/state/): `GET /state`, and the check of the controller's token. [The controller asks it](../src/controller/proxies/proxies.go) before it deletes a sandbox. The two never ran together. [Evals' way in](#an-evals-way-in) isn't built.
 
 On a port of its own it takes [Evals](#an-evals-way-in), and answers `GET /state`:
 

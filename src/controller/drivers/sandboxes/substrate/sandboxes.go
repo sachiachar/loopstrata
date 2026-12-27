@@ -343,14 +343,17 @@ func rulesOf(only []drivers.Reach) []*ateapi.EgressRule {
 		}
 		slices.Sort(ports)
 		var effects *ateapi.HttpRuleEffects
-		if a := r.Add; a != nil {
+		for _, a := range r.Add {
 			h := &ateapi.CredentialHeader{Header: a.Header, Prefix: a.Prefix}
 			if a.Secret != nil {
 				h.CredentialUri = "ate-secret://k8s.io/default/" + a.Secret.Namespace + "/" + a.Secret.Name + "/" + a.Secret.Key
 			} else {
 				h.ActorJwt = &ateapi.ActorJwtSource{Audiences: []string{a.Proof}, ExpirationSeconds: proofLasts}
 			}
-			effects = &ateapi.HttpRuleEffects{ReplaceHeaders: []*ateapi.CredentialHeader{h}}
+			if effects == nil {
+				effects = &ateapi.HttpRuleEffects{}
+			}
+			effects.ReplaceHeaders = append(effects.ReplaceHeaders, h)
 		}
 		if r.Plain {
 			out = append(out, &ateapi.EgressRule{Http: &ateapi.HttpRule{Hostnames: hosts, Ports: &ateapi.Ports{Numbers: ports}, Effects: effects}})

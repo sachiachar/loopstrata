@@ -1,7 +1,7 @@
 # The controller, in Go
 
 This is the start of the controller that [CONTROLLER.md](../../docs/CONTROLLER.md) describes. [Steps 1 and 2a](../../docs/CONTROLLER.md#the-order-to-build-it-in) of ten are built:
-the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. Of step 4, [an Agent's account and its routes](../../docs/CONTROLLER.md#what-is-built-of-an-agent) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, and the two [ran together](../../tests/agentgateway/README.md#the-joint-run) on kind, for Models only. Langfuse's checks [an Org's project and its key](../../docs/CONTROLLER.md#the-key-for-traces). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have. They also ran [with a real Keycloak](../../tests/keycloak/README.md). They also ran on a computer [with a real Langfuse](../../tests/langfuse/README.md#results), which ran in a test cluster.
+the loops for Platform, Org, Model and EgressProfile. Of step 3, [the reader](../../docs/CONTROLLER.md#reading-what-an-org-points-to), the loops for Tools and [AccessPolicies](../../docs/CONTROLLER.md#accesspolicy), and [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) are built. Of step 4, [an Agent's account, its routes and most of its release](../../docs/CONTROLLER.md#what-is-built-of-an-agent) are built. **These drivers are begun:** Keycloak's and Substrate's do [what an Org needs](../../docs/CONTROLLER.md#org), and those for model services say [whether these answer](../../docs/CONTROLLER.md#model). agentgateway's renders, deploys and asks each copy which rules it uses. The gateways' loop calls it, and the two [ran together](../../tests/agentgateway/README.md#the-joint-run) on kind, for Models only. Langfuse's checks [an Org's project and its key](../../docs/CONTROLLER.md#the-key-for-traces). No agent runs. The loops were tested with stand-ins for the products, which the program doesn't have. They also ran [with a real Keycloak](../../tests/keycloak/README.md). They also ran on a computer [with a real Langfuse](../../tests/langfuse/README.md#results), which ran in a test cluster.
 
 So in a cluster, the program would do only this today:
 
@@ -13,7 +13,7 @@ So in a cluster, the program would do only this today:
 | EgressProfile | Checks its hosts, and counts the Agents that use it. It can be `Ready` |
 | Tool | Asks the reader which of its operations the OpenAPI document or the MCP server has, and says so in `OperationsFound`. The reader also gives back [a trimmed copy](../../docs/CONTROLLER.md#the-trimmed-copy). The loop checks it again, and [keeps it in a ConfigMap](../../docs/CONTROLLER.md#keeping-the-copy). The gateways' loop gives it to the driver. The AccessPolicy's loop takes each operation's method and path from it. The reader refuses a document that no gateway can serve safely. With an `openapi` backend, it's `Published` when the Org's tool gateway has it live, as [the policy in force](../../docs/CONTROLLER.md#accesspolicy) approved it. With agentgateway, that needs [the setting `openapi`](../../.claude/skills/driver-agentgateway/SKILL.md#openapi-tools) |
 | AccessPolicy | Accepts a version that the gateways can enforce, and keeps it in `policy-<org>`. [The record](../../docs/AGENT-PROXY.md#who-may-use-an-agent) has the uid of each Agent and Tool. It also has each Tool's kind of backend, host, server and `actsAs`, and each operation's effect, name at the backend, method and path. A version waits [a minute at most](../../docs/CONTROLLER.md#waiting-for-a-document) for a document that isn't read yet. The version is `Published` when each gateway of the Org has it live. A version that's refused leaves the one before in force |
-| Agent | For a `service`, makes its client at the identity provider, and puts the credential in the broker's namespace. Then it says whether the policy in force grants all that the Agent needs, and whether the live gateways and [the broker's routes](../../docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker) have it. [It starts nothing](../../docs/CONTROLLER.md#what-is-built-of-an-agent) |
+| Agent | For a `service`, makes its client at the identity provider, and puts the credential in the broker's namespace. Then it says whether the policy in force grants all that the Agent needs, and whether the live gateways and [the broker's routes](../../docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker) have it. If so, it starts the agent's sandboxes, and releases a new version beside the one that serves. [What isn't built](../../docs/CONTROLLER.md#what-is-built-of-an-agent) |
 | The other five | Reads them, and writes nothing |
 
 | Here | What |
@@ -32,17 +32,18 @@ So in a cluster, the program would do only this today:
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
 | [drivers/modelservices/](drivers/modelservices/) | The drivers `anthropic` and `openai-compatible`: one GET without a credential |
 | [drivers/gateways/agentgateway/](drivers/gateways/agentgateway/) | The driver for agentgateway: render, deploy, and which rules each copy uses. Its tests in `cluster/` run on an API server with the controller's rights in [controller-agentgateway.yaml](../../policies/controller-agentgateway.yaml) and [controller-openapi.yaml](../../policies/controller-openapi.yaml) |
+| [proxies/](proxies/) | How the controller asks each replica of `agent-proxy` where it sends requests |
 | [cmd/controller/](cmd/controller/) | The program |
 | [reader/](reader/), [cmd/reader/](cmd/reader/) | The reader, a program of its own: it opens the addresses that an Org's team wrote, without rights and without credentials. It reads OpenAPI documents, and can list the tools of an MCP server. Also how the controller asks it |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
 | [Dockerfile](Dockerfile) | The image of the controller, and of the reader: [the images](#the-images) |
-| [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. Set the digests of [the images](#the-images) in it. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
+| [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. Set the digests of [the images](#the-images) in it, and the addresses that say `SET-AT-INSTALLATION`. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
 
 **Not here yet:**
-- The loops of the other kinds, the other drivers and the releases.
+- The loops of the other kinds and the other drivers.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
-- Starting an Agent. Substrate's driver can make its templates, its sandboxes and its egress policies, but no loop calls it for that.
+- Parts of an Agent's release, such as Evals and rolls: [the list](../../docs/CONTROLLER.md#what-is-built-of-an-agent).
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
 
 ## See it work
@@ -61,6 +62,13 @@ what each resource says. Then two providers go down and come back, and the leade
 AccessPolicy default      Enforceable       True
                           Published         False    WrongPart
                           Ready             False    WrongPart
+Agent service-agent       IdentityReady     Unknown  Waiting
+                          Granted           Unknown  Waiting
+                          Recoverable       Unknown  Waiting
+                          GatewaysReady     Unknown  Waiting
+                          RevisionReady     Unknown  Waiting
+                          GatePassed        Unknown  Waiting
+                          Ready             Unknown  Waiting
 EgressProfile git-github  Valid             True
                           Ready             True
 Model claude-haiku-4-5    Available         True
@@ -91,6 +99,8 @@ Tool refunds              OperationsFound   True
 When all is well, the Platform and the Org are still not `Ready`:
 - The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can. So the AccessPolicy and the Tool that it names are `Published` `False`, with the same reason.
 - The Org's `AuditReady` is `Unknown`, with `NotChecked`. A later step judges that.
+
+The Agent isn't `Ready` either. Its `GatewaysReady` is `False`, with `WrongPart`, since no gateway is deployed. So it isn't started. Other tests start one, with stand-ins.
 
 The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last, as [Argo CD's waves](../../docs/CONTROLLER.md#with-argo-cd) do. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 

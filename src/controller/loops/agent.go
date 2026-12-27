@@ -28,18 +28,26 @@ import (
 )
 
 // Agent gives each `service` Agent its client at the identity provider, with the credential in the identity broker's namespace. Then it says
-// whether the agent has its rights, and whether the live gateways and the broker's routes have them too. It starts no agent yet.
+// whether the agent has its rights, and whether the live gateways and the broker's routes have them too. If so, it starts the agent: release.go.
 // docs/CONTROLLER.md#agent.
 func Agent(mgr ctrl.Manager, k *engine.Kit) error {
-	a := &agents{known: map[types.UID]account{}}
+	return agentsWith(newAgents().run)(mgr, k)
+}
+
+func newAgents() *agents {
+	return &agents{known: map[types.UID]account{}, starts: starts{under: map[string]time.Time{}, failed: map[string]attempt{}, left: map[types.UID]leaving{}}}
+}
+
+// agentsWith is the loop with all that wakes it.
+func agentsWith(run func(context.Context, *engine.Kit, *v1alpha1.Agent) (time.Duration, error)) engine.Loop {
 	conditions := func(o client.Object) any { return o.(v1alpha1.Object).Head().Conditions }
-	return engine.For(a.run, &v1alpha1.Platform{},
+	return engine.For(run, &v1alpha1.Platform{},
 		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any {
-			return []any{o.(*v1alpha1.Org).Status.Scopes, holds(o.(*v1alpha1.Org), "IdentityReady")}
+			return []any{o.(*v1alpha1.Org).Status.Scopes, holds(o.(*v1alpha1.Org), "IdentityReady"), holds(o.(*v1alpha1.Org), "TracesReady")}
 		}},
 		engine.Status{Object: &v1alpha1.AccessPolicy{}, Reads: conditions},
 		engine.Status{Object: &v1alpha1.Tool{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Tool).Status.Found }},
-		&v1alpha1.Agent{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{}, &v1alpha1.Knowledge{}, &v1alpha1.Memory{}, &v1alpha1.Eval{})(mgr, k)
+		&v1alpha1.Agent{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{}, &v1alpha1.Knowledge{}, &v1alpha1.Memory{}, &v1alpha1.Eval{}, &v1alpha1.Hold{})
 }
 
 // The loop's times. Tests make them shorter, in export_test.go.
@@ -53,8 +61,9 @@ var (
 
 // agents is the loop. It remembers what the identity provider was last asked, so that it isn't asked at each look. A new controller asks again.
 type agents struct {
-	mu    sync.Mutex
-	known map[types.UID]account
+	mu     sync.Mutex
+	known  map[types.UID]account
+	starts starts
 }
 
 type account struct {
@@ -105,33 +114,94 @@ func (g *agents) run(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (tim
 		return 0, err
 	}
 
-	after := a.DeepCopyObject().(*v1alpha1.Agent)
+	// The status is the API server's too. An old copy could have a revision that serves no more, and what the loop does follows from it.
+	after := live.DeepCopyObject().(*v1alpha1.Agent)
+	if after.Status.HeldBy, err = holdsOn(ctx, k, a); err != nil {
+		return 0, err
+	}
+	rel, egress := g.newRelease(ctx, k, world, platform, o, after)
+	_, known := errors.AsType[*drivers.Error](egress)
+	if egress != nil && !known {
+		return 0, egress
+	}
+
+	again, err := g.allowed(ctx, k, world, platform, o, after, judged)
+	if err != nil {
+		return 0, err
+	}
+	may := holds(o, "TracesReady") // the last of what an agent needs of its Org
+	first := ""                    // the first condition that isn't True
+	for _, c := range []string{"IdentityReady", "Granted", "Recoverable", "GatewaysReady"} {
+		if first == "" && judged[c].Status != status.True {
+			first, may = c, false
+		}
+	}
+	look := agentLooks
+	switch {
+	case egress != nil:
+		_ = judged.Judge("RevisionReady", egress) // the loop looks again by itself, and never waits long for a right that was taken away
+		if j := judged[first]; first != "" {      // the status shows no later condition
+			j.Message = strings.TrimPrefix(j.Message+"; "+judged["RevisionReady"].Message, "; ")
+			judged[first] = j
+		}
+	case rel.space == "":
+		judged["RevisionReady"] = waits("the Org has no space for sandboxes yet")
+	default:
+		if first == "" && !may {
+			judged["RevisionReady"] = waits("the Org isn't TracesReady, so nothing new is released")
+		}
+		look = rel.run(ctx, judged, may)
+		if first != "" {
+			look = min(look, agentLooks)
+		}
+	}
+	after.Status.Endpoint = ""
+	if or(after.Status.Revisions).Current != nil {
+		after.Status.Endpoint = "https://" + k.Settings.AgentProxy + "/" + a.Namespace + "/" + a.Name
+	}
+	judged.True(status.Ready)
+	return look, errors.Join(k.WriteStatus(ctx, live, after, judged), again)
+}
+
+// holdsOn is the names of the Holds that stop an Agent, its Org's included. agent-proxy refuses for each one that's there, so each counts here.
+func holdsOn(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (names []string, err error) {
+	all := &v1alpha1.HoldList{}
+	if err := k.List(ctx, all, client.InNamespace(a.Namespace)); err != nil {
+		return nil, err
+	}
+	for _, h := range all.Items {
+		if h.Spec.Agent == a.Name || or(h.Spec.Org) {
+			names = append(names, h.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// allowed judges what comes before a release: the client, the rights, and whether the gateways and the broker have them. `again` says that
+// trying again soon helps.
+func (g *agents) allowed(ctx context.Context, k *engine.Kit, world []checks.Resource, platform *v1alpha1.Platform, o *v1alpha1.Org, after *v1alpha1.Agent, judged engine.Judged) (again, err error) {
 	if !holds(o, "IdentityReady") || o.Status.Scopes["identity"] == "" {
 		judged["IdentityReady"] = waits("the Org isn't IdentityReady")
-		return agentLooks, k.WriteStatus(ctx, a, after, judged)
+		return nil, nil
 	}
-	again := judged.Judge("IdentityReady", g.account(ctx, k, platform, o, after))
+	again = judged.Judge("IdentityReady", g.account(ctx, k, platform, o, after))
 	if judged["IdentityReady"].Reason == "NotOurs" { // the gateways and the broker must not know the agent by what's another's
 		after.Status.IdentityClient, after.Status.Audience = "", ""
 	}
 	if judged["IdentityReady"].Status != status.True {
-		return agentLooks, errors.Join(k.WriteStatus(ctx, a, after, judged), again)
+		return again, nil
 	}
-
 	if err := granted(ctx, k, world, o, after, judged); err != nil {
-		return 0, err
+		return nil, err
 	}
 	judged.True("Recoverable") // a service keeps nothing that a sandbox could lose
 	if _, wrong := judged["GatewaysReady"]; !wrong {
 		if judged["GatewaysReady"], err = gatewaysReady(ctx, k, platform, o, after); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	look := agentLooks
-	if judged["Granted"].Status == status.True && judged["GatewaysReady"].Status == status.True {
-		look = agentIdle
-	}
-	return look, k.WriteStatus(ctx, a, after, judged)
+	return nil, nil
 }
 
 // waits is a condition that waits for something else than the one before it.

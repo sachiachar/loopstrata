@@ -61,10 +61,10 @@ func holds(t *testing.T, o *v1alpha1.Org, store string) *corev1.Secret {
 	if s == nil {
 		t.Fatal("it has no Secret")
 	}
-	if len(s.Data) != 1 || string(s.Data["Authorization"]) != store+" "+password {
+	if len(s.Data) != 1 || string(s.Data[loops.KeyFor("Authorization", store+".example.net")]) != store+" "+password {
 		t.Errorf("the Secret has the keys %v, or a wrong value", slices.Collect(maps.Keys(s.Data)))
 	}
-	if want := map[string]string{engine.OwnerLabel: string(o.UID), "loopstrata.org/credential": "true"}; !maps.Equal(s.Labels, want) || s.Annotations[drivers.HostsAnnotation] != store+".example.net" || s.Annotations["loopstrata.org/source"] != store+"/"+store+"/"+store+".example.net" {
+	if want := map[string]string{engine.OwnerLabel: string(o.UID), "loopstrata.org/credential": "true"}; !maps.Equal(s.Labels, want) || s.Annotations[drivers.HostsAnnotation] != store+".example.net" || s.Annotations["loopstrata.org/address"] != "https://"+store+".example.net/otel" || s.Annotations["loopstrata.org/source"] != store+"/"+store+"/"+store+".example.net" {
 		t.Errorf("its marks: %v %v", s.Labels, s.Annotations)
 	}
 	return s
@@ -89,7 +89,7 @@ func TestAnOrgGetsTheKeyForItsTraces(t *testing.T) {
 
 	// Somebody changes it, or removes it.
 	s := before.DeepCopy()
-	s.Data["Authorization"], s.Data["More"] = []byte("x"), []byte("y")
+	s.Data[loops.KeyFor("Authorization", "one.example.net")], s.Data["More"] = []byte("x"), []byte("y")
 	if err := cluster.Admin.Update(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}

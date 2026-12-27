@@ -263,7 +263,7 @@ var (
 	nobody   = drivers.Provider{}
 	template = drivers.Template{Name: "helper--v1-abc123", Image: "registry.example.net/helper@sha256:" + strings.Repeat("a", 64), Port: 8080, Ready: "/readyz",
 		Env: map[string]string{"AGENT_SETTINGS": "{}", "MODEL_URL": "https://broker.example.net/model"}, CPU: 500, Memory: 1 << 30, Within: 2 * time.Minute}
-	broker = drivers.Reach{Hosts: []string{"broker.example.net"}, Add: &drivers.Added{Header: "Authorization", Prefix: "Bearer ", Proof: "loopstrata-broker"}}
+	broker = drivers.Reach{Hosts: []string{"broker.example.net"}, Add: []drivers.Added{{Header: "Authorization", Prefix: "Bearer ", Proof: "loopstrata-broker"}}}
 	begins = drivers.Start{Name: "helper--v1-abc123", Template: "helper--v1-abc123", Only: []drivers.Reach{broker}, Within: 30 * time.Second}
 )
 
@@ -543,7 +543,7 @@ func TestWhatItMayReach(t *testing.T) {
 		t.Fatal(up, err)
 	}
 	only := []drivers.Reach{broker,
-		{Hosts: []string{"traces.example.net"}, Ports: []int{8443, 443}, Add: &drivers.Added{Header: "Authorization", Prefix: "Basic ", Secret: &drivers.SecretKey{Namespace: "acme", Name: "traces", Key: "basic"}}},
+		{Hosts: []string{"traces.example.net"}, Ports: []int{8443, 443}, Add: []drivers.Added{{Header: "Authorization", Prefix: "Basic ", Secret: &drivers.SecretKey{Namespace: "acme", Name: "traces", Key: "basic"}}}},
 		{Hosts: []string{"files.acme.svc"}, Plain: true}, {Hosts: []string{"other.acme.svc.cluster.local"}, Plain: true, Ports: []int{8080}}}
 	for range 2 {
 		if err := d.Limit(t.Context(), nobody, "acme-1", begins.Name, only); err != nil {

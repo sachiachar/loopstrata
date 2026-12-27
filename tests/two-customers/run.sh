@@ -272,7 +272,9 @@ own=$({
 k create --dry-run=client -o json -f src/controller/deployment.yaml | jq -s --arg c "$CONTROLLER" --arg r "$READER" --argjson own "$own" '
     [.[] | (.items // [.])[]
      | if .kind == "Deployment" then .spec.template.spec.containers[0] |= (.image = if .name == "reader" then $r else $c end
-             | .args |= map(if startswith("--also-refuse=") then "--also-refuse=" + ($own | join(",")) else . end))
+             | .args |= map(if startswith("--also-refuse=") then "--also-refuse=" + ($own | join(","))
+                 elif startswith("--identity-broker=") then "--identity-broker=https://identity-broker.loopstrata-broker.svc.cluster.local"
+                 elif startswith("--agent-proxy=") then "--agent-proxy=agents.example.net" else . end))
        elif .kind == "NetworkPolicy" and .metadata.name == "reader" then
          .spec.egress[].to[] |= (if .ipBlock then (.ipBlock.cidr | contains(":")) as $six | .ipBlock.except += [$own[] | select(contains(":") == $six)] else . end)
        else . end] | {apiVersion: "v1", kind: "List", items: .}' | k apply -f - >/dev/null

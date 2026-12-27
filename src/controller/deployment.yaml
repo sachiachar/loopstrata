@@ -16,15 +16,19 @@ spec:
       topologySpreadConstraints:
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: controller } } }
       containers:
+        # Required: the identity broker's address, with https, and the host at which people reach agent-proxy. Until they're set, it doesn't start.
         - name: controller
           image: ghcr.io/sachiachar/loopstrata/controller@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          args: [--namespace=loopstrata-system, --health-address=:8081, --reader=http://reader.loopstrata-system.svc.cluster.local:8080]
+          args: [--namespace=loopstrata-system, --health-address=:8081, --reader=http://reader.loopstrata-system.svc.cluster.local:8080,
+                 --identity-broker=SET-AT-INSTALLATION, --agent-proxy=SET-AT-INSTALLATION]
           ports: [{ name: health, containerPort: 8081 }]
           livenessProbe: { httpGet: { path: /healthz, port: health } }
           readinessProbe: { httpGet: { path: /readyz, port: health } }
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
-          volumeMounts: [{ name: substrate, mountPath: /run/substrate, readOnly: true }]
+          volumeMounts:
+            - { name: substrate, mountPath: /run/substrate, readOnly: true }
+            - { name: agent-proxy, mountPath: /run/agent-proxy, readOnly: true }
       volumes:
         # How the controller and Substrate's API prove to each other who they are. The kubelet renews both files.
         - name: substrate
@@ -33,6 +37,15 @@ spec:
               - podCertificate: { signerName: podidentity.podcert.ate.dev/identity, keyType: ECDSAP256, credentialBundlePath: credential-bundle.pem }
               - clusterTrustBundle:
                   signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
+                  path: trust-bundle.pem
+        # How the controller and agent-proxy prove to each other who they are.
+        - name: agent-proxy
+          projected:
+            sources:
+              - serviceAccountToken: { audience: agent-proxy, expirationSeconds: 3600, path: token }
+              - clusterTrustBundle:
+                  signerName: podidentity.podcert.ate.dev/identity
                   labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
                   path: trust-bundle.pem
 ---

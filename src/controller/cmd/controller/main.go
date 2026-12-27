@@ -42,6 +42,9 @@ func main() {
 	flag.StringVar(&s.Namespace, "namespace", "loopstrata-system", "the controller's own namespace. The admission policies expect this one")
 	flag.StringVar(&s.HealthAddress, "health-address", ":8081", "where /healthz and /readyz are")
 	flag.StringVar(&s.Reader, "reader", "http://reader.loopstrata-system.svc.cluster.local:8080", "the reader's address. The controller never opens an address that an Org's team wrote")
+	flag.StringVar(&s.Broker, "identity-broker", "", "the identity broker's address, with https. Required")
+	flag.StringVar(&s.AgentProxy, "agent-proxy", "", "the host at which people reach agent-proxy. Required")
+	flag.DurationVar(&s.LongestRequest, "longest-request", engine.MostRequest, "how long agent-proxy lets a request take, 5m at most")
 	flag.Parse()
 
 	// When this returns, the Lease may be another's. So nothing comes after it.

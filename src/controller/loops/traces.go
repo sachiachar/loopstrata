@@ -20,14 +20,20 @@ import (
 )
 
 const (
-	// tracesSecret is in an Org's namespace, with what its agents' traces are sent with: a key for each header, and the header's whole value.
+	// tracesSecret is in an Org's namespace, with what its agents' traces are sent with: a key for each header (keyFor), and the header's whole value.
 	// policies/controller-rights.yaml names it.
 	tracesSecret = "traces"
 	// credentialLabel lets the Org's space use a Secret: LetRead allows no other.
 	credentialLabel = "loopstrata.org/credential"
 	// sourceAnnotation says which key it is: sourceOf.
 	sourceAnnotation = "loopstrata.org/source"
+	// addressAnnotation says where the traces go.
+	addressAnnotation = "loopstrata.org/address"
 )
+
+// keyFor is a header's key in the Secret. It has the host too. A sandbox that runs can still have the rule for the store before, which names a
+// key: if the new store's credential had the same one, it would go to the old store.
+func keyFor(header, host string) string { return header + "." + hashOf(host) }
 
 // takeTracesAway removes a key that isn't for the store that the Org uses now, and the store's name from the status. It comes before all other
 // steps of an Org: what's taken away mustn't wait for a provider that has nothing to do with it.
@@ -118,11 +124,11 @@ func putTracesSecret(ctx context.Context, k *engine.Kit, o drivers.Org, project 
 	want := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: tracesSecret, Namespace: o.Name,
 			Labels:      map[string]string{engine.OwnerLabel: string(o.UID), credentialLabel: "true"},
-			Annotations: map[string]string{drivers.HostsAnnotation: project.Host, sourceAnnotation: source}},
+			Annotations: map[string]string{drivers.HostsAnnotation: project.Host, sourceAnnotation: source, addressAnnotation: project.Address}},
 		Data: map[string][]byte{},
 	}
 	for name, value := range project.Headers {
-		want.Data[name] = []byte(value)
+		want.Data[keyFor(name, project.Host)] = []byte(value)
 	}
 	there, err := findTracesSecret(ctx, k, o)
 	if err != nil {

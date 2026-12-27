@@ -298,6 +298,7 @@ type ate struct {
 
 	templates map[string]drivers.Template // these two by space and name
 	boxes     map[string]*box
+	stuck     bool                           // it writes no limits
 	starts    func(space, name string) error // says how a start ends. notYet for one that goes on. Without it, each one answers
 }
 
@@ -495,6 +496,9 @@ func (d ateDriver) limit(ctx context.Context, b *box, only []drivers.Reach) erro
 	if reflect.DeepEqual(b.only, want) {
 		return nil
 	}
+	if d.stuck {
+		return drivers.TryAgain("the stand-in writes no limits")
+	}
 	return d.write(ctx, d.fuse, func() { b.only = want })
 }
 
@@ -560,7 +564,7 @@ func (d tracingDriver) KeepProject(ctx context.Context, p drivers.Provider, o dr
 	if err != nil {
 		return drivers.Project{}, err
 	}
-	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Headers: drivers.SecretHeaders{"Authorization": p.Name + " " + key}, WriteOnly: !d.reads[p.Name]}, nil
+	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Address: to.JoinPath("otel").String(), Headers: drivers.SecretHeaders{"Authorization": p.Name + " " + key}, WriteOnly: !d.reads[p.Name]}, nil
 }
 
 // products is one of each. They outlive a controller.
