@@ -481,6 +481,7 @@ parts:
     live: { hash: <hash>, guess: true, models: { <model>: <uid and hash> } }   # guess: the driver couldn't tell. models: only in the part models
     deploying: { hash: <hash>, since: <time>, trying: <org>, sent: true, models: { <model>: <uid and hash> } }
     replaced: true              # a copy can have a deploy that was given up, so the hash in live isn't what each copy has
+    deployed: [<hash>, <hash>]   # the last 10 configurations that were deployed, the newest first. A copy with one of them is only behind
     attempts: 2
     next: <time of the next try>
     failed: { input: <hash>, reason: <reason>, message: <text> }
@@ -556,7 +557,7 @@ The controller reads the mark before it uses, changes or deletes an object:
 | `True` | Each gateway's live hash is that of what's accepted now. A deploy taken as live [after the wait for `unknown`](#gateways) is `True` too, and the message says it's a guess. If a Tool or a Model [doesn't go live](#a-tool-that-doesnt-go-live), the message says how many |
 | `Unknown`, `Deploying` | A deploy is under way, or a change waits for the batch window. Or the provider got other settings, and the rights are taken away at the first place |
 | `Unknown`, `NotChecked` | The Platform's loop hasn't asked the gateway's provider yet |
-| `Unknown`, `NoAnswer` | Nothing is being deployed, but not each copy says that it has the live configuration. A copy that starts can do that |
+| `Unknown`, `NoAnswer` | Nothing is being deployed, but not each copy says that it has the live configuration. A copy that starts can do that, or one that still has an earlier one |
 | `False`, `NotLive` | A deploy isn't live 15 minutes after it was started |
 | `False`, `WrongPart` | The provider's driver in this program can't deploy a gateway. Or this program has no driver of the last deploy, so it can't take the rights away there |
 | `False`, `NoAnswer` | The provider isn't ready in `status.providers`. Or for 15 minutes, not each copy has said that it has the live configuration |
@@ -1102,6 +1103,8 @@ sequenceDiagram
   isn't `Published`, with the reason `DeployFailed`. The other Orgs' changes go live.
 - **Rights taken away are never left out.** When the controller leaves out an Org's change, it still takes away the rights that the change removes.
 - **A hash it doesn't know** means someone else deployed. It deploys its own again, and says so.
+- **A copy with an earlier hash of its own is behind.** The controller waits for it, as for a copy that gives no answer, and starts no deploy. `GatewaysDeployed` isn't `True` meanwhile, and names the copy.
+  But someone can also have put that configuration back. So the controller sends the live one again after 30 s, and then later and later. If the gateway's objects are right already, agentgateway's driver writes nothing.
 
 **Taking a right away takes a whole deploy,** which begins at once. Until it's live the gateway still allows the call. When it can't wait, create a [Hold](API.md#hold).
 
@@ -1121,7 +1124,7 @@ sequenceDiagram
 | A look while a deploy is under way | 1 s in its first 30 s, then 10 s |
 | The wait for the copies' answers in one run. Later answers count in the next run | 0.5 s |
 | A deploy that isn't live after this is `NotLive` | 15 min |
-| The wait before a try again, after a failure or `NotLive`, or while [a Tool or a Model doesn't go live](#a-tool-that-doesnt-go-live). It doubles each time | 30 s, up to 10 min |
+| The wait before a try again, after a failure or `NotLive`, or while [a Tool or a Model doesn't go live](#a-tool-that-doesnt-go-live) or a copy is behind. It doubles each time | 30 s, up to 10 min |
 
 A new controller starts the batch window again, and the 15 minutes for copies that don't answer.
 

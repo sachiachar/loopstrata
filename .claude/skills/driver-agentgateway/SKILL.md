@@ -15,7 +15,7 @@ Modules **gateways**, parts `models` and `tools`: [agentgateway.py](../../../src
 |---|---|
 | **Render** | Makes the rules of one part as Kubernetes objects, in one JSON list. The same input gives the same bytes. The hash covers them and the version of each Secret, but no secret |
 | **Deploy** | Lists its own objects in the Gateway's namespace. It first removes those that the configuration doesn't have, and then writes only what differs, 16 at a time. The routes that answer with the hash come last, and only if every other write and removal succeeded. It doesn't wait for the copies. It does wait some seconds for a new [small gateway](#openapi-tools) |
-| **Live** | Asks each copy of the gateway, at the pod's own address, which configuration it uses. It says `all` only when each running copy answered with the new hash |
+| **Live** | Asks each copy of the gateway, at the pod's own address, which configuration it uses: at every Org's route, over one connection for each copy, and 16 copies at once. It says `all` only when each running copy answered with the new hash |
 
 For each Org that uses the provider, it writes:
 

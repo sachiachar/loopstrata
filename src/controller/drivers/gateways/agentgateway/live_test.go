@@ -2,14 +2,19 @@ package agentgateway
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -106,6 +111,100 @@ func TestEveryCopyMustSayItHasTheConfiguration(t *testing.T) {
 		if p := live.Copies[1].Problem; !strings.Contains(p, c.problem) || strings.Contains(p, "acme") || strings.Contains(p, "globex") {
 			t.Errorf("%s: the problem is %q", name, p)
 		}
+	}
+}
+
+// counted is a connection that says when it's closed.
+type counted struct {
+	net.Conn
+	closed func()
+}
+
+func (c counted) Close() error { c.closed(); return c.Conn.Close() }
+
+// Issue 156: with ten copies and 100 Orgs, Live asks each copy at each Org's route, and is done before the loop looks again.
+func TestTenCopiesAndAHundredOrgs(t *testing.T) {
+	in := drivers.Accepted{Part: "tools"}
+	var uids []string
+	for i := range 100 {
+		o := orgs("tools").Orgs[0]
+		o.Org = drivers.Org{Name: fmt.Sprintf("org-%d", i), UID: types.UID(fmt.Sprintf("uid-%d", i))}
+		o.Token = token(o.Org.Name, "tool-gateway")
+		in.Orgs, uids = append(in.Orgs, o), append(uids, string(o.Org.UID))
+	}
+	want := render(t, in)
+	var questions atomic.Int64
+	answer, pods := map[string]http.HandlerFunc{}, taken(t, want, nil)
+	for i := range 10 {
+		ip := fmt.Sprintf("10.0.0.%d", i+1)
+		answer[ip] = func(w http.ResponseWriter, r *http.Request) {
+			questions.Add(1)
+			time.Sleep(5 * time.Millisecond)
+			serves(want.Hash, uids...)(w, r)
+		}
+		pods = append(pods, copyAt(fmt.Sprintf("gateway-%d", i), ip, corev1.PodRunning))
+	}
+	d := copies(t, answer, pods...)
+	var mu sync.Mutex
+	opened, open := map[string]int{}, 0
+	transport := d.probe.Transport.(*http.Transport)
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		opened[address]++
+		open++
+		return counted{c, sync.OnceFunc(func() { mu.Lock(); defer mu.Unlock(); open-- })}, nil
+	}
+	began := time.Now()
+	live, err := d.Live(t.Context(), gateway, want)
+	took := time.Since(began)
+	if err != nil || live.Has != "all" || len(live.Copies) != 10 {
+		t.Fatalf("%+v, %v", live, err)
+	}
+	// One after the other, the answers alone take 5 s.
+	if n := questions.Load(); n != 1000 || took > 4*time.Second {
+		t.Errorf("%d questions in %s", n, took)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for address, n := range opened {
+		if n != 1 {
+			t.Errorf("%d connections to %s", n, address)
+		}
+	}
+	if len(opened) != 10 || open != 0 {
+		t.Errorf("connections to %d copies, and %d are still open", len(opened), open)
+	}
+}
+
+func TestLiveAsksSixteenCopiesAtOnce(t *testing.T) {
+	want := render(t, orgs("tools"))
+	var now, most atomic.Int64
+	answer := map[string]http.HandlerFunc{}
+	var pods []client.Object
+	for i := range 40 {
+		ip := fmt.Sprintf("10.0.0.%d", i+1)
+		answer[ip] = func(w http.ResponseWriter, r *http.Request) {
+			n := now.Add(1)
+			defer now.Add(-1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			time.Sleep(50 * time.Millisecond)
+			http.NotFound(w, r)
+		}
+		pods = append(pods, copyAt(fmt.Sprintf("gateway-%02d", i), ip, corev1.PodRunning))
+	}
+	live, err := copies(t, answer, pods...).Live(t.Context(), gateway, want)
+	if err != nil || live.Has != "some" || len(live.Copies) != 40 || live.Copies[39].Name != "gateway-39" {
+		t.Errorf("%+v, %v", live, err)
+	}
+	if n := most.Load(); n != copiesAtOnce {
+		t.Errorf("%d copies at once", n)
 	}
 }
 

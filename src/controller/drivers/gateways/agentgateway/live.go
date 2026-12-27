@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,6 +17,9 @@ import (
 
 	"loopstrata.org/controller/drivers"
 )
+
+// copiesAtOnce is how many copies Live asks at the same time which configuration they use.
+const copiesAtOnce = 16
 
 // Live asks each copy of the gateway, at its own address, which configuration it uses: once for each Org, at the Org's route that answers
 // with the hash. Kubernetes' status isn't asked. When agentgateway 1.8.1 lost its controller for a minute, it said each copy had the newest
@@ -55,22 +59,35 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 	}
 	out := drivers.Live{Has: "some"}
 	var copies []string // where each answers
-	for _, pod := range pods.Items {
+	var all sync.WaitGroup
+	room := make(chan struct{}, copiesAtOnce)
+	found := make([]drivers.Copy, len(pods.Items)) // so that each answer has a place of its own
+	for i, pod := range pods.Items {
 		switch pod.Status.Phase {
 		case corev1.PodPending, corev1.PodSucceeded, corev1.PodFailed:
 			continue // it serves nothing: when it starts, it asks agentgateway's controller for the newest rules
 		}
 		// Any other phase must answer, Unknown above all: its node lost the API server, and the copy can still serve the agents that reach it.
-		c := drivers.Copy{Name: pod.Name, Version: version(pod)}
+		c := &found[i]
+		c.Name, c.Version = pod.Name, version(pod)
 		switch ip := pod.Status.PodIP; {
 		case net.ParseIP(ip) == nil:
 			c.Problem = "it has no address yet"
 		case len(paths) > 0:
 			at := net.JoinHostPort(ip, strconv.Itoa(s.port))
 			copies = append(copies, at)
-			c.Hash, c.Problem = d.ask(ctx, at, paths)
+			room <- struct{}{}
+			all.Go(func() {
+				defer func() { <-room }()
+				c.Hash, c.Problem = d.ask(ctx, at, paths)
+			})
 		}
-		out.Copies = append(out.Copies, c)
+	}
+	all.Wait()
+	for _, c := range found {
+		if c.Name != "" { // it runs
+			out.Copies = append(out.Copies, c)
+		}
 	}
 	slices.SortFunc(out.Copies, func(a, b drivers.Copy) int { return strings.Compare(a.Name, b.Name) })
 	switch {
@@ -98,11 +115,18 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 
 // ask asks one copy at each path, and stops at the first that shows it lacks the configuration: a copy that doesn't answer takes the time of
 // a call for each. Its hash is the one that every path gave. The problem doesn't name an Org: who reads it may not see them.
+//
+// All these questions go over one connection, which is closed at the end. The next call of Live makes a new one: an old one could reach a copy that's gone.
 func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash, problem string) {
+	t := d.probe.Transport.(*http.Transport).Clone()
+	t.DisableKeepAlives, t.MaxConnsPerHost = false, 1
+	defer t.CloseIdleConnections()
+	probe := *d.probe
+	probe.Transport = t
 	for _, p := range paths {
-		h := d.hashAt(ctx, "http://"+address+p)
+		h := textAt(ctx, &probe, "http://"+address+p)
 		switch {
-		case h == "":
+		case !hashForm(h):
 			return "", "a route that tells the configuration didn't answer with one"
 		case hash != "" && h != hash:
 			return "", "its routes tell different configurations: it has part of a new one"
@@ -112,21 +136,13 @@ func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash,
 	return hash, ""
 }
 
-// hashAt is the hash that one route of a copy answers with, or nothing.
-func (d *Driver) hashAt(ctx context.Context, address string) string {
-	if text := d.textAt(ctx, address); hashForm(text) {
-		return text
-	}
-	return ""
-}
-
 // textAt is the short text that an address answers with, or nothing.
-func (d *Driver) textAt(ctx context.Context, address string) string {
+func textAt(ctx context.Context, probe *http.Client, address string) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return ""
 	}
-	answer, err := d.probe.Do(req)
+	answer, err := probe.Do(req)
 	if err != nil {
 		return ""
 	}

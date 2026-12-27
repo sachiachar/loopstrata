@@ -94,6 +94,8 @@ const (
 	// mostLive is the largest record of an Org at a gateway, in bytes. A ConfigMap holds 1 MiB. It's more than mostRecord, so that a policy that
 	// was accepted fits.
 	mostLive = 1<<20 - 32<<10
+	// mostDeployed is how many configurations the record names as deployed. A copy with an older one counts as one that the loop doesn't know.
+	mostDeployed = 10
 )
 
 var gatewayParts = []string{"models", "tools"}
@@ -108,11 +110,11 @@ type gateways struct {
 	asked map[string]*question // the question to the copies that's under way
 	// documents is the text of each copy that the part's configuration uses, by the uid of its ConfigMap.
 	documents map[string]map[types.UID][]byte
-	// repairs is the tries to get Tools live that are left, for a configuration that is.
+	// repairs is the tries to get live what's left, for a configuration that is.
 	repairs map[string]*repair
 }
 
-// repair is a configuration that's live but for some Tools: the loop sends it again, later and later.
+// repair is a configuration that's live but for some Tools, Models or copies: the loop sends it again, later and later.
 type repair struct {
 	hash  string
 	down  map[string]bool // each that was left since the last time that none was
@@ -161,7 +163,7 @@ func (g *gateways) deploys(key string) {
 }
 
 // repairDue says which try to repair is due now, or 0. The first waits for retryFirst, since a new process needs a moment, and each other twice as long
-// as the one before. A Tool or a Model that wasn't left before starts that again.
+// as the one before. A Tool, a Model or a copy that wasn't left before starts that again.
 func (g *gateways) repairDue(key, hash string, down []drivers.Left) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -448,7 +450,9 @@ type gatewayPart struct {
 	Live      *liveConfig `json:"live,omitempty"`
 	Deploying *deploying  `json:"deploying,omitempty"`
 	// Replaced is true from when a deploy is given up that a copy can have, until a later one is live. Meanwhile Live isn't what each copy has.
-	Replaced bool      `json:"replaced,omitempty"`
+	Replaced bool `json:"replaced,omitempty"`
+	// Deployed is the hash of each of the last configurations that the loop deployed, the newest first. A copy that has one of them is only behind.
+	Deployed []string  `json:"deployed,omitempty"`
 	Attempts int       `json:"attempts,omitempty"`
 	Next     time.Time `json:"next,omitzero"` // when to try again
 	// Failed is why the last deploy failed, when no Org's change was the cause. Until Next, the same input isn't deployed again.
@@ -487,6 +491,12 @@ func (t target) onto(p v1alpha1.Provider) v1alpha1.Provider {
 		p.Credential = &v1alpha1.Secret{Name: t.Credential}
 	}
 	return p
+}
+
+// deploys notes that a configuration is deployed.
+func (p *gatewayPart) deploys(hash string) {
+	before := slices.DeleteFunc(p.Deployed, func(h string) bool { return h == hash })
+	p.Deployed = append([]string{hash}, before[:min(len(before), mostDeployed-1)]...)
 }
 
 // serves says whether the gateway can have a configuration of ours.
@@ -1741,7 +1751,9 @@ func (m *member) keepPolicy() {
 }
 
 // check asks the gateway whether each copy has the configuration that's live, as the records say. A copy with a configuration that the loop
-// doesn't know got it from somebody else: the loop deploys its own again.
+// doesn't know got it from somebody else: the loop deploys its own again. A copy with an earlier one of the loop's is behind, and the loop waits for it.
+// But somebody can also have put that one back, such as from a backup, and then waiting doesn't help. So the loop sends its own again after a while.
+// If the gateway has it already, a driver has nothing to write.
 func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 	// A copy that doesn't answer for a while, such as one that starts, is Unknown. It's False only once that has lasted notLiveAfter.
 	quiet := "copies " + r.key()
@@ -1787,8 +1799,14 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		r.g.repaired(r.key())
 		return verdict{status.True, gatewaysDeployed, ""}, idleLooks, nil
 	}
-	for _, c := range l.Copies {
+	var behind []drivers.Left
+	for i, c := range l.Copies {
 		if c.Hash != "" && c.Hash != want.Hash {
+			if slices.Contains(r.state().Deployed, c.Hash) {
+				l.Copies[i].Problem = "it still has the earlier configuration " + c.Hash
+				behind = append(behind, drivers.Left{What: "copy " + c.Name})
+				continue
+			}
 			if soon := r.g.tooSoon(r.key()); soon > 0 {
 				return verdict{status.Unknown, "Deploying", "copy " + c.Name + " has a configuration that the controller didn't deploy"}, soon, nil
 			}
@@ -1797,12 +1815,15 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 			return r.deploy(want, "copy "+c.Name+" had the configuration "+c.Hash+", which the controller didn't deploy. It deploys its own again. ")
 		}
 	}
+	if len(behind) > 0 {
+		r.repair(want, behind)
+	}
 	return lagging("NoAnswer", copiesMessage(l, want.Hash)+wrong)
 }
 
-// repair sends the configuration that's live again, from time to time, while a Tool or a Model of it isn't. A Tool's own process may have been
-// deleted, or not been written in full, and then waiting doesn't help. It gives nobody a right: each copy has this configuration already, and the
-// records say so. So they stay as they are, and no Org's Published changes. A failure is only logged: everything else is live.
+// repair sends the configuration that's live again, from time to time, while a Tool or a Model of it isn't, or a copy is behind. A Tool's own process
+// may have been deleted, or not been written in full, and then waiting doesn't help. It gives nobody a right: this configuration was live at each copy
+// already, and the records say so. So they stay as they are, and no Org's Published changes. A failure is only logged: everything else is live.
 func (r *round) repair(want drivers.Rendered, down []drivers.Left) {
 	try := r.g.repairDue(r.key(), want.Hash, down)
 	if try == 0 {
@@ -1811,10 +1832,10 @@ func (r *round) repair(want drivers.Rendered, down []drivers.Left) {
 	err := engine.Ask(r.ctx, askGateway, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, want) })
 	log := ctrl.LoggerFrom(r.ctx).WithValues("provider", r.provider, "part", r.part, "hash", want.Hash, "down", len(down), "try", try)
 	if err != nil {
-		log.Info("the configuration was sent again for Tools or Models that aren't live, and the gateway didn't take it", "message", asError(err).Message)
+		log.Info("the configuration was sent again for what isn't live, and the gateway didn't take it", "message", asError(err).Message)
 		return
 	}
-	log.Info("the configuration was sent again for Tools or Models that aren't live")
+	log.Info("the configuration was sent again for what isn't live")
 }
 
 // unused forgets the part of a gateway that no Org uses, once a configuration without rights is live there. Its record goes when it has no
@@ -1914,6 +1935,7 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 	t := r.target
 	state.Target = &t
 	state.Deploying = &deploying{Hash: rendered.Hash, Since: now(), Trying: r.trying, Models: r.models}
+	state.deploys(rendered.Hash)
 	r.g.deploys(r.key())
 	// The same input that failed counts its tries on, so the wait grows. Another input starts again.
 	if f := state.Failed; f == nil || f.Input != r.input {

@@ -291,6 +291,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Deploy</td><td>Sends it, and doesn't wait for the copies</td><td>It changes only its own objects. agentgateway's driver removes first, and then writes only what differs</td></tr>
 <tr><td>Live</td><td>Asks each copy which hash it uses</td><td>It says <code>all</code>, <code>some</code> or <code>unknown</code>. With <code>all</code>, it can name a Tool or a Model that doesn't go live, such as while the keys of the Org's issuer are missing</td></tr>
 </tbody></table></div>
+<p>Live asks up to 16 copies at the same time. A copy that still has an earlier configuration of the controller's is behind: the loop waits for it, and starts no new deploy. Only a configuration that the controller doesn't know starts one.</p>
 <p>Why ask each copy? In a test, one copy was cut off. It allowed a removed right for 857 seconds, and Kubernetes showed no fault.</p>
 <h2>One customer can't block another</h2>
 <figure data-d="suspect"><figcaption>If a deploy fails, the loop finds whose change causes it. A right that was taken away is never held back, also for the Org that is refused.</figcaption></figure>
@@ -435,7 +436,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Make deploys and removals work at a large size</td><td>155 (a part is done), 156 and 158</td></tr>
+<tr><td>Make deploys and removals work at a large size</td><td>155 (a part is done) and 158</td></tr>
 <tr><td>The MCP server that helps AI tools write resources</td><td>107. A draft exists, and isn't merged</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
