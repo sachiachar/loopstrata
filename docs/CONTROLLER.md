@@ -321,7 +321,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `ConnectionsOpen`, `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -967,14 +967,14 @@ The Agents' loop goes as far as `Ready`, for a `service` without an Eval that bl
 - **If [the platform's part](#when-the-platforms-part-changes) changes, the revision that serves rolls** to a new template. The old sandboxes serve until all the new ones answer.
 - **With fewer `replicas`,** the sandboxes that are too many leave the list first. They're deleted when no request can be under way there.
 - **A sandbox that crashed three times in 10 minutes** is tried again only every 5 minutes: `Crashing`.
-- **While [a Hold](#holds) is there, the loop starts nothing,** and `Ready` is `False`. It doesn't suspend the sandboxes that run. `agent-proxy` refuses their requests.
+- **After something was taken away, [new sandboxes](#connections-that-stay-open) take the place of those that run.** `status.revisions.current.replacing` names those that must go.
+- **While [a Hold](#holds) is there, the loop starts nothing,** and `Ready` is `False`. It doesn't suspend the sandboxes that run, except those in `replacing` after 15 minutes. `agent-proxy` refuses their requests.
 - **An earlier Agent's sandboxes and templates stay as they are.** A new Agent of that name begins with a higher number.
 - **The Secret of an earlier Agent stays,** since [nothing is cleaned up yet](#deleting-and-cleaning-up). A new Agent of that name gets `NotOurs`, until a person deletes the Secret.
 
 **Not built of a release:**
 - Evals, and so the gate.
 - An agent that [hangs](ARCHITECTURE.md#an-agent-that-hangs-or-exits). `agent-proxy` says which sandboxes don't answer, and the controller doesn't replace them yet.
-- [New sandboxes](#connections-that-stay-open) after something was taken away. New calls stop, and open connections stay. A new sandbox doesn't wait for [the 15 seconds](#the-old-policy-lasts-a-little-longer) either.
 - [The turns of the Orgs](#who-goes-first). There's only the limit for all starts.
 
 #### When a right is taken away
@@ -1000,16 +1000,18 @@ An AccessPolicy that isn't `Enforceable` takes nothing away, since the version b
 **A new egress policy stops new calls, and not those under way.** We [saw this on a cluster](../tests/cluster/README.md#results): in the one try that we made, the first new call was refused. Two open streams went on to their normal end.
 So an agent could keep a connection to a host for a long time after it was taken away. The controller therefore applies the new policy at once, and then replaces the sandboxes:
 
-1. Write the names of the sandboxes that must go in `current.replacing`, each with the time ([a proposal](#proposals-to-settle)).
+1. Write the names of the sandboxes that must go in `current.replacing`, each with the time.
 2. Apply the new policy to all of them.
 3. Wait [15 seconds](#the-old-policy-lasts-a-little-longer). Then make new sandboxes with the new policy, beside the old ones. The template is the same, so each takes the lowest number that's free.
-4. When all answer `/readyz`, write the new names in `current.sandboxes`, in one write. The old ones get no new requests.
+4. Put each on `current.sandboxes` when it answers `/readyz`. When all do, take the old ones off, in one write. They get no new requests.
 5. Do step 8 of [a release](#releasing). Compare the sandboxes' names, since the template doesn't change. Then delete the old ones, and take their names off `replacing`.
+
+**This is built,** and was tested with stand-ins only. Nobody tried on a cluster if a suspend ends a sandbox's connections.
 
 **After 15 minutes it waits no longer.** New sandboxes may not start, or a replica of the proxy may not answer. Without a limit, the connections would stay open for as long as that lasts. So 15 minutes after step 1:
 - If the new sandboxes serve, it deletes the old ones.
-- If they don't, it deletes the new ones. It takes the old ones off the list one by one, suspends each, resumes it and puts it back.
-- If the status can't be written, it suspends each of them all the same, as for [a Hold](#holds).
+- If they don't, it takes the old ones off the list one by one, suspends each, resumes it and puts it back. The next one waits for that, but for 2 minutes at most. The new ones that are too many then go.
+- If the status can't be written, it suspends none, and tries again. This isn't as for [a Hold](#holds): it would send requests to a suspended sandbox.
 - If a suspend or a resume fails, it deletes that sandbox. It then makes it again, as after a crash.
 
 This cuts off requests under way. With one replica, the agent is away for that moment. Substrate closes a sandbox's connections before it suspends it: read in the code of 1.0.1, [not run](#to-try-first).
@@ -1026,6 +1028,8 @@ Substrate's egress gateway keeps a policy for 10 seconds, under the sandbox's na
 
 ###### What counts, and what can go wrong
 
+**The platform's own addresses don't count.** If the broker's or the traces' address changes, a [roll](#when-the-platforms-part-changes) follows.
+
 **What counts as taken away.** The controller compares the policy that a sandbox has with the new one. A host or a port that's missing counts, and so does a credential that's missing or has changed. A policy that only adds something is applied, and replaces no sandbox.
 
 **What status says.** While `replacing` has a name, `RevisionReady` is `Unknown` with the reason `ConnectionsOpen`. Often the Agent still asks for the profile, so it isn't `Granted`, and `RevisionReady` is only `Waiting`. So the message of `Granted` then says it too. The same holds for `EgressNotApplied`.
@@ -1038,7 +1042,7 @@ Substrate's egress gateway keeps a policy for 10 seconds, under the sandbox's na
 | The Agent is held, or a Hold comes meanwhile | The Hold suspends the sandboxes, and that ends their connections. The new policy is applied to them. Their names leave `replacing` once they're suspended and the 15 seconds are over. Only then can they be resumed. New ones that aren't on the list yet are deleted |
 | A sandbox crashes | Its connections are gone. The gateway can still have the old policy for its name. So it's made again only when the 15 seconds are over, also if it crashed just before the change |
 | The controller stops | The next one finds the names and the times in `replacing`, applies the policy again and goes on |
-| The status can't be written | The policy is applied all the same, and the write is tried again. If the controller also stops before that, nobody knows of the open connections. Use a Hold to be sure |
+| The status can't be written | The policy is applied all the same, and the write of the names is tried again. If the controller also stops before that, nobody knows of the open connections. Use a Hold to be sure |
 | `ateapi` is down | Nothing changes at the sandboxes: `EgressNotApplied`. The 15 minutes can then pass, and the controller acts when `ateapi` is back |
 | The API server is down | The controller can't see that something was taken away. If it goes down later, the controller loses its lease and stops. The 15 minutes can then pass, and the next one goes on |
 
@@ -1412,7 +1416,7 @@ The controller does a **roll**. It is like a release, without Evals and without 
 - **The hash covers the values only,** such as the addresses. A new version of the controller with the same values starts no roll.
 - **If a candidate is being tested,** it's made again from the new template, and its Evals start again.
 
-**Applied in place:** `replicas`, and the egress policy. For fewer `replicas`, the controller first takes the names off `current.sandboxes`. It does step 8 of a release before it deletes a sandbox, so that no request is cut off. It compares the sandboxes' names, since the template doesn't change. The names with the highest numbers leave, and only once all the others answer. A new policy replaces the old one on every sandbox. Substrate uses it for a running one [within 14 seconds](#the-old-policy-lasts-a-little-longer). If the policy takes something away, the controller [replaces the sandboxes](#connections-that-stay-open) too.
+**Applied in place:** `replicas`, and the egress policy. For fewer `replicas`, the controller first takes the names off `current.sandboxes`. It does step 8 of a release before it deletes a sandbox, so that no request is cut off. It compares the sandboxes' names, since the template doesn't change. Those that serve now stay, the lowest numbers first. A new policy replaces the old one on every sandbox. Substrate uses it for a running one [within 14 seconds](#the-old-policy-lasts-a-little-longer). If the policy takes something away, the controller [replaces the sandboxes](#connections-that-stay-open) too.
 
 **When one crashes,** its name leaves `current.sandboxes`. It's deleted and made again under the same name, and gets back on the list when it answers. From then on, only [failures that began later](AGENT-PROXY.md#the-address-for-the-controller) count. After a restart, the controller counts only those that began after its start. That holds for crashes too. After three crashes of one sandbox in 10 minutes `RevisionReady` is false with the reason `Crashing`, also if another one serves. It's tried again
 every 5 minutes. A start that fails isn't a crash: that's `StartFailed`. **The controller never goes back to an older revision by itself:** a person [does that](API.md#going-back).
@@ -2126,6 +2130,5 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 | [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |
 | The format of `golden.yaml` and `redteam.yaml`, written down ([issue 40](https://github.com/sachiachar/loopstrata/issues/40)) | No document describes it, so nobody can write these files |
 | **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
-| `replacing` in the current revision, in an Agent's status: the sandboxes that must go after something was taken away, and since when | Once the new policy is applied, nothing else shows [which sandboxes can have old connections](#connections-that-stay-open). Without it, a restart of the controller forgets them |
 | Streaming to users: `/message:stream` in the contract, and a field in `card` | The contract has only `/message:send`, so [version 1 doesn't stream](AGENT-PROXY.md#streaming-and-time) to users |
 | A field for the Evals that the security owner requires of an agent, which its team can't remove | Today the team that the gate checks can remove the gate |

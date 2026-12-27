@@ -425,18 +425,15 @@ func TestFewerReplicas(t *testing.T) {
 	cluster.Start(t, w.drivers(nil), agentLoops...)
 	template := w.serves(t, 1, 3)
 
-	// The one that must stay has crashed. Until it answers again, the others serve, and none of them is deleted. No replica of the proxy runs.
+	// The first one has crashed, and doesn't start. One that serves stays instead. No replica of the proxy runs.
 	w.ate.set(func() {
 		w.ate.boxes["rel-fewer-space/"+template].State = drivers.Crashed
 		w.ate.starts = func(string, string) error { return notYet }
 	})
 	w.change(t, func(s *v1alpha1.AgentSpec) { s.Replicas = 1 })
-	others := func(r v1alpha1.AgentStatusRevisions) bool {
-		return slices.Equal(r.Current.Sandboxes, []string{template + "-2", template + "-3"}) && len(w.boxes()) == 3
-	}
-	w.eventually(t, "the other two serve", others)
-	time.Sleep(2 * time.Second) // longer than the longest request
-	w.eventually(t, "the other two still serve", others)
+	w.eventually(t, "the second one serves, and the others are gone", func(r v1alpha1.AgentStatusRevisions) bool {
+		return slices.Equal(r.Current.Sandboxes, []string{template + "-2"}) && maps.Equal(w.boxes(), map[string]string{template + "-2": "Running"})
+	})
 	w.ate.set(func() { w.ate.starts = nil })
 	w.change(t, func(s *v1alpha1.AgentSpec) { s.Replicas = 3 })
 	w.serves(t, 1, 3)
@@ -637,7 +634,14 @@ func TestWhatASandboxMayReach(t *testing.T) {
 			return l
 		}
 		testcluster.Eventually(t, func() error {
-			if is := w.box(template).only; !reflect.DeepEqual(order(is), order(want)) {
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.agent), w.agent); err != nil {
+				return err
+			}
+			c := w.agent.Status.Revisions.Current
+			if len(c.Sandboxes) != 1 || len(c.Replacing) != 0 {
+				return fmt.Errorf("%s: not yet: %+v", what, c)
+			}
+			if is := w.box(c.Sandboxes[0]).only; !reflect.DeepEqual(order(is), order(want)) {
 				return fmt.Errorf("%s: it reaches\n%+v\nand not\n%+v", what, is, want)
 			}
 			return nil
@@ -679,6 +683,288 @@ func TestWhatASandboxMayReach(t *testing.T) {
 	reaches("made again", ofUsual)
 	time.Sleep(time.Second)
 	w.eventually(t, "no candidate", func(r v1alpha1.AgentStatusRevisions) bool { return r.Candidate == nil && *r.Current.Number == 1 })
+}
+
+// reaching is an office whose agent may use a profile with two hosts. It gives the profile and the policy.
+func reaching(t *testing.T, name string, replicas int64) (office, *v1alpha1.EgressProfile, *v1alpha1.AccessPolicy) {
+	t.Helper()
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	profile := newProfile(name, "one.example.net", "two.example.net")
+	put(t, cluster.Git, profile)
+	w := newOffice(t, name, func(s *v1alpha1.AgentSpec) { s.Replicas, s.Egress = replicas, []string{name} })
+	spec := granting(getOnly)
+	grant := spec.Agents["helper"]
+	grant.Egress = []string{name}
+	spec.Agents["helper"] = grant
+	return w, profile, newPolicy(t, w.world, spec)
+}
+
+func oneHost(t *testing.T, p *v1alpha1.EgressProfile) {
+	t.Helper()
+	edit(t, p, func(p *v1alpha1.EgressProfile) { p.Spec.Rules[0].HTTPS.Hosts = []string{"one.example.net"} })
+}
+
+func reachesTwo(b box) bool {
+	return slices.ContainsFunc(b.only, func(r drivers.Reach) bool { return slices.Contains(r.Hosts, "two.example.net") })
+}
+
+func mustGo(r v1alpha1.AgentStatusRevisions) (names []string) {
+	for _, g := range r.Current.Replacing {
+		names = append(names, g.Sandbox)
+	}
+	return names
+}
+
+// What was taken away can still be open in the sandboxes that run. So new ones take their place.
+func TestSandboxesAreReplaced(t *testing.T) {
+	p := withProxy(t)
+	w, profile, policy := reaching(t, "rel-open", 2)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 2)
+	old, new := []string{template, template + "-2"}, []string{template + "-3", template + "-4"}
+	p.set(func() { p.uid, p.say, p.boxes = w.agent.UID, []string{template}, old })
+
+	// More is no reason to replace anything.
+	edit(t, profile, func(p *v1alpha1.EgressProfile) {
+		p.Spec.Rules[0].HTTPS.Hosts = append(p.Spec.Rules[0].HTTPS.Hosts, "three.example.net")
+	})
+	w.eventually(t, "both reach the third host", func(r v1alpha1.AgentStatusRevisions) bool {
+		b := w.box(template)
+		return len(b.only) == 2 && len(b.only[1].Hosts) == 3 && len(r.Current.Replacing) == 0
+	})
+
+	w.ate.set(func() { w.ate.starts = func(string, string) error { return notYet } })
+	changePolicy(t, policy, granting(getOnly)) // the grant is gone, and the Agent still asks for the profile
+	w.says(t, "Granted", "False", "NotGranted", "can still have a connection")
+	w.eventually(t, "both must go, and serve until the new ones answer", func(r v1alpha1.AgentStatusRevisions) bool {
+		return slices.Equal(mustGo(r), old) && slices.Equal(r.Current.Sandboxes, old) && r.Current.Replacing[0].Since != "" && !reachesTwo(w.box(template)) &&
+			maps.Equal(w.boxes(), map[string]string{old[0]: "Running", old[1]: "Running", new[0]: "Starting", new[1]: "Starting"})
+	})
+	w.ate.set(func() { w.ate.starts = nil })
+	w.eventually(t, "the new ones serve", func(r v1alpha1.AgentStatusRevisions) bool {
+		return slices.Equal(r.Current.Sandboxes, new) && slices.Equal(mustGo(r), old)
+	})
+	if reachesTwo(w.box(new[0])) || w.agent.Status.Revisions.Current.Template != template || len(w.agent.Status.Revisions.History) != 0 {
+		t.Errorf("the new ones reach %+v, and the status is %+v", w.box(new[0]).only, w.agent.Status.Revisions)
+	}
+	time.Sleep(1500 * time.Millisecond) // longer than the longest request
+	if len(w.boxes()) != 4 {
+		t.Fatalf("an old one is gone, and the proxy can still send there: %v", w.boxes())
+	}
+	w.ate.set(func() { w.ate.boxes["rel-open-space/"+old[1]].State = drivers.Crashed }) // nothing can be open or under way there
+	w.eventually(t, "the one that crashed is gone", func(v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{old[0]: "Running", new[0]: "Running", new[1]: "Running"})
+	})
+	p.set(func() { p.boxes = new })
+	w.eventually(t, "the old ones are gone", func(r v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{new[0]: "Running", new[1]: "Running"}) && len(r.Current.Replacing) == 0 && !strings.Contains(conditionOf(w.agent, "Granted").Message, "connection")
+	})
+
+	// A third sandbox takes the lowest number that's free.
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Egress, s.Replicas = nil, 3 })
+	w.serves(t, 1, 3)
+	if is := w.agent.Status.Revisions.Current.Sandboxes; !slices.Equal(is, []string{template, new[0], new[1]}) {
+		t.Errorf("these serve: %v", is)
+	}
+}
+
+// If it's still Granted, RevisionReady says it. And nothing of the Agent starts for some time.
+func TestNothingStartsWhileThePolicyCanBeOld(t *testing.T) {
+	loops.LongestQuiet(t, 3*time.Second)
+	w, profile, _ := reaching(t, "rel-quiet", 1)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 1)
+	oneHost(t, profile)
+	w.says(t, "RevisionReady", "Unknown", "ConnectionsOpen", "no sandbox starts")
+	if reachesTwo(w.box(template)) {
+		t.Error("it may still reach the second host")
+	}
+	w.ate.set(func() { w.ate.boxes["rel-quiet-space/"+template].State = drivers.Crashed }) // the gateway can still know its name
+	time.Sleep(time.Second)
+	if is := w.boxes(); len(is) != 1 && len(is) != 0 {
+		t.Errorf("something started: %v", is)
+	}
+	w.eventually(t, "a new one serves", func(r v1alpha1.AgentStatusRevisions) bool {
+		return len(r.Current.Replacing) == 0 && len(r.Current.Sandboxes) == 1 && len(w.boxes()) == 1 && conditionOf(w.agent, "Ready").Status == "True"
+	})
+}
+
+// A new controller doesn't know when the policy changed. It waits the full time again.
+func TestItIsQuietAgainAfterARestart(t *testing.T) {
+	loops.LongestQuiet(t, 3*time.Second)
+	w, profile, _ := reaching(t, "rel-again2", 1)
+	t.Run("first", func(t *testing.T) {
+		cluster.Start(t, w.drivers(nil), agentLoops...)
+		template := w.serves(t, 1, 1)
+		oneHost(t, profile)
+		w.eventually(t, "it must go, and has the new policy", func(r v1alpha1.AgentStatusRevisions) bool {
+			return len(r.Current.Replacing) == 1 && !reachesTwo(w.box(template))
+		})
+	})
+	if len(w.boxes()) != 1 {
+		t.Fatalf("the first controller started something: %v", w.boxes())
+	}
+	began := time.Now()
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	w.eventually(t, "a new one starts", func(v1alpha1.AgentStatusRevisions) bool { return len(w.boxes()) == 2 })
+	if d := time.Since(began); d < 3*time.Second {
+		t.Errorf("it started after %s", d)
+	}
+}
+
+// A new version takes over while sandboxes of the one before must go. They aren't forgotten, though the proxy never answers.
+func TestAReleaseKeepsWhatMustGo(t *testing.T) {
+	loops.LongestOpen(t, 5*time.Second)
+	p := withProxy(t)
+	w, profile, _ := reaching(t, "rel-keeps", 1)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 1)
+	p.set(func() { p.err = errors.New("replica-0: no answer") })
+	w.ate.set(func() {
+		w.ate.starts = func(_, name string) error {
+			if strings.HasPrefix(name, template) {
+				return notYet // nothing of version 1 takes its place
+			}
+			return nil
+		}
+	})
+	oneHost(t, profile)
+	w.eventually(t, "it must go", func(r v1alpha1.AgentStatusRevisions) bool { return slices.Equal(mustGo(r), []string{template}) })
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Image = image("b") })
+	w.eventually(t, "version 2 serves, and the old one must still go", func(r v1alpha1.AgentStatusRevisions) bool {
+		return *r.Current.Number == 2 && slices.Contains(mustGo(r), template)
+	})
+	w.eventually(t, "it's gone", func(r v1alpha1.AgentStatusRevisions) bool {
+		_, there := w.boxes()[template]
+		return !there && len(r.Current.Replacing) == 0
+	})
+}
+
+// Nothing can take their place in time. One after the other is suspended, which ends its connections, and starts again.
+func TestSandboxesThatNothingReplaces(t *testing.T) {
+	loops.LongestOpen(t, 2*time.Second)
+	w, profile, _ := reaching(t, "rel-overdue", 2)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 2)
+	old := []string{template, template + "-2"}
+	w.ate.set(func() {
+		w.ate.starts = func(_, name string) error {
+			if !slices.Contains(old, name) {
+				return &drivers.Error{Reason: "StartFailed", Message: "the agent didn't answer in time"}
+			}
+			return nil
+		}
+	})
+	oneHost(t, profile)
+	w.eventually(t, "both were suspended, and serve again", func(r v1alpha1.AgentStatusRevisions) bool {
+		if len(r.Current.Sandboxes) == 0 {
+			t.Error("none serves")
+		}
+		return slices.Equal(r.Current.Sandboxes, old) && len(r.Current.Replacing) == 0 && w.box(old[0]).stops == 1 && w.box(old[1]).stops == 1 && len(w.boxes()) == 2
+	})
+	w.says(t, "Ready", "True", "Ready", "")
+}
+
+// One that can't be suspended is deleted.
+func TestASandboxThatCannotBeStopped(t *testing.T) {
+	loops.LongestOpen(t, 2*time.Second)
+	w, profile, _ := reaching(t, "rel-sticks", 1)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 1)
+	w.ate.set(func() { w.ate.sticks = true; w.ate.starts = func(string, string) error { return notYet } })
+	oneHost(t, profile)
+	w.eventually(t, "it's gone", func(r v1alpha1.AgentStatusRevisions) bool {
+		_, there := w.boxes()[template]
+		return !there && len(r.Current.Sandboxes) == 0
+	})
+	w.ate.set(func() { w.ate.starts = nil })
+	w.eventually(t, "another one serves", func(r v1alpha1.AgentStatusRevisions) bool {
+		return len(r.Current.Sandboxes) == 1 && len(r.Current.Replacing) == 0
+	})
+}
+
+// The new ones serve, and a replica of the proxy never says that it sends there. The old ones don't stay for ever.
+func TestTheProxyIsNotAskedForEver(t *testing.T) {
+	loops.LongestOpen(t, 3*time.Second)
+	p := withProxy(t)
+	w, profile, _ := reaching(t, "rel-forever", 1)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 1)
+	p.set(func() { p.err = errors.New("replica-0: no answer") })
+	oneHost(t, profile)
+	w.eventually(t, "the new one serves, and the old one is gone", func(r v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{template + "-2": "Running"}) && len(r.Current.Replacing) == 0
+	})
+	if w.box(template).stops != 0 {
+		t.Error("it was suspended")
+	}
+}
+
+// A new version that starts has no user yet. Its sandboxes are made again, and it goes on.
+func TestACandidateLosesAHost(t *testing.T) {
+	w, profile, _ := reaching(t, "rel-cand", 2)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 2)
+	w.ate.set(func() {
+		w.ate.starts = func(_, name string) error {
+			if strings.HasSuffix(name, "-2") && !strings.HasPrefix(name, template) {
+				return notYet
+			}
+			return nil
+		}
+	})
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Image = image("b") })
+	w.eventually(t, "one of the new version answers", func(r v1alpha1.AgentStatusRevisions) bool {
+		return r.Candidate != nil && len(r.Candidate.Sandboxes) == 1
+	})
+	first := w.agent.Status.Revisions.Candidate.Template
+	w.ate.set(func() { w.ate.boxes["rel-cand-space/"+first].runs = 100 })
+	oneHost(t, profile)
+	w.eventually(t, "it's made again", func(r v1alpha1.AgentStatusRevisions) bool {
+		b := w.box(first)
+		return b.runs == 1 && !reachesTwo(b) && r.Candidate != nil && !slices.Contains(mustGo(r), first)
+	})
+	w.ate.set(func() { w.ate.starts = nil })
+	w.eventually(t, "version 2 serves, and all the old ones are gone", func(r v1alpha1.AgentStatusRevisions) bool {
+		return *r.Current.Number == 2 && len(r.Current.Sandboxes) == 2 && len(w.boxes()) == 2 && len(r.Current.Replacing) == 0
+	})
+}
+
+// While a Hold is there, nothing takes their place. They're suspended in the end, and start again when it's gone.
+func TestAHoldAndOpenConnections(t *testing.T) {
+	loops.LongestOpen(t, 2*time.Second)
+	w, profile, _ := reaching(t, "rel-holdopen", 2)
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 2)
+	hold := &v1alpha1.Hold{ObjectMeta: metav1.ObjectMeta{Name: "stop", Namespace: "rel-holdopen"}, Spec: v1alpha1.HoldSpec{Agent: "helper", Reason: "a test", By: "system:serviceaccount:argocd:argocd-application-controller"}}
+	put(t, cluster.Git, hold)
+	w.says(t, "Ready", "False", "Held", "stop")
+	oneHost(t, profile)
+	w.eventually(t, "both are suspended", func(r v1alpha1.AgentStatusRevisions) bool {
+		return len(r.Current.Sandboxes) == 0 && len(r.Current.Replacing) == 0 && maps.Equal(w.boxes(), map[string]string{template: "Stopped", template + "-2": "Stopped"})
+	})
+	if err := cluster.Git.Delete(t.Context(), hold); err != nil {
+		t.Fatal(err)
+	}
+	w.serves(t, 1, 2)
+	if w.box(template).stops != 1 || reachesTwo(w.box(template)) {
+		t.Errorf("it is %+v", w.box(template))
+	}
+}
+
+// A killed controller forgets no sandbox that can have an old connection.
+func TestAReplacementCanBeKilledAnywhere(t *testing.T) {
+	profiles := map[string]*v1alpha1.EgressProfile{}
+	killedAnywhereIn(t, "openkill", 8, func(t *testing.T, name string) office {
+		w, profile, _ := reaching(t, name, 2)
+		profiles[name] = profile
+		return w
+	}, func(t *testing.T, w office) { oneHost(t, profiles[w.org.Name]) }, func(w office) bool {
+		r := w.agent.Status.Revisions
+		t := r.Current.Template
+		return *r.Current.Number == 1 && len(r.Current.Replacing) == 0 && slices.Equal(r.Current.Sandboxes, []string{t + "-3", t + "-4"}) && !reachesTwo(w.box(t+"-3"))
+	})
 }
 
 // If Substrate doesn't answer, a sandbox can still reach what was taken away, and the status says so.
@@ -775,12 +1061,20 @@ func TestARollCanBeKilledAnywhere(t *testing.T) {
 // killedAnywhere has an Agent with two sandboxes. It makes the change, and kills the controller after its first write, after its second, and so on.
 // `ended` says whether the status is as it must be at the end.
 func killedAnywhere(t *testing.T, prefix string, least int, change func(*testing.T, office), ended func(office) bool) {
-	loops.QuickGateways(t, 0)
+	killedAnywhereIn(t, prefix, least, func(t *testing.T, name string) office {
+		loops.QuickGateways(t, 0)
+		gatewayPlatform(t)
+		w := newOffice(t, name, func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
+		newPolicy(t, w.world, granting(getOnly))
+		return w
+	}, change, ended)
+}
+
+// killedAnywhereIn is the same with an office of its own.
+func killedAnywhereIn(t *testing.T, prefix string, least int, in func(*testing.T, string) office, change func(*testing.T, office), ended func(office) bool) {
 	run := func(name string, writes int) (killed bool, is string) {
 		t.Run(name, func(t *testing.T) {
-			gatewayPlatform(t)
-			w := newOffice(t, prefix+"-"+name, func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
-			newPolicy(t, w.world, granting(getOnly))
+			w := in(t, prefix+"-"+name)
 			var old string
 			t.Run("before", func(t *testing.T) {
 				cluster.Start(t, w.drivers(nil), agentLoops...)

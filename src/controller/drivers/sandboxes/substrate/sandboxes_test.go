@@ -189,6 +189,24 @@ func (s *standIn) ResumeActor(ctx context.Context, r *ateapi.ResumeActorRequest)
 	}
 }
 
+func (s *standIn) SuspendActor(ctx context.Context, r *ateapi.SuspendActorRequest) (*ateapi.SuspendActorResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name := at(r.Actor)
+	if err := s.begin(ctx, "suspend", name); err != nil {
+		return nil, err
+	}
+	switch {
+	case s.actors[name] == nil:
+		return nil, status.Error(codes.NotFound, "secret words")
+	case r.Options.GetMode() != ateapi.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS:
+		return nil, status.Error(codes.InvalidArgument, "secret words")
+	}
+	s.state(name, ateapi.ActorState_ACTOR_STATE_SUSPENDED)
+	s.did("suspend", name)
+	return &ateapi.SuspendActorResponse{}, s.answer()
+}
+
 func (s *standIn) DeleteActor(ctx context.Context, r *ateapi.DeleteActorRequest) (*ateapi.Actor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -587,4 +605,58 @@ func TestWhatItMayReach(t *testing.T) {
 	if err := d.Limit(t.Context(), nobody, "acme-1", begins.Name, only); err != nil || len(s.policies[helper].Rules) != 4 {
 		t.Error(err)
 	}
+}
+
+func TestWhatItReachesNow(t *testing.T) {
+	s, d, _, _, _ := begin(t, serverName)
+	if has, err := d.Reaches(t.Context(), nobody, "acme-1", begins.Name); err != nil || len(has) != 0 {
+		t.Error("one that isn't there", has, err)
+	}
+	only := []drivers.Reach{broker,
+		{Hosts: []string{"traces.example.net", "*.example.org"}, Ports: []int{8443, 443}, Add: []drivers.Added{{Header: "Authorization", Prefix: "Basic ", Secret: &drivers.SecretKey{Namespace: "acme", Name: "traces", Key: "a.b"}}, {Header: "X-Two", Secret: &drivers.SecretKey{Namespace: "acme", Name: "two", Key: "k"}}}},
+		{Hosts: []string{"files.acme.svc"}, Plain: true}}
+	s.answers <- nil
+	with := begins
+	with.Only = only
+	if up, err := answered(t, d, with); !up || err != nil {
+		t.Fatal(up, err)
+	}
+	has, err := d.Reaches(t.Context(), nobody, "acme-1", begins.Name)
+	if err != nil || len(has) != 3 || drivers.Loses(has, only) || drivers.Loses(only, has) {
+		t.Errorf("it reaches %+v, %v", has, err)
+	}
+	for n := range only { // each part counts
+		if less := slices.Delete(slices.Clone(only), n, n+1); !drivers.Loses(has, less) {
+			t.Error("nothing is lost without", only[n])
+		}
+	}
+	// Somebody else wrote a rule that this driver can't say.
+	s.set(func() { s.policies[helper].Rules = append(s.policies[helper].Rules, &ateapi.EgressRule{}) })
+	if has, err = d.Reaches(t.Context(), nobody, "acme-1", begins.Name); err != nil || !drivers.Loses(has, only) {
+		t.Errorf("another's rule isn't seen: %+v, %v", has, err)
+	}
+}
+
+func TestAStop(t *testing.T) {
+	s, d, _, _, _ := begin(t, serverName)
+	is(t, d.Stop(t.Context(), nobody, "acme-1", begins.Name), "Refused", false) // there's none
+	s.answers <- nil
+	if up, err := answered(t, d, begins); !up || err != nil {
+		t.Fatal(up, err)
+	}
+	for range 2 {
+		if err := d.Stop(t.Context(), nobody, "acme-1", begins.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := d.Sandboxes(t.Context(), nobody, "acme-1")
+	if err != nil || len(all) != 1 || all[0].State != drivers.Stopped {
+		t.Error(all, err)
+	}
+	s.answers <- nil
+	if up, err := answered(t, d, begins); !up || err != nil || strings.Count(s.logged(), "resume") != 2 {
+		t.Error("it doesn't start again", up, err, s.logged())
+	}
+	s.set(func() { s.lose = true })
+	is(t, d.Stop(t.Context(), nobody, "acme-1", begins.Name), "NoAnswer", true)
 }

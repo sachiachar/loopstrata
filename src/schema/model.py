@@ -645,6 +645,11 @@ kind("Agent", "agents", "Namespaced",
                  **REACHED,
                  "since": string("When it started serving (RFC 3339)."),
                  "returned": boolean("It served before and came back, without passing its Evals again."),
+                 "replacing": array(obj("A sandbox that must go.", {
+                     "sandbox": name("Its name."),
+                     "since": string("Since when it must go (RFC 3339)."),
+                 }), "Sandboxes that must go, since a host or a credential was taken away. A connection from before can still be open there. "
+                     "Also those of earlier revisions."),
              }),
              "candidate": obj("A revision being released, or the newest one that didn't pass.", {
                  **REVISION,

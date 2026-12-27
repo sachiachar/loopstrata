@@ -281,6 +281,18 @@ func Ours(o client.Object, owner types.UID, what string) error {
 
 // --- writing a status ---
 
+// WriteFirst writes the fields that `change` changes in a status, before the loop does what they say. The conditions stay as they are. `live` and
+// `after` are then of the version that was written, so that WriteStatus can go on from there.
+func (k *Kit) WriteFirst(ctx context.Context, live, after *v1alpha1.Agent, change func(*v1alpha1.AgentStatus)) error {
+	first := live.DeepCopyObject().(*v1alpha1.Agent)
+	change(&first.Status)
+	if err := k.status.Update(ctx, first); err != nil {
+		return err
+	}
+	*live, after.ResourceVersion = *first, first.ResourceVersion
+	return nil
+}
+
 // WriteStatus writes what a loop found. `before` is the resource as the loop got it. `after` is a copy with the other fields of its status, or
 // `before` itself if there are none. The conditions come from `judged`.
 //

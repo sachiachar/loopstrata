@@ -423,6 +423,23 @@ spec:
                       returned:
                         type: boolean
                         description: It served before and came back, without passing its Evals again.
+                      replacing:
+                        type: array
+                        description: Sandboxes that must go, since a host or a credential was taken away. A connection
+                          from before can still be open there. Also those of earlier revisions.
+                        items:
+                          type: object
+                          description: A sandbox that must go.
+                          properties:
+                            sandbox:
+                              type: string
+                              description: Its name.
+                              pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                              maxLength: 63
+                            since:
+                              type: string
+                              description: Since when it must go (RFC 3339).
+                        maxItems: 256
                   candidate:
                     type: object
                     description: A revision being released, or the newest one that didn't pass.
