@@ -2,6 +2,7 @@ package agentgateway
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -27,29 +28,50 @@ func (d *Driver) policies(ctx context.Context, s settings, provider, part string
 	return out, nil
 }
 
-// unready names each Org's Model, and each Tool with an mcp backend, whose policy agentgateway hasn't taken as a whole. The Tools with a small
-// gateway are for silent.
+// unready names each Org's Model, and each Tool with an mcp backend, whose policy agentgateway hasn't taken as a whole. All of an Org's Tools have one
+// policy, and their backend has the same name. The Tools with a small gateway are for silent.
 //
 // Live calls it only once each copy has the configuration. A copy that has a policy without the issuer's keys refuses every token, so nobody reaches
 // more than the configuration gives. But a route whose policy is gone could let anybody through. Such a Model or Tool must not be named: then it's an
 // error, since the driver can't tell what the copies allow.
-func unready(objects []*unstructured.Unstructured, policies map[string]*unstructured.Unstructured) ([]drivers.Left, error) {
+func unready(s settings, objects []*unstructured.Unstructured, policies map[string]*unstructured.Unstructured) ([]drivers.Left, error) {
+	backends := map[string]*unstructured.Unstructured{}
+	for _, o := range objects {
+		if o.GetKind() == "AgentgatewayBackend" {
+			backends[o.GetName()] = o
+		}
+	}
 	var out []drivers.Left
 	for _, o := range objects {
-		if o.GetKind() != "AgentgatewayPolicy" || o.GetLabels()[probeLabel] != "" || o.GetLabels()[smallLabel] != "" {
+		if o.GetKind() != "AgentgatewayPolicy" || o.GetLabels()[probeLabel] != "" {
 			continue
 		}
-		names := strings.Split(o.GetName(), ".") // <provider>.<part>.<org>.<model or tool>
-		kind := map[string]string{"models": "Model", "tools": "Tool"}[o.GetLabels()[partLabel]]
-		if len(names) != 4 || kind == "" {
+		names := strings.Split(o.GetName(), ".") // <provider>.<part>.<org>.<model, or allTools>
+		var its []string
+		switch part, backend := o.GetLabels()[partLabel], backends[o.GetName()]; {
+		case len(names) == 4 && part == "models":
+			its = []string{"Model " + names[2] + "/" + names[3]}
+		case len(names) == 4 && part == "tools" && backend != nil:
+			for tool, server := range serversOf(backend) {
+				if s.smallOf(server) == "" {
+					its = append(its, "Tool "+names[2]+"/"+tool)
+				}
+			}
+			slices.Sort(its)
+		default:
 			return nil, &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
 		}
-		what, policy := kind+" "+names[2]+"/"+names[3], policies[o.GetName()]
+		if len(its) == 0 {
+			continue
+		}
+		policy := policies[o.GetName()]
 		if policy == nil {
-			return nil, &drivers.Error{Reason: "NoAnswer", Message: "the policy of " + what + " isn't in the cluster, so the gateway may not check its calls"}
+			return nil, &drivers.Error{Reason: "NoAnswer", Message: "the policy of " + strings.Join(its, ", ") + " isn't in the cluster, so the gateway may not check its calls"}
 		}
 		if reason, message := missing(policy); reason != "" {
-			out = append(out, drivers.Left{What: what, Reason: reason, Message: message})
+			for _, what := range its {
+				out = append(out, drivers.Left{What: what, Reason: reason, Message: message})
+			}
 		}
 	}
 	return out, nil

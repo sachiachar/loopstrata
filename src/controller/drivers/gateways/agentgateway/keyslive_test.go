@@ -9,6 +9,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/drivers"
@@ -45,7 +46,7 @@ func TestWithoutTheIssuersKeysNothingOfTheOrgIsLive(t *testing.T) {
 	const noKeys = `jwks keyset for "https://id.example.net/realms/acme/protocol/openid-connect/certs" isn't available (not yet fetched or fetch failed)`
 	for part, item := range map[string]struct{ policy, what string }{
 		"models": {"gateway.models.acme.qwen3-14b-awq", "Model acme/qwen3-14b-awq"},
-		"tools":  {"gateway.tools.acme.orders", "Tool acme/orders"},
+		"tools":  {"gateway.tools.acme.all", "Tool acme/orders"},
 	} {
 		want := render(t, orgs(part))
 		for name, c := range map[string]struct {
@@ -78,6 +79,59 @@ func TestWithoutTheIssuersKeysNothingOfTheOrgIsLive(t *testing.T) {
 			})
 		}
 	}
+}
+
+// All of an Org's Tools have one policy. If it lacks the keys, each of them is named, and only once: the mcp ones and the one with a small gateway. No
+// Tool of another Org is. If the policy is gone, the driver can't tell, but for an Org whose only Tools have small gateways: Deploy writes no policy
+// for it if none of these could be written.
+func TestOnePolicyNamesEachToolOfItsOrg(t *testing.T) {
+	const noKeys = `jwks keyset for "https://id.example.net/realms/acme/protocol/openid-connect/certs" isn't available (not yet fetched or fetch failed)`
+	in := both(nil)
+	more(&in, 0, 0, "depot", "get")
+	more(&in, 1, 0, "stock", "get")
+	want := renderSmall(t, in)
+	acme, globex := smallNameOf(t, want, "acme"), smallNameOf(t, want, "globex")
+	run := func(t *testing.T, change func(*smallCluster)) (drivers.Live, error) {
+		c := newSmallCluster(t)
+		c.deploy(t, want)
+		c.create(t, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning), smallPod("acme-1", acme, "10.0.1.1"), smallPod("globex-1", globex, "10.0.1.2"))
+		change(c)
+		c.answers(t, map[string]http.HandlerFunc{"10.0.0.1:80": leads(serves(want.Hash, "uid-of-acme", "uid-of-globex"), map[string]http.HandlerFunc{acme: says(acme), globex: says(globex)})})
+		return c.Live(t.Context(), gatewayWithSmall, want)
+	}
+	policy := func(t *testing.T, c *smallCluster, org string) *unstructured.Unstructured {
+		o := object(agw, "AgentgatewayPolicy")
+		if err := c.kube.Get(t.Context(), types.NamespacedName{Namespace: "loopstrata-gateways", Name: "gateway.tools." + org + ".all"}, o); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	t.Run("no keys", func(t *testing.T) {
+		live, err := run(t, func(c *smallCluster) {
+			o := policy(t, c, "acme")
+			o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"conditions": []any{accepted("True", "PartiallyValid", noKeys)}}}}
+			if err := c.kube.Update(t.Context(), o); err != nil {
+				t.Fatal(err)
+			}
+		})
+		var named []string
+		for _, l := range live.Left {
+			named = append(named, l.What+" "+l.Reason)
+		}
+		if err != nil || live.Has != "all" || !slices.Equal(named, []string{"Tool acme/depot KeysMissing", "Tool acme/orders KeysMissing", "Tool acme/stock KeysMissing"}) {
+			t.Errorf("%+v, %v", live, err)
+		}
+	})
+	t.Run("no policy", func(t *testing.T) {
+		live, err := run(t, func(c *smallCluster) {
+			if err := c.kube.Delete(t.Context(), policy(t, c, "acme")); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if e, is := errors.AsType[*drivers.Error](err); !is || e.Reason != "NoAnswer" || !strings.Contains(e.Message, "Tool acme/depot, Tool acme/stock") || strings.Contains(e.Message, "globex") {
+			t.Errorf("%+v, %v", live, err)
+		}
+	})
 }
 
 // A copy that lacks the configuration can still allow what was taken away. So nothing is named before each copy has it, whatever a policy's status says.

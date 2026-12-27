@@ -83,7 +83,7 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		if err != nil {
 			return drivers.Live{}, err
 		}
-		if out.Left, err = unready(objects, policies); err != nil {
+		if out.Left, err = unready(s, objects, policies); err != nil {
 			return drivers.Live{}, err
 		}
 		small, err := d.silent(ctx, s, p.Name, objects, policies, copies)

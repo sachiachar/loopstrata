@@ -19,8 +19,6 @@ kubectl() { k "$@"; }
 helm() { command helm --kubeconfig "$KUBE" "$@"; }
 export HELM_CACHE_HOME=$WORK/helm HELM_CONFIG_HOME=$WORK/helm HELM_DATA_HOME=$WORK/helm
 PULL=IfNotPresent
-# The image of , as `crane digest` gave it on 26 Dec 2026. The small gateways need it with its digest.
-SMALL=cr.agentgateway.dev/agentgateway@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
 . tests/agentgateway/gateway.sh
 KEYCLOAK=quay.io/keycloak/keycloak:26.8.3
 LANGFUSE=4.101.0                            # tests/langfuse/cluster.yaml has it too

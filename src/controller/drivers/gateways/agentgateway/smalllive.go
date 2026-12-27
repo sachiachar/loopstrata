@@ -44,28 +44,27 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 	if err := d.kube.List(lctx, pods, client.InNamespace(s.small.namespace), small); err != nil {
 		return nil, asked(err, "to list the pods of the small gateways")
 	}
-	// A pod that answers isn't enough. A Tool whose small gateway couldn't be written in full has no backend, though an earlier pod may still run.
-	way := map[string]map[string]bool{} // the small gateways that have each of these
+	// A pod that answers isn't enough. A Tool whose small gateway couldn't be written in full has no place in its Org's backend, though an earlier pod
+	// may still run.
+	way := map[string]map[string]bool{"AgentgatewayBackend": {}, "Service": {}} // the small gateways that have each of these
+	takes := map[string]*unstructured.Unstructured{}                            // the policy of the route to each. It has the name of its Org's backend
 	for _, k := range []struct{ apiVersion, kind, namespace string }{{agw, "AgentgatewayBackend", s.namespace}, {"v1", "Service", s.small.namespace}} {
 		found := &unstructured.UnstructuredList{}
 		found.SetAPIVersion(k.apiVersion)
 		found.SetKind(k.kind + "List")
-		if err := d.kube.List(lctx, found, client.InNamespace(k.namespace), small, client.HasLabels{smallLabel}); err != nil {
+		if err := d.kube.List(lctx, found, client.InNamespace(k.namespace), small); err != nil {
 			return nil, asked(err, "to list the "+k.kind+"s of the small gateways")
 		}
-		way[k.kind] = map[string]bool{}
 		for _, o := range found.Items {
-			if o.GetLabels()[probeLabel] != "" {
-				continue // only Live uses it, and no call
+			switch {
+			case o.GetLabels()[probeLabel] != "": // only Live uses it, and no call
+			case k.kind == "AgentgatewayBackend":
+				for n := range s.smallsOf(&o) {
+					way[k.kind][n], takes[n] = true, policies[o.GetName()]
+				}
+			default:
+				way[k.kind][o.GetLabels()[smallLabel]] = true
 			}
-			way[k.kind][o.GetLabels()[smallLabel]] = true
-		}
-	}
-
-	takes := map[string]*unstructured.Unstructured{} // the policy of the route to each
-	for _, o := range policies {
-		if o.GetLabels()[probeLabel] == "" && o.GetLabels()[smallLabel] != "" {
-			takes[o.GetLabels()[smallLabel]] = o
 		}
 	}
 

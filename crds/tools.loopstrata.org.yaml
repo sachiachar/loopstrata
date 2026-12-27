@@ -31,7 +31,7 @@ spec:
       openAPIV3Schema:
         type: object
         description: 'A capability published on the Org''s tool gateway: `<tool>.<operation>` in these resources,
-          `<tool>__<operation>` to models: a business API''s operations, an MCP server, a Knowledge''s search, a
+          `<tool>_<operation>` to models: a business API''s operations, an MCP server, a Knowledge''s search, a
           Memory or the code sandbox.'
         properties:
           apiVersion:
@@ -290,5 +290,5 @@ spec:
         x-kubernetes-validations:
         - rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')
           message: 'a Tool''s name is a DNS label: no dots, which separate tool and operation'
-        - rule: self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 62)
-          message: '<tool>__<operation> is at most 64 characters: model APIs refuse longer names'
+        - rule: self.spec.operations.all(k, size(self.metadata.name) + size(k) <= 63)
+          message: '<tool>_<operation> is at most 64 characters: model APIs refuse longer names'

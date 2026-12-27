@@ -94,7 +94,7 @@ The resource that runs it is in [API.md](API.md#agent). Its `needs` must name ea
 |---|---|
 | `AGENT_SETTINGS` | Your Agent's `settings`, as JSON |
 | `MODEL_URL` | The address for models. Use the format in the Model's [`api`](API.md#model) |
-| `MCP_URL` | The address for tools and knowledge, as an MCP server |
+| `MCP_URL` | The address for tools and knowledge, as one MCP server. It lists only what your agent is granted and the user's role allows. A tool's name there is `<tool>_<operation>` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send traces |
 | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` **(new)** | `NO_CONTENT`: leave out what was said. [Why](#traces) |
 | `OTEL_SERVICE_NAME` **(new)** | Your Agent's name, for your traces |

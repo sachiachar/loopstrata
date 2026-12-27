@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [src/controller, src/proxy, src/requestid, tests/broker]
+        module: [src/controller, src/proxy, src/broker, src/requestid, tests/broker]
     defaults:
       run:
         working-directory: ${{ matrix.module }}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -123,9 +124,9 @@ func first(t *testing.T) {
 // had nothing left.
 func (r *run) firstKeys(p drivers.Provider, kind string, round int, ips []string, after time.Duration) int {
 	t := r.t
-	part, what := "models", "Model acme/m1"
-	if strings.HasPrefix(kind, "mcp") {
-		part, what = "tools", "Tool acme/orders"
+	part, missing := "models", []string{"Model acme/m1 KeysMissing"}
+	if strings.HasPrefix(kind, "mcp") { // they have one policy, so each waits for the same keys
+		part, missing = "tools", []string{"Tool acme/orders KeysMissing", "Tool acme/slow KeysMissing", "Tool acme/stock KeysMissing"}
 	}
 	late := strings.HasSuffix(kind, "-late")
 	send := func(in drivers.Accepted) drivers.Rendered {
@@ -159,8 +160,16 @@ func (r *run) firstKeys(p drivers.Provider, kind string, round int, ips []string
 	}
 	both := func() drivers.Accepted {
 		in := accepted(part, 1)
-		for i := range in.Orgs { // `orders` is Acme's API here, for the other kinds
-			in.Orgs[i].Tools[0].URL = "http://mcp." + in.Orgs[i].Org.Name + ".svc.cluster.local:9000/mcp"
+		for i := range in.Orgs {
+			o := &in.Orgs[i]
+			// A Tool with an API has a small gateway, which takes longer to start than the keys. The other kinds try that.
+			o.Tools = slices.DeleteFunc(o.Tools, func(tl drivers.Tool) bool { return tl.API != nil })
+			for j := range o.Agents {
+				o.Agents[j].Operations = slices.DeleteFunc(slices.Clone(o.Agents[j].Operations), func(op string) bool { return strings.HasPrefix(op, "books.") })
+			}
+			for j := range o.Tools { // `orders` is Acme's API here, for the other kinds
+				o.Tools[j].URL = "http://mcp." + o.Org.Name + ".svc.cluster.local:9000/mcp"
+			}
 		}
 		return in
 	}
@@ -189,7 +198,7 @@ func (r *run) firstKeys(p drivers.Provider, kind string, round int, ips []string
 	want := send(in)
 	other := ""
 	if late {
-		named := until(want, what+" KeysMissing")
+		named := until(want, missing...)
 		refused := try(ips[0], tok)
 		if !strings.HasPrefix(refused, "401") {
 			t.Errorf("%s: without the keys, a valid token gives %q", kind, refused)
@@ -202,9 +211,9 @@ func (r *run) firstKeys(p drivers.Provider, kind string, round int, ips []string
 		}
 		changed := time.Now()
 		want = send(in)
-		at := until(want, what+" KeysMissing")
-		other = fmt.Sprintf(" Live named only %s, with KeysMissing, after %.1f s, and a valid token got `%s`. A right of Globex's was taken away then, and was live %.1f s later, with %s still named.",
-			what, named.Sub(began).Seconds(), refused, at.Sub(changed).Seconds(), what)
+		at := until(want, missing...)
+		other = fmt.Sprintf(" Live named only %v after %.1f s, and a valid token got `%s`. A right of Globex's was taken away then, and was live %.1f s later, with these still named.",
+			missing, named.Sub(began).Seconds(), refused, at.Sub(changed).Seconds())
 		gone := agentToken(t, "globex", part, "agent-globex--a", "support")
 		for _, ip := range ips {
 			code, _ := chat(ip, "globex", "m1", gone, "m1")

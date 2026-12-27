@@ -1,11 +1,11 @@
 # `agent-proxy`, in Go
 
-This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and [the request's id](../../docs/AGENT-PROXY.md#the-requests-id) are built.** It keeps no audit record yet, so an Org with an `audit` gets `NotReady` for each message. Nothing opens the id yet: the identity broker isn't built. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
+This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and [the request's id](../../docs/AGENT-PROXY.md#the-requests-id) are built.** It keeps no audit record yet, so an Org with an `audit` gets `NotReady` for each message. [The identity broker](../broker/README.md) opens the id, but the two programs never ran together. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
 
 | Here | What |
 |---|---|
 | [view/](view/) | [What the proxy knows of the cluster](../../docs/AGENT-PROXY.md#its-view-of-the-cluster), and how old that is. `Look` runs a function with the view, which doesn't change meanwhile. With an old view it refuses. `Stopped` says whether a Hold or a deletion stops an agent. `Denied` says [who may not use it](../../docs/AGENT-PROXY.md#who-may-use-an-agent) |
-| [view/table.go](view/table.go) | Which version of an object is newer: the rules by which the view never goes back |
+| [src/controller/follow/](../controller/follow/) | The watches, the lists and the view's age. The identity broker uses it too. [table.go](../controller/follow/table.go) has the rules by which the view never goes back |
 | [tokens/](tokens/) | [The checks of a user's token](../../docs/AGENT-PROXY.md#what-it-checks), and the issuers' keys. It knows no identity product: the record `signin-<org>` says how a token looks |
 | [message/](message/) | [Reads a user's message, and writes it again](../../docs/AGENT-PROXY.md#the-message). `Read` gives the new text, or `BadMessage` or `TooLarge`. [a2a.go](message/a2a.go) has A2A 1.0's fields |
 | [sandboxes/](sandboxes/) | [Chooses a sandbox](../../docs/AGENT-PROXY.md#choosing-a-sandbox), and sends the message once. `Send` gives the reply, or a `Refused` with the answer's name. `Run` asks the sandboxes if they answer, and [ends requests](../../docs/AGENT-PROXY.md#when-a-request-ends-early) that can't end well. `write` is the only function that sends to a sandbox: [the last look](../../docs/AGENT-PROXY.md#the-last-look) is in it |
@@ -17,7 +17,7 @@ This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) 
 | [cmd/agent-proxy/](cmd/agent-proxy/) | The program: its flags, its three ports, and [how it ends](../../docs/AGENT-PROXY.md#replacing-it) |
 | [policies/agent-proxy-rights.yaml](../../policies/agent-proxy-rights.yaml) | Its rights in Kubernetes. It only reads. The tests run with them |
 
-It's a Go module of its own. It uses [src/requestid/](../requestid/). From the controller it takes only the generated types of our kinds, and the two packages that they need. A test checks that.
+It's a Go module of its own. It uses [src/requestid/](../requestid/). From the controller it takes only the generated types of our kinds, the two packages that they need, and [follow/](../controller/follow/). A test checks that.
 
 ## Run it
 

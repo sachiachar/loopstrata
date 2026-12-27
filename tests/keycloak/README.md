@@ -64,4 +64,4 @@ tests/keycloak/run.sh            # PORT=18444 tests/keycloak/run.sh, if 18443 is
 | A client that asked for itself, and a user named `service-account-ben` | Refused: not a person |
 | Keycloak gets a new key | The first token with it is refused. After 10 seconds, the new key counts, and the old one still does |
 
-Not tried: the program in a cluster, a Keycloak with a database of its own, a user who signs in with a browser, an exchanged token at a real gateway, and the identity broker, which isn't built.
+Not tried: the program in a cluster, a Keycloak with a database of its own, a user who signs in with a browser, an exchanged token at a real gateway, and the identity broker.
