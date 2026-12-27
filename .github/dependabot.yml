@@ -19,8 +19,10 @@ updates:
     cooldown: { default-days: 7 }
     # Substrate's module brings its own versions of the Kubernetes libraries: 1.1.0 needs a pre-release that controller-runtime doesn't
     # build with (#106). A person moves it, together with the installed Substrate.
+    # So the `replace` lines of go.mod say which Kubernetes libraries are used, in src/controller, src/proxy and src/broker. Go takes their
+    # version whatever `require` says, and Dependabot doesn't change them. A person looks for new patch releases of these four, and changes the lines.
     # The five others need the same minor version. A person moves them together, with ENVTEST in checks.yaml, after controller-runtime has
-    # a release for that version. Their patch updates still come.
+    # a release for that version. Patch updates of controller-runtime still come.
     ignore:
       - dependency-name: go.ate.dev/substrate
       - dependency-name: k8s.io/api

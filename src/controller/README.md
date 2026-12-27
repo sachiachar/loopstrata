@@ -230,6 +230,6 @@ The simulator isn't corrected yet.
 
 [cel-go](https://github.com/cel-expr/cel-go) runs the CEL rules in the drivers' schemas, as the API server does for ours. [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) 0.25.3 runs the loops, with
 the Kubernetes modules 0.37.0, which it was tested with. Update them together.
-[Substrate's own Go package](https://pkg.go.dev/go.ate.dev/substrate) 1.0.1 and gRPC call Substrate. Keep it at exactly the version that's installed.
+[Substrate's own Go package](https://pkg.go.dev/go.ate.dev/substrate) 1.1.0 and gRPC call Substrate. Keep it at exactly the version that's installed. It asks for a pre-release of the Kubernetes libraries, so `replace` lines keep the release. Change these in the `go.mod` of `src/proxy/` and `src/broker/` too: [a test](../../tests/github/test_go_modules.py) compares them.
 [golang.org/x/net](https://pkg.go.dev/golang.org/x/net/dns/dnsmessage) reads the answers of DNS in the reader, which must see a `CNAME`. It came with gRPC already.
 The rest comes with these: 68 modules are in the program. The licences are Apache-2.0, BSD, MIT and ISC.

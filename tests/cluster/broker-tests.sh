@@ -133,7 +133,7 @@ Y
 clean() {
     local a
     for a in $(ate get actors -a broker-test -o json | jq -r '.. | objects | select(.status?.state?) | .metadata.name'); do drop "$a"; done
-    for a in agent agent-cold agent-8080 agent-tls; do ate delete actor-template "$a" -a broker-test 2>/dev/null || true; done
+    for a in agent agent-cold agent-8080 agent-tls proxy-agent; do ate delete actor-template "$a" -a broker-test 2>/dev/null || true; done
     ate delete atespace broker-test
     k delete namespace broker-test broker-test-workers
     rm -f "$DIR/broker.key" "$DIR/broker.pub"

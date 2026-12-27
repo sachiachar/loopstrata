@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Installs Substrate 1.0.1 from its released images, with PostgreSQL and the snapshots' storage inside the cluster.
+# Installs Substrate 1.1.0 from its released images, with PostgreSQL and the snapshots' storage inside the cluster.
 export -n LINODE_TOKEN
 . "$(dirname "$0")/lib.sh"
 lock
 need_cluster
 need go git
-version=v1.0.1 commit=20778a6dbb01f13024642851bb592bf67c9fec05
+version=$SUBSTRATE commit=16a64bfcacc70d0c151d3a4be810fe87632f34a5
 
 # ate-setup takes the manifests from Substrate's source, so it has to be the release's. A tag can move, and a commit can't.
-source=${SUBSTRATE_DIR:-$DIR/substrate}
+# Each version has a folder of its own, so that a computer that had an older one takes nothing from it.
+source=${SUBSTRATE_DIR:-$DIR/substrate-$version}
 if [ ! -d "$source" ]; then
     say "Fetching Substrate $version"
     rm -rf "$source.new"                    # from a run that was cut off
@@ -17,9 +18,11 @@ if [ ! -d "$source" ]; then
 fi
 [ -n "${SUBSTRATE_DIR:-}" ] || [ "$(git -C "$source" rev-parse HEAD)" = $commit ] || stop "$source isn't Substrate's commit $commit. Find out why before you go on. Delete the folder to fetch it again"
 mkdir -p "$DIR/bin"
-if [ ! -x "$DIR/bin/ate-setup" ] || [ ! -x "$DIR/bin/kubectl-ate" ]; then
-    say "Building ate-setup and kubectl-ate"
+if [ ! -x "$DIR/bin/ate-setup" ] || [ ! -x "$DIR/bin/kubectl-ate" ] || [ "$(cat "$DIR/bin/substrate-version" 2>/dev/null)" != $version ]; then
+    say "Building ate-setup and kubectl-ate $version"
+    rm -f "$DIR/bin/substrate-version"      # a build that's cut off must not count
     (cd "$source" && CGO_ENABLED=0 go build -trimpath -o "$DIR/bin/" ./cmd/ate-setup ./cmd/kubectl-ate)
+    echo $version >"$DIR/bin/substrate-version"
 fi
 
 # Ours is the only default, so that every volume can be deleted with the cluster. LKE's own default keeps volumes.
@@ -47,7 +50,7 @@ https://kubernetes.default.svc | https://kubernetes.default.svc.cluster.local | 
     ;;
 esac
 
-# --kind is the only profile of 1.0.1 that keeps snapshots in the cluster: the other one needs Google's storage and account.
+# --kind is the only profile that keeps snapshots in the cluster: the other one needs Google's storage and account.
 # It refuses to start unless `docker info` works. It uses Docker for nothing else here, so a stand-in answers that one question.
 mkdir -p "$WORK/docker"
 printf '#!/bin/sh\n[ "$*" = info ]\n' >"$WORK/docker/docker"
@@ -63,4 +66,10 @@ if [ -n "${CONTROLLER:-}" ]; then credentials='{"name":"k8s.io"}' owners=$owners
 k -n ate-system get pods -o wide
 # The pods can be ready while every call is refused. So ask it something.
 "$DIR/bin/kubectl-ate" --kubeconfig "$KUBE" get atespaces >/dev/null || stop "Substrate is installed, but refuses kubectl-ate. The issuer is $issuer. Look at: kubectl -n ate-system logs deployment/ate-api-server"
-say "Substrate $version runs"
+releases=$(gvisor)
+[ -n "$releases" ] || stop "Substrate names no gVisor release, so nobody knows what its sandboxes run on"
+for r in $releases; do
+    [[ $r =~ ^([0-9]{8})\.[0-9]+$ ]] && [ "${BASH_REMATCH[1]}" -ge $GVISOR ] ||
+        stop "a sandbox could start with gVisor $r. It must be $GVISOR or newer, for its security fixes. Look at: kubectl get sandboxconfigs -o yaml"
+done
+say "Substrate $version runs, with gVisor $(xargs <<<"$releases")"

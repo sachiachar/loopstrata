@@ -2,7 +2,7 @@
 
 # A throwaway test cluster
 
-These scripts make a Kubernetes cluster on Akamai Cloud in Singapore, and install Substrate 1.0.1 on it. They run [the identity broker's four tests](../../docs/IDENTITY-BROKER.md#test-first) and
+These scripts make a Kubernetes cluster on Akamai Cloud in Singapore, and install Substrate 1.1.0 on it. They run [the identity broker's four tests](../../docs/IDENTITY-BROKER.md#test-first) and
 the Substrate questions from [To try first](../../docs/CONTROLLER.md#to-try-first). Then they delete everything.
 
 **Status: they ran on LKE on 17 Dec 2026,** from `up.sh` to `destroy.sh`, in about 50 minutes. Nothing was left at Linode. [The results](#results) are below. The encryption test hasn't run, and [What isn't checked](#what-isnt-checked) has the rest.
@@ -80,7 +80,7 @@ If a step fails, correct the cause and run it again. It goes on where it stopped
 | `create.sh` | Makes the cluster and gets the kubeconfig. It stops if LKE doesn't offer Kubernetes 1.37 |
 | `preflight.sh` | Checks the kernel (6.7 or newer, or 6.6.23 and later), the API groups, and what the nodes can allocate. It notes the network plugin and the issuer of tokens |
 | `network-check.sh` | Tries whether a NetworkPolicy really stops a call |
-| `install.sh` | Installs Substrate 1.0.1, then asks it something with `kubectl-ate` |
+| `install.sh` | Installs Substrate 1.1.0, or moves an older one to it. Then it asks it something with `kubectl-ate`, and stops if a sandbox could start with [a gVisor that's too old](../../docs/COMPATIBILITY.md#the-gvisor-release) |
 | `image.sh` | Builds the test broker's image, and puts it in a registry inside the cluster |
 
 You can set these before `up.sh`:
@@ -93,7 +93,7 @@ You can set these before `up.sh`:
 | `LOOPSTRATA_CLUSTER_DIR` | `~/.loopstrata-test-cluster` | The record, the kubeconfig, the programs and the results. It can't be in the repository or in a temporary folder |
 | `KUBECTL` | the first on `PATH` that fits | Set it for every script |
 | `CONTROLLER` | — | `1` for [the driver's test](#the-driver). Set it at every run of `up.sh`: without it, `install.sh` takes the credential provider away |
-| `SUBSTRATE_DIR` | — | Substrate's source, if you have it. It must be 1.0.1: this isn't checked |
+| `SUBSTRATE_DIR` | — | Substrate's source, if you have it. It must be 1.1.0: this isn't checked |
 
 ## Run the tests
 
@@ -131,9 +131,17 @@ On another cluster of the same kind, earlier that day, the whole controller ran 
 | A start that's cut off after 3 seconds, four times | `StartFailed`, or removed while it started. Substrate failed the first delete each time, and did the second one, about a second later |
 | A sandbox that fits on no worker | The driver says at once that there's no room |
 
+**It passed again later that day with Substrate 1.1.0,** after an update of the same cluster from 1.0.1. No sandbox and no WorkerPool of ours was there during the update. These results differ:
+
+| Tried | Result with 1.1.0 |
+|---|---|
+| A sandbox that may reach three hosts | It started after 20 seconds in the first run, and after 7 in the second |
+| A start that's cut off after 3 seconds, three times in each run | Substrate did the first delete each time |
+| A sandbox that fits on no worker | Substrate gives another code, `FailedPrecondition`. In the first run, the driver blamed the agent's image. We corrected that, and the second run passed |
+
 The try also changes the policy of a running sandbox. It looks only at the answer of Substrate's API, and not at whether the sandbox loses the host.
 
-Not tried: a crash of a running sandbox, a start that a second controller goes on with, a provider on a node that dies, and an update of Substrate.
+Not tried: a crash of a running sandbox, a start that a second controller goes on with, a provider on a node that dies, and an update of Substrate while sandboxes run.
 
 ### All the others
 
@@ -189,7 +197,7 @@ export KUBECONFIG=~/.loopstrata-test-cluster/kubeconfig PATH=~/.loopstrata-test-
 
 ### The encryption
 
-Substrate 1.0.1 trusts public certificate authorities only. So you need a name in a domain of yours.
+Substrate trusts public certificate authorities only, unless a setting names others. So you need a name in a domain of yours.
 
 1. Choose a name, such as `broker.example.net`. Get a public certificate for it, with a DNS challenge.
 2. Set `BROKER_NAME`, `BROKER_CERT` and `BROKER_CERT_KEY`. The last two are files.
@@ -243,12 +251,14 @@ Write down each run here.
 | Date | Kubernetes, kernel, nodes | Proof | Streams | Load | Encryption |
 |---|---|---|---|---|---|
 | 17 Dec 2026 | 1.37.4; 6.12.118, containerd 2.4.2; 2 `g6-standard-4` in `sg-sin-2`. Substrate 1.0.1 with Envoy | **Passed,** 19 of 19 checks | **Passed,** 4 of 4, with 4 minutes of silence | **Passed,** once with `crash` and once with `replace` | Not run |
+| 27 Dec 2026 | The same, with Substrate 1.1.0 and gVisor `20261207.3` | **Passed,** 19 of 19 checks | **Passed,** 4 of 4, with 4 minutes of silence | **Passed,** once with `crash` and once with `replace` | Not run |
 
 | Date | Cold start | Warm start without a network | `/healthz` wakes a sandbox | A new policy closes connections | Usage records arrive | Another port than 80 |
 |---|---|---|---|---|---|---|
 | 17 Dec 2026 | Half within 0.52 s | Works. Half within 0.58 s | Yes | **No** | Yes | Works |
+| 27 Dec 2026, with 1.1.0 | Half within 0.54 s | Works. Half within 0.54 s | Yes | **No** | Yes | Works |
 
-**The load,** with 1,000 streams for each of two sandboxes, at two replicas of the broker:
+**The load on 17 Dec 2026,** with 1,000 streams for each of two sandboxes, at two replicas of the broker:
 
 | | `crash`, sandbox 1 | `crash`, sandbox 2 | `replace`, sandbox 1 | `replace`, sandbox 2 |
 |---|---|---|---|---|
@@ -261,12 +271,18 @@ Write down each run here.
 
 The streams that hung did so for more than 3 minutes, until the test closed them. [What that means](../../docs/IDENTITY-BROKER.md#when-a-replica-ends) for agents.
 
-**The questions:**
+**On 27 Dec 2026, with Substrate 1.1.0,** the load gave nearly the same:
+- Half of the short calls gained 0.68 to 0.75 ms.
+- After the stop, 4 of 4,308 new calls failed.
+- With `crash`, the 991 streams at the replica that stopped hung without an error. With `replace`, its 1,016 streams failed at once. The other replica lost none.
+- The first run with `replace` and the first run of the questions don't count. They were started from a Mac that went to sleep.
+
+**The questions,** as answered on 17 Dec 2026:
 - **Starts.** Five of each, from 0.47 to 0.78 s cold and from 0.47 to 0.91 s warm. The command itself takes 0.36 to 0.38 s of that. The test image is small. The first start on each node also fetches the image and gVisor, and these nodes had done that before.
 - **`/healthz`** got a 200 from a suspended sandbox, which then ran.
-- **The policy.** The first new call after it was refused, in the one try that we made. The result doesn't show how soon, or which part refused it: the lookup of the name or the gateway. The script now writes both down. Both open streams came to their normal end, 90 seconds after they began.
+- **The policy.** The first new call after it was refused, in the one try that we made. The result doesn't show how soon, or which part refused it: the lookup of the name or the gateway. The script now writes both down. On 27 Dec 2026, the lookup of the name refused it, within 2 seconds. Both open streams came to their normal end, 90 seconds after they began.
 - **Usage.** The worker wrote 12 records, and 3 arrived while the test listened, with 2 changes of state. An earlier run found none, because Kubernetes had cut the collector's log. The script now follows that log.
-- **The port.** 8080 gave 200 and 80 gave 503. A request to 8080 woke the sandbox. This ran as a script of its own: `questions.sh port` does the same, and was run against the stand-in only.
+- **The port.** 8080 gave 200 and 80 gave 503. A request to 8080 woke the sandbox. This ran as a script of its own: `questions.sh port` does the same, and gave the same answers on 27 Dec 2026.
 - **The router** ended a request of an earlier load test at 300 seconds, its default `--route-timeout`. The tests now end sooner.
 
 After this run, the scripts and the test's agent got stricter: they count the checks that ran, and limit how long a stream may take to open. These changes ran on one computer only.
@@ -307,6 +323,8 @@ Set `ENVTEST` to a folder with `kube-apiserver` and `etcd` for linux/amd64, from
 | `Hold` | A Hold ended a request that was under way, with `Interrupted`. It took a second from the call that created the Hold |
 | `Death` | In three tries, the worker died under a message. The request ended with `Interrupted` after 39, 42 and 43 seconds. The message arrived once. The next one got `NotReady`, and with a second sandbox on the list, that one answered |
 
+**It passed again on 27 Dec 2026 with Substrate 1.1.0,** once for each test. Half of the tunnels with `/healthz` took 12 ms or less, and half of the whole requests 22 ms. The Hold took a second. After a worker died, the request ended with `Interrupted` after 46 seconds. That's 3 seconds longer than the longest try before. The message arrived once.
+
 ### Long headers
 
 On 25 Dec 2026, each web server ran in a container with its default settings, and got one header of each size. This needs no cluster, and there's no script for it.
@@ -324,7 +342,7 @@ On 25 Dec 2026, each web server ran in a container with its default settings, an
 | `sg-sin-2`, and not `ap-south` | Both have LKE at the same price. Only `sg-sin-2` lists Object Storage, which [the bucket's questions](../../docs/CONTROLLER.md#to-try-first) need later |
 | Two nodes with 8 GB | The pods ask for 1.6 CPUs and 3.1 GiB. Two sandboxes use up to 2 CPUs and 2 GiB more. Twelve pods and LKE's own ask for little or nothing, and need room too. One node with 16 GB costs the same, but no call would cross the network |
 | Shared CPUs | They cost a third less than dedicated ones. A neighbour can disturb the load test: if it just fails, try `NODE_TYPE=g6-dedicated-4` |
-| Substrate's released images | `ghcr.io/agent-substrate/substrate` has them for 1.0.1. The manifests come from the same release, at a fixed commit |
+| Substrate's released images | `ghcr.io/agent-substrate/substrate` has them for 1.1.0. The manifests come from the same release, at a fixed commit |
 | The installer's `--kind` profile | Only this one keeps the snapshots inside the cluster, so no bucket is needed. The other one needs Google Cloud |
 | A stand-in for `docker` during the install | That profile stops unless `docker info` works, and uses Docker for nothing else here |
 | No credential provider, without `CONTROLLER=1` | The other tests add proof of the sandbox, and no Secret |

@@ -4,9 +4,8 @@
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
 Of step 3, [the reader](#reading-what-an-org-points-to), the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), and [the gateways' loop](#what-the-gateways-loop-does-now) are built. These were tested with a stand-in for the gateway. They also ran with a real one, [for two Orgs on a real cluster](../tests/two-customers/README.md#results).
-Of step 4, only [an agent's account and its routes](#what-is-built-of-an-agent) are built. Nothing starts an agent.
-**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's also keeps [an agent's client](DRIVERS.md#token-requests). Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. No agent can run. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1, and of controller-runtime in those of
-0.25.3, on 14 Dec 2026. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
+Of step 4, [the loop for a `service` without Evals](#what-is-built-of-an-agent) is built. It gives an agent its account and its routes, and starts, releases and replaces its sandboxes. It ran with stand-ins for the products only. No agent ran in a cluster.
+**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's also keeps [an agent's client](DRIVERS.md#token-requests), and Substrate's makes templates, sandboxes and egress policies. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. No agent ran there. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1 on 14 Dec 2026, and again in those of 1.1.0 on 27 Dec. For controller-runtime it was 0.25.3, on 14 Dec. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
 | To learn | Read |
@@ -206,7 +205,7 @@ flowchart LR
 
 **In the loops that are built, a status wakes no other loop, with a few exceptions.** Each write of a status would otherwise make the controller call products again, for every Org. The exceptions are the Platform's status, and the parts of a status that the gateways' loop reads: an Org's place at its identity provider, an Agent's identity client, a Model's `Available`, and a Tool's operations. The Agents' loop and the routes' loop also read parts of a status: an Org's places, the conditions of an AccessPolicy, a Tool's operations and an Agent's audience. The loop that reads a Tool's document is woken by no status, so a deploy at a gateway doesn't have every document read again. The AccessPolicies' loop also wakes the gateways' loop, when it has written `policy-<org>`: no loop watches that ConfigMap. A later step adds the statuses that its loops read.
 
-`ateapi` 1.0.1 has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
+`ateapi` has no watch, so sandboxes are listed. A crash is noticed within 15 seconds. An agent's process that hangs or exits while its sandbox stays up isn't a crash for Substrate: [`agent-proxy` notices it](ARCHITECTURE.md#an-agent-that-hangs-or-exits).
 
 ### Why Go
 
@@ -596,10 +595,10 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 - **`status.scopes` keeps a name while a provider is down,** since the Org's sandboxes must be found to stop them. So a name there doesn't show that all is well: its condition does.
   The controller removes a name only if the place isn't the Org's any more. A trace store's name also goes with its key.
 - **The atespace is `<org>-<first 8 characters of the Org's uid>`,** and `status.scopes.sandboxes` has it. Substrate warns
-  [never to use an atespace's name again](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/authorization.md#known-limitations): a call allowed for the old one
+  [never to use an atespace's name again](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/guides/authorization.md#known-limitations): a call allowed for the old one
   could reach the new one. An Org that's deleted and made again gets another.
 - **Reading Secrets.** Substrate's credential provider has a list of which atespace may read which namespace. The controller adds the Org's, for Secrets labelled
-  `loopstrata.org/credential: "true"` only. Version 1.0.1 reads that list only when it starts, so the controller restarts it. Orgs added within a minute share a
+  `loopstrata.org/credential: "true"` only. The provider reads a changed list again within about a minute, but doesn't tell the controller. So the controller restarts it, and then knows which list is in force. Orgs added within a minute share a
   restart. If more come one after the other, it waits a little longer. **Meanwhile token requests can fail, with an error that can be retried, for agents of every Org.** Until the restart, the new Org's `SandboxesReady` is `False` with the reason `NoAnswer`. An Org that was ready stays so,
   except while the provider restarts. That took 3 to 6 seconds on a cluster.
 - **If somebody else changes the list,** the provider may have read it in between. The controller sees the change when an Org's loop next runs, within about 10 minutes. It then restarts the provider once more. An Org whose loop runs before that has ended isn't `SandboxesReady`. The others keep their last status.
@@ -1014,7 +1013,7 @@ So an agent could keep a connection to a host for a long time after it was taken
 - If the status can't be written, it suspends none, and tries again. This isn't as for [a Hold](#holds): it would send requests to a suspended sandbox.
 - If a suspend or a resume fails, it deletes that sandbox. It then makes it again, as after a crash.
 
-This cuts off requests under way. With one replica, the agent is away for that moment. Substrate closes a sandbox's connections before it suspends it: read in the code of 1.0.1, [not run](#to-try-first).
+This cuts off requests under way. With one replica, the agent is away for that moment. Substrate closes a sandbox's connections before it suspends it: read in the code and the guide of 1.1.0, [not run](#to-try-first).
 
 ###### The old policy lasts a little longer
 
@@ -1024,7 +1023,7 @@ Substrate's egress gateway keeps a policy for 10 seconds, under the sandbox's na
 
 - **A name stays in `replacing` for these 15 seconds at least,** also after a crash or a Hold. After a restart, the controller applies the policy again and begins to count again.
 - **A longer `--egress-policy-cache-ttl` at the gateway needs a longer wait.** 10 seconds is its default.
-- This was read in the code of 1.0.1, and [not run](#to-try-first). Our one try doesn't show the limit.
+- This was read in the code of 1.1.0, and [not run](#to-try-first). Our one try doesn't show the limit.
 
 ###### What counts, and what can go wrong
 
@@ -1367,7 +1366,7 @@ More rules:
 
 ### Sandboxes of a `service`
 
-**They start cold, for now.** Substrate can make a warm snapshot for each template, by starting a first sandbox and waiting for its wake-up probe. In 1.0.1 that first sandbox has no egress
+**They start cold, for now.** Substrate can make a warm snapshot for each template, by starting a first sandbox and waiting for its wake-up probe. That first sandbox has no egress
 policy unless a preview feature, `GoldenEgressPolicy`, is on. An agent that needs the network to start, for example to list its tools, would fail there. The controller therefore
 turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself needs no network, so most agents could start warm, and [our test agent did](#answered). But its warm start wasn't faster than its cold one: half took about 0.6 s warm, and about 0.5 s cold. A large image can differ, which wasn't tried.
 
@@ -1925,7 +1924,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 **What others do.** Read on 14 Dec 2026 and not run: nothing that manages several clusters was found in kagent 1.1.0-beta1 or AX.
 - kagent asks for [a different authority for each cluster](https://github.com/kagent-dev/kagent/blob/v1.1.0-beta1/docs/architecture/oidc-proxy-authentication.md) whose identities share storage.
 - AX's [`ax promote`](https://github.com/google/ax/blob/main/docs/local_installer.md) copies a task to another cluster, without its sandbox's state or its Secrets.
-- Substrate says that several clusters on one installation ["may be possible, but not currently supported"](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/security/security.md).
+- Substrate says that several clusters on one installation ["may be possible, but not currently supported"](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/security/security.md).
   [A proposal](https://github.com/agent-substrate/substrate/issues/2616) would let a suspended sandbox resume in another cluster. Its author found that this fails between Intel and AMD
   machines. Version 1 doesn't need it: a `service` starts cold.
 
@@ -1964,7 +1963,7 @@ Set at installation. Everything else is in the resources.
 | Where the reader answers the controller, the reader's `--address` | `:8080` |
 | The file with the reader's name servers, the reader's `--resolv-conf`. Its search list isn't used | `/etc/resolv.conf` |
 | The host at which people reach `agent-proxy`, `--agent-proxy`. `status.endpoint` has it | None: required |
-| The longest request, `--longest-request`. `agent-proxy` ends one after this time, and step 8 waits for it. Substrate's `--route-timeout` must be longer. With Substrate 1.0.1, [more than 5 minutes isn't possible](AGENT-PROXY.md#streaming-and-time), and the controller doesn't start with more | 5 min |
+| The longest request, `--longest-request`. `agent-proxy` ends one after this time, and step 8 waits for it. Substrate's `--route-timeout` must be longer. With Substrate 1.1.0, [more than 5 minutes isn't possible](AGENT-PROXY.md#streaming-and-time), and the controller doesn't start with more | 5 min |
 | How long a sandbox may take to start. No flag sets it yet | 120 s |
 | How long [a connection may stay open](#connections-that-stay-open) after its host or credential was taken away. It must be longer than the longest request, a start and [the 15 seconds](#the-old-policy-lasts-a-little-longer) together | 15 min |
 | The identity broker's address, `--identity-broker`. It must be `https` | None: required |
@@ -2038,7 +2037,7 @@ On 17 Dec 2026, on LKE with Kubernetes 1.37.4 and Substrate 1.0.1, with [a small
 | How long is a cold start? | Half within 0.52 s, in five starts of a small image that the nodes had already | Going back is quick enough with such an image. A large image, or a node without it, wasn't measured. An agent's own start comes on top |
 | Does a new egress policy also close connections that are open to a host it removes? | No. New calls are refused, and open streams go on | The controller [replaces the sandboxes](#connections-that-stay-open) |
 | Can an agent start from a warm snapshot that was made without a network? | Yes, and the network works after it. Half within 0.58 s | Agents go on starting cold, since it isn't faster. An agent that opens connections before it's ready wasn't tried |
-| Does controller-runtime 0.25.3 build with Substrate's Go package? | Yes. On 17 Dec 2026 the driver also called Substrate [on a cluster](../tests/cluster/README.md#the-driver) | Pin Substrate 1.0.1. The newest version needs other Kubernetes modules, and the build fails |
+| Does controller-runtime 0.25.3 build with Substrate's Go package? | Yes. On 17 Dec 2026 the driver also called Substrate [on a cluster](../tests/cluster/README.md#the-driver) | Pin Substrate. 1.1.0 asks for a pre-release of the Kubernetes libraries, and the build fails with it. So [go.mod](../src/controller/go.mod) keeps the release of these libraries, and it builds |
 | [The identity broker's](IDENTITY-BROKER.md#test-first) proof, streams and load | Passed, with a test broker | The design stays |
 
 On 17 Dec 2026, on kind, with agentgateway 1.8.1 and rules made by hand ([the results](../tests/agentgateway/README.md#results)):
@@ -2064,8 +2063,8 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
 | What else does Keycloak allow a client with that credential? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), it was refused each admin call that we tried. [The driver's test](../tests/keycloak/README.md#results) showed the same with the token of a user who has all rights over the realm | Limit it there. Only the broker has that credential, so this is a second line of defence |
 | Where can RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? For a realm and an agent's client, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md#watch-out-for) has the answer | Part of the uid in the name |
-| Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.0.1 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
-| Does a suspend end a sandbox's open connections? The code of 1.0.1 closes them | After 15 minutes, delete the old sandboxes, also if no new one serves |
+| Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.1.0 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
+| Does a suspend end a sandbox's open connections? The code and the guide of 1.1.0 say so | After 15 minutes, delete the old sandboxes, also if no new one serves |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |

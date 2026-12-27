@@ -15,10 +15,10 @@ The layer doesn't work without these.
 
 | Dependency | Version | Why | Status |
 |---|---|---|---|
-| [Agent Substrate](https://github.com/agent-substrate/substrate) | **1.0.1** exactly | Runs every sandbox; the layer calls its API (`ateapi`) | Checked (docs and code). Tested on LKE: sandboxes, egress policies, proof of the sandbox, the router. Of the layer's own calls, those for an Org are [built and tested there](../tests/cluster/README.md#the-driver), and the others aren't built |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) | **1.1.0** exactly | Runs every sandbox; the layer calls its API (`ateapi`) | Checked (docs and code). Tested on LKE: sandboxes, egress policies, proof of the sandbox, the router. Of the layer's own calls, those for an Org, and those for templates, sandboxes and egress policies, are [built and tested there](../tests/cluster/README.md#the-driver), with test agents |
 | Kubernetes | **1.37 or newer** | Substrate's workload identities need `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest`, on by default from 1.37 | Tested: 1.37.4 and 1.37.1 on LKE |
 | Worker kernel | **Linux 6.7 or newer**, or 6.6.23 and later | Substrate's image cache mounts with `lowerdir+` through `fsconfig` | Tested: LKE 1.37.4 had 6.12.118 on 17 Dec 2026, with containerd 2.4.2 |
-| Sandbox | **gVisor** | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | gVisor tested on LKE. MicroVMs: checked |
+| Sandbox | **gVisor**, release [`20261130.0` or newer](#the-gvisor-release) | MicroVMs need `/dev/kvm` on the nodes, which no Linode doc promises | gVisor tested on LKE. MicroVMs: checked |
 | CNI | One that enforces `NetworkPolicy` | Substrate's default-deny egress | Tested: standard LKE has Calico, and it stops a call |
 | Snapshot storage | S3-compatible (Akamai Object Storage) | Suspend, resume and warm snapshots | Checked in docs. Suspend, resume and warm snapshots tested with storage inside the cluster, and not with Akamai's. Large multipart copies not tested |
 | Identity provider | OIDC with RFC 8693 token exchange, client_secret_basic at the token endpoint; Keycloak **26.8.4** | Users' tokens, and the [identity broker's](IDENTITY-BROKER.md) exchanges. Each Org gets a realm | [Tested](../tests/keycloak/README.md#results) for what an Org needs: its realm and roles. Also for an agent's client and its exchange, with the driver alone. The broker was tried with a stand-in only. The demo's exchange ran with another product |
@@ -28,8 +28,8 @@ The layer doesn't work without these.
 | or agentgateway | **1.8.1**, Apache 2.0 | Both gateways, in the cluster: the first gateway driver with code | Checked in its code at v1.8.1. Rules made by hand were [tested](../tests/agentgateway/README.md#results) on kind on 17 Dec 2026, with Keycloak 26.8.3. The driver's own rules were tested on kind on 18 Dec 2026, with a stand-in issuer. On 25 Dec 2026, [the whole controller ran with it](../tests/agentgateway/README.md#the-joint-run), with Keycloak 26.8.3 |
 | Argo CD | 3.5.3 (Helm chart `argo-cd` 10.9.2) | Applies the resources and installs the controller, `agent-proxy` and Substrate | Used by the demo |
 | The controller's identity at `ateapi` | Its service account's pod certificate (mTLS), owner of the Orgs' atespaces (`authz.bootstrapOwners`) | Creating atespaces, sandboxes and egress policies | Tested on LKE for atespaces. An account that isn't an owner was refused |
-| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Built with it, and tested on a Kubernetes 1.37.0 API server. The program also ran once [in a cluster](../tests/cluster/README.md#the-driver). Substrate 1.0.1 uses 0.24.1 itself |
-| Substrate's Go package, `go.ate.dev/substrate` (Apache 2.0) | 1.0.1, as Substrate | The client for `ateapi` | Built with it, and tested on LKE |
+| [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Apache 2.0) | 0.25.3 | What the [controller](CONTROLLER.md#why-go) is built on | Built with it, and tested on a Kubernetes 1.37.0 API server. The program also ran once [in a cluster](../tests/cluster/README.md#the-driver). Substrate 1.1.0 uses a pre-release itself |
+| Substrate's Go package, `go.ate.dev/substrate` (Apache 2.0) | 1.1.0, as Substrate | The client for `ateapi` | Built with it. The driver ran with it [on LKE](../tests/cluster/README.md#the-driver) on 27 Dec 2026, and so did `agent-proxy`'s way to a sandbox |
 
 On Akamai Cloud this means **standard LKE 1.37**. LKE Enterprise offers 1.36 at most today, so it
 can't run Substrate yet.
@@ -143,7 +143,7 @@ What the `agentgateway` driver needs. [Its skill](../.claude/skills/driver-agent
 | A Tool's `codeSandbox` settings | New | The generated code's own host allow-list, how long its data is kept, its time limit | Not built: the code tool reads one allow-list from its configuration today |
 | Code sandbox on Akamai Functions | [`spinframework/spin-code-sandbox`](https://github.com/spinframework/spin-code-sandbox) 0.1.0, Spin 4.0.2, a Rust front component | `code.run`: 30 s a run, under 96 MB. It's the open-source sandbox of [Akamai Agent Sandbox](https://www.akamai.com/products/akamai-agent-sandbox), a tech preview | Tested (spike 8 in the demo). What the product adds to it isn't checked |
 | Code sandbox reached without the gateway (`route: direct`) | — | Saves a hop | Not built: its front component must check the token, the role and the grant first. What it saves isn't measured |
-| Code sandbox on Substrate | 1.0.1, as for agents | `code.run`: 15 minutes a run, files across turns | Not built: the code service and the code image. A small test image started from a warm snapshot in [about 0.6 s](../tests/cluster/README.md#results) |
+| Code sandbox on Substrate | 1.1.0, as for agents | `code.run`: 15 minutes a run, files across turns | Not built: the code service and the code image. A small test image started from a warm snapshot in [about 0.6 s](../tests/cluster/README.md#results) |
 
 ## Archetypes and runtime images
 
@@ -174,32 +174,47 @@ If a Substrate release changes one of these, the layer has to change too.
 | Wake-up probe (`/readyz`) | Knowing an actor is ready; waking it on the next request |
 | Container env values ≤ 32 KiB | `AGENT_SETTINGS` |
 
-### What 1.0.1 does that the design works around
+### What Substrate does that the design works around
 
-Read in its docs and code on 14 Dec 2026, and not run unless it says so:
+Read in the docs and code of 1.1.0 on 27 Dec 2026, and not run unless it says so. What ran before that day ran with 1.0.1:
 
 | It | So |
 |---|---|
 | Makes a template's warm snapshot from a sandbox without an egress policy, unless the preview feature `GoldenEgressPolicy` is on | [A `service` starts cold](CONTROLLER.md#sandboxes-of-a-service). The same must be solved for `session` |
-| Reads which atespace may read which namespace's Secrets only when its credential provider starts | [A new Org restarts that provider](CONTROLLER.md#org) |
+| Reads the list of which atespace may read which namespace's Secrets again after a change, but doesn't tell the controller | [A new Org restarts its credential provider](CONTROLLER.md#org) |
 | Says never to use an atespace's name twice | The name has part of the Org's uid |
 | Allows egress, and adds credentials, for a whole host and not a path | [The agent's client must have no other right](CONTROLLER.md#security) at the identity provider |
 | Has no watch on actors | The controller lists them every 15 seconds |
-| Leaves open connections as they are when an egress policy takes their host away. **Run** on 17 Dec 2026 | [The controller replaces the sandboxes](CONTROLLER.md#connections-that-stay-open) |
+| Leaves open connections as they are when an egress policy takes their host away. **Run** on 17 Dec 2026, and with 1.1.0 on 27 Dec 2026 | [The controller replaces the sandboxes](CONTROLLER.md#connections-that-stay-open) |
 | Keeps an egress policy at the gateway for 10 seconds, under the sandbox's name. A fetch can add 4 seconds | [The controller waits 15 seconds](CONTROLLER.md#the-old-policy-lasts-a-little-longer) before it starts a sandbox again |
 | Ends a request through the router after 5 minutes, unless `--route-timeout` is longer. **Run** on 17 Dec 2026 | [The longest request](CONTROLLER.md#settings) is 5 minutes, and the flag is set longer |
 
-## Substrate 1.1
+### The gVisor release
 
-1.1.0 is at release candidate 2 (10 Dec). Upgrading from 1.0.x is supported, but these changes
-touch the layer:
-- Worker egress is limited to the egress gateway and DNS, so all traffic, OpenTelemetry included,
-  must go through the sandbox's egress policy. The layer already works this way.
-- A `credentialUri` must be in canonical form: no uppercase scheme, no `.` or `..` segments, no
-  trailing `?` or `#`, at most 1024 characters.
-- A custom gVisor SandboxConfig needs gVisor 20261026.0 or newer.
+gVisor keeps a sandbox apart from its node, and the sandboxes of all Orgs share nodes. **No sandbox may start with a gVisor release older than `20261130.0`.**
 
-The layer moves to 1.1 after its final release, once the checks below pass on it.
+On 8 December 2026, researchers published [four flaws](https://xint.io/blog/4-vulnerabilities-that-enabled-a-gvisor-escape) in the releases `20261019.0` to `20261109.0`. Together they let an image that an attacker controls become root on the node. `20261130.0` is the first release that stops this.
+
+| Substrate | gVisor for new sandboxes |
+|---|---|
+| 1.0.1 | `20261102.0`, or `20261026.0`. Both have the flaws |
+| 1.1.0 | `20261207.3`. The two older ones are disabled |
+
+- **An admin can add a `SandboxConfig` with another release.** Nothing of ours refuses it yet. `kubectl get sandboxconfigs -o yaml` shows them all.
+- The researchers also reported a way around the fix for one of the flaws. We don't know if `20261207.3` has a fix for that. We didn't try the flaws.
+
+### From 1.0.1 to 1.1.0
+
+[Its release notes](https://github.com/agent-substrate/substrate/releases/tag/v1.1.0) have all changes. These touch us:
+
+| Change | So |
+|---|---|
+| A worker may connect only to the egress gateway and to DNS | Nothing changes. All that an agent sends goes through its egress policy already, its traces too |
+| A `credentialUri` must be in canonical form: a lower-case scheme, no `.` or `..`, no `?` or `#` at the end, at most 1024 characters | Nothing changes. The driver writes `ate-secret://k8s.io/default/<namespace>/<Secret>/<key>`, which is |
+| A sandbox that was suspended with an older gVisor wakes without its memory, and keeps its files | It starts again, as after a crash. That matters for `session` agents, which aren't built: what they had only in memory is lost |
+| The credential provider reads a changed list without a restart | [It's still restarted](CONTROLLER.md#org). The restart could go once the provider can say which list it uses |
+| All worker pools are replaced twice during the upgrade. A sandbox that isn't suspended within 30 minutes crashes | Follow [Substrate's guide](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/guides/upgrade.md). What our controller does meanwhile wasn't tried |
+| Its Go package asks for a pre-release of the Kubernetes libraries | Our `go.mod` files keep the release, with `replace` |
 
 ## What isn't supported
 

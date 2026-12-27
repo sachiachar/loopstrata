@@ -26,7 +26,7 @@ An agent must run apart from other agents, and reach only the hosts that it's al
 
 - A credential can be added outside the sandbox, so the agent never holds it.
 - **It needs a recent Kubernetes and a recent Linux kernel** ([the versions](../COMPATIBILITY.md#required)). On 11 Dec 2026, LKE Enterprise was too old for it.
-- **The design works around [limits of 1.0.1](../COMPATIBILITY.md#what-101-does-that-the-design-works-around).** For example, a credential is added for a whole host, and not for a path.
+- **The design works around [limits of 1.0.1](../COMPATIBILITY.md#what-substrate-does-that-the-design-works-around).** For example, a credential is added for a whole host, and not for a path.
 - **Each new version of Substrate must be compared with the design.** 1.1 changes the rules for egress.
 - Substrate was read in its docs and code, and not run, when we decided.
 

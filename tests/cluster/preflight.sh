@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Can this cluster run Substrate 1.0.1? It changes nothing in the cluster.
+# Can this cluster run Substrate 1.1.0? It changes nothing in the cluster.
 export -n LINODE_TOKEN
 . "$(dirname "$0")/lib.sh"
 need_cluster
@@ -10,7 +10,7 @@ check() { # check <0 or 1> <what> <what was seen>
 # 0 if $1 is $2 or newer, as <major>.<minor>
 newer() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); exit !(x[1] > y[1] || x[1] == y[1] && x[2] + 0 >= y[2] + 0) }'; }
 
-# 0 if $1 has OverlayFS's `lowerdir+`: Linux 6.7, or 6.6.23, which got it later. As in Substrate 1.0.1's internal/imagecache/bundle_linux.go.
+# 0 if $1 has OverlayFS's `lowerdir+`: Linux 6.7, or 6.6.23, which got it later. As in Substrate 1.1.0's internal/imagecache/bundle_linux.go.
 new_kernel() {
     newer "$1" 6.7 || { [[ $1 =~ ^6\.6\.([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 23 ]; }
 }

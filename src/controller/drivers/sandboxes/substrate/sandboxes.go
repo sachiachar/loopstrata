@@ -98,7 +98,7 @@ func templateOf(space string, t drivers.Template) *ateapi.ActorTemplate {
 		Containers: []*ateapi.Container{c},
 		Volumes: []*ateapi.Volume{{Name: "system-info", SystemInfo: &ateapi.SystemInfoVolumeSource{DataSources: []*ateapi.SystemInfoDataSource{{
 			TrustBundle: &ateapi.TrustBundleDataSource{Names: []string{"egress-mitm.ate.dev", "system-roots.ate.dev"}, Path: bundleFile}}}}}},
-		// The first sandbox of a warm snapshot has no egress policy in 1.0.1, so an agent that needs the network to start would fail there.
+		// The first sandbox of a warm snapshot has no egress policy, so an agent that needs the network to start would fail there.
 		SnapshotConfig: &ateapi.SnapshotConfig{PreferredFidelity: ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY,
 			GoldenSnapshotConfig: &ateapi.GoldenSnapshotConfig{Mode: ateapi.GoldenSnapshotMode_GOLDEN_SNAPSHOT_MODE_DISABLED}},
 		Resources: &ateapi.ResourceRequirements{Limits: &ateapi.Resources{CpuMillicores: t.CPU, MemoryBytes: t.Memory}},
@@ -244,8 +244,13 @@ func (d *Driver) resume(ctx context.Context, space, name string) error {
 	case codes.DeadlineExceeded:
 		return &drivers.Error{Reason: "StartFailed", Message: "the agent in the sandbox " + name + " didn't answer in time"}
 	default:
-		if stopped := d.crashed(ctx, space, name); !stopped && code == codes.Aborted { // somebody else changed it at the same time
-			return drivers.TryAgain("the start of the sandbox %s was interrupted", name)
+		if !d.crashed(ctx, space, name) {
+			switch code {
+			case codes.Aborted: // somebody else changed it at the same time
+				return drivers.TryAgain("the start of the sandbox %s was interrupted", name)
+			case codes.FailedPrecondition: // it's larger than each worker, even an empty one. Its image isn't at fault
+				return drivers.TryAgain("no worker of Substrate's is large enough for the sandbox %s, or it was changed meanwhile. A larger worker, or less CPU or memory for the agent, would help", name)
+			}
 		}
 		return &drivers.Error{Reason: "StartFailed", Message: "the sandbox " + name + " didn't start, with the code " + code.String() + ". Its image, or the agent in it, is the usual cause"}
 	}

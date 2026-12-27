@@ -13,7 +13,7 @@ if [ -z "$(state .name)" ]; then
     [ "$status" = 200 ] || stop "Linode doesn't list its Kubernetes versions: $status $(why)"
     # Linode names a version by its minor, and installs the newest patch it has.
     jq -e --arg v $minor 'any(.data[]; .id == $v)' "$answer" >/dev/null ||
-        stop "LKE doesn't offer Kubernetes $minor now, only: $(jq -r '[.data[].id] | join(", ")' "$answer"). Substrate 1.0.1 needs it. Nothing was made"
+        stop "LKE doesn't offer Kubernetes $minor now, only: $(jq -r '[.data[].id] | join(", ")' "$answer"). Substrate ${SUBSTRATE#v} needs it. Nothing was made"
     # Without these, destroy.sh couldn't see what is left. Better to know now.
     for list in linode/instances volumes nodebalancers; do
         get_all $list || stop "the token can't read your $list: $status $(why). README.md lists what it needs. Nothing was made"

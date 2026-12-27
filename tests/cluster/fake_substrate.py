@@ -14,6 +14,10 @@ KEPT = pathlib.Path(os.environ["LOOPSTRATA_CLUSTER_DIR"]) / "fake.json"
 PLAYS = os.environ.get("FAKE", "").split()
 RECORD = "LogRecord #0\nEventName: ate.actor.{}\nBody: Str(x)\nAttributes:\n     -> ate.atespace: Str(broker-test)\n     -> ate.actor.name: Str({})\n"
 
+CONFIGS = {"items": [{"spec": {"sandboxClass": "gvisor", "versions": [
+    {"name": n, "state": s, "assets": {"amd64": {"gvisor": {"url": f"gs://gvisor/releases/release/{r}/x86_64/gvisor.tar.zstd"}}}}
+    for n, s, r in (("v7", "Disabled", "20261102.0"), ("v9", "Enabled", "20261207.3"))]}}]}
+
 
 def load():
     return json.loads(KEPT.read_text()) if KEPT.exists() else {"actors": {}, "templates": {}, "ports": {}, "policies": {}, "log": []}
@@ -211,6 +215,8 @@ def kubectl(args):
             print(json.dumps({"clientVersion": {"major": "1", "minor": "37"}}))
         case ["version", *_]:
             print(json.dumps({"serverVersion": {"gitVersion": "v1.37.1"}}))
+        case ["get", "sandboxconfigs.ate.dev", *_]:
+            print(json.dumps(CONFIGS))
         case ["get", "nodes", *_]:
             print(json.dumps({"items": [{"status": {"nodeInfo": {"kernelVersion": "6.12", "containerRuntimeVersion": "containerd://2"}}}]}))
         case ["-n", "ate-system", "logs", *_]:

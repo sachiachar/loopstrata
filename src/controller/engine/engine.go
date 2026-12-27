@@ -58,7 +58,7 @@ type Proxies interface {
 	Ask(context.Context) ([]proxies.State, error)
 }
 
-// MostRequest is what Substrate 1.0.1's router lets a request take.
+// MostRequest is what Substrate's router lets a request take.
 const MostRequest = 5 * time.Minute
 
 // wrong says which setting can't be used.

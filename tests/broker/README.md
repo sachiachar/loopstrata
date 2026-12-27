@@ -27,7 +27,7 @@ These tests play Substrate's part, as its docs describe it. **So they show that 
 ## On a cluster
 
 [tests/cluster](../cluster/README.md) makes a throwaway cluster on Akamai Cloud and does all of this with scripts. To do it by hand, you need:
-- Kubernetes 1.37 or newer, with Substrate 1.0.1 and its `kubectl-ate`. [Its quickstart](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/get-started/quickstart.md) makes one on your computer with Docker. Install it with
+- Kubernetes 1.37 or newer, with Substrate 1.1.0 and its `kubectl-ate`. [Its quickstart](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/get-started/quickstart.md) makes one on your computer with Docker. Install it with
   `--ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client`, as it says there, so that you can reach the sandboxes.
 - A registry that the cluster can read. A cluster that applies network policies, if you want to test that part too.
 
@@ -39,7 +39,7 @@ IMAGE=registry.example.net/broker-test@sha256:...          # what the push print
 WORKER_IMAGE=$(kubectl get workerpools -A -o jsonpath='{.items[0].spec.workerImage}')
 ```
 
-A cluster without a WorkerPool gives no `WORKER_IMAGE`: the installer makes one only for Substrate's demos. Then use `ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.1`, with its digest.
+A cluster without a WorkerPool gives no `WORKER_IMAGE`: the installer makes one only for Substrate's demos. Then use `ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.1.0`, with its digest.
 
 **2. Start the broker, the upstream and the workers.**
 
@@ -109,6 +109,7 @@ Write down each run here: the date, the versions, what passed, and the report of
 | Date | Kubernetes, Substrate, dataplane | Proof | Streams | Load | Encryption |
 |---|---|---|---|---|---|
 | 17 Dec 2026 | 1.37.4 (LKE), 1.0.1, Envoy | Passed, 19 checks from two sandboxes | Passed, with 4 minutes of silence | Passed, twice. Half of the calls gain 0.6 to 0.8 ms | Not run |
+| 27 Dec 2026 | 1.37.4 (LKE), 1.1.0, Envoy | Passed, 19 checks from two sandboxes | Passed, with 4 minutes of silence | Passed, twice. Half of the calls gain 0.7 to 0.8 ms | Not run |
 
 - [The numbers](../cluster/README.md#results) are with the scripts that made this run.
 - **A replica that died suddenly left its streams hanging,** without an end or an error. [What follows from that](../../docs/IDENTITY-BROKER.md#when-a-replica-ends).
