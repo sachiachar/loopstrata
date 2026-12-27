@@ -438,8 +438,8 @@ spec:
   <p class="lead">The design is open, and the first code works in tests. A release starts when <a href="#releases">the one before it works</a>.</p>
   <ol class="road">
     <li class=done><b>0.1.0</b>Read the design and try it<br><em>Released</em></li>
-    <li class=now><b>0.2.0</b>A customer is set up fully<br><em>Open now</em><br>Tested on a real cluster, not finished</li>
-    <li><b>0.3.0</b>The first agent runs<br><em>Planned</em></li>
+    <li class=done><b>0.2.0</b>A customer is set up fully<br><em>Released</em><br>Tested on a real cluster</li>
+    <li class=now><b>0.3.0</b>The first agent runs<br><em>Open now</em></li>
     <li><b>0.4.0</b>Tests, an audit record and a stop<br><em>Planned</em></li>
     <li><b>0.5.0</b>Agents search a customer’s documents<br><em>Planned</em></li>
     <li><b>1.0.0</b>Install, run and upgrade without help<br><em>Planned</em></li>
@@ -560,16 +560,16 @@ spec:
       <h3>0.1.0: people can read the design and try it</h3>
       <p>Released on 17 December 2026. It has the API with its checks, the console on a simulated platform, and a controller that sets up a platform and a customer’s space with stand-ins for the products.</p>
       <h3>0.2.0: a customer is set up fully</h3>
-      <p>Open now. Done when:</p>
+      <p>Released on 27 December 2026. It was done when:</p>
       <ul>
         <li>The controller sets up two customers on a real cluster, with real products for sign-in, gateways and traces.</li>
         <li>Tests show that one customer’s people, tools and traces never reach the other’s.</li>
         <li>A call that no access policy allows is refused, and a test shows it.</li>
         <li>When a right is taken away, the gateways refuse the next call.</li>
       </ul>
-      <p>Built so far, in tests: the drivers for Keycloak, agentgateway and Langfuse are begun, and the loops for tools, access policies and the gateways are built. They ran together on a real cluster, with two customers. Neither customer reached the other’s models, tools or traces.</p>
+      <p>What was built, in tests: the drivers for Keycloak, agentgateway and Langfuse are begun, and the loops for tools, access policies and the gateways are built. They ran together on a real cluster, with two customers. Neither customer reached the other’s models, tools or traces.</p>
       <h3>0.3.0: the first agent runs</h3>
-      <p>Built so far, in tests: agent-proxy, the identity broker, and the loop that starts and replaces an agent. A small test agent ran with them on a real cluster. No agent for real work has run yet.</p>
+      <p>Open now. Built so far, in tests: agent-proxy, the identity broker, and the loop that starts and replaces an agent. A small test agent ran with them on a real cluster. No agent for real work has run yet.</p>
       <ul>
         <li>An image with no Loopstrata code in it answers a signed-in user.</li>
         <li>A test shows that the sandbox holds no key and no token.</li>

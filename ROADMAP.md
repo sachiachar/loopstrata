@@ -17,8 +17,8 @@ Each release is [a milestone on GitHub](https://github.com/sachiachar/loopstrata
 | Release | Goal | State |
 |---|---|---|
 | [0.1.0](#010) | People can read the design and try it | Released on 17 December 2026 |
-| [0.2.0](#020) | A customer is set up fully, with its own sign-in, gateways, tools and rights | Open |
-| [0.3.0](#030) | The first agent runs, and answers a customer's users | Planned |
+| [0.2.0](#020) | A customer is set up fully, with its own sign-in, gateways, tools and rights | Released on 27 December 2026 |
+| [0.3.0](#030) | The first agent runs, and answers a customer's users | Open |
 | [0.4.0](#040) | Agents are tested before they serve, recorded for an audit, and can be stopped at once | Planned |
 | [0.5.0](#050) | Agents search a customer's own documents | Planned |
 | [1.0.0](#100) | A platform team can install, run, upgrade and remove Loopstrata without help | Planned |
@@ -48,7 +48,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 2. A customer's agents can reach models and tools only through the platform's gateways. The gateways allow only what the customer's access policies grant.
 3. Each customer gets its own place for traces.
 
-**Done when**
+**Done when:** these were met on 27 December 2026. [The release notes](CHANGELOG.md#020-27-december-2026) say what it has.
 - The controller sets up two customers on a real cluster, with real products for sign-in, gateways and traces.
 - Tests show that one customer's people, tools and traces never reach the other's.
 - A call that no access policy allows is refused, and a test shows it.
@@ -56,11 +56,11 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 
 **Adds:** the drivers for sign-in, the gateways and traces. The loops for tools, access policies and gateways. A way for AI tools to describe, read and check resources.
 
-**Not in it:** no agent runs yet.
+**Not in it:** agents for a customer's users. Only a test agent ran.
 
 **Details:** build steps 2b and 3.
 
-**Built so far,** in tests:
+**What was built,** in tests:
 - The drivers are begun: Keycloak for sign-in, agentgateway for the gateways, and Langfuse for traces. Keycloak's and Langfuse's ran with the real product. Keycloak's also keeps an account for each agent. agentgateway's ran on kind.
 - The gateways' loop ran with agentgateway's driver, [on kind, with a real Keycloak and two customers](tests/agentgateway/README.md#the-joint-run). Only Models were tried.
 - Two customers were set up [on a real cluster](tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate together. One customer's users, models, tools and traces never reached the other's. A test played the agent at first. Later [a test agent](tests/two-customers/README.md#results) ran.
@@ -68,9 +68,6 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - Tools with an MCP server behind them ran there too, with a stand-in for the MCP server. An agent reads the Tool's own descriptions in place of the server's, where the Tool has them.
 - The loops for tools, access policies and the gateways are built. An accepted access policy goes into `policy-<org>`, and the gateways' loop deploys its rights.
 - [The MCP server](src/assistant/README.md) lets an AI tool describe, read and check resources. It saves nothing.
-
-**Left:**
-- The release itself. Its planned work is done.
 
 ### 0.3.0
 
