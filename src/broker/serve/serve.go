@@ -26,14 +26,14 @@ import (
 type Settings struct {
 	PerSandbox int   // calls under way
 	PerReplica int   // calls under way
-	Memory     int64 // for bodies, in bytes
+	Memory     int64 // for the bodies of all calls under way, in bytes. An Org gets half of it if there are several
 	Body       int64 // the largest one
 }
 
 // Good says whether it can start with these.
 func (s Settings) Good() error {
-	if s.PerSandbox < 1 || s.PerReplica < 1 || s.Body < 1 || s.Memory < s.Body {
-		return errors.New("each limit is at least 1, and the memory has room for the largest body")
+	if s.PerSandbox < 1 || s.PerReplica < 1 || s.Body < 1 || s.Memory/2 < s.Body {
+		return errors.New("each limit is at least 1, and the memory has room for two of the largest bodies")
 	}
 	return nil
 }
@@ -199,11 +199,11 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, c *call) (int, *re
 	conn.SetWriteDeadline(wanted.Expires.Add(5 * time.Second))
 
 	// 7. The body, and where the call goes.
-	free, no := s.read(w, r, c)
+	free, no := s.read(w, r, c, several)
 	if no != nil {
 		return 0, no
 	}
-	defer free()
+	defer free()                      // not before the answer ends: until then the request to the gateway can hold the body
 	conn.SetReadDeadline(time.Time{}) // Go goes on reading, to see if the agent goes away
 	to, calls := "", false
 	if tools {
@@ -241,7 +241,7 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, c *call) (int, *re
 	if no := s.stopped(c); no != nil {
 		return 0, no
 	}
-	return s.forward(ctx, w, r, c, to, with, calls, free)
+	return s.forward(ctx, w, r, c, to, with, calls)
 }
 
 // stopped says why the agent may make no call now. It's nil if nothing stops it.
@@ -259,7 +259,7 @@ func (s *Server) stopped(c *call) (no *refusal) {
 }
 
 // read takes the whole body, since the broker must know the model or the method before it sends anything. free gives its memory back.
-func (s *Server) read(w http.ResponseWriter, r *http.Request, c *call) (free func(), _ *refusal) {
+func (s *Server) read(w http.ResponseWriter, r *http.Request, c *call, several bool) (free func(), _ *refusal) {
 	if r.Method != http.MethodPost {
 		if r.ContentLength != 0 {
 			return nil, &refusal{badRequest, "body"}
@@ -273,7 +273,7 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, c *call) (free fun
 	if size < 0 {
 		size = s.Body
 	}
-	if free = s.limits.hold(size); free == nil {
+	if free = s.limits.hold(c.agent.Org.Org, size, several); free == nil {
 		return nil, &refusal{limitReached, "memory"}
 	}
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.Body))
@@ -319,7 +319,7 @@ func toolCall(method string, body []byte) (calls, ok bool) {
 func isObject(body []byte) bool { return jsontext.Value(body).Kind() == '{' }
 
 // forward makes a new request to the gateway, and passes its answer on as it comes.
-func (s *Server) forward(ctx context.Context, w http.ResponseWriter, r *http.Request, c *call, to, token string, calls bool, free func()) (int, *refusal) {
+func (s *Server) forward(ctx context.Context, w http.ResponseWriter, r *http.Request, c *call, to, token string, calls bool) (int, *refusal) {
 	u, err := routes.Address(to)
 	if err != nil {
 		return 0, &refusal{notReady, "gateway's address"}
@@ -348,7 +348,6 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, r *http.Req
 		return 0, &refusal{noAnswer, "no answer"} // not the error: it has the address
 	}
 	defer a.Body.Close()
-	free()
 	if a.StatusCode < 200 || a.StatusCode >= 300 && a.StatusCode < 400 {
 		return 0, &refusal{noAnswer, "a redirect"}
 	}
