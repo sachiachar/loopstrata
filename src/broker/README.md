@@ -8,6 +8,7 @@ This is the program that [IDENTITY-BROKER.md](../../docs/IDENTITY-BROKER.md) des
 | [view/](view/) | [What the broker knows of the cluster](../../docs/IDENTITY-BROKER.md#its-view-of-the-cluster): Holds, each Org's routes and each agent's credential. `Find` gives the agent of a sandbox |
 | [exchange/](exchange/) | [The user's token for one gateway](../../docs/IDENTITY-BROKER.md#the-exchange): the checks before and after, and how long it's kept |
 | [serve/](serve/) | [The path of a call](../../docs/IDENTITY-BROKER.md#the-order-of-the-checks). `serve.go` has its steps. Also [the headers](../../docs/IDENTITY-BROKER.md#headers), [the limits](../../docs/IDENTITY-BROKER.md#limits), the answers and the decision log |
+| [metrics/](metrics/) | [What it counts](../../docs/IDENTITY-BROKER.md#metrics), for the people who run it |
 | [cmd/identity-broker/](cmd/identity-broker/) | The program: its flags, its two ports, and [how it ends](../../docs/IDENTITY-BROKER.md#replacing-it) |
 | [src/requestid/](../requestid/) | Opens the request's id. `agent-proxy` seals it with the same code |
 | [src/controller/routes/](../controller/routes/) | The format of `routes-<org>`, which the controller writes |
@@ -47,7 +48,7 @@ go run ./cmd/identity-broker --help     # every flag
 | Port | Answers |
 |---|---|
 | 8443 | Agents, through Substrate's egress gateway: `/model/…` and `/mcp`, over TLS |
-| 9090 | `/healthz` and `/readyz`. `/readyz` fails while the view is old, without the issuer's keys, and after `SIGTERM` |
+| 9090 | `/healthz`, `/readyz` and [`/metrics`](../../docs/IDENTITY-BROKER.md#metrics). `/readyz` fails while the view is old, without the issuer's keys, and after `SIGTERM`. The metrics need no token, so [the NetworkPolicy](deployment.yaml) lets in only the node, and namespaces with the label `loopstrata.org/collects-metrics: "true"` |
 
 ## Run the tests
 

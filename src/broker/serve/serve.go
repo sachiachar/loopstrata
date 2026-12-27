@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"loopstrata.org/broker/exchange"
+	"loopstrata.org/broker/metrics"
 	"loopstrata.org/broker/proof"
 	"loopstrata.org/broker/view"
 	"loopstrata.org/controller/routes"
@@ -57,6 +58,7 @@ type Server struct {
 	Log      *slog.Logger
 	// Decisions gets the decision log: docs/DRIVERS.md#the-decision-log.
 	Decisions io.Writer
+	Metrics   *metrics.Metrics // nil in some tests
 
 	receive time.Duration // how long a whole body may take. 30 seconds if zero: only tests have another
 	once    sync.Once
@@ -72,8 +74,10 @@ type call struct {
 	id      *requestid.ID // nil until it's good
 	user    string
 	parent  string // the traceparent for the gateway
+	gateway string // models or tools, by the path
 	model   string
 	body    []byte
+	added   time.Duration // until it was sent to the gateway. Zero if it never was
 	sent    int64
 }
 
@@ -96,8 +100,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.decided(c, no)
 		status = no.write(w)
 	}
+	took := time.Since(c.began)
+	org, agent := "", ""
+	if c.agent != nil {
+		org, agent = c.agent.Org.Org, c.agent.Name
+	}
+	s.Metrics.Ended(metrics.Call{Org: org, Agent: agent, Gateway: c.gateway, Answer: no.name(), Why: no.reason(), Status: status, Took: took, Added: c.added})
 	s.Log.Info("a call", "sandbox", name(c.sandbox), "trace", c.trace(), "model", c.model, "status", status, "answer", no.name(), "why", no.reason(),
-		"took", time.Since(c.began).Round(time.Millisecond).String(), "received", len(c.body), "sent", c.sent)
+		"took", took.Round(time.Millisecond).String(), "received", len(c.body), "sent", c.sent)
 	if no == nil && status == 0 { // the answer broke off. The agent must see that, and not take it for the end
 		panic(http.ErrAbortHandler)
 	}
@@ -125,6 +135,10 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, c *call) (int, *re
 	wants, isModel := strings.CutPrefix(path, modelPath)
 	if !tools && !isModel {
 		return 0, &refusal{notFound, "path"}
+	}
+	c.gateway = "models"
+	if tools {
+		c.gateway = "tools"
 	}
 	if r.Method != http.MethodPost && !(tools && (r.Method == http.MethodGet || r.Method == http.MethodDelete)) {
 		return 0, &refusal{badMethod, "method"}
@@ -193,6 +207,7 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, c *call) (int, *re
 		return 0, &refusal{limitReached, "calls"}
 	}
 	defer done()
+	defer s.Metrics.Begins(org.Org)()
 	ctx, cancel := context.WithDeadline(r.Context(), wanted.Expires)
 	defer cancel()
 	conn := http.NewResponseController(w)
@@ -343,6 +358,7 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, r *http.Req
 	if calls {
 		out.Header.Set(ToolCall, "true")
 	}
+	c.added = time.Since(c.began)
 	a, err := s.Gateways.RoundTrip(out)
 	if err != nil {
 		return 0, &refusal{noAnswer, "no answer"} // not the error: it has the address

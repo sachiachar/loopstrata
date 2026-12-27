@@ -85,6 +85,7 @@ type Exchanger struct {
 	Settings
 	client *http.Client
 	log    *slog.Logger
+	ended  func(org, answer string, took time.Duration)
 	env    *cel.Env
 	now    func() time.Time
 
@@ -105,8 +106,9 @@ type flight struct {
 	dropped    bool // a Hold came meanwhile
 }
 
-// New takes a client that follows no redirect and uses no proxy.
-func New(s Settings, client *http.Client, log *slog.Logger) (*Exchanger, error) {
+// New takes a client that follows no redirect and uses no proxy. ended is told of each exchange: the Org's name, and the answer or "" for a token. It
+// must be short.
+func New(s Settings, client *http.Client, log *slog.Logger, ended func(org, answer string, took time.Duration)) (*Exchanger, error) {
 	if s.Keep < 0 || s.PerMinute < 1 {
 		return nil, errors.New("a token is kept for 0 or longer, and each Org may have at least 1 exchange in a minute")
 	}
@@ -114,7 +116,7 @@ func New(s Settings, client *http.Client, log *slog.Logger) (*Exchanger, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &Exchanger{Settings: s, client: client, log: log, env: env, now: time.Now, kept: map[key]kept{}, underWay: map[key]*flight{}, minutes: map[types.UID]*minute{},
+	return &Exchanger{Settings: s, client: client, log: log, ended: ended, env: env, now: time.Now, kept: map[key]kept{}, underWay: map[key]*flight{}, minutes: map[types.UID]*minute{},
 		users: map[string]cel.Program{}}, nil
 }
 
@@ -222,7 +224,12 @@ func (x *Exchanger) Drop(org, agent string) {
 func (x *Exchanger) fly(k key, fl *flight, f For) {
 	ctx, cancel := context.WithTimeout(context.Background(), answerIn)
 	defer cancel()
+	began, answer := time.Now(), ""
 	token, ends, err := x.exchange(ctx, f)
+	if err != nil {
+		answer = err.Answer
+	}
+	x.ended(f.Org, answer, time.Since(began))
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	fl.token, fl.err = token, err

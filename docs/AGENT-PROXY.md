@@ -631,7 +631,7 @@ It writes [the entries](DRIVERS.md#the-decision-log) to its standard output, one
 
 ### Logs and metrics
 
-**The log is built, and no metric is.**
+**Both are built.** Nothing collects them yet, and no alert exists: [the hosted platform](https://github.com/sachiachar/loopstrata-platform/issues/21) has to add them.
 
 | It logs | It never logs |
 |---|---|
@@ -639,17 +639,22 @@ It writes [the entries](DRIVERS.md#the-decision-log) to its standard output, one
 | Changes of its view: a Hold that it applies, an old view, a new key's name | A token, an id, or a claim of one |
 | Problems with an issuer, the router or the audit service: the kind of error | The user's id, except in the decision log. An IP address, or the client's `User-Agent` |
 
-| Metric | Alert when |
-|---|---|
-| The age of the view | It's more than 20 s for 1 minute |
-| Requests, by Org, agent and answer | `NotReady` or `NotRecorded` rises |
-| Requests under way, and how long requests take | It's near a limit |
-| Time that the proxy adds before step 10 | — |
-| `NotSignedIn`, by Org | It rises: an attack, or a wrong setting |
-| Issuers whose keys it can't read | There's one for 10 minutes |
-| Sandboxes that don't answer | [The controller's alert](CONTROLLER.md#what-to-watch) |
+Each metric's name begins with `loopstrata_proxy_`:
 
-Metrics and `/readyz` have a port of their own, without a token. A network policy lets in only the metrics' collector and the kubelet. To check a token, the proxy would need rights to create, and the API server. `Org` is empty if the address names one that doesn't exist: otherwise anybody could make metrics without end.
+| Metric | Name | Alert when |
+|---|---|---|
+| The age of the view | `view_age_seconds` | It's more than 20 s for 1 minute |
+| Requests, by Org, agent and answer | `requests_total` | `NotReady` or `NotRecorded` rises |
+| Requests under way by Org, and the most that a replica takes | `requests_under_way`, `requests_under_way_limit` | It's near the limit. With several Orgs, half of it is one Org's limit |
+| How long requests take, for messages and for cards | `request_duration_seconds` | It's near the longest request |
+| Time that the proxy adds before step 10. It includes the time in which the client sends the message | `added_seconds` | — |
+| `NotSignedIn`, by Org | `requests_total`, with that answer | It rises: an attack, or a wrong setting |
+| Issuers whose keys it can't read. The log has their addresses | `issuers_unread` | There's one for 10 minutes |
+| Sandboxes that don't answer | **Not here:** the controller learns it from [`/state`](#the-address-for-the-controller) | [The controller's alert](CONTROLLER.md#what-to-watch) |
+
+A good reply has the answer `Answered`. The other answers are [the names of the refusals](#what-it-answers-when-it-refuses). Each replica counts for itself, and begins again at zero. The usual metrics of a Go program are there too.
+
+Metrics and `/readyz` have a port of their own, without a token. A network policy lets in only the metrics' collector and the kubelet. The collector's namespace has the label `loopstrata.org/collects-metrics: "true"`. To check a token, the proxy would need rights to create, and the API server. `Org` is empty if the address names one that doesn't exist, and the agent is empty without a good token: otherwise anybody could make metrics without end.
 
 ## Settings
 

@@ -29,6 +29,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"loopstrata.org/broker/exchange"
+	"loopstrata.org/broker/metrics"
 	"loopstrata.org/broker/proof"
 	"loopstrata.org/broker/serve"
 	"loopstrata.org/broker/view"
@@ -67,7 +68,7 @@ func main() {
 	flag.StringVar(&s.kubeconfig, "kubeconfig", "", "a file, to run outside a cluster. In a pod, its service account counts")
 	flag.StringVar(&s.namespace, "namespace", routes.Namespace, "the broker's own namespace, with routes-<org> and the agents' credentials")
 	flag.StringVar(&s.address, "address", ":8443", "where agents' calls come in, through Substrate's egress gateway")
-	flag.StringVar(&s.health, "health-address", ":9090", "where /healthz and /readyz are")
+	flag.StringVar(&s.health, "health-address", ":9090", "where /healthz, /readyz and /metrics are")
 	flag.StringVar(&s.certificate, "certificate", "", "required: a file with the certificate for the broker's name. Substrate trusts only public authorities unless it's told otherwise")
 	flag.StringVar(&s.key, "certificate-key", "", "required: a file with that certificate's key")
 	flag.StringVar(&s.issuer, "proof-issuer", "https://idp.ate-system.svc", "Substrate's issuer of the tokens that prove a sandbox")
@@ -134,7 +135,9 @@ func run(stop context.Context, s settings, log *slog.Logger, decisions io.Writer
 	if err != nil {
 		return err
 	}
-	tokens, err := exchange.New(s.exchange, clientOf(others), log)
+	var cluster *view.View // before anybody asks for its age
+	counts := metrics.New(metrics.Now{Age: func() time.Duration { return cluster.Age() }, Keys: proofs.Ready, Limit: s.serve.PerReplica})
+	tokens, err := exchange.New(s.exchange, clientOf(others), log, counts.Exchanged)
 	if err != nil {
 		return err
 	}
@@ -142,8 +145,7 @@ func run(stop context.Context, s settings, log *slog.Logger, decisions io.Writer
 	if err != nil {
 		return err
 	}
-	cluster, err := view.New(config, s.namespace, tokens.Drop, log)
-	if err != nil {
+	if cluster, err = view.New(config, s.namespace, tokens.Drop, log); err != nil {
 		return err
 	}
 
@@ -175,7 +177,7 @@ func run(stop context.Context, s settings, log *slog.Logger, decisions io.Writer
 		return nil
 	}
 	ready := func() bool { return !stopping.Load() && !cluster.Old() && proofs.Ready() }
-	if err := listen(s.health, &http.Server{Handler: health(ready), WriteTimeout: 30 * time.Second}, nil); err != nil {
+	if err := listen(s.health, &http.Server{Handler: health(ready, counts.Handler()), WriteTimeout: 30 * time.Second}, nil); err != nil {
 		return err
 	}
 	// The handler sets the times for the body and the answer. HTTP/2 isn't offered.
@@ -186,7 +188,7 @@ func run(stop context.Context, s settings, log *slog.Logger, decisions io.Writer
 				return nil, err
 			}
 			return o.Open(text, by, now)
-		}, Log: log, Decisions: decisions}}
+		}, Log: log, Decisions: decisions, Metrics: counts}}
 	if err := listen(s.address, agents, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: cert.get}); err != nil {
 		return err
 	}
@@ -238,8 +240,9 @@ func clusterConfig(file string) (*rest.Config, error) {
 }
 
 // health answers without a token. A network policy says who may ask.
-func health(ready func() bool) http.Handler {
+func health(ready func() bool, metrics http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !ready() {

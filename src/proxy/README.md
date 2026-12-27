@@ -12,6 +12,7 @@ This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) 
 | [sandboxes/tunnel.go](sandboxes/tunnel.go) | A tunnel through Substrate's router, and the certificates for it |
 | [sandboxes/state.go](sandboxes/state.go) | What the controller may rely on: the Holds that nothing passes any more, and where new requests go |
 | [serve/](serve/) | [The path of a user's request](../../docs/AGENT-PROXY.md#the-path-of-a-request): `serve.go` has its steps, and calls the packages above. Also the card, [the limits](../../docs/AGENT-PROXY.md#limits), [the answers](../../docs/AGENT-PROXY.md#what-it-answers-when-it-refuses) and the decision log |
+| [metrics/](metrics/) | [What it counts](../../docs/AGENT-PROXY.md#logs-and-metrics), for the people who run it |
 | [state/](state/) | [The address for the controller](../../docs/AGENT-PROXY.md#the-address-for-the-controller). `Caller` knows the controller by its token, and `Handler` answers `GET /state` |
 | [src/requestid/](../requestid/) | Seals the request's id, and opens it for the broker. A Go module of its own, since both programs use it |
 | [cmd/agent-proxy/](cmd/agent-proxy/) | The program: its flags, its three ports, and [how it ends](../../docs/AGENT-PROXY.md#replacing-it) |
@@ -55,7 +56,7 @@ go run ./cmd/agent-proxy --help     # every flag
 |---|---|
 | 8443 | Users, through the edge: the card, and messages |
 | 8444 | `GET /state`, over TLS, for the controller's service account only |
-| 9090 | `/healthz` and `/readyz`. `/readyz` fails while the view is old, and after `SIGTERM` |
+| 9090 | `/healthz`, `/readyz` and [`/metrics`](../../docs/AGENT-PROXY.md#logs-and-metrics). `/readyz` fails while the view is old, and after `SIGTERM`. The metrics need no token, so [the NetworkPolicy](deployment.yaml) lets in only the node, and namespaces with the label `loopstrata.org/collects-metrics: "true"` |
 
 ## Run the tests
 

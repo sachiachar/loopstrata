@@ -20,6 +20,7 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/proxy/message"
+	"loopstrata.org/proxy/metrics"
 	"loopstrata.org/proxy/sandboxes"
 	"loopstrata.org/proxy/tokens"
 	"loopstrata.org/proxy/view"
@@ -75,6 +76,7 @@ type Server struct {
 	Log *slog.Logger
 	// Decisions gets the decision log: docs/AGENT-PROXY.md#the-decision-log.
 	Decisions io.Writer
+	Metrics   *metrics.Metrics // nil in some tests
 
 	receive time.Duration // how long the whole message may take. 30 seconds if zero: only tests have another
 	once    sync.Once
@@ -93,6 +95,7 @@ type request struct {
 	known            bool   // there is such an Org
 	size             int    // the message's
 	sandbox          string
+	added            time.Duration // until its id was sealed for a sandbox. Zero if it never was
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -128,8 +131,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if q.user != nil {
 		agent = q.agent
 	}
+	took := time.Since(q.began)
+	s.Metrics.Ended(org, agent, q.operation, name(no), took, q.added)
 	s.Log.Info("a request", "org", org, "agent", agent, "sandbox", q.sandbox, "trace", q.trace, "status", status, "answer", name(no), "why", why,
-		"took", time.Since(q.began).Round(time.Millisecond).String(), "received", q.size, "sent", size)
+		"took", took.Round(time.Millisecond).String(), "received", q.size, "sent", size)
 }
 
 func name(no *refusal) string {
@@ -177,6 +182,7 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return nil, &refusal{answer: sandboxes.LimitReached, why: "user or replica", wait: wait}
 	}
 	defer done()
+	defer s.Metrics.Begins(q.org)()
 
 	// 4. The role. 5. A Hold. The agent is the one that the token was checked for.
 	var no *refusal
@@ -236,7 +242,7 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	expires := q.began.Add(s.Longest)
 	reply, err := s.Send(ctx, sandboxes.Request{Org: q.org, Agent: q.agent, UID: agent.UID, SignIn: how, Roles: user.Roles, Message: text,
 		Headers: func(atespace, sandbox string) (http.Header, error) {
-			q.sandbox = sandbox
+			q.sandbox, q.added = sandbox, time.Since(q.began)
 			id, err := s.ID(Asks{Sandbox: atespace + "/" + sandbox, Token: user.Token, Trace: q.trace, Expires: expires, Org: string(org), Agent: string(agent.UID), Policy: q.policy})
 			if err != nil {
 				return nil, err
