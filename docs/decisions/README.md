@@ -19,11 +19,11 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0005](0005-hold-as-a-kind.md) | Hold, an emergency stop, is a kind of its own | Accepted | 13 Dec 2026 |
 | [0006](0006-status-by-the-controller-only.md) | Only the controller writes status | Accepted | 16 Dec 2026 |
 | [0007](0007-go-for-the-controller.md) | The controller is written in Go | Accepted | 16 Dec 2026 |
-| [0008](0008-identity-broker-outside-the-sandbox.md) | The identity broker is outside the sandbox | Merged, open in [#36](https://github.com/sachiachar/loopstrata/issues/36) | 16 Dec 2026 |
+| [0008](0008-identity-broker-outside-the-sandbox.md) | The identity broker is outside the sandbox | Accepted | 16 Dec 2026 |
 | [0009](0009-secrets-name-their-hosts.md) | A Secret names the hosts that may get it | Accepted | 16 Dec 2026 |
 | [0010](0010-audit-record-outside-the-agent.md) | The audit record is made outside the agent | Merged, open in [#38](https://github.com/sachiachar/loopstrata/issues/38) | 16 Dec 2026 |
 | [0011](0011-shared-cases-for-two-languages.md) | The same checks in Python and Go, kept in step by shared cases | Accepted | 16 Dec 2026 |
-| [0012](0012-agent-proxy-the-only-way-in.md) | `agent-proxy` is the only way in, without streaming in version 1 | Merged, streaming open in [#36](https://github.com/sachiachar/loopstrata/issues/36) | 17 Dec 2026 |
+| [0012](0012-agent-proxy-the-only-way-in.md) | `agent-proxy` is the only way in, without streaming in version 1 | Accepted | 17 Dec 2026 |
 | [0013](0013-act-as-the-signed-in-user.md) | An agent acts as the signed-in user, and the gateways check each call | Accepted | 11 Dec 2026 |
 | [0014](0014-openapi-tools.md) | Each OpenAPI Tool gets a checked document and a gateway of its own | Accepted | 26 Dec 2026 |
 | [0015](0015-mark-objects-log-decisions.md) | Drivers mark what they make, and gateways log what they decide | Accepted | 16 Dec 2026 |

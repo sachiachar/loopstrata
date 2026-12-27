@@ -59,7 +59,7 @@ spec:
 
 ## One address for an Org's Tools
 
-An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [issue 177](https://github.com/sachiachar/loopstrata/issues/177) agreed. The Org's backend has a target for each Tool. `ToolsAt` gives the address, and `ModelAt` gives a Model's. The controller writes both in `routes-<org>`. That ran with a stand-in for this driver only.
+An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [issue 177](https://github.com/sachiachar/loopstrata/issues/177) agreed. The Org's backend has a target for each Tool. `ToolsAt` gives the address, and `ModelAt` gives a Model's. The controller writes both in `routes-<org>`. [It ran with this driver](../../../tests/two-customers/README.md#results) on 27 Dec 2026: a test agent used both addresses, through the identity broker.
 
 | Question | Answer |
 |---|---|
@@ -157,7 +157,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 ## Not built or checked
 
 - **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools), and on 26 Dec [with them, for two Orgs](../../../tests/two-customers/README.md#results). Not with TLS or more than two copies.
-- **One address for an Org's Tools ran on kind on 26 Dec 2026,** [with the driver alone](../../../tests/agentgateway/README.md#one-address-for-an-orgs-tools). MCP servers and a small gateway were behind it together. The runs with the controller's loops are older, and used an address for each Tool. The driver's addresses (`ModelAt`, `ToolsAt`) have no caller yet.
+- **One address for an Org's Tools ran on kind on 26 Dec 2026,** [with the driver alone](../../../tests/agentgateway/README.md#one-address-for-an-orgs-tools). MCP servers and a small gateway were behind it together. On 27 Dec it ran [with the controller's loops, Keycloak and the identity broker](../../../tests/two-customers/README.md#results), on LKE. Not tried: more than two copies, and load.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked: [issue 276](https://github.com/sachiachar/loopstrata/issues/276).
 - **The backend gets the caller's token as it came,** for the tool gateway's audience. So a backend could call the gateway as that user and agent. The driver takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists. That needs a decision: [still open](../../../docs/CONTROLLER.md#still-open).

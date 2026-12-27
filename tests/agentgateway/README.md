@@ -96,7 +96,7 @@ Not tried on 18 Dec: Keycloak (a stand-in issuer signed the tokens), TLS to a ba
 | Refund taken away, with one copy cut off | `Live` said `some` for 60 s. The cut-off copy ran refund in 108 of 108 tries |
 | The copy's network given back | `Live` said `all` 115 s later, and each copy refused refund |
 
-Not tried: the controller's loops, Keycloak and the identity broker with this address, more than two copies, and load.
+Not tried here: the controller's loops, Keycloak and the identity broker with this address. [The run with two customers](../two-customers/README.md#results) had them on 27 Dec. Nobody tried more than two copies, or load.
 
 ## The joint run
 
