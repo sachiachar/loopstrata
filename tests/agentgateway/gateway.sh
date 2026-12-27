@@ -3,6 +3,8 @@
 # It needs `kubectl`, a command or a function, and IMAGE: the test's own binary as an image. PULL is that image's pull policy.
 AGENTGATEWAY=v1.8.1
 GATEWAY_API=v1.7.0
+# The image of , as `crane digest` gave it on 26 Dec 2026. The small gateways need it with its digest.
+SMALL=cr.agentgateway.dev/agentgateway@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
 
 standin() { # standin <namespace> <name> <role> [env]
   cat <<YAML

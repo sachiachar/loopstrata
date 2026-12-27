@@ -11,7 +11,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/follow"
 	"loopstrata.org/controller/status"
 )
 
@@ -194,7 +194,7 @@ func (e *events) Read(p []byte) (int, error) {
 }
 
 // started is a view that runs until the test ends, and its connection. It has had its first round.
-func started(t *testing.T, with times) (*View, *wire) {
+func started(t *testing.T, with follow.Times) (*View, *wire) {
 	t.Helper()
 	if proxy == nil {
 		t.Skip("KUBEBUILDER_ASSETS isn't set")
@@ -206,7 +206,7 @@ func started(t *testing.T, with times) (*View, *wire) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v.times = with
+	v.Times = with
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { v.Run(ctx); close(ended) }()
@@ -338,8 +338,8 @@ const (
 )
 
 var (
-	onlyWatch = times{every: seldom, atMost: 10 * time.Second, tooOld: seldom}
-	often     = times{every: 100 * time.Millisecond, atMost: 5 * time.Second, tooOld: 20 * time.Second}
+	onlyWatch = follow.Times{Every: seldom, AtMost: 10 * time.Second, TooOld: seldom}
+	often     = follow.Times{Every: 100 * time.Millisecond, AtMost: 5 * time.Second, TooOld: 20 * time.Second}
 )
 
 // changes are made, one after another, and what the view must show after each.
@@ -398,7 +398,7 @@ func TestASlowListUndoesNothing(t *testing.T) {
 	p := newPlace(t, "slow-list")
 	old := p.hold("old")
 	create(t, old)
-	v, w := started(t, times{every: 200 * time.Millisecond, atMost: 15 * time.Second, tooOld: time.Minute})
+	v, w := started(t, follow.Times{Every: 200 * time.Millisecond, AtMost: 15 * time.Second, TooOld: time.Minute})
 	p.is(t, v, allIsWell+", Held")
 
 	gate := make(chan struct{})
@@ -449,13 +449,9 @@ func TestASlowListUndoesNothing(t *testing.T) {
 	}
 }
 
-// applied changes for a kind when a list is applied, also one with the same version as the list before: if nobody writes anything, the API
-// server's version stays. Each list makes a new map, and an event doesn't.
-func (v *View) applied() map[string]uintptr {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	at := func(entries any) uintptr { return reflect.ValueOf(entries).Pointer() }
-	return map[string]uintptr{"Orgs": at(v.orgs.table.entries), "Agents": at(v.agents.table.entries), "Holds": at(v.holds.table.entries), "records": at(v.records.table.entries)}
+// applied is how many lists of each kind were applied.
+func (v *View) applied() map[string]int {
+	return map[string]int{"Orgs": v.orgs.Lists(), "Agents": v.agents.Lists(), "Holds": v.holds.Lists(), "records": v.records.Lists()}
 }
 
 func (v *View) heldNow(org string) (by string) {
@@ -528,11 +524,11 @@ func TestAnObjectThatIsGoneWhenItIsRead(t *testing.T) {
 	close(before)
 	waits(2)
 	remove(t, p.agent)
-	began := v.lastRound()
+	began := v.Began()
 	w.set(func() { w.down = map[string]bool{"agents": true} }) // no later list can show that it's gone
 	close(gate)
 	eventually(t, func() error {
-		if v.lastRound().Equal(began) {
+		if v.Began().Equal(began) {
 			return errors.New("the round isn't complete")
 		}
 		return nil
@@ -543,17 +539,17 @@ func TestAnObjectThatIsGoneWhenItIsRead(t *testing.T) {
 // The age counts from the beginning of a round, and a round needs each of its lists.
 func TestTheAge(t *testing.T) {
 	t.Parallel()
-	v, w := started(t, times{every: 50 * time.Millisecond, atMost: 5 * time.Second, tooOld: time.Second})
+	v, w := started(t, follow.Times{Every: 50 * time.Millisecond, AtMost: 5 * time.Second, TooOld: time.Second})
 	w.set(func() { w.slow = 500 * time.Millisecond })
-	began := v.lastRound()
+	began := v.Began()
 	for range 2 { // the first may have begun before
 		eventually(t, func() error {
-			if v.lastRound().Equal(began) {
+			if v.Began().Equal(began) {
 				return errors.New("no round ends")
 			}
 			return nil
 		})
-		began = v.lastRound()
+		began = v.Began()
 	}
 	if age := v.Age(); age < 450*time.Millisecond {
 		t.Errorf("after a round of half a second, the age is %s", age)
@@ -572,8 +568,6 @@ func TestTheAge(t *testing.T) {
 	}
 }
 
-func (v *View) lastRound() time.Time { v.mu.RLock(); defer v.mu.RUnlock(); return v.began }
-
 // With the view's own times: cut off, it refuses after 30 seconds at most. When the connection is back, it serves again.
 func TestCutOffItRefusesWithin30Seconds(t *testing.T) {
 	t.Parallel()
@@ -588,7 +582,7 @@ func TestCutOffItRefusesWithin30Seconds(t *testing.T) {
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			v, w := started(t, usual)
+			v, w := started(t, follow.Usual)
 			w.set(func() { cut(w) })
 			at := time.Now()
 			for !v.Old() {
@@ -661,7 +655,7 @@ func TestTheProxyMayNotDoMore(t *testing.T) {
 
 // After StaysOld, nothing is served before a list that began later is applied.
 func TestItStaysOldUntilANewRound(t *testing.T) {
-	v, w := started(t, times{every: 50 * time.Millisecond, atMost: 10 * time.Second, tooOld: 300 * time.Millisecond})
+	v, w := started(t, follow.Times{Every: 50 * time.Millisecond, AtMost: 10 * time.Second, TooOld: 300 * time.Millisecond})
 	if v.StaysOld() {
 		t.Error("a fresh view stays old")
 	}

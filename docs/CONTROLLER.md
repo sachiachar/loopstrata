@@ -230,6 +230,8 @@ src/controller/            a Go module
   catalogue/               the drivers' descriptions, and parts of the model    (generated)
   checks/                  references, rights, a driver's settings, the revision's hash
   status/                  conditions, in their order
+  follow/                  a view of the cluster that knows its age, for agent-proxy and the broker
+  routes/                  the format of routes-<org>
   engine/                  what every loop runs in: leader election, waking, retries, reading, writing a status
   testcluster/             an API server for tests, with the policies and the controller's rights
   loops/                   one file for each kind, and one for the gateways: collect, render, batch, deploy, confirm
@@ -239,12 +241,12 @@ src/controller/            a Go module
     <module>/<provider>/   what each driver does
     modelservices/         one check for all model services
 src/proxy/                 agent-proxy: a program of its own
-src/broker/                the identity broker: another, with nothing of the controller's
+src/broker/                the identity broker: another. It takes the format of its routes and the view from the controller's code
 src/requestid/             the id that the proxy seals and the broker opens
 src/audit/                 the audit service: another
 ```
 
-**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`. Of the other programs, [most of `src/proxy/`](../src/proxy/README.md) and `src/requestid/` exist.
+**What exists:** `cmd/controller/`, `cmd/reader/`, `reader/`, `api/`, `catalogue/`, `checks/`, `status/`, `follow/`, `routes/`, `engine/`, `testcluster/`, the interfaces and [some drivers](../src/controller/README.md) in `drivers/`, and seven loops in `loops/`. The gateways' loop is one of them, `loops/gateways.go`. agentgateway's driver is in `drivers/gateways/`. Of the other programs, [most of `src/proxy/`](../src/proxy/README.md), [`src/broker/`](../src/broker/README.md) and `src/requestid/` exist.
 
 - **`src/schema/model.py` stays the only source.** `generate.py` also writes the catalogue and the Go types, and `--check` fails if they're out of date.
 - **Drivers are compiled in.** Version 1 has `keycloak`, `akamai-ai-api-manager`, `agentgateway`, `anthropic`, `openai-compatible`, `ragflow`, `langfuse`, `otlp` and `substrate`.
@@ -732,13 +734,13 @@ A backend that gets an address, or loses one, is held to the record too.
 
 | The agent's client gets | From |
 |---|---|
-| The server's instructions, for the whole conversation | Always the Tool's `description` |
+| The servers' instructions, for the whole conversation | Always the `description` of each Tool that the agent was granted, after the Tool's name |
 | An operation's description | The operation's `description` in the Tool. If it has none, the backend's |
 | Titles, the text in a schema, and results | The backend. Nothing here changes them |
 
 - **Give each operation a `description`** if somebody else can change the MCP server. Even then, a result can try to steer an agent: what an agent can do must stay limited by its grants and the user's role.
 - **A change of these words needs no approval.** They give nobody a right.
-- **An agent's client must speak a form of MCP that the server has.** agentgateway 1.8.1 doesn't translate between the form of 2026-07-28 and the earlier ones. A client that can do both, and falls back as the specification says, reaches either.
+- **An agent's client must speak a form of MCP that the server has.** agentgateway 1.8.1 doesn't translate between the form of 2026-07-28 and the earlier ones. A client that can do both reaches either, but not both kinds at once: an Org's Tools have one address. If one of an agent's servers has only an earlier form, the client falls back to that form for all of them. It then doesn't get the Tools of a server that has only the form of 2026-07-28. So give an Org MCP servers with a form in common.
 
 **The security owner approves what each operation does too.** A Tool's owner writes `effect`, and [a set never grants what's `irreversible`](API.md#sets). So the owner could widen a grant with a change from `irreversible` to `read`.
 The owner writes `backendName` too. So a `read` operation could be made to call a refund at the backend.
@@ -1205,7 +1207,7 @@ A token's audience says which gateway the token is for. The gateways' loop makes
 - **A code sandbox that's reached directly** has its provider's `audience`, or its name, as it is.
 - **No two providers may get the same one.** If two do, the Platform's `ConfigValid` is `False`, with `SameAudience`, and the message names both. Until that's corrected, a gateway that already has an Org's rules with that audience continues to follow the Org's policy, also with what the policy takes away. At any other gateway with that audience, the Org gets no rights.
 - **A change of `audience` is deployed at once,** like [a right that's taken away](#a-right-thats-taken-away-at-a-gateway). Tokens for the old name are refused when the deploy is live. So calls fail until the callers ask for the new name.
-- **The identity broker must ask for the same name.** That isn't built.
+- **The identity broker must ask for the same name.** It takes the name from [`routes-<org>`](IDENTITY-BROKER.md#what-the-controller-gives-it), which no loop writes yet.
 
 **Full, or removals only.** In each deploy, an Org gets either its accepted rules in full, or only its live rules less what the new ones take away. The second gives nothing new.
 
@@ -1338,12 +1340,12 @@ turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself ne
 
 #### What the controller does for the identity broker
 
-[IDENTITY-BROKER.md](IDENTITY-BROKER.md) has its design. The controller gives it, in the namespace `loopstrata-broker`:
+[IDENTITY-BROKER.md](IDENTITY-BROKER.md) has its design. No loop does this yet. The controller gives it, in the namespace `loopstrata-broker`:
 
 | | What |
 |---|---|
 | A Secret `<org>--<agent>` for each Agent | Its client credential, with [the owner mark](#the-owner-mark) |
-| A ConfigMap `routes-<org>` for each Org | The addresses and audiences of its gateways, the two token requests, and the Tools with `route: direct`. Also the Org's uid and each Agent's, to compare with [the request's id](AGENT-PROXY.md#the-requests-id) |
+| A ConfigMap `routes-<org>` for each Org | The addresses and audiences of its gateways, and the two token requests. Also the Org's uid, issuer and atespace, and each Agent's uid and audience, to compare with [the request's id](AGENT-PROXY.md#the-requests-id). [The format](IDENTITY-BROKER.md#what-the-controller-gives-it). Later also the Tools with `route: direct` |
 
 It also puts the broker's address in each sandbox's egress policy, with the rule that adds the proof. A sandbox gets no address of a gateway or of the identity provider.
 
@@ -1915,6 +1917,7 @@ Set at installation. Everything else is in the resources.
 | How long [a connection may stay open](#connections-that-stay-open) after its host or credential was taken away. It must be longer than the longest request, a start and [the 15 seconds](#the-old-policy-lasts-a-little-longer) together | 15 min |
 | The identity broker's address, and its public key for `agent-proxy` | None: required |
 | The identity broker's replicas | 2, on different nodes |
+| The identity broker's limits | [Its own](IDENTITY-BROKER.md#limits) |
 | Sandboxes started at once, [for all Orgs](#who-goes-first) | 10 |
 | Evals run at once, for all Orgs | 4 |
 | Documents and sources read at once, for all Orgs, in each of the reader's replicas. [deployment.yaml](../src/controller/deployment.yaml) runs 2, so 10 in all | 5 |
@@ -1941,7 +1944,7 @@ The defaults are guesses until they're measured.
 | **Grants and owners** | An Agent or a Tool made after its grant, or made again, gets nothing until the policy changes. A Tool's new host isn't published until it's approved |
 | **Deploys that fail** | One Org's change makes a deploy fail. The others' changes go live, and its removed rights go too. **Built,** with a stand-in for the gateway |
 | **Holds** | The held team can't delete a Hold. The person in `by` and a security owner can. A sandbox that wakes just after it was suspended is suspended again, and `Stopped` isn't true before. With a Hold, an Eval by `cron` waits and the candidate's Evals run |
-| **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. An Eval's call from the candidate passes a Hold on the Agent, and not one on the Org. An Eval's call from the revision that serves passes neither. A gateway dies during a call: the broker ends the call [when its id expires](IDENTITY-BROKER.md#not-designed-yet) at the latest. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
+| **The identity broker** | Two users ask one `service` at the same time: each call carries the right user. An id from another sandbox, an expired one and none are refused. So is a call without Substrate's proof, or of an agent on Hold. An Eval's call from the candidate passes a Hold on the Agent, and not one on the Org. An Eval's call from the revision that serves passes neither. A gateway dies during a call: the broker ends the call [when its id expires](IDENTITY-BROKER.md#limits) at the latest. The sandbox holds no token: not in its environment, its requests, its files or its snapshot |
 | **The audit record** | A `service` that sends no traces still has each of its calls in the record. With the service stopped, requests and calls are refused. A reader without the role, or without a reason, sees nothing, and neither does a Platform admin |
 | **Tokens** | A user's token from another Org, and an agent's own token, are refused by `agent-proxy`. An agent can't exchange a token for another agent's audience |
 | **The reader** | It can't reach another Org's Service, the API server, `ateapi` or a metadata address: by name, by alias, by redirect, by a server in a document, or by a name whose address changes. **Built,** in Go, without a cluster. Its NetworkPolicy [was tried on a kind cluster](../tests/reader/README.md#results), with IPv4 only |

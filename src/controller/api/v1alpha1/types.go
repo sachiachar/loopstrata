@@ -115,7 +115,7 @@ func (o *Model) DeepCopyObject() runtime.Object     { return deepCopy(o) }
 func (o *ModelList) DeepCopyObject() runtime.Object { return deepCopy(o) }
 func (o *Model) Head() *StatusHead                  { return &o.Status.StatusHead }
 
-// Tool: A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>__<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.
+// Tool: A capability published on the Org's tool gateway: `<tool>.<operation>` in these resources, `<tool>_<operation>` to models: a business API's operations, an MCP server, a Knowledge's search, a Memory or the code sandbox.
 type Tool struct {
 	metav1.TypeMeta `json:",inline"`
 	// Its name, its labels and the like.

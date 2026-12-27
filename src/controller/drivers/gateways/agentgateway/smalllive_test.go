@@ -153,7 +153,7 @@ func TestASmallGatewayMustSayItsName(t *testing.T) {
 		"its policy has no keys yet": {[]client.Object{pod(nil)}, acmes, keys("PartiallyValid"), noKeys},
 		"nobody saw its policy yet":  {[]client.Object{pod(nil)}, acmes, keys(""), noKeys},
 		"it has no Service":          {[]client.Object{pod(nil)}, acmes, remove("v1", "Service", smallNamespace, acme), noWay},
-		"it has no backend":          {[]client.Object{pod(nil)}, acmes, remove(agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.orders"), noWay},
+		"it has no backend":          {[]client.Object{pod(nil)}, acmes, remove(agw, "AgentgatewayBackend", "loopstrata-gateways", "gateway.tools.acme.all"), noWay},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
