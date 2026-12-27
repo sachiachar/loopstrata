@@ -42,7 +42,7 @@ func newAgents() *agents {
 // agentsWith is the loop with all that wakes it.
 func agentsWith(run func(context.Context, *engine.Kit, *v1alpha1.Agent) (time.Duration, error)) engine.Loop {
 	conditions := func(o client.Object) any { return o.(v1alpha1.Object).Head().Conditions }
-	return engine.For(run, &v1alpha1.Platform{},
+	return engine.For("agent", run, &v1alpha1.Platform{},
 		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any {
 			return []any{o.(*v1alpha1.Org).Status.Scopes, holds(o.(*v1alpha1.Org), "IdentityReady"), holds(o.(*v1alpha1.Org), "TracesReady")}
 		}},

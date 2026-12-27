@@ -1504,6 +1504,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 
 | Where | It may |
 |---|---|
+| The API server's checks | Ask who a token belongs to, and whether that account may read [the metrics](#who-may-read-the-metrics). Neither question changes anything |
 | Our kinds, everywhere | Read them, write their status and finalizers; create, change and delete Tools; delete Holds |
 | Namespaces | Read, create, label and delete |
 | RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only. For that it has the right `bind` on this one role, and can't change it |
@@ -1750,7 +1751,7 @@ The check itself is tested in Go. Each copy that the reader's tests make passes 
 
 ### Network and logs
 
-- **The controller listens for health checks and metrics only.** A NetworkPolicy closes the rest. Metrics need a token with the right to read them, since they name Orgs and Agents. They're off until that check is built.
+- **The controller listens for health checks and metrics only.** A NetworkPolicy closes the rest. Metrics need [a token with the right to read them](#who-may-read-the-metrics), since they name Orgs and Agents.
 - **The controller connects only to** the API server, the Platform's providers, `ateapi`, `agent-proxy` and the reader.
 - **No answer from a provider is logged whole.** A log has the resource, the step and the kind of error.
 
@@ -1792,7 +1793,7 @@ Status is for the people who wrote a resource. Metrics are for the Platform admi
 | Leader | Which replica works | There's none for 2 minutes |
 | Conditions, by kind, Org, name and condition | How many aren't `True` | The Platform's `Reachable` or `GatewaysDeployed` is `False` for 15 minutes |
 | A Hold that isn't `Stopped` | An emergency stop that doesn't work | It's older than 1 minute |
-| Time since each loop last succeeded | A loop that's stuck | It's more than 3 times its "looks again after" |
+| How late each loop is, for the resource for which it's latest | A loop that's stuck, or that fails again and again | It's more than 10 minutes |
 | How long work waits, by kind of work and Org | Too few places | A crashed sandbox waits for more than 1 minute |
 | Cold start, deploy and Eval times | What the defaults in [Settings](#settings) should be | — |
 | The identity broker: calls refused by reason, calls under way, time added to a call | A fault that hits all agents | No replica answers, or refusals without a proof rise |
@@ -1804,10 +1805,36 @@ Status is for the people who wrote a resource. Metrics are for the Platform admi
 | `DeployFailed`, `NewOwner`, `NotApproved` | A change that's left out, and waits for a person | There's one for 10 minutes |
 | A hash at a gateway that the controller doesn't know | Someone else deployed | There's one |
 
-controller-runtime has metrics for its queues and errors. The others are ours to write. **Only [the identity broker's](IDENTITY-BROKER.md#metrics) are built,** in the broker itself. [Issue 283](https://github.com/sachiachar/loopstrata/issues/283) has the controller's.
+controller-runtime has metrics for its queues and errors. The others are ours to write. **These are built:**
+
+| Metric | Name |
+|---|---|
+| Leader | `leader_election_master_status`, from controller-runtime |
+| Conditions that aren't `True`, with their status and reason. So an alert on a reason, such as `NotOurs`, needs no metric of its own | `loopstrata_controller_condition_not_true` |
+| The age of each Hold that isn't `Stopped`. **No loop for Holds exists yet, so each Hold is here** | `loopstrata_controller_hold_not_stopped_seconds` |
+| How late each loop is. A run that fails, or doesn't end, makes the loop late from then on | `loopstrata_controller_loop_late_seconds` |
+| The identity broker's | [In the broker itself](IDENTITY-BROKER.md#metrics) |
+
+- **Only the leader has the three metrics of its own.** So nothing is counted twice. Without a leader, they're missing.
+- **A resource that no loop has judged has no conditions,** so it isn't in the metrics.
+- A condition's message isn't there: it's for people, and changes often.
+- Nothing collects the metrics yet, and no alert exists: [the hosted platform](https://github.com/sachiachar/loopstrata-platform/issues/21) has to add them.
+- **Not built:** the other rows of the first table, Events, and the log line below. [Issue 283](https://github.com/sachiachar/loopstrata/issues/283) has the last two.
 
 - **Events** on a resource say what the controller did: a release started, a switch, a sandbox replaced. A retry makes no new Event.
 - **A log line for each change at a provider** says what changed, for which resource and generation. Keep these logs: they're the record of what the controller did with its rights.
+
+#### Who may read the metrics
+
+`/metrics` is at `--metrics-address`, over TLS, on each replica. A reader needs all of these:
+
+| It needs | Why |
+|---|---|
+| A namespace with the label `loopstrata.org/collects-metrics: "true"` | [The NetworkPolicy](../src/controller/deployment.yaml) lets in no other pod |
+| A token of its service account for the audience `loopstrata-controller` | A token for the API server isn't taken. The controller signs its own certificate, so a reader can't check who answers. Whoever answered instead would get a token that's of no use elsewhere |
+| The ClusterRole `loopstrata-metrics-reader`, bound to that account | It's the right to `get` `/loopstrata/metrics`, a name for this right only. The usual right, on `/metrics`, would open the API server's own metrics too |
+
+The controller asks the API server about the token and the right each time. If the API server doesn't answer, nobody gets the metrics. An alert on missing metrics shows that.
 
 ### Upgrading it
 
@@ -1962,6 +1989,7 @@ Set at installation. Everything else is in the resources.
 |---|---|
 | The controller's namespace, `--namespace`. [The admission policies](#what-the-admission-policies-refuse) expect the default | `loopstrata-system` |
 | Where the controller answers health checks, `--health-address` | `:8081` |
+| Where it answers [`/metrics`](#who-may-read-the-metrics), `--metrics-address`. Empty for nowhere | `:9090` |
 | The reader's address, `--reader` | `http://reader.loopstrata-system.svc.cluster.local:8080` |
 | More ranges that a public name may not lead to, the reader's `--also-refuse`: the API server's public address, the nodes' public addresses, and the cluster's other ranges that aren't private. `none` if there are none. The `except` lists of [the reader's NetworkPolicy](../src/controller/deployment.yaml) must have the same ranges | None: required. The reader doesn't start without it |
 | Where the reader answers the controller, the reader's `--address` | `:8080` |

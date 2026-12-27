@@ -19,9 +19,9 @@ spec:
         # Required: the identity broker's address, with https, and the host at which people reach agent-proxy. Until they're set, it doesn't start.
         - name: controller
           image: ghcr.io/sachiachar/loopstrata/controller@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          args: [--namespace=loopstrata-system, --health-address=:8081, --reader=http://reader.loopstrata-system.svc.cluster.local:8080,
+          args: [--namespace=loopstrata-system, --health-address=:8081, --metrics-address=:9090, --reader=http://reader.loopstrata-system.svc.cluster.local:8080,
                  --identity-broker=SET-AT-INSTALLATION, --agent-proxy=SET-AT-INSTALLATION]
-          ports: [{ name: health, containerPort: 8081 }]
+          ports: [{ name: health, containerPort: 8081 }, { name: metrics, containerPort: 9090 }]
           livenessProbe: { httpGet: { path: /healthz, port: health } }
           readinessProbe: { httpGet: { path: /readyz, port: health } }
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
@@ -49,13 +49,17 @@ spec:
                   labelSelector: { matchLabels: { podcert.ate.dev/canarying: live } }
                   path: trust-bundle.pem
 ---
-# Nothing connects to it but the node, for the two probes.
+# The node connects to it, for the two probes. The metrics' collector is in a namespace with the label below. It also needs a token, and the right
+# to read them: docs/CONTROLLER.md#who-may-read-the-metrics.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: controller, namespace: loopstrata-system }
 spec:
   podSelector: { matchLabels: { app: controller } }
   policyTypes: [Ingress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { loopstrata.org/collects-metrics: "true" } } }]
+      ports: [{ port: metrics }]
 ---
 # The reader opens what an Org's team points to, for the controller: docs/CONTROLLER.md#reading-what-an-org-points-to. It has no rights in the
 # cluster, no token and no credential. Set the digest of a published image, as for the controller.

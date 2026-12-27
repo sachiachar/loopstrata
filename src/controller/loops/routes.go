@@ -23,7 +23,7 @@ import (
 // Routes writes routes-<org> for the identity broker: where the Org's gateways are, how to get a token for each, and the Org's agents. It's a
 // second loop for Org, and writes no status: an Agent's GatewaysReady says what its routes lack.
 // docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker.
-var Routes = engine.For(putRoutes, &v1alpha1.Model{},
+var Routes = engine.For("routes", putRoutes, &v1alpha1.Model{},
 	engine.Status{Object: &v1alpha1.Platform{}, Reads: func(client.Object) any { return nil }}, // it calls no provider
 	engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Org).Status.Scopes }},
 	engine.Status{Object: &v1alpha1.Agent{}, Reads: func(o client.Object) any { return o.(*v1alpha1.Agent).Status.Audience }},

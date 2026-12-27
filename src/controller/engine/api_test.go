@@ -103,6 +103,10 @@ func TestTheControllersRights(t *testing.T) {
 		{"update", "", "configmaps", "loopstrata-broker", "routes-acme", true},
 		{"delete", "", "configmaps", "loopstrata-broker", "routes-acme", true},
 
+		{"create", "authentication.k8s.io", "tokenreviews", "", "", true},
+		{"create", "authorization.k8s.io", "subjectaccessreviews", "", "", true},
+
+		{"create", "", "serviceaccounts/token", testcluster.Namespace, "controller", false},
 		{"update", "loopstrata.org", "agents", "acme", "x", false},
 		{"list", "", "secrets", "loopstrata-broker", "", false},
 		{"watch", "", "secrets", "loopstrata-broker", "", false},

@@ -20,7 +20,7 @@ import (
 )
 
 // Platform asks every provider whether it answers. Nothing tells us of a Secret or a product that changes, so it looks again and again.
-var Platform = engine.For(platform)
+var Platform = engine.For("platform", platform)
 
 const (
 	// platformLooks is how often, if all is well.

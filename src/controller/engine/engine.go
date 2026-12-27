@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -50,6 +51,7 @@ type Settings struct {
 	Broker         string        // the identity broker's address, https. A sandbox sends all its calls to models and tools there
 	AgentProxy     string        // the host at which people reach agent-proxy, for `status.endpoint`
 	LongestRequest time.Duration // how long agent-proxy lets a request take: what serves no more stays that long
+	MetricsAddress string        // where it answers /metrics, over TLS. Empty for nowhere
 	Proxies        Proxies       // asks agent-proxy's replicas. Only a test sets it
 }
 
@@ -125,7 +127,7 @@ func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loop
 		LeaderElectionReleaseOnCancel: true,
 		GracefulShutdownTimeout:       new(time.Duration(-1)), // no limit: longestRun is one
 		HealthProbeBindAddress:        s.HealthAddress,
-		Metrics:                       metricsserver.Options{BindAddress: "0"}, // off. If it's empty, they're open to everybody
+		Metrics:                       metricsserver.Options{BindAddress: "0"}, // off: metricsServer has them, for those who may read them
 	})
 	if err != nil {
 		return nil, err
@@ -141,6 +143,17 @@ func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loop
 		Documents: reader.NewClient(s.Reader), calls: make(chan event.GenericEvent, 1)}
 	if s.Proxies == nil {
 		kit.Settings.Proxies = proxies.New(mgr.GetAPIReader())
+	}
+	if s.MetricsAddress != "" {
+		own := prometheus.NewRegistry()
+		own.MustRegister(found{kit, mgr.Elected()})
+		server, err := metricsServer(mgr, to, s.MetricsAddress, own)
+		if err == nil {
+			err = mgr.Add(server)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the metrics: %w", err)
+		}
 	}
 	for _, loop := range loops {
 		if err := loop(mgr, kit); err != nil {
@@ -191,7 +204,9 @@ type Loop func(ctrl.Manager, *Kit) error
 
 // For makes the loop of a kind. A file in loops/ has one line that does it:
 //
-//	var Org = engine.For(org, &v1alpha1.Platform{})
+//	var Org = engine.For("org", org, &v1alpha1.Platform{})
+//
+// The name is for the log and the metrics. Each loop has one of its own, also if two are for the same kind.
 //
 // `run` compares what one resource wants with what's there, and takes the next step. It gets a copy that it may change. It says after how long
 // to look again, for what nobody tells us of. An error means: try again soon, and then later and later. The log shows that error, so it's one of
@@ -203,11 +218,13 @@ type Loop func(ctrl.Manager, *Kit) error
 //
 // A resource that's being deleted isn't run, so nothing new is made for it. Nothing is cleaned up either: no resource has a finalizer before
 // step 9 of docs/CONTROLLER.md#the-order-to-build-it-in. What was made for it stays, with its owner's mark.
-func For[T v1alpha1.Object](run func(context.Context, *Kit, T) (again time.Duration, err error), wokenBy ...client.Object) Loop {
+func For[T v1alpha1.Object](name string, run func(context.Context, *Kit, T) (again time.Duration, err error), wokenBy ...client.Object) Loop {
 	return func(mgr ctrl.Manager, k *Kit) error {
 		i := slices.IndexFunc(v1alpha1.Kinds, func(k v1alpha1.Kind) bool { _, ok := k.Object.(T); return ok })
 		kind := v1alpha1.Kinds[i]
+		k.late.loop(name)
 		b := ctrl.NewControllerManagedBy(mgr).
+			Named(name).
 			For(kind.Object, news).
 			WithOptions(controller.Options{RateLimiter: withChance{workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](firstRetry, lastRetry)}})
 		for _, other := range wokenBy {
@@ -226,11 +243,17 @@ func For[T v1alpha1.Object](run func(context.Context, *Kit, T) (again time.Durat
 		return b.Complete(reconcile.Func(func(ctx context.Context, r reconcile.Request) (reconcile.Result, error) {
 			found := kind.Object.DeepCopyObject().(T)
 			if err := k.Get(ctx, r.NamespacedName, found); err != nil {
-				return reconcile.Result{}, client.IgnoreNotFound(err)
+				if apierrors.IsNotFound(err) {
+					k.late.gone(name, r)
+					return reconcile.Result{}, nil
+				}
+				return reconcile.Result{}, err
 			}
 			if !found.GetDeletionTimestamp().IsZero() {
+				k.late.gone(name, r)
 				return reconcile.Result{}, nil
 			}
+			k.late.begins(name, r)
 			again, err := run(ctx, k, found)
 			if apierrors.IsConflict(err) {
 				// The copy in memory is a moment behind, often because of the loop's own last write. It's no fault, so it isn't logged as one.
@@ -246,7 +269,9 @@ func For[T v1alpha1.Object](run func(context.Context, *Kit, T) (again time.Durat
 			if err != nil {
 				return reconcile.Result{}, err
 			}
-			return reconcile.Result{RequeueAfter: later(again)}, nil
+			again = later(again)
+			k.late.well(name, r, again)
+			return reconcile.Result{RequeueAfter: again}, nil
 		}))
 	}
 }
