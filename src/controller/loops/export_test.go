@@ -48,3 +48,11 @@ func RemovalGap(t testing.TB, gap time.Duration) {
 	removalGap = gap
 	t.Cleanup(func() { removalGap = 0 })
 }
+
+// QuickAgents makes the loops for Agents and for the broker's routes look often, until the test ends. Call it before the test starts a controller.
+func QuickAgents(t testing.TB) {
+	t.Helper()
+	was := []time.Duration{agentLooks, agentIdle, routesLooks}
+	agentLooks, agentIdle, routesLooks = 200*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
+	t.Cleanup(func() { agentLooks, agentIdle, routesLooks = was[0], was[1], was[2] })
+}

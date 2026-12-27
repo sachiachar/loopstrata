@@ -742,7 +742,7 @@ Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](.
 
 | Question | If not |
 |---|---|
-| What is in Keycloak's token for an agent's audience? [Agents' clients](DRIVERS.md#token-requests) exist in the driver only, and no loop makes them yet. With a client and an audience that a test set up, a token had about 1.1 KB, and [the proxy's checks](../tests/keycloak/README.md#results) took it. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
+| What is in Keycloak's token for an agent's audience? The controller makes [agents' clients](DRIVERS.md#token-requests), but this was tested with a stand-in for Keycloak only. With a client and an audience that a test set up, a token had about 1.1 KB, and [the proxy's checks](../tests/keycloak/README.md#results) took it. For another client, [a test](../tests/keycloak/README.md#results) answered the rest: a token has about 1.3 KB, and lives for 5 minutes. A person can get a name like a client's account, and is then refused | If it's too large, ask Keycloak for a smaller one |
 
 ## To decide
 

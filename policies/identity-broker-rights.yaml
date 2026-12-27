@@ -1,4 +1,4 @@
-# The rights of the identity broker, which adds the user's token to an agent's calls. docs/IDENTITY-BROKER.md#rights. It reads, and writes nothing.
+# The rights of the identity broker, which adds the user's token to an agent's calls. docs/IDENTITY-BROKER.md#rights. The broker reads, and writes nothing. The controller's rights here are at the end.
 # A cluster admin installs it. The namespace holds each agent's credential: give no person a right to read Secrets there.
 # Never add these:
 #   secrets in another namespace   the providers' credentials are the controller's
@@ -36,3 +36,18 @@ kind: RoleBinding
 metadata: { name: identity-broker, namespace: loopstrata-broker }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: identity-broker }
 subjects: [{ kind: ServiceAccount, name: identity-broker, namespace: loopstrata-broker }]
+---
+# What the controller may do here: it writes what the broker reads. `create` can't name an object. Never add list or watch of Secrets: one mistake in
+# the program would put every agent's credential in its memory. It deletes no Secret yet: nothing is cleaned up so far.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: controller, namespace: loopstrata-broker }
+rules:
+  - { apiGroups: [""], resources: [secrets], verbs: [get, create, update] }
+  - { apiGroups: [""], resources: [configmaps], verbs: [get, create, update, delete] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: controller, namespace: loopstrata-broker }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: controller }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]

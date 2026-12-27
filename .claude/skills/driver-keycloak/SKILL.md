@@ -37,7 +37,7 @@ Module **identity**: [keycloak.py](../../../src/drivers/identity/keycloak.py). [
 - A token without `preferred_username` is refused. It comes from the client scope `profile`, so a front end's client must have that scope. It's a default one.
 - A token had about 1.3 KB with one role, and lived for 5 minutes.
 
-**An agent's client is built too,** in [agents.go](../../../src/controller/drivers/identity/keycloak/agents.go). No loop calls it yet. It ran against a real Keycloak on 25 Dec 2026.
+**An agent's client is built too,** in [agents.go](../../../src/controller/drivers/identity/keycloak/agents.go). The Agents' loop calls it. It ran against a real Keycloak on 25 Dec 2026, called by a test and not by the loop.
 
 | Part | Value | Why |
 |---|---|---|
@@ -98,7 +98,7 @@ The realm gets three settings when it's made. The driver never changes them late
 ## Not built or checked
 
 - **An agent's audience, tried on 25 Dec 2026:** a mapper `oidc-audience-mapper` on the front end's client puts the agent's client in `aud`. `agent-proxy`'s checks took such a token. An ID token has the front end's own client there, so they refuse it.
-- **No loop makes an agent's client,** and no broker uses one. So no Secret in the broker's namespace has a client's secret yet.
+- **The Agents' loop never ran with a real Keycloak,** and no broker used a client that it made. The loop puts the client's secret in the broker's namespace.
 - **No gateway got an exchanged token yet.** At a real one, we tried the issuer, the claim `azp` and the audience with client credentials only, on 25 Dec 2026. The test with a real Keycloak compares an exchanged token with what `Token` says. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
 - **A token stays good until it ends,** 5 minutes by default, also after its client is deleted.
 - **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.

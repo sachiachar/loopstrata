@@ -32,8 +32,8 @@ import (
 // The joint run: the whole controller, as the program is, with a real agentgateway and a real Keycloak. tests/agentgateway/joint.sh makes the
 // cluster, and starts TestJoint in a pod once for each step. The rights come from the AccessPolicies, and never from this test.
 //
-// Two things are the test's. It makes each agent's client in Keycloak, and writes that client's id in the Agent's status: no loop of Agents
-// exists yet. For that write only, it acts as the controller, with a right that the controller itself doesn't have.
+// Two things are the test's. It makes each agent's client in Keycloak, and writes that client's id in the Agent's status. It was
+// written before the loop of Agents, and wasn't adapted to it yet. For that write only, it acts as the controller, with a right that the controller itself doesn't have.
 
 const (
 	keycloakAt = "http://keycloak.lt-run.svc.cluster.local:8080"

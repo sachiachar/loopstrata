@@ -134,10 +134,7 @@ func hostOf(address string) string {
 }
 
 // identity is a caller that keeps Orgs too.
-type identity struct {
-	noAgents
-	caller
-}
+type identity struct{ caller }
 
 func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org, roles []string) (string, error) {
 	if err := i.Check(ctx, p); err != nil { // each call signs in
@@ -148,6 +145,25 @@ func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org
 
 func (identity) SignIn(p drivers.Provider, o drivers.Org, place string) (drivers.SignIn, error) {
 	return loginDriver{}.SignIn(p, o, place)
+}
+
+func (i identity) KeepAgent(ctx context.Context, p drivers.Provider, o drivers.Org, place string, a drivers.Agent, audiences []string, renew bool) (drivers.AgentClient, error) {
+	if err := i.Check(ctx, p); err != nil {
+		return drivers.AgentClient{}, err
+	}
+	return loginDriver{login: i.login}.KeepAgent(ctx, p, o, place, a, audiences, renew)
+}
+
+func (identity) RemoveAgent(ctx context.Context, p drivers.Provider, o drivers.Org, place string, a drivers.Agent) error {
+	return loginDriver{}.RemoveAgent(ctx, p, o, place, a)
+}
+
+func (identity) Agents(ctx context.Context, p drivers.Provider, o drivers.Org, place string) ([]drivers.Agent, error) {
+	return loginDriver{}.Agents(ctx, p, o, place)
+}
+
+func (identity) TokenRequests(p drivers.Provider, o drivers.Org, place, audience string) (drivers.TokenRequests, error) {
+	return loginDriver{}.TokenRequests(p, o, place, audience)
 }
 
 // store is a caller that keeps Orgs' projects too.
@@ -164,7 +180,7 @@ func (s store) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Or
 func acmes() (*network, drivers.Set) {
 	n := &network{products: newProducts(), how: map[string]string{}, asked: map[string]int{}, got: map[string][]string{}}
 	return n, drivers.Set{
-		"keycloak":              identity{caller: caller{network: n, key: "client-secret"}},
+		"keycloak":              identity{caller{network: n, key: "client-secret"}},
 		"agentgateway":          caller{network: n}, // it needs no credential
 		"akamai-ai-api-manager": caller{network: n, key: "deploy-key"},
 		"ragflow":               caller{network: n, key: "api-key"},
