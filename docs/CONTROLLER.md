@@ -321,7 +321,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `EgressNotApplied`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -964,15 +964,16 @@ The Agents' loop goes as far as `Ready`, for a `service` without an Eval that bl
 - **The identity provider is asked again every 10 minutes,** and at once if something that the client depends on changes. A person can change a client there.
 - **If the identity provider fails,** the id and the audience stay in the status. The Agent may still serve with them. Only `NotOurs` removes both.
 - **If a condition isn't `True` any more,** the revision that serves goes on, and its crashed sandboxes are made again. Nothing new is released.
+- **If [the platform's part](#when-the-platforms-part-changes) changes, the revision that serves rolls** to a new template. The old sandboxes serve until all the new ones answer.
+- **With fewer `replicas`,** the sandboxes that are too many leave the list first. They're deleted when no request can be under way there.
+- **A sandbox that crashed three times in 10 minutes** is tried again only every 5 minutes: `Crashing`.
 - **While [a Hold](#holds) is there, the loop starts nothing,** and `Ready` is `False`. It doesn't suspend the sandboxes that run. `agent-proxy` refuses their requests.
 - **An earlier Agent's sandboxes and templates stay as they are.** A new Agent of that name begins with a higher number.
 - **The Secret of an earlier Agent stays,** since [nothing is cleaned up yet](#deleting-and-cleaning-up). A new Agent of that name gets `NotOurs`, until a person deletes the Secret.
 
 **Not built of a release:**
 - Evals, and so the gate.
-- [A roll](#when-the-platforms-part-changes). If the traces' address or the broker's changes, a sandbox keeps the old one until the Agent's next revision.
-- Fewer `replicas`: the sandboxes that are too many stay, and serve.
-- The reason `Crashing`. A crashed sandbox is made again at once each time. If it doesn't start, the time between two tries grows.
+- An agent that [hangs](ARCHITECTURE.md#an-agent-that-hangs-or-exits). `agent-proxy` says which sandboxes don't answer, and the controller doesn't replace them yet.
 - [New sandboxes](#connections-that-stay-open) after something was taken away. New calls stop, and open connections stay. A new sandbox doesn't wait for [the 15 seconds](#the-old-policy-lasts-a-little-longer) either.
 - [The turns of the Orgs](#who-goes-first). There's only the limit for all starts.
 
@@ -1404,15 +1405,17 @@ The controller does a **roll**. It is like a release, without Evals and without 
 2. When all answer `/readyz`, write the new names in `current.template` and `current.sandboxes`, in one write. This is the switch.
 3. Do step 8 of a release.
 
+- **A roll needs the same conditions as a release,** and waits while there's a Hold. The Agent's Evals don't run.
 - **No agent is away during a roll,** also with one replica. If the new sandboxes don't start, the old ones continue to serve, and `RevisionReady` is `False` with the reason `RollFailed`.
+- **The old sandboxes lose the old address at once,** since [what a sandbox may reach](#when-a-right-is-taken-away) follows the platform's settings. If the broker's address changes, the agent's calls to models and tools fail until the switch. If the traces' address changes, traces are lost until then. So keep the broker's address if you can.
 - **A roll needs up to twice the sandboxes** for a short time. [The limits on starts](#who-goes-first) spread the rolls of many agents.
 - **The hash covers the values only,** such as the addresses. A new version of the controller with the same values starts no roll.
 - **If a candidate is being tested,** it's made again from the new template, and its Evals start again.
 
-**Applied in place:** `replicas`, and the egress policy. For fewer `replicas`, the controller first takes the names off `current.sandboxes`. It does step 8 of a release before it deletes a sandbox, so that no request is cut off. A new policy replaces the old one on every sandbox. Substrate uses it for a running one [within 14 seconds](#the-old-policy-lasts-a-little-longer). If the policy takes something away, the controller [replaces the sandboxes](#connections-that-stay-open) too.
+**Applied in place:** `replicas`, and the egress policy. For fewer `replicas`, the controller first takes the names off `current.sandboxes`. It does step 8 of a release before it deletes a sandbox, so that no request is cut off. It compares the sandboxes' names, since the template doesn't change. The names with the highest numbers leave, and only once all the others answer. A new policy replaces the old one on every sandbox. Substrate uses it for a running one [within 14 seconds](#the-old-policy-lasts-a-little-longer). If the policy takes something away, the controller [replaces the sandboxes](#connections-that-stay-open) too.
 
-**When one crashes,** its name leaves `current.sandboxes`. It's deleted and made again under the same name, and gets back on the list when it answers. From then on, only [failures that began later](AGENT-PROXY.md#the-address-for-the-controller) count. After a restart, the controller counts only those that began after its start. After three crashes in 10 minutes `RevisionReady` is false with the reason `Crashing`, and it's tried again
-every 5 minutes. **The controller never goes back to an older revision by itself:** a person [does that](API.md#going-back).
+**When one crashes,** its name leaves `current.sandboxes`. It's deleted and made again under the same name, and gets back on the list when it answers. From then on, only [failures that began later](AGENT-PROXY.md#the-address-for-the-controller) count. After a restart, the controller counts only those that began after its start. That holds for crashes too. After three crashes of one sandbox in 10 minutes `RevisionReady` is false with the reason `Crashing`, also if another one serves. It's tried again
+every 5 minutes. A start that fails isn't a crash: that's `StartFailed`. **The controller never goes back to an older revision by itself:** a person [does that](API.md#going-back).
 
 ### Who goes first
 

@@ -10,6 +10,7 @@
 package testcluster
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -67,11 +68,13 @@ type Cluster struct {
 	Reader string
 	// Proxies answers for agent-proxy's replicas. Without it, they're asked as the program does it, and there are none.
 	Proxies engine.Proxies
+	// Broker is the identity broker's address. Empty for the usual one. A test that sets it sets it back.
+	Broker string
 }
 
 // Settings is what a controller gets here.
 func (c *Cluster) Settings() engine.Settings {
-	return engine.Settings{Namespace: Namespace, HealthAddress: "0", Reader: c.Reader, Broker: "https://broker.example.net", AgentProxy: "agents.example.net",
+	return engine.Settings{Namespace: Namespace, HealthAddress: "0", Reader: c.Reader, Broker: cmp.Or(c.Broker, "https://broker.example.net"), AgentProxy: "agents.example.net",
 		LongestRequest: time.Second, Proxies: c.Proxies}
 }
 

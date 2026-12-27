@@ -169,8 +169,11 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><strong>Each number is written first.</strong> The controller can stop at any step, and the next one goes on. A test stops it after each write.</li>
 <li><strong>The limits come before all other steps.</strong> A right that was taken away leaves each sandbox, also if nothing new may be released.</li>
 <li><strong>The old sandboxes wait for agent-proxy.</strong> Each of its replicas must say that it sends requests to the new version. Then the longest request must be over, 5 minutes by default.</li>
+<li><strong>A new platform address needs no new version.</strong> New sandboxes with the new address start beside the old ones. All of them must answer before the switch.</li>
+<li><strong>Fewer replicas cut off no request.</strong> The sandboxes that are too many get no new requests first. They're deleted later, as after a release.</li>
+<li><strong>A sandbox that keeps crashing waits.</strong> After three crashes in 10 minutes, the controller tries again every 5 minutes, and the Agent says so.</li>
 <li><strong>A version that doesn't start changes nothing.</strong> The old one goes on. The controller tries again, after 5 seconds and later after 5 minutes at most.</li>
-<li><strong>Not built:</strong> Evals, fewer replicas, a new platform address for running sandboxes, and new sandboxes after a right was taken away.</li>
+<li><strong>Not built:</strong> Evals, new sandboxes after a right was taken away, and replacing an agent that hangs.</li>
 </ul>
 <h2>How it stays safe when things fail</h2>
 <ul>

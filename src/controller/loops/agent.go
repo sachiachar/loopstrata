@@ -35,7 +35,7 @@ func Agent(mgr ctrl.Manager, k *engine.Kit) error {
 }
 
 func newAgents() *agents {
-	return &agents{known: map[types.UID]account{}, starts: starts{under: map[string]time.Time{}, failed: map[string]attempt{}, left: map[types.UID]leaving{}}}
+	return &agents{known: map[types.UID]account{}, starts: starts{under: map[string]time.Time{}, failed: map[string]attempt{}, up: map[string]time.Time{}, crashes: map[string][]time.Time{}, left: map[string]time.Time{}}}
 }
 
 // agentsWith is the loop with all that wakes it.

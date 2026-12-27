@@ -98,6 +98,7 @@ func image(letter string) string {
 type proxy struct {
 	mu     sync.Mutex
 	say    []string // by replica
+	boxes  []string // the sandboxes that each replica sends to. None is a replica that names none
 	refuse bool
 	err    error
 	asked  int
@@ -113,6 +114,9 @@ func (p *proxy) Ask(context.Context) ([]proxies.State, error) {
 		s := proxies.State{Replica: fmt.Sprint("replica-", n), RefusesAll: p.refuse}
 		if !p.refuse {
 			s.Agents = append(s.Agents, proxies.Agent{UID: "another", Template: "other"}, proxies.Agent{UID: p.uid, Template: t})
+			for _, b := range p.boxes {
+				s.Agents[1].Sandboxes = append(s.Agents[1].Sandboxes, proxies.Sandbox{Name: b})
+			}
 		}
 		out = append(out, s)
 	}
@@ -389,6 +393,209 @@ func TestASandboxThatCrashes(t *testing.T) {
 	})
 }
 
+// A sandbox that works and crashes, again and again.
+func TestASandboxThatCrashesTooOften(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	w := newOffice(t, "rel-loop", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
+	newPolicy(t, w.world, granting(getOnly))
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 2)
+	crash := func() { w.ate.set(func() { w.ate.boxes["rel-loop-space/"+template].State = drivers.Crashed }) }
+	for range 2 {
+		crash()
+		w.eventually(t, "it's made again", func(r v1alpha1.AgentStatusRevisions) bool {
+			return w.box(template).State == drivers.Running && len(r.Current.Sandboxes) == 2 && conditionOf(w.agent, "RevisionReady").Status == "True"
+		})
+		time.Sleep(600 * time.Millisecond) // until the loop has seen it run
+	}
+	crash()
+	w.says(t, "RevisionReady", "False", "Crashing", template+" crashed 3 times in 10 minutes")
+	time.Sleep(time.Second)
+	w.eventually(t, "it waits, and the other one serves", func(r v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{template + "-2": "Running"}) && slices.Equal(r.Current.Sandboxes, []string{template + "-2"}) && w.agent.Status.Endpoint != ""
+	})
+	forward(5 * time.Minute)
+	w.serves(t, 1, 2)
+}
+
+func TestFewerReplicas(t *testing.T) {
+	p := withProxy(t)
+	w := started(t, "rel-fewer", func(s *v1alpha1.AgentSpec) { s.Replicas = 3 })
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 3)
+
+	// The one that must stay has crashed. Until it answers again, the others serve, and none of them is deleted. No replica of the proxy runs.
+	w.ate.set(func() {
+		w.ate.boxes["rel-fewer-space/"+template].State = drivers.Crashed
+		w.ate.starts = func(string, string) error { return notYet }
+	})
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Replicas = 1 })
+	others := func(r v1alpha1.AgentStatusRevisions) bool {
+		return slices.Equal(r.Current.Sandboxes, []string{template + "-2", template + "-3"}) && len(w.boxes()) == 3
+	}
+	w.eventually(t, "the other two serve", others)
+	time.Sleep(2 * time.Second) // longer than the longest request
+	w.eventually(t, "the other two still serve", others)
+	w.ate.set(func() { w.ate.starts = nil })
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Replicas = 3 })
+	w.serves(t, 1, 3)
+	before := w.box(template).runs
+
+	p.set(func() {
+		p.uid, p.say, p.boxes = w.agent.UID, []string{template, template}, []string{template, template + "-2", template + "-3"}
+	})
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Replicas = 1 })
+	w.serves(t, 1, 1)
+	if is := w.agent.Status.Revisions.Current.Sandboxes; !slices.Equal(is, []string{template}) {
+		t.Errorf("these serve: %v", is)
+	}
+	w.says(t, "RevisionReady", "True", "RevisionReady", "can still send")
+	time.Sleep(1500 * time.Millisecond) // longer than the longest request
+	if len(w.boxes()) != 3 {
+		t.Fatalf("one is gone, and the proxy can still send there: %v", w.boxes())
+	}
+	p.set(func() { p.boxes = []string{template, template + "-3"} })
+	w.eventually(t, "only the second one is gone", func(v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{template: "Running", template + "-3": "Running"})
+	})
+	p.set(func() { p.boxes = []string{template} })
+	w.eventually(t, "the third is gone too", func(v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{template: "Running"}) && conditionOf(w.agent, "RevisionReady").Message == ""
+	})
+	if w.box(template).runs != before || len(w.agent.Status.Revisions.History) != 0 {
+		t.Errorf("it was started again, or there's a new version: %+v", w.agent.Status.Revisions)
+	}
+}
+
+// newBroker gives the next controller another address of the identity broker: the platform's part of each template.
+func newBroker(t *testing.T, address string) {
+	t.Helper()
+	cluster.Broker = address
+	t.Cleanup(func() { cluster.Broker = "" })
+}
+
+func TestARoll(t *testing.T) {
+	p := withProxy(t)
+	w := started(t, "rel-roll", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
+	var old, since string
+	t.Run("before", func(t *testing.T) {
+		cluster.Start(t, w.drivers(nil), agentLoops...)
+		old = w.serves(t, 1, 2)
+		since = w.agent.Status.Revisions.Current.Since
+	})
+	p.set(func() { p.uid, p.say = w.agent.UID, []string{old} })
+	second := func(_, name string) error {
+		if !strings.HasPrefix(name, old) && strings.HasSuffix(name, "-2") {
+			return notYet
+		}
+		return nil
+	}
+	w.ate.set(func() { w.ate.starts = second })
+	newBroker(t, "https://other.example.net")
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+
+	// The old ones serve until all the new ones answer.
+	w.says(t, "RevisionReady", "True", "RevisionReady", "new sandboxes start: 1 of 2 answer")
+	time.Sleep(1500 * time.Millisecond)
+	w.eventually(t, "both old ones serve", func(r v1alpha1.AgentStatusRevisions) bool {
+		return r.Current.Template == old && len(r.Current.Sandboxes) == 2 && r.Candidate == nil && len(w.boxes()) == 4
+	})
+	if p.asks() != 0 {
+		t.Error("the proxy was asked, and nothing leaves")
+	}
+	w.ate.set(func() { w.ate.starts = nil })
+	w.eventually(t, "the new ones serve", func(r v1alpha1.AgentStatusRevisions) bool { return r.Current.Template != old })
+	r := w.agent.Status.Revisions
+	is := r.Current.Template
+	if *r.Current.Number != 1 || !strings.HasPrefix(is, "helper--v1-") || !slices.Equal(r.Current.Sandboxes, []string{is, is + "-2"}) || len(r.History) != 0 || r.Current.Since != since || r.Current.Returned != nil {
+		t.Errorf("after the roll, the revisions are %+v", r)
+	}
+	w.ate.mu.Lock()
+	env := w.ate.templates["rel-roll-space/"+is].Env
+	w.ate.mu.Unlock()
+	if env["MODEL_URL"] != "https://other.example.net/model" || w.box(is).only[0].Hosts[0] != "other.example.net" {
+		t.Errorf("the new ones have %v, and reach %v", env, w.box(is).only)
+	}
+	w.says(t, "RevisionReady", "True", "RevisionReady", "can still send")
+	time.Sleep(1500 * time.Millisecond)
+	if len(w.boxes()) != 4 {
+		t.Fatalf("an old one is gone, and the proxy can still send there: %v", w.boxes())
+	}
+	p.set(func() { p.say = []string{is} })
+	w.eventually(t, "the old ones are gone, with their template", func(v1alpha1.AgentStatusRevisions) bool {
+		return maps.Equal(w.boxes(), map[string]string{is: "Running", is + "-2": "Running"}) && slices.Equal(w.templates(), []string{"rel-roll-space/" + is})
+	})
+}
+
+func TestARollThatDoesNotStart(t *testing.T) {
+	w := started(t, "rel-rollbad", nil)
+	var old string
+	t.Run("before", func(t *testing.T) {
+		cluster.Start(t, w.drivers(nil), agentLoops...)
+		old = w.serves(t, 1, 1)
+	})
+	w.ate.set(func() {
+		w.ate.starts = func(_, name string) error {
+			if !strings.HasPrefix(name, old) {
+				return &drivers.Error{Reason: "StartFailed", Message: "the agent didn't answer in time"}
+			}
+			return nil
+		}
+	})
+	t.Run("with another address", func(t *testing.T) {
+		newBroker(t, "https://other.example.net")
+		cluster.Start(t, w.drivers(nil), agentLoops...)
+		w.says(t, "RevisionReady", "False", "RollFailed", "didn't answer in time")
+		if r := w.agent.Status.Revisions; r.Current.Template != old || !slices.Equal(r.Current.Sandboxes, []string{old}) || w.agent.Status.Endpoint == "" {
+			t.Errorf("the old one doesn't serve: %+v", r)
+		}
+	})
+	// The address is set back. What the roll left goes.
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	w.eventually(t, "only the old one is there", func(r v1alpha1.AgentStatusRevisions) bool {
+		return r.Current.Template == old && maps.Equal(w.boxes(), map[string]string{old: "Running"}) && len(w.templates()) == 1 && conditionOf(w.agent, "Ready").Status == "True"
+	})
+	if w.box(old).runs != 1 {
+		t.Error("the old one was started again")
+	}
+}
+
+// Nothing rolls while a Hold is there, or while the Agent isn't Granted.
+func TestARollThatWaits(t *testing.T) {
+	w := started(t, "rel-rollwait", nil)
+	var old string
+	t.Run("before", func(t *testing.T) {
+		cluster.Start(t, w.drivers(nil), agentLoops...)
+		old = w.serves(t, 1, 1)
+	})
+	hold := &v1alpha1.Hold{ObjectMeta: metav1.ObjectMeta{Name: "stop", Namespace: "rel-rollwait"}, Spec: v1alpha1.HoldSpec{Agent: "helper", Reason: "a test", By: "system:serviceaccount:argocd:argocd-application-controller"}}
+	put(t, cluster.Git, hold)
+	newBroker(t, "https://other.example.net")
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	stays := func(when string) {
+		t.Helper()
+		time.Sleep(time.Second)
+		if is := w.boxes(); !maps.Equal(is, map[string]string{old: "Running"}) || len(w.templates()) != 1 {
+			t.Errorf("%s, the sandboxes are %v", when, is)
+		}
+	}
+	w.says(t, "Ready", "False", "Held", "stop")
+	stays("with a Hold")
+	w.eventually(t, "nobody says that a roll goes on", func(v1alpha1.AgentStatusRevisions) bool {
+		return conditionOf(w.agent, "RevisionReady").Status == "True" && conditionOf(w.agent, "RevisionReady").Message == ""
+	})
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Needs.Tools = []string{"orders.issue_refund"} })
+	w.says(t, "Granted", "False", "NotGranted", "")
+	if err := cluster.Git.Delete(t.Context(), hold); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually(t, "the Hold is gone", func(v1alpha1.AgentStatusRevisions) bool { return len(w.agent.Status.HeldBy) == 0 })
+	stays("without the grant")
+	w.change(t, func(s *v1alpha1.AgentSpec) { s.Needs.Tools = nil })
+	w.eventually(t, "it's rolled", func(r v1alpha1.AgentStatusRevisions) bool { return r.Current.Template != old && len(w.boxes()) == 1 })
+}
+
 func TestWhatASandboxMayReach(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -549,25 +756,44 @@ func TestAnAgentMadeAgainStartsItsOwn(t *testing.T) {
 
 // The controller is killed after each write of a release. The next one ends it, and the end is the same.
 func TestAReleaseCanBeKilledAnywhere(t *testing.T) {
+	killedAnywhere(t, "rkill", 10, func(t *testing.T, w office) { w.change(t, func(s *v1alpha1.AgentSpec) { s.Image = image("b") }) }, func(w office) bool {
+		r := w.agent.Status.Revisions
+		return *r.Current.Number == 2 && len(r.History) == 1
+	})
+}
+
+func TestARollCanBeKilledAnywhere(t *testing.T) {
+	killedAnywhere(t, "rollkill", 6, func(t *testing.T, w office) { newBroker(t, "https://other.example.net") }, func(w office) bool {
+		r := w.agent.Status.Revisions
+		w.ate.mu.Lock()
+		defer w.ate.mu.Unlock()
+		new := w.ate.templates[w.org.Name+"-space/"+r.Current.Template].Env["MODEL_URL"] == "https://other.example.net/model"
+		return new && *r.Current.Number == 1 && len(r.History) == 0 && len(w.ate.templates) == 1
+	})
+}
+
+// killedAnywhere has an Agent with two sandboxes. It makes the change, and kills the controller after its first write, after its second, and so on.
+// `ended` says whether the status is as it must be at the end.
+func killedAnywhere(t *testing.T, prefix string, least int, change func(*testing.T, office), ended func(office) bool) {
 	loops.QuickGateways(t, 0)
 	run := func(name string, writes int) (killed bool, is string) {
 		t.Run(name, func(t *testing.T) {
 			gatewayPlatform(t)
-			w := newOffice(t, "rkill-"+name, func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
+			w := newOffice(t, prefix+"-"+name, func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
 			newPolicy(t, w.world, granting(getOnly))
+			var old string
 			t.Run("before", func(t *testing.T) {
 				cluster.Start(t, w.drivers(nil), agentLoops...)
-				w.serves(t, 1, 2)
+				old = w.serves(t, 1, 2)
 				w.says(t, "Ready", "True", "Ready", "")
 			})
-			w.change(t, func(s *v1alpha1.AgentSpec) { s.Image = image("b") })
-			ended := func() error {
+			change(t, w)
+			end := func() error {
 				if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.agent), w.agent); err != nil {
 					return err
 				}
-				r := w.agent.Status.Revisions
-				if c := conditionOf(w.agent, "RevisionReady"); *r.Current.Number != 2 || c.Status != "True" || c.Message != "" || len(w.boxes()) != 2 {
-					return fmt.Errorf("it isn't at the end: %+v, %+v, %v", r, c, w.boxes())
+				if c := conditionOf(w.agent, "RevisionReady"); !ended(w) || c.Status != "True" || c.Message != "" || len(w.boxes()) != 2 {
+					return fmt.Errorf("it isn't at the end: %+v, %+v, %v", w.agent.Status.Revisions, c, w.boxes())
 				}
 				return nil
 			}
@@ -578,7 +804,7 @@ func TestAReleaseCanBeKilledAnywhere(t *testing.T) {
 					if killed = f.isBurnt(); killed {
 						return nil
 					}
-					if err := ended(); err != nil {
+					if err := end(); err != nil {
 						return fmt.Errorf("neither killed nor at the end: %w", err)
 					}
 					f.mu.Lock()
@@ -590,20 +816,20 @@ func TestAReleaseCanBeKilledAnywhere(t *testing.T) {
 			if killed {
 				t.Run("next", func(t *testing.T) {
 					cluster.Start(t, w.drivers(nil), agentLoops...)
-					testcluster.Eventually(t, ended)
+					testcluster.Eventually(t, end)
 				})
 			}
 			r := w.agent.Status.Revisions
-			if len(r.History) != 1 {
-				t.Fatalf("the history is %+v", r.History)
+			now := r.Current.Template
+			r.Current.Since = ""
+			for i := range r.History {
+				r.History[i].Since, r.History[i].Until = "", ""
 			}
-			v1, v2 := r.History[0].Template, r.Current.Template
-			r.Current.Since, r.History[0].Since, r.History[0].Until = "", "", ""
 			b, err := json.Marshal([]any{r, w.boxes(), w.templates()})
 			if err != nil {
 				t.Fatal(err)
 			}
-			is = strings.NewReplacer(v1, "<v1>", v2, "<v2>", w.org.Name, "<name>").Replace(string(b))
+			is = strings.NewReplacer(old, "<old>", now, "<now>", w.org.Name, "<name>").Replace(string(b))
 		})
 		return killed, is
 	}
@@ -619,7 +845,7 @@ func TestAReleaseCanBeKilledAnywhere(t *testing.T) {
 		}
 	}
 	t.Logf("killed after each of %d writes", n-1)
-	if n-1 < 10 {
-		t.Error("that's fewer than 10, so it left some out")
+	if n-1 < least {
+		t.Errorf("that's fewer than %d, so it left some out", least)
 	}
 }

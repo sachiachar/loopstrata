@@ -118,11 +118,11 @@ func TestTheLongestRequestBeginsAgain(t *testing.T) {
 	p := to("new")
 	a := &v1alpha1.Agent{}
 	a.UID = "u"
-	r := &release{g: &agents{starts: starts{left: map[types.UID]leaving{}}}, k: &engine.Kit{Settings: engine.Settings{LongestRequest: time.Minute, Proxies: &p}}, a: a}
+	r := &release{g: &agents{starts: starts{left: map[string]time.Time{}}}, k: &engine.Kit{Settings: engine.Settings{LongestRequest: time.Minute, Proxies: &p}}, a: a, space: "s"}
 	used := func(when string, want bool) {
 		t.Helper()
-		if why := r.stillUsed(t.Context(), "new"); (why != "") != want {
-			t.Errorf("%s, it says %q", when, why)
+		if free, why := r.unused(t.Context(), "new", []string{"old-one"}); (why != "") != want || slices.Contains(free, "old-one") == want {
+			t.Errorf("%s, it says %q, and %v can go", when, why, free)
 		}
 	}
 	used("at first", true)
@@ -136,6 +136,56 @@ func TestTheLongestRequestBeginsAgain(t *testing.T) {
 	used("50 s after that", true)
 	at = at.Add(10 * time.Second)
 	used("a minute after that", false)
+
+	// The same template, as with fewer replicas. Then the sandbox's name counts.
+	p[0].Agents[0].Sandboxes = []proxies.Sandbox{{Name: "new"}, {Name: "old-one"}}
+	used("when it gets requests again", true)
+	p[0].Agents[0].Sandboxes = p[0].Agents[0].Sandboxes[:1]
+	used("when it doesn't any more", true)
+	at = at.Add(time.Minute)
+	used("a minute later", false)
+}
+
+func TestCrashes(t *testing.T) {
+	was := now
+	defer func() { now = was }()
+	at := time.Now()
+	now = func() time.Time { return at }
+	s := starts{failed: map[string]attempt{}, up: map[string]time.Time{}, crashes: map[string][]time.Time{}, under: map[string]time.Time{}}
+	crash := func(want bool) {
+		t.Helper()
+		s.running("k")
+		s.crashed("k", "it")
+		s.crashed("k", "it") // the next run sees the same crash
+		if got := isCrashing(s.last("k").why); got != want {
+			t.Errorf("crashing: %t, and not %t: %+v", got, want, s.crashes)
+		}
+	}
+	s.crashed("k", "it") // a start that failed, or one from before this controller
+	crash(false)
+	at = at.Add(4 * time.Minute)
+	crash(false)
+	at = at.Add(7 * time.Minute) // the first one is too old by now
+	crash(false)
+	at = at.Add(2 * time.Minute)
+	crash(true)
+	if l := s.last("k"); l.next.Sub(at) != crashWait || l.why.Error() == "" {
+		t.Errorf("it waits until %s: %v", l.next.Sub(at), l.why)
+	}
+	s.ended("k", nil, true)
+	at = at.Add(crashWait)
+	crash(true) // it worked for a moment, and crashed again
+	at = at.Add(crashWindow + time.Second)
+	s.ended("k", nil, true)
+	crash(false)
+}
+
+func TestPlaces(t *testing.T) {
+	for name, want := range map[string]int{"a--v1-abcdef": 1, "a--v1-abcdef-2": 2, "a--v1-abcdef-12": 12} {
+		if got := place("a--v1-abcdef", name); got != want {
+			t.Errorf("%s has the place %d", name, got)
+		}
+	}
 }
 
 // A policy that was accepted for an earlier Agent of this name grants this one nothing.
@@ -152,5 +202,45 @@ func TestProfilesOfAnEarlierAgent(t *testing.T) {
 		if got := profilesFor(o, a, r); !slices.Equal(got, []string{"usual"}) {
 			t.Errorf("it may have %v", got)
 		}
+	}
+}
+
+// A sandbox that's too many begins its wait again if it served in between. And one on the list that runs is known to work, also to a controller
+// that didn't start it: a crash of it counts.
+func TestASandboxThatServesAgain(t *testing.T) {
+	was := now
+	defer func() { now = was }()
+	at := time.Now()
+	now = func() time.Time { return at }
+	const first, second = "a--v1-abcdef", "a--v1-abcdef-2"
+	p := says{{Replica: "one", Agents: []proxies.Agent{{UID: "u", Template: first}}}}
+	a := &v1alpha1.Agent{}
+	a.Name, a.UID = "a", "u"
+	a.Status.Revisions = &v1alpha1.AgentStatusRevisions{Current: &v1alpha1.AgentStatusRevisionsCurrent{Number: new(int64(1)), Template: first, Hash: "h", Sandboxes: []string{first}}}
+	r := &release{g: newAgents(), k: &engine.Kit{Settings: engine.Settings{LongestRequest: time.Minute, Proxies: &p}}, a: a, space: "s", there: map[string]drivers.Sandbox{
+		first: {Name: first, Template: first, State: drivers.Running}, second: {Name: second, Template: first, State: drivers.Running}}}
+	waits := func(want bool) {
+		t.Helper()
+		if _, is := r.g.starts.left["s/"+second]; is != want {
+			t.Errorf("it waits to be deleted: %t, and not %t", is, want)
+		}
+	}
+	a.Spec.Replicas = 1
+	r.clean(t.Context())
+	waits(true)
+	a.Spec.Replicas = 2
+	r.clean(t.Context())
+	waits(false)
+	at = at.Add(2 * time.Minute)
+	a.Spec.Replicas = 1
+	r.clean(t.Context()) // it would delete it now, with a driver that isn't there
+	waits(true)
+
+	list := []string{first}
+	if up, why := r.keep(t.Context(), 1, first, "h", 1, &list); !up || why != nil {
+		t.Errorf("it doesn't answer: %v", why)
+	}
+	if _, is := r.g.starts.up["s/"+first]; !is {
+		t.Error("nobody noted that it works")
 	}
 }

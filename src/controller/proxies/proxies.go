@@ -45,18 +45,24 @@ type State struct {
 
 // Agent is where the new requests to one agent go.
 type Agent struct {
-	UID      types.UID `json:"uid"`
-	Template string    `json:"template"`
+	UID       types.UID `json:"uid"`
+	Template  string    `json:"template"`
+	Sandboxes []Sandbox `json:"sandboxes"`
 }
 
-// Serves is the template that this replica sends an agent's new requests to. It's empty for none, and `known` is false if its view is old.
-func (s State) Serves(agent types.UID) (template string, known bool) {
+// Sandbox is one that gets requests.
+type Sandbox struct {
+	Name string `json:"name"`
+}
+
+// Serves is where this replica sends an agent's new requests. It has no template for none, and `known` is false if its view is old.
+func (s State) Serves(agent types.UID) (to Agent, known bool) {
 	for _, a := range s.Agents {
 		if a.UID == agent {
-			return a.Template, !s.RefusesAll
+			return a, !s.RefusesAll
 		}
 	}
-	return "", !s.RefusesAll
+	return Agent{}, !s.RefusesAll
 }
 
 // Client asks them.
