@@ -260,6 +260,14 @@ func (d *Driver) crashed(ctx context.Context, space, name string) bool {
 	return err == nil && stateOf(a) == drivers.Crashed
 }
 
+// Stop suspends an actor. Substrate closes its connections before it makes the snapshot. One that's suspended already stays as it is.
+func (d *Driver) Stop(ctx context.Context, _ drivers.Provider, space, name string) error {
+	return d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) error {
+		_, err := api.SuspendActor(ctx, &ateapi.SuspendActorRequest{Actor: ref(space, name), Options: &ateapi.SuspendOptions{Mode: ateapi.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS}})
+		return err
+	}, "to suspend a sandbox")
+}
+
 // Remove deletes an actor, and with it its egress policy.
 func (d *Driver) Remove(ctx context.Context, _ drivers.Provider, space, name string) error {
 	d.mu.Lock()
@@ -289,14 +297,61 @@ func (d *Driver) Remove(ctx context.Context, _ drivers.Provider, space, name str
 
 // --- what a sandbox may reach ---
 
+// policy is an actor's egress policy. It has no metadata if there's none.
+func (d *Driver) policy(ctx context.Context, space, name string) (there *ateapi.EgressPolicy, err error) {
+	err = d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
+		there, err = api.GetActorEgressPolicy(ctx, &ateapi.GetActorEgressPolicyRequest{Actor: ref(space, name), Name: policyName})
+		return unless(err, codes.NotFound)
+	}, "to read an egress policy")
+	return there, err
+}
+
+// Reaches reads an actor's egress policy back. A rule that this driver never writes is a host that nobody asks for.
+func (d *Driver) Reaches(ctx context.Context, _ drivers.Provider, space, name string) (all []drivers.Reach, err error) {
+	there, err := d.policy(ctx, space, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, rule := range there.GetRules() {
+		one := reachOf(rule)
+		if back := rulesOf([]drivers.Reach{one}); !proto.Equal(back[0], rule) {
+			one = drivers.Reach{Hosts: []string{"a rule that Loopstrata didn't write"}}
+		}
+		all = append(all, one)
+	}
+	return all, nil
+}
+
+const secretsAt = "ate-secret://k8s.io/default/"
+
+func reachOf(rule *ateapi.EgressRule) (r drivers.Reach) {
+	var ports []int32
+	var effects *ateapi.HttpRuleEffects
+	if plain := rule.GetHttp(); plain != nil {
+		r.Plain, r.Hosts, ports, effects = true, plain.GetHostnames(), plain.GetPorts().GetNumbers(), plain.GetEffects()
+	} else {
+		r.Hosts, ports, effects = rule.GetHttps().GetHostnames(), rule.GetHttps().GetPorts().GetNumbers(), rule.GetHttps().GetEffects()
+	}
+	for _, p := range ports {
+		r.Ports = append(r.Ports, int(p))
+	}
+	for _, h := range effects.GetReplaceHeaders() {
+		add := drivers.Added{Header: h.GetHeader(), Prefix: h.GetPrefix()}
+		if at := strings.SplitN(strings.TrimPrefix(h.GetCredentialUri(), secretsAt), "/", 3); len(at) == 3 {
+			add.Secret = &drivers.SecretKey{Namespace: at[0], Name: at[1], Key: at[2]}
+		} else if to := h.GetActorJwt().GetAudiences(); len(to) == 1 {
+			add.Proof = to[0]
+		}
+		r.Add = append(r.Add, add)
+	}
+	return r
+}
+
 // Limit writes an actor's egress policy, if it isn't as asked.
 func (d *Driver) Limit(ctx context.Context, _ drivers.Provider, space, name string, only []drivers.Reach) error {
 	want := &ateapi.EgressPolicy{Metadata: &ateapi.ResourceMetadata{Atespace: space, Name: policyName}, Rules: rulesOf(only)}
-	var there *ateapi.EgressPolicy
-	if err := d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
-		there, err = api.GetActorEgressPolicy(ctx, &ateapi.GetActorEgressPolicyRequest{Actor: ref(space, name), Name: policyName})
-		return unless(err, codes.NotFound)
-	}, "to read an egress policy"); err != nil {
+	there, err := d.policy(ctx, space, name)
+	if err != nil {
 		return err
 	}
 	if there.GetMetadata() != nil && proto.Equal(&ateapi.EgressPolicy{Rules: there.Rules}, &ateapi.EgressPolicy{Rules: want.Rules}) {
@@ -346,7 +401,7 @@ func rulesOf(only []drivers.Reach) []*ateapi.EgressRule {
 		for _, a := range r.Add {
 			h := &ateapi.CredentialHeader{Header: a.Header, Prefix: a.Prefix}
 			if a.Secret != nil {
-				h.CredentialUri = "ate-secret://k8s.io/default/" + a.Secret.Namespace + "/" + a.Secret.Name + "/" + a.Secret.Key
+				h.CredentialUri = secretsAt + a.Secret.Namespace + "/" + a.Secret.Name + "/" + a.Secret.Key
 			} else {
 				h.ActorJwt = &ateapi.ActorJwtSource{Audiences: []string{a.Proof}, ExpirationSeconds: proofLasts}
 			}

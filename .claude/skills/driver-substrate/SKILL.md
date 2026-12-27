@@ -18,7 +18,7 @@ sandbox. [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#how-each-archetype-maps
 Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#on-substrate).
 
 **What's built,** in Go: [substrate.go](../../../src/controller/drivers/sandboxes/substrate/substrate.go) keeps an Org's atespace, and [secrets.go](../../../src/controller/drivers/sandboxes/substrate/secrets.go) keeps
-the credential provider's list and restarts the provider. [sandboxes.go](../../../src/controller/drivers/sandboxes/substrate/sandboxes.go) keeps templates, sandboxes and their egress policies. No loop calls it yet. Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
+the credential provider's list and restarts the provider. [sandboxes.go](../../../src/controller/drivers/sandboxes/substrate/sandboxes.go) keeps templates, sandboxes and their egress policies. The Agent's loop calls it, but the two never ran together. Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
 
 ## Watch out for
 
@@ -40,7 +40,7 @@ the credential provider's list and restarts the provider. [sandboxes.go](../../.
 - **The credential provider reads its namespace policy only when it starts** (1.0.1). Restart it after a change, and expect token requests to fail meanwhile. On LKE the new pod was ready after 3 to 6 seconds.
 - **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic.
 - **A new egress policy stops new calls, and leaves open ones.** In the one try on a cluster, the first new call was refused. The result doesn't show which part refused it: the lookup of the name or the gateway. Two open streams went on to their normal end. So [the controller replaces the sandboxes](../../../docs/CONTROLLER.md#connections-that-stay-open).
-  A suspend closes a sandbox's connections first (`tunnel.Deactivate`, in the gVisor worker's checkpoint): read in the code of 1.0.1, not run.
+  A suspend closes a sandbox's connections first (`tunnel.Deactivate`, in the gVisor worker's checkpoint): read in the code of 1.0.1, not run. The controller relies on it when a right was taken away: `Stop` in sandboxes.go. So try that first on a cluster.
 - **The egress gateway can use an old policy for up to 14 seconds.** That holds for a new sandbox under the same name too. It keeps a policy for 10 seconds (`--egress-policy-cache-ttl`) by atespace and name, and a fetch can take 4.
   The DNS relay keeps its own copy for 5 seconds. Read in the code of 1.0.1 (`policycache.go`, `egresspolicy.go`), not run. So [the controller waits 15 seconds](../../../docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer) before it starts one again.
 - **`kubectl ate get egress-policy` ends with 0 when the sandbox has none,** and says so in words only. So look for `rules` in its JSON. A sandbox without a policy can look up no name, which looks like a fault of DNS.

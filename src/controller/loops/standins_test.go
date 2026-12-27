@@ -299,14 +299,16 @@ type ate struct {
 	templates map[string]drivers.Template // these two by space and name
 	boxes     map[string]*box
 	stuck     bool                           // it writes no limits
+	sticks    bool                           // it stops no sandbox
 	starts    func(space, name string) error // says how a start ends. notYet for one that goes on. Without it, each one answers
 }
 
 // box is a sandbox.
 type box struct {
 	drivers.Sandbox
-	only []drivers.Reach
-	runs int // how often it was started
+	only  []drivers.Reach
+	runs  int // how often it was started
+	stops int // how often it was suspended
 }
 
 var notYet = errors.New("it goes on")
@@ -513,6 +515,30 @@ func (d ateDriver) Limit(ctx context.Context, _ drivers.Provider, space, name st
 		return drivers.TryAgain("there's no sandbox %s", name)
 	}
 	return d.limit(ctx, b, only)
+}
+
+func (d ateDriver) Reaches(ctx context.Context, _ drivers.Provider, space, name string) ([]drivers.Reach, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if b := d.boxes[space+"/"+name]; b != nil {
+		return slices.Clone(b.only), d.ask(ctx, d.fuse)
+	}
+	return nil, d.ask(ctx, d.fuse)
+}
+
+func (d ateDriver) Stop(ctx context.Context, _ drivers.Provider, space, name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b := d.boxes[space+"/"+name]
+	switch {
+	case b == nil:
+		return drivers.Refused("there's no sandbox %s", name)
+	case b.State == drivers.Stopped:
+		return d.ask(ctx, d.fuse)
+	case d.sticks:
+		return drivers.TryAgain("the stand-in stops nothing")
+	}
+	return d.write(ctx, d.fuse, func() { b.State, b.stops = drivers.Stopped, b.stops+1 })
 }
 
 func (d ateDriver) Remove(ctx context.Context, _ drivers.Provider, space, name string) error {

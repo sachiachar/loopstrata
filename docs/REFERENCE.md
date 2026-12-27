@@ -544,6 +544,9 @@ Checked by the API server when the resource is applied (CEL).
 | status.revisions.current.sandboxes | list of name |  |  | `service`: its sandboxes that have started and are ready. `agent-proxy` sends nothing to any other, and without a `port` nothing at all. A name leaves the list before its sandbox is stopped. |
 | status.revisions.current.since | string |  |  | When it started serving (RFC 3339). |
 | status.revisions.current.returned | boolean |  |  | It served before and came back, without passing its Evals again. |
+| status.revisions.current.replacing | list of object |  |  | Sandboxes that must go, since a host or a credential was taken away. A connection from before can still be open there. Also those of earlier revisions. |
+| status.revisions.current.replacing[].sandbox | name |  |  | Its name. |
+| status.revisions.current.replacing[].since | string |  |  | Since when it must go (RFC 3339). |
 | status.revisions.candidate | object |  |  | A revision being released, or the newest one that didn't pass. |
 | status.revisions.candidate.number | integer |  |  | Its number, counting from 1. A revision that returns keeps its number. |
 | status.revisions.candidate.image | string |  |  | Its image. |

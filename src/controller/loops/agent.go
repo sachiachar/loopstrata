@@ -35,7 +35,8 @@ func Agent(mgr ctrl.Manager, k *engine.Kit) error {
 }
 
 func newAgents() *agents {
-	return &agents{known: map[types.UID]account{}, starts: starts{under: map[string]time.Time{}, failed: map[string]attempt{}, up: map[string]time.Time{}, crashes: map[string][]time.Time{}, left: map[string]time.Time{}}}
+	return &agents{known: map[types.UID]account{}, starts: starts{under: map[string]time.Time{}, failed: map[string]attempt{}, up: map[string]time.Time{}, crashes: map[string][]time.Time{}, left: map[string]time.Time{},
+		taken: map[string]time.Time{}, still: map[types.UID]time.Time{}, reach: map[types.UID][]drivers.Reach{}}}
 }
 
 // agentsWith is the loop with all that wakes it.
@@ -119,7 +120,7 @@ func (g *agents) run(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (tim
 	if after.Status.HeldBy, err = holdsOn(ctx, k, a); err != nil {
 		return 0, err
 	}
-	rel, egress := g.newRelease(ctx, k, world, platform, o, after)
+	rel, egress := g.newRelease(ctx, k, world, platform, o, live, after)
 	_, known := errors.AsType[*drivers.Error](egress)
 	if egress != nil && !known {
 		return 0, egress
@@ -151,6 +152,10 @@ func (g *agents) run(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (tim
 			judged["RevisionReady"] = waits("the Org isn't TracesReady, so nothing new is released")
 		}
 		look = rel.run(ctx, judged, may)
+		if j := judged[first]; first != "" && judged["RevisionReady"].Reason == connectionsOpen { // the status shows no later condition
+			j.Message = strings.TrimPrefix(j.Message+"; "+judged["RevisionReady"].Message, "; ")
+			judged[first] = j
+		}
 		if first != "" {
 			look = min(look, agentLooks)
 		}

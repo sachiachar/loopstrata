@@ -869,6 +869,13 @@ type AgentSpec struct {
 	Card *AgentCard `json:"card,omitzero"`
 }
 
+type AgentStatusRevisionsCurrentReplacing struct {
+	// Its name.
+	Sandbox string `json:"sandbox,omitzero"`
+	// Since when it must go (RFC 3339).
+	Since string `json:"since,omitzero"`
+}
+
 type AgentStatusRevisionsCurrent struct {
 	// Its number, counting from 1. A revision that returns keeps its number.
 	Number *int64 `json:"number,omitzero"`
@@ -886,6 +893,8 @@ type AgentStatusRevisionsCurrent struct {
 	Since string `json:"since,omitzero"`
 	// It served before and came back, without passing its Evals again.
 	Returned *bool `json:"returned,omitzero"`
+	// Sandboxes that must go, since a host or a credential was taken away. A connection from before can still be open there. Also those of earlier revisions.
+	Replacing []AgentStatusRevisionsCurrentReplacing `json:"replacing,omitzero"`
 }
 
 type AgentStatusRevisionsCandidate struct {

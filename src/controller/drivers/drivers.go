@@ -6,9 +6,12 @@
 package drivers
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -175,8 +178,15 @@ type Sandboxes interface {
 	// there was no room. A crashed one isn't started, and gives Crashed: Remove it first. One of another template is Refused.
 	Start(ctx context.Context, p Provider, space string, s Start) (answers bool, err error)
 
+	// Reaches is what a sandbox may reach now: what it was last limited to, also if it has crashed. None is a sandbox that reaches nothing, or that
+	// isn't there. What the product has and a Reach can't say is a host of its own, so that it never looks like something that was asked for.
+	Reaches(ctx context.Context, p Provider, space, sandbox string) ([]Reach, error)
+
 	// Limit replaces what a sandbox may reach. New connections follow it soon, and open ones stay. Without such a sandbox, it's TryAgain.
 	Limit(ctx context.Context, p Provider, space, sandbox string, only []Reach) error
+
+	// Stop suspends a sandbox that runs, and with that ends all that it had open. It's done once that is so. Start starts it again.
+	Stop(ctx context.Context, p Provider, space, sandbox string) error
 
 	// Remove ends a sandbox, also one that's running or starting, and what it had open. It's done when there's none.
 	Remove(ctx context.Context, p Provider, space, sandbox string) error
@@ -218,6 +228,65 @@ type Added struct {
 
 // SecretKey is a key of a Secret.
 type SecretKey struct{ Namespace, Name, Key string }
+
+// destination is one host at one port.
+type destination struct {
+	plain bool
+	host  string
+	port  int
+}
+
+// destinations is each host and port of a list, with what's added there. A Service in the cluster has two names, and one is enough.
+func destinations(all []Reach) map[destination]string {
+	out := map[destination]string{}
+	for _, r := range all {
+		ports := r.Ports
+		if len(ports) == 0 {
+			ports = []int{443}
+			if r.Plain {
+				ports = []int{80}
+			}
+		}
+		added := slices.Clone(r.Add)
+		slices.SortFunc(added, func(a, b Added) int { return cmp.Compare(strings.ToLower(a.Header), strings.ToLower(b.Header)) })
+		text := ""
+		for _, a := range added {
+			text += fmt.Sprintf("%q %q %q %+v;", strings.ToLower(a.Header), a.Prefix, a.Proof, cmp.Or(a.Secret, &SecretKey{}))
+		}
+		for _, h := range r.Hosts {
+			h = strings.ToLower(h)
+			if short := strings.TrimSuffix(h, ".cluster.local"); strings.HasSuffix(short, ".svc") {
+				h = short
+			}
+			for _, p := range ports {
+				out[destination{r.Plain, h, p}] = text
+			}
+		}
+	}
+	return out
+}
+
+// Loses says whether `want` takes something away from who has `have`: a host, a port, or a header's value. What it only adds isn't a loss.
+func Loses(have, want []Reach) bool {
+	old, new := destinations(have), destinations(want)
+	for at, added := range old {
+		if is, there := new[at]; !there || is != added {
+			return true
+		}
+	}
+	// An exact name comes before a wildcard. So a new one with something else added changes what the wildcard gave.
+	for at, added := range new {
+		if _, there := old[at]; there {
+			continue
+		}
+		for from, was := range old {
+			if suffix, wild := strings.CutPrefix(from.host, "*"); wild && from.plain == at.plain && from.port == at.port && strings.HasSuffix(at.host, suffix) && was != added {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // Sandbox is a sandbox as the product knows it.
 type Sandbox struct {

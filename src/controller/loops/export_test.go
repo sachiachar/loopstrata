@@ -61,11 +61,12 @@ var KeyFor = keyFor
 // QuickAgents makes the loops for Agents and for the broker's routes look often, until the test ends. Call it before the test starts a controller.
 func QuickAgents(t testing.TB) {
 	t.Helper()
-	was := []time.Duration{agentLooks, agentIdle, routesLooks, releaseLooks, startFirst}
+	was := []time.Duration{agentLooks, agentIdle, routesLooks, releaseLooks, startFirst, quietFor}
 	releaseLooks, startFirst = 100*time.Millisecond, 300*time.Millisecond
+	quietFor = quietIs
 	agentLooks, agentIdle, routesLooks = 200*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
 	t.Cleanup(func() {
-		agentLooks, agentIdle, routesLooks, releaseLooks, startFirst = was[0], was[1], was[2], was[3], was[4]
+		agentLooks, agentIdle, routesLooks, releaseLooks, startFirst, quietFor = was[0], was[1], was[2], was[3], was[4], was[5]
 	})
 }
 
@@ -78,3 +79,21 @@ func AgentWithoutStatus(mgr ctrl.Manager, k *engine.Kit) error {
 		return a.run(ctx, k, of)
 	})(mgr, k)
 }
+
+// LongestOpen is how long a sandbox that must go may stay at most, until the test ends. Call it before the test starts a controller.
+func LongestOpen(t testing.TB, d time.Duration) {
+	t.Helper()
+	was := longestOpen
+	longestOpen = d
+	t.Cleanup(func() { longestOpen = was })
+}
+
+// LongestQuiet is how long nothing of an Agent starts after something was taken away. Call it before the test makes an office's agent, which
+// makes that short, so it holds from the start of the controller.
+func LongestQuiet(t testing.TB, d time.Duration) {
+	t.Helper()
+	quietIs = d
+	t.Cleanup(func() { quietIs = 400 * time.Millisecond })
+}
+
+var quietIs = 400 * time.Millisecond

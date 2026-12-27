@@ -244,3 +244,71 @@ func TestASandboxThatServesAgain(t *testing.T) {
 		t.Error("nobody noted that it works")
 	}
 }
+
+// What this program remembers when a sandbox isn't there to be asked, and what it does without a memory.
+func TestTheLastLook(t *testing.T) {
+	was := now
+	defer func() { now = was }()
+	at := time.Now()
+	now = func() time.Time { return at }
+	s := &newAgents().starts
+	two, one := []drivers.Reach{{Hosts: []string{"a", "b"}}}, []drivers.Reach{{Hosts: []string{"a"}}}
+	if s.changed("u", two) || s.changed("u", two) || !s.changed("u", one) || s.changed("u", one) || s.changed("u", two) || s.changed("v", one) {
+		t.Error("only less than at the last look is a loss")
+	}
+	if s.quiet("u") {
+		t.Error("it's quiet, and nothing was taken away")
+	}
+	s.quieten("u", true) // a new controller finds a name in the status
+	at = at.Add(quietFor - time.Second)
+	if s.quieten("u", true); !s.quiet("u") {
+		t.Error("it isn't quiet long enough")
+	}
+	at = at.Add(time.Second)
+	if s.quiet("u") {
+		t.Error("the time began again with each look")
+	}
+	if s.quieten("u", false); !s.quiet("u") {
+		t.Error("a second loss doesn't begin it again")
+	}
+}
+
+func TestTargets(t *testing.T) {
+	const x = "a--v1-abcdef"
+	c := &v1alpha1.AgentStatusRevisionsCurrent{Template: x}
+	a := &v1alpha1.Agent{}
+	a.Status.Revisions = &v1alpha1.AgentStatusRevisions{Current: c}
+	r := &release{a: a, there: map[string]drivers.Sandbox{}}
+	for _, n := range []string{x, x + "-3", x + "-10"} {
+		r.there[n] = drivers.Sandbox{Name: n, Template: x, State: drivers.Running}
+	}
+	c.Replacing = []v1alpha1.AgentStatusRevisionsCurrentReplacing{{Sandbox: x}, {Sandbox: x + "-2"}} // the second one is deleted already
+	for _, one := range []struct {
+		list  []string
+		count int
+		all   bool
+		want  []string
+	}{
+		{[]string{x, x + "-10"}, 1, false, []string{x + "-10"}},
+		{[]string{x, x + "-10"}, 3, false, []string{x + "-10", x + "-3", x + "-4"}},
+		{[]string{x, x + "-10"}, 2, true, []string{x, x + "-10"}},
+		{nil, 2, false, []string{x + "-3", x + "-10"}},
+	} {
+		if got := r.targets(x, one.list, one.count, one.all); !slices.Equal(got, one.want) {
+			t.Errorf("of %v, %d: %v, and not %v", one.list, one.count, got, one.want)
+		}
+	}
+}
+
+// Only the platform's own addresses are left out, and no profile looks like one.
+func TestRights(t *testing.T) {
+	secret := func(name, key string) []drivers.Added {
+		return []drivers.Added{{Header: "Authorization", Secret: &drivers.SecretKey{Namespace: "acme", Name: name, Key: key}}}
+	}
+	broker := drivers.Reach{Hosts: []string{"broker"}, Add: []drivers.Added{{Header: "Authorization", Proof: proofFor}}}
+	store := drivers.Reach{Hosts: []string{"traces"}, Add: secret(tracesSecret, keyFor("Authorization", "traces"))}
+	others := []drivers.Reach{{Hosts: []string{"plain"}}, {Hosts: []string{"key"}, Add: secret("mine", "k")}, {Hosts: []string{"like"}, Add: secret(tracesSecret, "k")}}
+	if got := rights(append([]drivers.Reach{broker, store}, others...)); !reflect.DeepEqual(got, others) {
+		t.Errorf("the rights are %+v", got)
+	}
+}
