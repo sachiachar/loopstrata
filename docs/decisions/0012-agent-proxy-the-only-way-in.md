@@ -2,7 +2,7 @@
 
 | Status | Date |
 |---|---|
-| Merged. The part on streaming is open for objections in [#36](https://github.com/sachiachar/loopstrata/issues/36) until at least 24 Dec 2026 | 17 Dec 2026 |
+| Accepted | 17 Dec 2026 |
 
 The details in [To decide](../AGENT-PROXY.md#to-decide) are open too, above all [#34](https://github.com/sachiachar/loopstrata/issues/34) and [#35](https://github.com/sachiachar/loopstrata/issues/35).
 

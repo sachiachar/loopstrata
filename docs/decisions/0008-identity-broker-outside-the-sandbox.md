@@ -2,7 +2,7 @@
 
 | Status | Date |
 |---|---|
-| Merged, and open for objections in [#36](https://github.com/sachiachar/loopstrata/issues/36) until at least 24 Dec 2026 | 16 Dec 2026 |
+| Accepted | 16 Dec 2026 |
 
 ## The problem
 
