@@ -23,8 +23,9 @@ import (
 )
 
 // Substrate's credential provider reads Secrets for sandboxes, and adds their values to calls outside them. Its list says which atespace may
-// read which namespace. 1.0.1 reads the list only when it starts, and doesn't say what it read. So a change needs a restart, and meanwhile
-// calls that need a credential can fail, for every Org. Changes that come within a minute share one.
+// read which namespace. 1.1.0 reads a changed list again once the kubelet has brought it, and says which one it uses only on its own loopback.
+// So the driver restarts it after a change: then it knows. Meanwhile calls that need a credential can fail, for every Org. Changes that come
+// within a minute share one.
 //
 // What was read is worked out from marks on both objects. They survive a new controller.
 const (
@@ -47,7 +48,7 @@ const (
 	clocks = time.Minute
 )
 
-// grants is the list, as the provider of 1.0.1 reads it. It refuses a field that it doesn't know, and so do we: to write the list without
+// grants is the list, as the provider of 1.1.0 reads it. It refuses a field that it doesn't know, and so do we: to write the list without
 // that field could allow more than somebody meant.
 type grants struct {
 	Policies []grant `json:"policies"`
@@ -238,7 +239,7 @@ func restarted(d *appsv1.Deployment) bool {
 func kube(err error, what string) error {
 	switch {
 	case apierrors.IsNotFound(err):
-		return drivers.Refused("there's nothing %s: install Substrate 1.0.1 with its credential provider for Kubernetes", what)
+		return drivers.Refused("there's nothing %s: install Substrate 1.1.0 with its credential provider for Kubernetes", what)
 	case apierrors.IsForbidden(err), apierrors.IsInvalid(err):
 		return drivers.Refused("the API server refuses the controller %s: install policies/controller-substrate.yaml", what)
 	case apierrors.IsConflict(err):

@@ -41,6 +41,16 @@ KUBECTL = textwrap.dedent("""\
     "delete namespace") inside DELETE "namespaces/$3" ;;
     *) exit 1 ;;
     esac""")
+SOURCE = "substrate-" + re.search(r"^SUBSTRATE=(\S+)", (HERE / "lib.sh").read_text(), re.M)[1]
+
+
+def configs(*versions):
+    """What Substrate says of the gVisor releases that its sandboxes may use."""
+    return json.dumps({"items": [{"spec": {"sandboxClass": "gvisor", "versions": [
+        {"name": f"v{i}", "state": state, "assets": {"amd64": {"gvisor": {"url": f"gs://gvisor/releases/release/{release}/x86_64/gvisor.tar.zstd"}}}}
+        for i, (state, release) in enumerate(versions)]}}]})
+
+
 NODES = {"items": [{"status": {"conditions": [{"type": "Ready", "status": "True"}]}}] * 2}
 
 
@@ -324,11 +334,11 @@ def test_the_install_takes_only_the_right_source_and_survives_a_cut_off_clone(ma
         esac"""
     made.put("git", git.replace("COMMIT", commit))
     made.put("go", f'for n in ate-setup kubectl-ate; do printf "#!/bin/sh\\n" >"{made.dir}/bin/$n"; chmod 700 "{made.dir}/bin/$n"; done')
-    made.put("kubectl", """case "$*" in version*) echo '{"clientVersion": {"major": "1", "minor": "37"}}' ;; *"apply -f -") cat >/dev/null ;; esac""")
-    (made.dir / "substrate.new" / "half").mkdir(parents=True)
+    made.put("kubectl", """case "$*" in version*) echo '{"clientVersion": {"major": "1", "minor": "37"}}' ;; *"apply -f -") cat >/dev/null ;; *sandboxconfigs*) echo 'CONFIGS' ;; esac""".replace("CONFIGS", configs(("Enabled", "20261207.3"))))
+    (made.dir / f"{SOURCE}.new" / "half").mkdir(parents=True)
     made.ok("install.sh")
     assert "ate-api-authentication" not in made.log.read_text()                 # the issuer isn't known, and ate-setup has its own default
-    assert (made.dir / "substrate").is_dir() and not (made.dir / "substrate" / "half").exists()
+    assert (made.dir / SOURCE).is_dir() and not (made.dir / SOURCE / "half").exists()
     made.put("git", git.replace("COMMIT", "0" * 40))                            # the folder is there already, and isn't the release's
     made.stops("install.sh", "isn't Substrate's commit")
 
@@ -341,7 +351,7 @@ def test_the_install_takes_only_the_right_source_and_survives_a_cut_off_clone(ma
 ])
 def test_the_install_knows_the_issuer_and_asks_substrate_something(made, issuer, public, ours):
     commit = re.search(r"commit=([0-9a-f]{40})", (HERE / "install.sh").read_text())[1]
-    (made.dir / "substrate").mkdir()
+    (made.dir / SOURCE).mkdir()
     (made.dir / "bin").mkdir()
     made.put("git", f"echo {commit}")
     made.put("go", "exit 1")
@@ -352,7 +362,9 @@ def test_the_install_knows_the_issuer_and_asks_substrate_something(made, issuer,
         *"get --raw"*) echo '{document}' ;;
         *"create configmap ate-api-authentication"*) for a; do case $a in --from-file=*) cp "${{a#*=}}" "{made.dir}/authentication" ;; esac; done ;;
         *"apply -f -") cat >/dev/null ;;
+        *sandboxconfigs*) echo '{configs(("Disabled", "20261102.0"), ("Enabled", "20261207.3"))}' ;;
         esac""")
+    (made.dir / "bin" / "substrate-version").write_text(SOURCE.removeprefix("substrate-"))
     for name, what in (("ate-setup", ""), ("kubectl-ate", 'echo "asked: $*"')):
         (made.dir / "bin" / name).write_text(f'#!/bin/sh\n{what}\n')
         (made.dir / "bin" / name).chmod(0o700)
@@ -365,6 +377,51 @@ def test_the_install_knows_the_issuer_and_asks_substrate_something(made, issuer,
         assert provider["certificateAuthorityFile"].endswith("/ca.crt") and provider["discoveryTokenFile"].endswith("/token")
     (made.dir / "bin" / "kubectl-ate").write_text("#!/bin/sh\necho Unauthenticated >&2; exit 1\n")
     made.stops("install.sh", f"refuses kubectl-ate. The issuer is {issuer}")
+
+
+@pytest.fixture
+def installed(made):
+    """A computer that has this release's source and programs."""
+    (made.dir / SOURCE).mkdir()
+    (made.dir / "bin").mkdir()
+    made.put("git", "echo " + re.search(r"commit=([0-9a-f]{40})", (HERE / "install.sh").read_text())[1])
+    made.put("go", f'for n in ate-setup kubectl-ate; do printf "#!/bin/sh\\n# new\\n" >"{made.dir}/bin/$n"; chmod 700 "{made.dir}/bin/$n"; done')
+    for name in ("ate-setup", "kubectl-ate"):
+        (made.dir / "bin" / name).write_text("#!/bin/sh\n# old\n")
+        (made.dir / "bin" / name).chmod(0o700)
+    (made.dir / "bin" / "substrate-version").write_text(SOURCE.removeprefix("substrate-"))
+    made.allows = lambda *versions: made.put("kubectl", f"""case "$*" in
+        version*) echo '{{"clientVersion": {{"major": "1", "minor": "37"}}}}' ;;
+        *"apply -f -") cat >/dev/null ;;
+        *sandboxconfigs*) echo '{configs(*versions)}' ;;
+        esac""")
+    made.allows(("Enabled", "20261207.3"))
+    return made
+
+
+@pytest.mark.parametrize("kept", [None, "v1.0.1"])
+def test_the_install_takes_no_program_of_another_release(installed, kept):
+    program, version = installed.dir / "bin" / "ate-setup", installed.dir / "bin" / "substrate-version"
+    installed.ok("install.sh")
+    assert "# old" in program.read_text()                                       # this release's: it isn't built again
+    version.unlink()
+    if kept:
+        version.write_text(kept)
+    installed.put("go", "exit 1")
+    assert installed.run("install.sh").returncode != 0 and not version.exists()  # a build that failed doesn't count
+    installed.put("go", f'for n in ate-setup kubectl-ate; do printf "#!/bin/sh\\n# new\\n" >"{installed.dir}/bin/$n"; done')
+    installed.ok("install.sh")
+    assert "# new" in program.read_text() and version.read_text().strip() == SOURCE.removeprefix("substrate-")
+
+
+def test_the_install_refuses_a_gvisor_without_the_fixes(installed):
+    installed.allows(("Disabled", "20261102.0"), ("Enabled", "20261130.0"), ("Enabled", "20261207.3"))
+    assert "with gVisor 20261130.0 20261207.3" in installed.ok("install.sh")
+    for old in ("20261102.0", "20261129.9", "nightly"):
+        installed.allows(("Enabled", old), ("Enabled", "20261207.3"))
+        installed.stops("install.sh", f"could start with gVisor {'unknown' if old == 'nightly' else old}")
+    installed.allows(("Disabled", "20261207.3"))
+    installed.stops("install.sh", "names no gVisor release")
 
 
 # Removing it
@@ -723,7 +780,17 @@ def test_the_brokers_tests_pass_and_are_written_down(tests):
     while tests.proxies() and time.monotonic() < end:                           # the script tells them to stop, and doesn't wait
         time.sleep(0.1)
     assert not tests.proxies()                                                  # none goes on after the script
-    assert "Kubernetes v1.37.1, Substrate 1.0.1" in results and "stopped (crash): pod/broker-1" in results
+    assert "Kubernetes v1.37.1, Substrate 1.1.0 (envoy)" in results and "\ngVisor 20261207.3\n" in results and "stopped (crash): pod/broker-1" in results
+
+
+def test_the_tests_take_the_worker_of_this_release(tests):
+    old = "ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.1@sha256:" + "b" * 64
+    tests.change(worker=old)
+    tests.ok("broker-tests.sh", "proof")
+    worker = tests.state["worker"]
+    assert re.fullmatch(r"ghcr\.io/agent-substrate/substrate/ateworker-gvisor:" + re.escape(SOURCE.removeprefix("substrate-")) + r"@sha256:[0-9a-f]{64}", worker)
+    applied = (tests.dir / "applied").read_text()
+    assert worker in applied and old not in applied
 
 
 def test_a_replica_can_also_end_in_order(tests):

@@ -52,6 +52,7 @@ type standIn struct {
 	actors    map[string]*ateapi.Actor
 	policies  map[string]*ateapi.EgressPolicy
 	answers   chan error // how a start ends. Without one it goes on until its caller leaves
+	crashes   bool       // a start that ends with FailedPrecondition crashed. Otherwise there was no worker for it
 	log       []string   // what was changed, in order
 }
 

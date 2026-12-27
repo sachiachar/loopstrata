@@ -4,7 +4,7 @@
 
 When an agent calls a model or a tool, the call must carry a token for the right user. The **identity broker** adds it. It's a service of ours in the cluster, with several replicas, outside every sandbox. So an agent never holds a token.
 
-**Status: built, and never run with the real products.** [src/broker/](../src/broker/README.md) has the program, for calls to models and to tools. Its tests use a real API server, and stand-ins for Substrate, the identity provider and the gateway. The controller writes [its routes](#what-the-controller-gives-it), but the two never ran together. It has no audit record, so it refuses the calls of an Org with an `audit`. Before that, a small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026: 1.0.1 unless it says 1.1.
+**Status: built, and never run with the real products.** [src/broker/](../src/broker/README.md) has the program, for calls to models and to tools. Its tests use a real API server, and stand-ins for Substrate, the identity provider and the gateway. The controller writes [its routes](#what-the-controller-gives-it), but the two never ran together. It has no audit record, so it refuses the calls of an Org with an `audit`. Before that, a small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026, and again on 27 Dec for 1.1.0.
 
 ```mermaid
 flowchart LR
@@ -43,7 +43,7 @@ sequenceDiagram
 ```
 
 1. **The proxy seals.** It encrypts the user's token, the sandbox's name, the Org's and the Agent's uid, the trace's id and an expiry time with the broker's *public* key. It signs the result with a key of its own. This is the value of `Loopstrata-Request` ([its format](AGENT-PROXY.md#the-requests-id)). The proxy can make ids, but can't open one. Nobody else can make one.
-2. **Substrate proves who calls.** Its egress gateway replaces the header `Authorization` with a short-lived token that it gets for the calling sandbox ([`actorJwt`](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/egress-credential-injection.md#actor-jwts)). The agent can't write that token, and can't
+2. **Substrate proves who calls.** Its egress gateway replaces the header `Authorization` with a short-lived token that it gets for the calling sandbox ([`actorJwt`](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/guides/egress-credential-injection.md#actor-jwts)). The agent can't write that token, and can't
    ask for another sandbox's.
 3. **The broker checks four things:** the proof is valid, the proxy signed the id, the id was made for that sandbox and its agent and [is valid now](AGENT-PROXY.md#the-requests-id), and no [Hold](API.md#hold) stops the agent. Then it exchanges the user's token, with [the request that the identity driver gives](DRIVERS.md#token-requests).
    **One exception:** an id with [`eval: candidate`](AGENT-PROXY.md#the-requests-id) passes a Hold on the Agent, and not one on the Org. Without it, no new revision could pass its Evals [during a Hold](API.md#hold). Only the proxy can sign such an id, and it's good for the candidate's sandbox only.
@@ -205,7 +205,7 @@ After `SIGTERM`, `/readyz` fails, and the broker goes on for 15 seconds. Then it
 | Its own node | The node's memory has the broker's key and every agent's credential | Whoever is root there is close to a cluster admin. [Issue 152](https://github.com/sachiachar/loopstrata/issues/152) |
 | `agent-proxy` | Whoever breaks into it can seal each token that passes, for as long as that token lives | No agent's credential is there |
 | The identity provider | Its administrator can act as anybody in each Org that uses it | A provider for each Org, with `use` |
-| Whoever controls the DNS zone of its public name | They could get a certificate for that name | A private authority, with Substrate 1.1 |
+| Whoever controls the DNS zone of its public name | They could get a certificate for that name | [A private authority](#three-limits-of-substrate), which has a risk of its own |
 
 ## What it costs
 
@@ -214,24 +214,24 @@ After `SIGTERM`, `/readyz` fails, and the broker goes on for 15 seconds. Then it
 - **An id stays valid for a while after its request has ended:** until its expiry, which is [the longest request](CONTROLLER.md#settings) after its start, 5 minutes at most. For a run it's `task.timeout`.
 - **An agent must send `Authorization: Bearer none`.** Substrate replaces that header only if it's there. Without it there's no proof, and the call is refused. Most model libraries want a key, so they send it anyway.
 
-## Three limits of Substrate 1.0.1
+## Three limits of Substrate
 
 | It | So |
 |---|---|
-| Trusts only public certificate authorities when it connects with `https` | The broker needs a certificate from one, for a name that leads to it inside the cluster. Prompts travel there, so plain `http` isn't an option. 1.1 can trust a private authority |
+| Trusts only public certificate authorities, unless told otherwise, when it connects with `https` | The broker needs a certificate from one, for a name that leads to it inside the cluster. Prompts travel there, so plain `http` isn't an option. Since 1.1.0 a setting can name private authorities instead, `--egress-upstream-ca-bundle-configmap`. But it holds for every host and every Org: whoever has the key of such an authority could pass as any host. So a public certificate stays our choice |
 | Can send the old uid for a while, after a sandbox is made again under the same name | The broker compares the sandbox's name, and not its uid |
 | Lets a sandbox look up only the names in its egress policy | A rule for an address inside the cluster needs the long name too, such as `broker.loopstrata-broker.svc.cluster.local`. With both names it worked on a cluster. With one, it wasn't tried |
 
 ## Test first
 
-These come before [step 4](CONTROLLER.md#the-order-to-build-it-in), on a real cluster, with [a test broker](../tests/broker/README.md) that only forwards. [Scripts](../tests/cluster/README.md) make a throwaway cluster for it. **Three of the four passed on 17 Dec 2026,** on LKE with Substrate 1.0.1. **The encryption hasn't run:** it needs a public host name and a certificate.
+These come before [step 4](CONTROLLER.md#the-order-to-build-it-in), on a real cluster, with [a test broker](../tests/broker/README.md) that only forwards. [Scripts](../tests/cluster/README.md) make a throwaway cluster for it. **Three of the four passed on 17 Dec 2026,** on LKE with Substrate 1.0.1, and again on 27 Dec 2026 with 1.1.0. The numbers here are from the first day, and [the new ones](../tests/cluster/README.md#results) are close to them. **The encryption hasn't run:** it needs a public host name and a certificate.
 
 | Test | Passes if | If it fails | Result |
 |---|---|---|---|
 | **The proof.** Two sandboxes call. One sends the other's name, a made-up token, or no header | The broker gets the true name each time, or no proof | Use the client certificate that Substrate's tunnel has for each sandbox. That needs a change in Substrate | **Passed,** 19 of 19 checks from two sandboxes |
 | **Streams.** A model's answer and a tool call over MCP, through both gateways, with 4 minutes of silence in between | Nothing is held back or cut off | Set the egress gateway's time limits, or send something to keep the stream open | **Passed with the test's own upstream,** for both. The real gateways weren't tried |
 | **Load.** 2,000 open streams on two replicas, then one is stopped | Half of the calls gain less than 10 ms. New calls go on at the other replica | More replicas, or a broker for each Org | **Passed, twice.** Half of the calls gained 0.6 to 0.8 ms. After the replica stopped, 1 of about 4,200 new calls failed. [What its streams did](#when-a-replica-ends) |
-| **Encryption.** A public certificate, on an address inside the cluster | The egress gateway accepts it | Wait for Substrate 1.1 | Not run |
+| **Encryption.** A public certificate, on an address inside the cluster | The egress gateway accepts it | Name a private authority at the gateway, with [its risk](#three-limits-of-substrate) | Not run |
 
 2,000 is two calls for each of [the 1,000 sandboxes](CONTROLLER.md#how-much-its-designed-for) that we design for. It and the 10 ms are proposals, and not measurements.
 

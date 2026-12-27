@@ -1,5 +1,5 @@
 // Package substrate is the driver for Agent Substrate, which runs the sandboxes. docs/DRIVERS.md has the contract, and the skill
-// driver-substrate what to watch out for. It's written against 1.0.1 exactly.
+// driver-substrate what to watch out for. It's written against 1.1.0 exactly.
 //
 // It does what an Org needs: its atespace, and the right of that to read the Org's Secrets (secrets.go). And what an Agent needs: templates,
 // sandboxes and what these may reach (sandboxes.go).
@@ -100,7 +100,7 @@ func (d *Driver) call(ctx context.Context, do func(context.Context, ateapi.Contr
 	case codes.PermissionDenied:
 		return drivers.Refused("Substrate's API refuses %s: the controller must be one of its bootstrap owners", what)
 	case codes.InvalidArgument, codes.FailedPrecondition, codes.OutOfRange, codes.Unimplemented, codes.NotFound, codes.AlreadyExists:
-		return drivers.Refused("Substrate's API refuses %s, with the code %s: is it version 1.0.1?", what, code)
+		return drivers.Refused("Substrate's API refuses %s, with the code %s: is it version 1.1.0?", what, code)
 	default:
 		return drivers.TryAgain("Substrate's API gave no answer %s, with the code %s", what, code)
 	}

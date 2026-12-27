@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the request's id](#the-requests-id), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md) and [src/requestid/](../src/requestid/). The program sends a user's message to an agent and gives back the reply. **It did this only in tests, where a program played the router and the agent.** No identity broker exists that opens the id, so an agent can't call a model or a tool yet. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate 1.0.1 was read in its docs and code on 16 Dec 2026, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the request's id](#the-requests-id), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md) and [src/requestid/](../src/requestid/). The program sends a user's message to an agent and gives back the reply. **It did this only in tests, where a program played the router and the agent.** [The identity broker](IDENTITY-BROKER.md) that opens the id is built too. The two programs never ran together, so no agent has called a model or a tool in this way yet. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate was read in its docs and code, 1.0.1 on 16 Dec 2026 and 1.1.0 on 27 Dec, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -253,7 +253,7 @@ A request whose message was sent ends before its reply in these cases:
 
 **That a name leaves the list isn't enough.** The status doesn't say why it left. After a release, or with fewer `replicas`, the old sandbox still answers what it has. An old view ends nothing either.
 
-So if a sandbox dies, its user waits for about 30 to 55 seconds, and not for 5 minutes. That's worked out from the times below. [On a cluster](../tests/cluster/README.md#agent-proxys-own-code) it was 39 to 43 seconds, in three tries.
+So if a sandbox dies, its user waits for about 30 to 55 seconds, and not for 5 minutes. That's worked out from the times below. [On a cluster](../tests/cluster/README.md#agent-proxys-own-code) it was 39 to 46 seconds, in four tries.
 
 ### Health checks of agents
 
@@ -433,8 +433,8 @@ Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-erro
 | Substrate's `--route-timeout` | Must be longer. It's 5 min too unless set, and [on a cluster](../tests/cluster/README.md#results) the router cut a request at 300 s. So set it to the longest request and 30 s |
 | Silence that the edge and load balancers must allow | The longest request. A reply can come after minutes without a byte |
 
-**With Substrate 1.0.1, the longest request can't be more than 5 minutes.** The router also ends a `CONNECT` tunnel after 5 minutes without a byte. That's Envoy's default, no flag of the router changes it, and `--route-timeout` is only for what's inside the tunnel. Without streaming, silence is normal.
-The agent would have acted, and the user would get `Interrupted`. So the proxy doesn't start with a longer setting. 1.1.0 has the same limit. On a cluster, a silent request ended after 301 seconds, also with `--route-timeout` at 10 minutes.
+**With Substrate 1.1.0, the longest request can't be more than 5 minutes.** The router also ends a `CONNECT` tunnel after 5 minutes without a byte. That's Envoy's default, no flag of the router changes it, and `--route-timeout` is only for what's inside the tunnel. Without streaming, silence is normal.
+The agent would have acted, and the user would get `Interrupted`. So the proxy doesn't start with a longer setting. On a cluster with 1.0.1, a silent request ended after 301 seconds, also with `--route-timeout` at 10 minutes.
 
 When the time is over, or the client goes away, it closes the request to the sandbox. The agent may still finish its work. The audit record gets [the result](#the-audit-record) all the same.
 
@@ -603,7 +603,7 @@ When a replica gets `SIGTERM`:
 
 So set `terminationGracePeriodSeconds` to the longest request and 30 seconds. Run at least two replicas on different nodes, with a PodDisruptionBudget of one away.
 
-**Substrate's router isn't so patient.** When 1.0.1 replaces a router, it cuts a request that's still open about 28 seconds later: 13 seconds of `--drain-delay`, then a window of 15 seconds that no flag changes. [Its manifest](https://github.com/agent-substrate/substrate/blob/v1.0.1/manifests/ate-install/atenet-router.yaml) has one replica by default. At installation, use two or more, so that new requests find one. Its manifest also advises to raise `--drain-timeout` and `terminationGracePeriodSeconds` together. **That doesn't help.** In its code, `--drain-timeout` makes only the step after that window longer.
+**Substrate's router isn't so patient.** When Substrate replaces a router, it cuts a request that's still open about 28 seconds later: 13 seconds of `--drain-delay`, then a window of 15 seconds that no flag changes. [Its manifest](https://github.com/agent-substrate/substrate/blob/v1.1.0/manifests/ate-install/atenet-router.yaml) has one replica by default. At installation, use two or more, so that new requests find one. Its manifest also advises to raise `--drain-timeout` and `terminationGracePeriodSeconds` together. **That doesn't help.** In its code, `--drain-timeout` makes only the step after that window longer.
 On a cluster, requests were cut 34 to 35 seconds after the replacement began, and after 35 and 43 seconds with `--drain-timeout` at 6 minutes. So a Substrate upgrade cuts each request that takes longer. The user gets `Interrupted`. Do it when few people ask.
 
 ## Records, logs and metrics
@@ -719,7 +719,7 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 
 ## To try first
 
-Before it's written, on a real cluster with Substrate 1.0.1. [The test broker](../tests/broker/README.md) can play the agent.
+Before it's written, on a real cluster with Substrate. [The test broker](../tests/broker/README.md) can play the agent.
 
 **Tried on 17 Dec 2026,** with Substrate's own client, `atenet-client`. [The results](../tests/cluster/README.md#results) have more:
 - `CONNECT` through the router reaches an agent that listens on port 8080 only. Port 80 of the same sandbox gives 503.
@@ -767,7 +767,7 @@ The text above follows the recommendation. Each needs a yes or a no from the mai
 
 - **What version 2 needs:** sessions, runs, history, and an id for a run that nobody asked for.
 - **WebSockets, for voice agents** ([on the roadmap](../ROADMAP.md#later)). A call can last longer than every limit above. Each of these needs an answer first:
-  - **Time.** Substrate 1.0.1 ends a request after its `--route-timeout`, and counts the whole request. Whether that holds for a WebSocket in a `CONNECT` tunnel isn't tried. The proxy's longest request, and step 8 of a release that waits for it, assume minutes, not a call of an hour.
+  - **Time.** Substrate ends a request after its `--route-timeout`, and counts the whole request. Whether that holds for a WebSocket in a `CONNECT` tunnel isn't tried. The proxy's longest request, and step 8 of a release that waits for it, assume minutes, not a call of an hour.
   - **Stopping.** A Hold, a right that's taken away and a suspend must end a call that's open. Today the controller waits up to 15 minutes for [open connections](CONTROLLER.md#connections-that-stay-open).
   - **Tokens.** The proxy refuses a user's token that lives for more than one hour, [unless set](#to-decide). It must end a call when the token expires, or check a new one in the call.
   - **The message.** The proxy checks and rewrites each message as JSON. It can't do that with audio. What it checks in a binary frame isn't known.

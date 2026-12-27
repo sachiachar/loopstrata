@@ -21,6 +21,8 @@ DIR=$(cd "$LOOPSTRATA_CLUSTER_DIR" && pwd -P)
 case $DIR/ in "$REPO"/*) stop "LOOPSTRATA_CLUSTER_DIR is in the repository. What's kept there must never be committed" ;; esac
 STATE=$DIR/state.json
 KUBE=$DIR/kubeconfig
+SUBSTRATE=v1.1.0                            # the version the scripts install and test. install.sh has its commit
+GVISOR=20261130                             # the oldest gVisor release that may run a sandbox: docs/COMPATIBILITY.md says why
 WORK=$(mktemp -d)
 started=()                                  # what a script runs in the background
 # shellcheck disable=SC2317,SC2329
@@ -134,6 +136,20 @@ find_kubectl() { # sets $KUBECTL: yours, or the first on PATH that fits
 need_kubectl() { find_kubectl || stop "kubectl 1.36, 1.37 or 1.38 is needed, and ${KUBECTL:-none on PATH} isn't one. Install it, or set KUBECTL to its path"; }
 
 k() { "$KUBECTL" --kubeconfig "$KUBE" "$@"; }
+# The gVisor releases that a new sandbox can start with, one a line. A version that's disabled isn't one. One without a release in its address is "unknown".
+gvisor() {
+    k get sandboxconfigs.ate.dev -o json | jq -r '[.items[].spec | select(.sandboxClass == "gvisor") | .versions[] | select(.state != "Disabled") | .assets[].gvisor.url
+        | (capture("/release/(?<r>[0-9]+[.][0-9]+)/").r // "unknown")] | unique[]'
+}
+# Sets $worker: the release's worker, with the digest that its tag has now. ate-setup pins its own images in the same way.
+# A worker of another release that the state remembers doesn't count.
+find_worker() {
+    worker=$(state .worker)
+    if [[ $worker == *:$SUBSTRATE@* ]]; then return; fi
+    worker=ghcr.io/agent-substrate/substrate/ateworker-gvisor:$SUBSTRATE
+    worker=$worker@$("$DIR/bin/crane" digest "$worker")
+    remember '.worker = $w' --arg w "$worker"
+}
 issuer() { k get --raw /.well-known/openid-configuration 2>/dev/null | jq -r '.issuer // "unknown"' 2>/dev/null || echo unknown; }
 need_cluster() {
     need_kubectl

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the whole test cluster: the cluster, its checks, Substrate 1.0.1 and the test image. Run it again if a step fails.
+# Makes the whole test cluster: the cluster, its checks, Substrate and the test image. Run it again if a step fails.
 set -euo pipefail
 set +x                                      # a trace would print the token
 token=${LINODE_TOKEN-}

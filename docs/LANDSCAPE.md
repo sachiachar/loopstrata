@@ -47,7 +47,7 @@ Where it differs from the rules Loopstrata keeps:
 |---|---|
 | The agent acts as the user, with the user's token **exchanged per audience** (RFC 8693) for each gateway | `tokenPassthrough` forwards the caller's token unchanged to a model or MCP server; or an actor JWT, which is the agent's identity, not the user's. Token exchange is a commented-out field. MCP passthrough works only in the Go runtime |
 | No model or API keys in agents | ModelConfig can hold provider keys; it can also point `baseUrl` at the AI Gateway with passthrough |
-| Substrate 1.0.1 | Its own fork, `github.com/kagent-dev/substrate v1.1.0-rc.1` |
+| Substrate 1.1.0 | Its own fork, `github.com/kagent-dev/substrate v1.1.0-rc.1` |
 | A database only for Loops and approvals; conversations are recorded in a bucket | PostgreSQL, for sessions and tasks |
 | Stable | Beta |
 

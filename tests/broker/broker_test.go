@@ -25,7 +25,7 @@ import (
 )
 
 // substrate plays the two parts of Substrate that the broker relies on: the issuer of sandboxes' tokens, and the egress gateway that adds
-// one. It's written from Substrate 1.0.1's docs (actor-jwts.md, egress-credential-injection.md), so it shows that the broker agrees with
+// one. It's written from Substrate's docs (actor-jwts.md, egress-credential-injection.md), so it shows that the broker agrees with
 // them, and not that Substrate does.
 type substrate struct {
 	issuer *httptest.Server

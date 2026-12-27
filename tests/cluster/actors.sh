@@ -23,14 +23,8 @@ setup() { # the broker, the upstream, the workers and the first template. It can
     sed "s|IMAGE|$image|" "$DEPLOY/broker.yaml" | k apply -f - >/dev/null
     k -n broker-test create secret generic broker-key --from-file=broker.key="$DIR/broker.key" --dry-run=client -o yaml | k apply -f - >/dev/null
     [ -z "$new" ] || k -n broker-test rollout restart deployment/broker >/dev/null      # a broker reads its key only when it starts
-    # The release's worker, with the digest that its tag has now. ate-setup pins its own images in the same way.
     local worker
-    worker=$(state .worker)
-    if [ -z "$worker" ]; then
-        worker=ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.1
-        worker=$worker@$("$DIR/bin/crane" digest "$worker")
-        remember '.worker = $w' --arg w "$worker"
-    fi
+    find_worker
     sed "s|WORKER_IMAGE|$worker|" "$DEPLOY/workers.yaml" | k apply -f - >/dev/null
     k -n broker-test rollout status deployment/broker deployment/upstream --timeout=5m
     for _ in {1..60}; do
@@ -87,7 +81,8 @@ record() { # record <name>: from here on, what the test says also goes to a file
     result=$DIR/results/$(date -u +%Y%m%dT%H%M%SZ)-$1.txt
     {
         say "$1, $(date -u +%FT%TZ)"
-        say "Kubernetes $(k version -o json | jq -r .serverVersion.gitVersion), Substrate 1.0.1 (envoy), $(state .count) nodes $(state .type) in $(state .region)"
+        say "Kubernetes $(k version -o json | jq -r .serverVersion.gitVersion), Substrate ${SUBSTRATE#v} (envoy), $(state .count) nodes $(state .type) in $(state .region)"
+        say "gVisor $(gvisor | xargs)"
         k get nodes -o json | jq -r '.items[].status.nodeInfo | "node: " + .kernelVersion + ", " + .containerRuntimeVersion'
         say ""
     } | tee "$result"

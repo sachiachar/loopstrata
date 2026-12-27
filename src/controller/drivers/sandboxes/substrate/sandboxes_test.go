@@ -18,7 +18,7 @@ import (
 	"loopstrata.org/controller/testcluster"
 )
 
-// --- the stand-in's sandboxes, as the code of 1.0.1 does them ---
+// --- the stand-in's sandboxes, as Substrate's code does them ---
 
 func at(r *ateapi.ObjectRef) string { return r.GetAtespace() + "/" + r.GetName() }
 
@@ -180,8 +180,11 @@ func (s *standIn) ResumeActor(ctx context.Context, r *ateapi.ResumeActorRequest)
 		switch status.Code(err) {
 		case codes.OK:
 			s.state(name, ateapi.ActorState_ACTOR_STATE_RUNNING)
-		case codes.ResourceExhausted:
+		case codes.ResourceExhausted, codes.FailedPrecondition:
 			s.state(name, ateapi.ActorState_ACTOR_STATE_SUSPENDED)
+			if s.crashes {
+				s.state(name, ateapi.ActorState_ACTOR_STATE_CRASHED)
+			}
 		case codes.Internal:
 			s.state(name, ateapi.ActorState_ACTOR_STATE_CRASHED)
 		}
@@ -450,6 +453,19 @@ func TestAStartThatFails(t *testing.T) {
 			}
 		})
 	}
+	t.Run("too large for each worker, or crashed", func(t *testing.T) { // Substrate 1.1.0 has one code for both
+		s, d, _, _, _ := begin(t, serverName)
+		s.answers <- status.Error(codes.FailedPrecondition, "secret words")
+		_, err := answered(t, d, begins)
+		is(t, err, "NoAnswer", true)
+		if !strings.Contains(err.Error(), "large enough") {
+			t.Error(err)
+		}
+		s.set(func() { s.crashes = true })
+		s.answers <- status.Error(codes.FailedPrecondition, "secret words")
+		_, err = answered(t, d, begins)
+		is(t, err, "StartFailed", false)
+	})
 	t.Run("not in time", func(t *testing.T) {
 		_, d, _, _, _ := begin(t, serverName)
 		slow := begins

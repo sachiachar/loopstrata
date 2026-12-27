@@ -68,7 +68,7 @@ func main() {
 	flag.StringVar(&s.namespace, "namespace", routes.Namespace, "the broker's own namespace, with routes-<org> and the agents' credentials")
 	flag.StringVar(&s.address, "address", ":8443", "where agents' calls come in, through Substrate's egress gateway")
 	flag.StringVar(&s.health, "health-address", ":9090", "where /healthz and /readyz are")
-	flag.StringVar(&s.certificate, "certificate", "", "required: a file with the certificate for the broker's name. Substrate 1.0.1 trusts only public authorities")
+	flag.StringVar(&s.certificate, "certificate", "", "required: a file with the certificate for the broker's name. Substrate trusts only public authorities unless it's told otherwise")
 	flag.StringVar(&s.key, "certificate-key", "", "required: a file with that certificate's key")
 	flag.StringVar(&s.issuer, "proof-issuer", "https://idp.ate-system.svc", "Substrate's issuer of the tokens that prove a sandbox")
 	flag.StringVar(&s.issuerAuthorities, "proof-authorities", "/run/substrate/trust-bundle.pem", "those that sign that issuer's certificate, and nobody else's")

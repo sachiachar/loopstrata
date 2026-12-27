@@ -359,8 +359,8 @@ refused. Because it matches names rather than addresses, gateways behind a CDN's
 addresses can be allowed precisely, which a Kubernetes NetworkPolicy can't do. For the credential
 to be read, the Secret's namespace must be granted to the atespace in Substrate's
 `k8s-credential-provider-namespace-policy`, limited to Secrets labelled
-`loopstrata.org/credential: "true"`. Substrate 1.0.1 reads that policy only when the provider starts, so the controller
-[restarts it](CONTROLLER.md#org) for a new Org.
+`loopstrata.org/credential: "true"`. The controller
+[restarts the provider](CONTROLLER.md#org) for a new Org, so that it knows which list is in force.
 
 A credential is added for a whole host, since a rule has no path. [What that means](CONTROLLER.md#secrets) for the traces' key.
 
@@ -863,8 +863,8 @@ flowchart LR
 
 ### An agent that hangs or exits
 
-Substrate 1.0.1 reports a sandbox that dies, and the controller replaces it. **It doesn't report an agent's process that exits or hangs while its sandbox stays up:** the sandbox still counts as running. 1.1 writes a log line for
-one that exits, and still doesn't change its state.
+Substrate reports a sandbox that dies, and the controller replaces it. **It doesn't report an agent's process that exits or hangs while its sandbox stays up:** the sandbox still counts as running. It writes a log line for
+one that exits, and doesn't change its state.
 
 So `agent-proxy` asks `/healthz` of each sandbox that it sends requests to, every 15 seconds. After three failures it sends a `service`'s requests to another replica, and the controller replaces the sandbox as if it had crashed. It asks
 only those that the controller says it has started, since a request [starts or wakes](AGENT-PROXY.md#health-checks-of-agents) any other. A run that hangs ends at `task.timeout`.

@@ -26,8 +26,7 @@ image=$("$DIR/bin/crane" append --platform linux/amd64 --base gcr.io/distroless/
 [[ $image =~ ^localhost:5001/driver-try@sha256:[0-9a-f]{64}$ ]] || stop "crane gave no digest: $image"
 agent=$("$DIR/bin/crane" mutate --entrypoint /try,agent --tag localhost:5001/driver-try:agent "$image")
 [[ $agent =~ ^localhost:5001/driver-try@sha256:[0-9a-f]{64}$ ]] || stop "crane gave no digest: $agent"
-worker=$(state .worker)
-[ -n "$worker" ] || stop "the state has no worker image: run install.sh"
+find_worker
 
 k apply -f "$REPO/policies/controller-rights.yaml" -f "$REPO/policies/controller.yaml" -f "$REPO/policies/controller-substrate.yaml" >/dev/null
 k -n loopstrata-system create serviceaccount stranger --dry-run=client -o yaml | k apply -f - >/dev/null
