@@ -336,8 +336,8 @@ func TestWhatDoesNotGoLive(t *testing.T) {
 			for _, n := range c.names {
 				l.Left = append(l.Left, drivers.Left{What: n})
 			}
-			wrong := r.onlyItsOwn(&l, "new")
-			r.setDown(l, "new")
+			wrong := r.onlyItsOwn(&l, config{Hash: "new"})
+			r.setDown(l, config{Hash: "new"})
 			if l.Has != c.then || (wrong != "") != (c.has == "all" && c.then == "some") {
 				t.Errorf("Has is %s, and the text %q", l.Has, wrong)
 			}
@@ -360,6 +360,74 @@ func TestWhatIsLeftOutForOneOrgOnly(t *testing.T) {
 		r := &round{ctx: t.Context()}
 		if got := r.leftOut(&orgPart{}, from, rules); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, and not %v", org, got, want)
+		}
+	}
+}
+
+// An Org's rules are in a configuration only if its hash is theirs, or if it names the Org with their hash.
+func TestWhichRulesAreInAConfiguration(t *testing.T) {
+	c := config{Hash: "new", Kept: map[types.UID]string{"one": "old", "none": ""}}
+	for _, x := range []struct {
+		name string
+		org  types.UID
+		hash string
+		want bool
+	}{
+		{"its own", "two", "new", true},
+		{"kept", "one", "old", true},
+		{"an Org that isn't named", "two", "old", false},
+		{"other rules of an Org that's named", "one", "older", false},
+		{"no hash", "none", "", false},
+		{"no hash, and not named", "two", "", false},
+	} {
+		if got := c.has(x.org, &orgRules{Hash: x.hash}); got != x.want {
+			t.Errorf("%s: %v", x.name, got)
+		}
+	}
+	if c.has("one", nil) || (config{}).has("one", &orgRules{}) {
+		t.Error("nothing is in a configuration")
+	}
+}
+
+// An Org's record isn't written for a deploy only if the deploy, and its end, change nothing in it.
+func TestWhenAnOrgsRecordStays(t *testing.T) {
+	rules := func(org string) drivers.Rules { return drivers.Rules{Org: drivers.Org{Name: org}} }
+	live := orgRules{Hash: "h", Policy: "p", Rules: rules("one"), Left: []left{{"Tool one/a", "NotSupported"}}, Full: true}
+	part := func(change func(*orgPart)) *orgPart {
+		l := live
+		p := &orgPart{Live: &l}
+		change(p)
+		return p
+	}
+	given := func(change func(*orgRules)) *orgRules {
+		g := live
+		g.Hash = "new"
+		change(&g)
+		return &g
+	}
+	as, less := func(*orgPart) {}, func(g *orgRules) { g.Full = false }
+	for _, x := range []struct {
+		name  string
+		p     *orgPart
+		given *orgRules
+		tried bool
+		want  bool
+	}{
+		{"the same", part(as), given(func(*orgRules) {}), false, true},
+		{"what's down is known", part(func(p *orgPart) { p.Live.Down = []left{{"Tool one/b", "NotLive"}} }), given(func(*orgRules) {}), false, true},
+		{"nothing live", &orgPart{}, given(func(*orgRules) {}), false, false},
+		{"live rules without a hash", part(func(p *orgPart) { p.Live.Hash = "" }), given(func(*orgRules) {}), false, false},
+		{"other rules", part(as), given(func(g *orgRules) { g.Rules = rules("two") }), false, false},
+		{"another policy", part(as), given(func(g *orgRules) { g.Policy = "q" }), false, false},
+		{"something else left out", part(as), given(func(g *orgRules) { g.Left = nil }), false, false},
+		{"now they're all of the policy", part(func(p *orgPart) { p.Live.Full = false }), given(func(*orgRules) {}), false, false},
+		{"a change that's refused still waits", part(func(p *orgPart) { p.Refused = &refusal{} }), given(less), false, true},
+		{"a refused change that was taken back", part(func(p *orgPart) { p.Refused = &refusal{} }), given(func(*orgRules) {}), false, false},
+		{"a suspect that waits for its turn", part(func(p *orgPart) { p.Suspect = true }), given(less), false, true},
+		{"a suspect that's tried", part(func(p *orgPart) { p.Suspect = true }), given(less), true, false},
+	} {
+		if got := sameAsLive(x.p, x.given, x.tried); got != x.want {
+			t.Errorf("%s: %v", x.name, got)
 		}
 	}
 }

@@ -55,6 +55,14 @@ func RemovalGap(t testing.TB, gap time.Duration) {
 	t.Cleanup(func() { removalGap = 0 })
 }
 
+// KeepsAtMost is how many Orgs a configuration names as kept, until the test ends. Call it before the test starts a controller.
+func KeepsAtMost(t testing.TB, n int) {
+	t.Helper()
+	was := mostKept
+	mostKept = n
+	t.Cleanup(func() { mostKept = was })
+}
+
 // KeyFor is keyFor.
 var KeyFor = keyFor
 

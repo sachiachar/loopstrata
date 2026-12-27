@@ -59,6 +59,10 @@ var Gateways engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 		}})(mgr, k)
 }
 
+// mostKept is how many Orgs a configuration names in Kept. Each needs about 60 bytes in the gateway's record, up to four times: live and being
+// deployed, in each part. The records of the Orgs above it are written at each deploy. A test makes it smaller.
+var mostKept = 2000
+
 // The loop's times. Tests make them shorter, in export_test.go.
 var (
 	now = time.Now
@@ -264,7 +268,8 @@ func (p *orgPart) empty() bool {
 
 // orgRules is the Org's rules in one configuration, and the hash of the policy record that they come from.
 type orgRules struct {
-	Hash   string `json:"hash"`             // the configuration's
+	// Hash is of the configuration that first gave the Org these rules. A later one that has them too names the Org in its Kept.
+	Hash   string `json:"hash"`
 	Policy string `json:"policy,omitempty"` // a key of the record's policies
 	// Rules is what the driver was given. Left is what it left out of them.
 	Rules drivers.Rules `json:"rules"`
@@ -315,16 +320,17 @@ func (r *round) leftOut(p *orgPart, from drivers.Rendered, rules drivers.Rules) 
 	return out
 }
 
-// itemsIn is each Tool and each Org's Model that the configuration with this hash has, as the Orgs' records say, by `Tool <org>/<tool>` and
+// itemsIn is each Tool and each Org's Model that this configuration has, as the Orgs' records say, by `Tool <org>/<tool>` and
 // `Model <org>/<model>`. What the driver left out isn't in it.
-func (r *round) itemsIn(hash string) map[string]bool {
+func (r *round) itemsIn(c config) map[string]bool {
 	out := map[string]bool{}
-	add := func(p *orgPart) {
+	add := func(h *held) {
+		p := h.rec.Parts[r.part]
 		if p == nil {
 			return
 		}
 		for _, given := range []*orgRules{p.Deploying, p.Live} {
-			if given == nil || given.Hash != hash {
+			if !c.has(h.rec.OrgUID, given) {
 				continue
 			}
 			org := given.Rules.Org.Name
@@ -354,23 +360,23 @@ func (r *round) itemsIn(hash string) map[string]bool {
 	}
 	for _, m := range r.members {
 		if !m.blocked {
-			add(m.rec.Parts[r.part])
+			add(&m.held)
 		}
 	}
 	for _, h := range r.leaving {
-		add(h.rec.Parts[r.part])
+		add(h)
 	}
 	return out
 }
 
 // onlyItsOwn checks what the gateway says doesn't go live. It can name only Tools and Models of the configuration that was asked about. Anything
 // else could be something that was taken away and is still there, so then the copies don't have the configuration. The text says so.
-func (r *round) onlyItsOwn(l *drivers.Live, hash string) string {
+func (r *round) onlyItsOwn(l *drivers.Live, c config) string {
 	if l.Has != "all" || len(l.Left) == 0 {
 		l.Left = nil
 		return ""
 	}
-	in := r.itemsIn(hash)
+	in := r.itemsIn(c)
 	for _, x := range l.Left {
 		if !in[x.What] {
 			l.Has, l.Left = "some", nil
@@ -381,7 +387,7 @@ func (r *round) onlyItsOwn(l *drivers.Live, hash string) string {
 }
 
 // setDown puts what doesn't go live in the rules that are live, for each Org with this configuration. The driver's words go only to the log, once.
-func (r *round) setDown(l drivers.Live, hash string) {
+func (r *round) setDown(l drivers.Live, c config) {
 	if l.Has != "all" {
 		return // the driver didn't say
 	}
@@ -390,7 +396,7 @@ func (r *round) setDown(l drivers.Live, hash string) {
 			continue
 		}
 		p := m.rec.Parts[r.part]
-		if p == nil || p.Live == nil || p.Live.Hash != hash {
+		if p == nil || !c.has(m.rec.OrgUID, p.Live) {
 			continue
 		}
 		var down []left
@@ -504,15 +510,31 @@ func (p *gatewayPart) serves() bool {
 	return p != nil && (p.Live != nil || p.Deploying != nil || p.Replaced)
 }
 
+// config is one configuration of a part, and which Orgs' rules are in it.
+type config struct {
+	Hash string `json:"hash"`
+	// Kept is each Org whose rules this configuration has as they were, by its uid, with the Hash in the Org's record. That record isn't written
+	// for this configuration. So a change of one Org writes no other Org's record.
+	Kept map[types.UID]string `json:"kept,omitempty"`
+}
+
+// has says whether these rules, from the record of the Org with this uid, are in the configuration. What nothing names isn't in it.
+func (c config) has(org types.UID, rules *orgRules) bool {
+	if rules == nil || rules.Hash == "" {
+		return false
+	}
+	return rules.Hash == c.Hash || rules.Hash == c.Kept[org]
+}
+
 type liveConfig struct {
-	Hash  string `json:"hash"`
-	Guess bool   `json:"guess,omitempty"` // the driver couldn't tell, and the wait was over
+	config
+	Guess bool `json:"guess,omitempty"` // the driver couldn't tell, and the wait was over
 	// Models is the uid and a hash of each Model in it, by name. So the loop sees that one is taken away. The Orgs' records have the rest.
 	Models map[string]string `json:"models,omitempty"`
 }
 
 type deploying struct {
-	Hash   string            `json:"hash"`
+	config
 	Since  time.Time         `json:"since"`
 	Trying string            `json:"trying,omitempty"` // the suspect whose change is in it
 	Sent   bool              `json:"sent,omitempty"`   // Deploy took it. If not, it's sent again
@@ -1455,7 +1477,7 @@ func (r *round) outdated(d *deploying) (bool, error) {
 		full = append(full, m.full)
 	}
 	for _, h := range r.leaving {
-		if p := h.rec.Parts[r.part]; p != nil && p.Deploying != nil && p.Deploying.Hash == d.Hash && !nothing(p.Deploying.Rules) {
+		if p := h.rec.Parts[r.part]; p != nil && ((d.has(h.rec.OrgUID, p.Deploying) && !nothing(p.Deploying.Rules)) || (d.has(h.rec.OrgUID, p.Live) && !nothing(p.Live.Rules))) {
 			return true, nil
 		}
 	}
@@ -1727,8 +1749,8 @@ func (r *round) samePolicy(live drivers.Rendered) error {
 		if m.chosen.Full && m.chosen.Policy == m.policyHash && (p.Live != nil || !nothing(m.chosen.Rules)) {
 			given := *m.chosen
 			given.Hash, given.Left = live.Hash, r.leftOut(p, live, given.Rules)
-			if p.Live != nil && p.Live.Hash == live.Hash {
-				given.Down = p.Live.Down
+			if r.state().Live.has(m.rec.OrgUID, p.Live) {
+				given.Hash, given.Down = p.Live.Hash, p.Live.Down // so the record is written only if something else changed
 			}
 			another := p.Live == nil || p.Live.Policy != given.Policy
 			p.Live, p.Refused = &given, nil
@@ -1779,15 +1801,15 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		e := asError(err)
 		return lagging(e.Reason, "the gateway doesn't say which configuration it uses: "+e.Message)
 	}
-	wrong := r.onlyItsOwn(&l, want.Hash)
+	wrong := r.onlyItsOwn(&l, r.state().Live.config)
 	switch l.Has {
 	case "all", "unknown":
 		r.g.forget(quiet)
-		r.setDown(l, want.Hash)
+		r.setDown(l, r.state().Live.config)
 		if err := r.writeMembers(); err != nil {
 			return verdict{}, 0, err
 		}
-		if err := r.forgetLeaving(want.Hash); err != nil {
+		if err := r.forgetLeaving(r.state().Live.config); err != nil {
 			return verdict{}, 0, err
 		}
 		if err := r.unused(); err != nil {
@@ -1912,8 +1934,19 @@ func (r *round) copies(want drivers.Rendered) (live drivers.Live, answered bool,
 	return q.live, true, q.err
 }
 
-// deploy writes what's being deployed, and then sends it. A new controller then knows what the gateway can have.
+// sameAsLive says whether a deploy gives the Org what's live already, and its end changes nothing else in the Org's record.
+func sameAsLive(p *orgPart, given *orgRules, tried bool) bool {
+	l := p.Live
+	if l == nil || l.Hash == "" || l.Policy != given.Policy || (given.Full && !l.Full) || !slices.Equal(l.Left, given.Left) || hashOf(l.Rules) != hashOf(given.Rules) {
+		return false
+	}
+	return !(given.Full || tried) || (!p.Suspect && p.Refused == nil) // commit takes these away
+}
+
+// deploy writes what's being deployed, and then sends it. A new controller then knows what the gateway can have. The record of an Org whose
+// rules stay as they are isn't written: the gateway's record names it.
 func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Duration, error) {
+	c := config{Hash: rendered.Hash, Kept: map[types.UID]string{}}
 	for _, m := range r.members {
 		if m.blocked {
 			continue
@@ -1924,9 +1957,17 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 		}
 		given := *m.chosen
 		given.Hash, given.Left = rendered.Hash, r.leftOut(state, rendered, given.Rules)
-		// What the last deploy gave the Org can still be at a copy, if that deploy was replaced.
-		if r.state().Replaced && takes(state.Deploying, given.Rules) {
+		// What the last deploy gave the Org can still be at a copy, if that deploy was replaced. If it left the Org's rules as they were, those
+		// are the live ones.
+		if r.state().Replaced && takes(cmp.Or(state.Deploying, state.Live), given.Rules) {
 			state.Replaced = true
+		}
+		if sameAsLive(state, &given, m.org.Name == r.trying) && (state.Live.Hash == c.Hash || len(c.Kept) < mostKept) {
+			state.Deploying = nil
+			if state.Live.Hash != c.Hash {
+				c.Kept[m.rec.OrgUID] = state.Live.Hash
+			}
+			continue
 		}
 		state.Deploying = &given
 		if given.Policy != "" && given.Policy == m.policyHash {
@@ -1939,7 +1980,7 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 	state := r.state()
 	t := r.target
 	state.Target = &t
-	state.Deploying = &deploying{Hash: rendered.Hash, Since: now(), Trying: r.trying, Models: r.models}
+	state.Deploying = &deploying{config: c, Since: now(), Trying: r.trying, Models: r.models}
 	state.deploys(rendered.Hash)
 	r.g.deploys(r.key())
 	// The same input that failed counts its tries on, so the wait grows. Another input starts again.
@@ -2042,7 +2083,7 @@ func (r *round) underWay() (verdict, time.Duration, error) {
 		m.chosen = nil
 		// An Org's record may have been committed already, before a stop.
 		for _, given := range []*orgRules{m.part(r.part).Deploying, m.part(r.part).Live} {
-			if !m.blocked && m.chosen == nil && given != nil && given.Hash == d.Hash {
+			if !m.blocked && m.chosen == nil && d.has(m.rec.OrgUID, given) {
 				c := *given
 				m.chosen = &c
 			}
@@ -2124,7 +2165,7 @@ func (r *round) waitFor(d *deploying) (verdict, time.Duration, error) {
 	l, answered, asked := r.copies(want)
 	wrong := ""
 	if answered && asked == nil {
-		wrong = r.onlyItsOwn(&l, d.Hash)
+		wrong = r.onlyItsOwn(&l, d.config)
 	}
 	switch {
 	case !answered && since < notLiveAfter:
@@ -2191,7 +2232,7 @@ func (r *round) commit(l drivers.Live, guess bool) (verdict, time.Duration, erro
 		p := m.part(r.part)
 		p.Replaced = false
 		switch {
-		case p.Deploying != nil && p.Deploying.Hash == d.Hash:
+		case d.has(m.rec.OrgUID, p.Deploying):
 			was := p.Live
 			p.Live, p.Deploying = p.Deploying, nil
 			m.wentLive(p)
@@ -2204,26 +2245,26 @@ func (r *round) commit(l drivers.Live, guess bool) (verdict, time.Duration, erro
 			if was != nil && was.Full && was.Policy == p.Live.Policy && hashOf(was.Rules) == hashOf(p.Live.Rules) {
 				p.Live.Full = true // the same rules were deployed again, and they're still the whole of that policy
 			}
-		case p.Live != nil && p.Live.Hash == d.Hash: // committed before a stop
+		case d.has(m.rec.OrgUID, p.Live): // its rules stay as they were, or they were committed before a stop
 		default: // not in this configuration
 			p.Live, p.Deploying = nil, nil
 		}
 	}
-	r.setDown(l, d.Hash)
+	r.setDown(l, d.config)
 	if err := r.writeMembers(); err != nil {
 		return verdict{}, 0, err
 	}
 	// An Org that left during the deploy still has its rules in it. Its record stays, and says so, until a deploy without it is live.
 	for _, h := range r.leaving {
-		if p := h.rec.Parts[r.part]; p != nil && p.Deploying != nil && p.Deploying.Hash == d.Hash {
+		if p := h.rec.Parts[r.part]; p != nil && d.has(h.rec.OrgUID, p.Deploying) {
 			p.Live, p.Deploying = p.Deploying, nil
 			h.wentLive(p)
 		}
 	}
-	if err := r.forgetLeaving(d.Hash); err != nil {
+	if err := r.forgetLeaving(d.config); err != nil {
 		return verdict{}, 0, err
 	}
-	state.Live, state.Deploying, state.Replaced = &liveConfig{Hash: d.Hash, Guess: guess, Models: d.Models}, nil, false
+	state.Live, state.Deploying, state.Replaced = &liveConfig{config: d.config, Guess: guess, Models: d.Models}, nil, false
 	state.Attempts, state.Next, state.Failed = 0, time.Time{}, nil
 	if err := r.writeGateway(); err != nil {
 		return verdict{}, 0, err
@@ -2233,14 +2274,14 @@ func (r *round) commit(l drivers.Live, guess bool) (verdict, time.Duration, erro
 
 // forgetLeaving changes the records of Orgs that don't use the gateway any more, now that the configuration `live` is live. A record whose
 // rules give rights in it stays, with only those. Any other loses this part, and a record that has nothing left is deleted.
-func (r *round) forgetLeaving(live string) error {
+func (r *round) forgetLeaving(live config) error {
 	var stay []*held
 	for _, h := range r.leaving {
 		p := h.rec.Parts[r.part]
 		if p == nil {
 			continue // it has only the other part
 		}
-		if p.Live != nil && p.Live.Hash == live && !nothing(p.Live.Rules) {
+		if live.has(h.rec.OrgUID, p.Live) && !nothing(p.Live.Rules) {
 			p.Deploying, p.Refused, p.Suspect = nil, nil, false
 		} else {
 			delete(h.rec.Parts, r.part)
