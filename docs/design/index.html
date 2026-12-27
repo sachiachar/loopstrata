@@ -355,7 +355,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><code>agw</code>, with <code>audience: shop</code></td><td><code>shop-models</code></td><td><code>shop-tools</code></td></tr>
 </tbody></table></div>
 <p>If two entries give the same name, the Platform isn't <code>Ready</code>. A gateway that already uses the name keeps its rights, and the other gives nobody any.</p>
-<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. A day later, they ran with OpenAPI and MCP Tools too, on a real cluster with users of two Orgs. What is left for a large size is in issues 155 and 158.</p>
+<p class="note"><strong>The loop and this driver ran together on 25 December,</strong> on kind, with a real Keycloak and two Orgs. Only Models were tried. A right that was taken away still worked for less than half a second at the healthy copies. A day later, they ran with OpenAPI and MCP Tools too, on a real cluster with users of two Orgs. A change of one Org writes no other Org's rules or record. What is left for a large size is in issue 158.</p>
 <p class="src">Source: docs/CONTROLLER.md (Gateways), loops/gateways.go, drivers/gateway.go, drivers/gateways/agentgateway/, tests/agentgateway/README.md, tests/two-customers/README.md.</p>
 </section>
 
@@ -466,7 +466,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>Make deploys and removals work at a large size</td><td>155 (a part is done) and 158</td></tr>
+<tr><td>Make deploys and removals work at a large size</td><td>158</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
 <ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits, budgets and OAuth in agentgateway's driver (issue 119). The example customer can then move to agentgateway (issue 118).</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>

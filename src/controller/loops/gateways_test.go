@@ -563,6 +563,20 @@ func field(v any, path ...string) any {
 	return v
 }
 
+// inConfiguration is the hash of the gateway's configuration, live or deploying, that has the Org's live rules, as the records say. It's empty if
+// it doesn't have them.
+func inConfiguration(t *testing.T, o *v1alpha1.Org, part, which string) string {
+	t.Helper()
+	r, _ := recordOf(t, "live-"+o.Name+"--gw")
+	gw, _ := recordOf(t, "live--gw")
+	given, _ := field(r, "parts", part, "live", "hash").(string)
+	hash, _ := field(gw, "parts", part, which, "hash").(string)
+	if given == "" || (given != hash && field(gw, "parts", part, which, "kept", string(o.UID)) != given) {
+		return ""
+	}
+	return hash
+}
+
 // world is an Org with two agents, helper and rogue, and the Tool orders. The policy grants helper to get an order.
 type world struct {
 	org    *v1alpha1.Org
@@ -1402,8 +1416,8 @@ func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
 	var first string
 	g.set(func(g *gate) { first = g.sent["tools"]; g.has["tools"] = first })
 	says := func() bool {
-		r, labels := recordOf(t, "live-gw-leave-b--gw")
-		return field(r, "parts", "tools", "live", "hash") == first && labels["loopstrata.org/owner"] == string(leaves.org.UID)
+		_, labels := recordOf(t, "live-gw-leave-b--gw")
+		return inConfiguration(t, leaves.org, "tools", "live") == first && labels["loopstrata.org/owner"] == string(leaves.org.UID)
 	}
 	eventually(t, says, "the record of the Org that left doesn't say that its rules are live")
 	forward(time.Minute)
@@ -1423,6 +1437,137 @@ func TestAnOrgThatLeavesDuringADeploy(t *testing.T) {
 	recordIsGone(t, "live-gw-leave-b--gw")
 }
 
+// A change of one Org writes no other Org's record, and the gateway's record says that the others' rules are in the new configuration too. So it's
+// also in the middle of a deploy, and for a new controller.
+func TestAChangeOfOneOrgWritesNoOtherRecord(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	g := newGate()
+	a, b, c := newWorld(t, "gw-kept-a"), newWorld(t, "gw-kept-b"), newWorld(t, "gw-kept-c")
+	one, two := "helper:orders.get_order", "helper:orders.get_order,orders.issue_refund"
+	more := map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}}
+	version := func(o *v1alpha1.Org) string {
+		cm := &corev1.ConfigMap{}
+		if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: "live-" + o.Name + "--gw"}, cm); err != nil {
+			t.Fatal(err)
+		}
+		return cm.ResourceVersion
+	}
+	var was, first string
+	same := func(when string) {
+		t.Helper()
+		if is := version(b.org); is != was {
+			t.Errorf("%s: the record of the Org without a change was written", when)
+		}
+	}
+	t.Run("first", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+		liveIs(t, g, map[string][]string{"gw-kept-a": {one}, "gw-kept-b": {one}, "gw-kept-c": {one}})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		was = version(b.org)
+		n := g.deployed("tools")
+		g.set(func(g *gate) { g.lag = true })
+		a.grant(t, more)
+		deploysAre(t, g, n+1)
+		g.set(func(g *gate) { first = g.sent["tools"] })
+		gatewaysSay(t, "Unknown", "Deploying", "0 of 2 copies")
+		if got := inConfiguration(t, b.org, "tools", "deploying"); got != first {
+			t.Errorf("the records don't say that the deploy %s has the other Org's rules: %q", first, got)
+		}
+		same("during the deploy")
+	})
+	t.Run("next", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+		g.set(func(g *gate) { g.lag = false })
+		liveIs(t, g, map[string][]string{"gw-kept-a": {two}, "gw-kept-b": {one}, "gw-kept-c": {one}})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		if got := inConfiguration(t, b.org, "tools", "live"); got != first {
+			t.Errorf("the records don't say that the live configuration %s has the other Org's rules: %q", first, got)
+		}
+		same("once it's live")
+
+		removeOrg(t, c.org)
+		liveIs(t, g, map[string][]string{"gw-kept-a": {two}, "gw-kept-b": {one}})
+		recordIsGone(t, "live-gw-kept-c--gw")
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		same("after another Org left")
+
+		// The rules that were kept are still what a removal is compared with, and what goes when the Org leaves.
+		b.grant(t, map[string][]string{})
+		testcluster.Eventually(t, func() error {
+			if got := g.live()["gw-kept-b"]; strings.Contains(fmt.Sprint(got), "orders.") {
+				return fmt.Errorf("the copies still allow %v", got)
+			}
+			return nil
+		})
+		gatewaysAre(t, "True", "GatewaysDeployed")
+		if version(b.org) == was {
+			t.Error("the record of an Org with a change wasn't written")
+		}
+		removeOrg(t, b.org)
+		recordIsGone(t, "live-gw-kept-b--gw")
+	})
+}
+
+// The gateway's record names a number of Orgs at most, so that it always fits. The records of the others are written, and nothing is lost.
+func TestMoreOrgsThanTheGatewaysRecordNames(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	loops.KeepsAtMost(t, 1)
+	gatewayPlatform(t)
+	g := newGate()
+	a, b, c := newWorld(t, "gw-most-a"), newWorld(t, "gw-most-b"), newWorld(t, "gw-most-c")
+	one := "helper:orders.get_order"
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+	liveIs(t, g, map[string][]string{"gw-most-a": {one}, "gw-most-b": {one}, "gw-most-c": {one}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	a.grant(t, map[string][]string{"helper": {"orders.get_order", "orders.issue_refund"}})
+	liveIs(t, g, map[string][]string{"gw-most-a": {one + ",orders.issue_refund"}, "gw-most-b": {one}, "gw-most-c": {one}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	gw, _ := recordOf(t, "live--gw")
+	if kept, _ := field(gw, "parts", "tools", "live", "kept").(map[string]any); len(kept) != 1 {
+		t.Errorf("the gateway's record names %d Orgs, and not 1: %v", len(kept), kept)
+	}
+	for _, w := range []world{a, b, c} {
+		if inConfiguration(t, w.org, "tools", "live") == "" {
+			t.Errorf("the records don't say that the live configuration has the rules of %s", w.org.Name)
+		}
+	}
+}
+
+// An Org that left, and is back before the deploy without it is live, isn't in that deploy. Its record then says so, although it still had its rules.
+func TestAnOrgThatIsBackIsNotInTheDeployWithoutIt(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t, withGw2)
+	a, b := newGate(), newGate()
+	w, stays := newWorld(t, "gw-back-a"), newWorld(t, "gw-back-b")
+	one := "helper:orders.get_order"
+	cluster.Start(t, twoGateways(a, b), loops.Platform, loops.Gateways)
+	liveIs(t, a, map[string][]string{"gw-back-a": {one}, "gw-back-b": {one}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+
+	a.set(func(g *gate) { g.lag = true })
+	n := a.deployed("tools")
+	edit(t, w.org, func(o *v1alpha1.Org) { o.Spec.Use = &v1alpha1.OrgUse{Models: "gw2", Tools: "gw2"} })
+	deploysAre(t, a, n+1)
+	edit(t, w.org, func(o *v1alpha1.Org) { o.Spec.Use = nil })
+	liveIs(t, b, map[string][]string{})
+	looksAgain(t, a, 3)
+	if got := inConfiguration(t, w.org, "tools", "deploying"); got != "" {
+		t.Errorf("the records say that the deploy without the Org has its rules: %s", got)
+	}
+	a.set(func(g *gate) { g.has["tools"] = g.sent["tools"] }) // the copies take this one, and not the next
+	deploysAre(t, a, n+2)
+	if r, _ := recordOf(t, "live-gw-back-a--gw"); field(r, "parts", "tools", "live") != nil {
+		t.Errorf("the record says that rules are live which the live configuration doesn't have: %v", r)
+	}
+	if inConfiguration(t, stays.org, "tools", "live") == "" {
+		t.Error("the records don't say that the rules of the Org that stayed are live")
+	}
+	a.set(func(g *gate) { g.lag = false })
+	liveIs(t, a, map[string][]string{"gw-back-a": {one}, "gw-back-b": {one}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
+}
+
 // If a deploy without the Org replaces that deploy first, a copy can still take the older one. So the Org's record names it until the later
 // deploy is live.
 func TestAnOrgThatLeavesReplacesAnOpenDeploy(t *testing.T) {
@@ -1440,13 +1585,16 @@ func TestAnOrgThatLeavesReplacesAnOpenDeploy(t *testing.T) {
 	deploysAre(t, g, n+1)
 	var first string
 	g.set(func(g *gate) { first = g.sent["tools"] })
+	if got := inConfiguration(t, leaves.org, "tools", "deploying"); got != first {
+		t.Errorf("the records don't say that the deploy %s has the Org's rules: %q", first, got)
+	}
 	removeOrg(t, leaves.org)
 	deploysAre(t, g, n+2)
 	g.set(func(g *gate) { g.has["tools"] = first }) // a slow copy takes it only now
 	time.Sleep(time.Second)
 	r, labels := recordOf(t, "live-gw-leave-d--gw")
-	if field(r, "parts", "tools", "deploying", "hash") != first || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
-		t.Errorf("the record of the Org that left doesn't name the deploy that a copy has: %v", r)
+	if field(r, "parts", "tools", "live", "rules", "token") == nil || labels["loopstrata.org/owner"] != string(leaves.org.UID) {
+		t.Errorf("the record of the Org that left doesn't have the rules that a copy still has: %v", r)
 	}
 	var a map[string][]string
 	g.set(func(g *gate) { a = allows(g.rendered[first]) })
@@ -1675,7 +1823,7 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 			}
 			return v
 		}
-		names := []string{"live--gw"}
+		names, kept := []string{"live--gw"}, map[string]map[string]any{} // by the part
 		for _, w := range ws {
 			names = append(names, "live-"+w.org.Name+"--gw")
 		}
@@ -1695,6 +1843,14 @@ func TestTheGatewaysLoopCanBeKilledAnywhere(t *testing.T) {
 			}
 			parts, _ := r["parts"].(map[string]any)
 			for part, inner := range parts {
+				// Which record was written, and which was only named in kept, differs between two runs. Each Org's rules must be in what's live.
+				live, _ := field(inner, "live").(map[string]any)
+				if name == "live--gw" && live != nil {
+					kept[part], _ = live["kept"].(map[string]any)
+					delete(live, "kept")
+				} else if uid, _ := r["orgUid"].(string); live != nil && live["hash"] == kept[part][uid] {
+					live["hash"] = has[part]
+				}
 				for _, state := range []string{"live", "deploying"} {
 					if rules, _ := field(inner, state).(map[string]any); rules != nil {
 						rules["policy"] = text(rules["policy"])

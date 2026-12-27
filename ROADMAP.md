@@ -70,7 +70,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - [The MCP server](src/assistant/README.md) lets an AI tool describe, read and check resources. It saves nothing.
 
 **Left:**
-- Make the gateways work at a large size: issues [155](https://github.com/sachiachar/loopstrata/issues/155) and [158](https://github.com/sachiachar/loopstrata/issues/158).
+- Make the gateways work at a large size: [issue 158](https://github.com/sachiachar/loopstrata/issues/158).
 
 ### 0.3.0
 

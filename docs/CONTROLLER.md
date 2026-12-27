@@ -414,8 +414,8 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
 | ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's kind of backend, host, server and `actsAs`, and [what each of its operations does](#tool). [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
-| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the configuration's hash and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), whether its change is a suspect, and `replaced`: whether a copy can still have rights of the Org's that were taken away |
-| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. In the part `models`, both have each Model's uid and a hash of it. Also `replaced`, if a copy can have [a deploy that was replaced](#a-right-thats-taken-away-at-a-gateway). Also the tries after a failure, and when the next one is |
+| ConfigMap `live-<org>--<provider>`, in the controller's namespace | For one Org at one gateway, in each part: the rules that are live, and those being deployed, with the hash of the configuration that first gave them and the hash of their policy record. Each policy record once, two at most. Also a change of the Org's that [the gateway refused](#gateways), whether its change is a suspect, and `replaced`: whether a copy can still have rights of the Org's that were taken away |
+| ConfigMap `live--<provider>`, in the controller's namespace | For one gateway, in each part: where the last deploy went, as the driver and its settings. Also the hash that's live, and the deploy under way, with its start. Both also name [the Orgs whose rules stayed as they were](#what-it-stores), as `kept`. In the part `models`, both have each Model's uid and a hash of it. Also `replaced`, if a copy can have [a deploy that was replaced](#a-right-thats-taken-away-at-a-gateway). Also the tries after a failure, and when the next one is |
 | ConfigMap `openapi-<uid>-<hash>`, in the controller's namespace | [The trimmed copy](#the-trimmed-copy) of a Tool's OpenAPI document, with the Tool's uid and the copy's hash in the name |
 
 **Why the ConfigMaps for policies and gateways.** An AccessPolicy that can't be enforced leaves the version before in force, but the cluster holds only the new one, and status only a hash.
@@ -439,6 +439,8 @@ An Org's name can't be empty either, so no Org's record is called `live--<provid
 **How they're kept:**
 - Each record has the label `loopstrata.org/gateway`, with the provider's name. An Org's record also has [the owner mark](#the-owner-mark). The controller doesn't use or change a record with another mark, or none.
 - The records are written before each deploy: the Orgs' records first, and then the gateway's. So after a restart, the controller knows that a deploy is under way. A deploy that replaces another one first writes `replaced` in the gateway's record.
+- **A deploy writes only the records of the Orgs that it changes.** The gateway's record names each other Org in `kept`, with the hash in that Org's record. An Org's rules are in a configuration only if they have its hash, or if `kept` names the Org with theirs. So a new controller never takes rules for live that nothing names.
+- `kept` names 2,000 Orgs at most, so that the gateway's record fits in a ConfigMap. The records of any others are written at each deploy.
 - Each write gives the version that was read. A write that another one overtook fails, and the loop runs again.
 - The record of an Org that left the gateway is deleted only when a configuration without it is live.
 
@@ -455,7 +457,7 @@ newest: <the hash of the policy that went live last>
 parts:
   tools:                        # or models
     live:                       # also deploying, with the same fields
-      hash: <the configuration's hash>
+      hash: <the hash of the configuration that first gave these rules>
       policy: <the hash of the policy that these rules come from>   # an older live one can be missing in policies
       full: true                # false or left out: only what the new rules take away
       rules:
@@ -479,8 +481,8 @@ provider: <the provider's name>
 parts:
   tools:
     target: { driver: agentgateway, url: <url>, credential: <the Secret's name>, config: <with the driver's defaults> }   # where the last deploy went
-    live: { hash: <hash>, guess: true, models: { <model>: <uid and hash> } }   # guess: the driver couldn't tell. models: only in the part models
-    deploying: { hash: <hash>, since: <time>, trying: <org>, sent: true, models: { <model>: <uid and hash> } }
+    live: { hash: <hash>, kept: { <an Org's uid>: <the hash in its record> }, guess: true, models: { <model>: <uid and hash> } }   # kept: the Orgs whose rules it has as they were. guess: the driver couldn't tell. models: only in the part models
+    deploying: { hash: <hash>, kept: { <an Org's uid>: <the hash in its record> }, since: <time>, trying: <org>, sent: true, models: { <model>: <uid and hash> } }
     replaced: true              # a copy can have a deploy that was given up, so the hash in live isn't what each copy has
     deployed: [<hash>, <hash>]   # the last 10 configurations that were deployed, the newest first. A copy with one of them is only behind
     attempts: 2
