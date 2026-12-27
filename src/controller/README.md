@@ -134,9 +134,11 @@ A stand-in for a product is for tests only. It never gets into the program.
 | `ghcr.io/sachiachar/loopstrata/controller`, `…/reader` | A release | `v0.2.0`, `latest`, and `sha-` with 12 characters of the commit | Always |
 | `ghcr.io/sachiachar/loopstrata/controller-daily`, `…/reader-daily` | The top of `main`. For tests only | `main`, the next release and the date such as `0.2.0-dev.20261219`, and `sha-` | Until the next release |
 
-**A release:** a maintainer pushes the tag. The commit must be on `main`, and its *Checks passed* must have passed there. When both images of the release are published, the workflow deletes the two daily packages whole. It never deletes part of a package: a release's own manifests and attestations stay.
+**A release:** a maintainer pushes the tag. The commit must be on `main`, and its *Checks passed* must pass there. When both images of the release are published, the workflow deletes the two daily packages whole. It never deletes part of a package: a release's own manifests and attestations stay.
 
-**The daily images:** the workflow runs once a day, at 03:17 UTC, for the commit at the top of `main`. It builds only if a file of `src/controller/` changed since the last images, other than a `.md` file. After a release, it compares with the release. The commit's *Checks passed* must have passed. Pull requests build no image.
+**The daily images:** the workflow runs once a day, at 03:17 UTC, for the commit at the top of `main`. It builds only if a file of `src/controller/` changed since the last images, other than a `.md` file. After a release, it compares with the release. The commit's *Checks passed* must pass. Pull requests build no image.
+
+**The wait for the checks:** after a merge, the checks take about 15 minutes. The workflow waits for their result for up to 40 minutes, also for a release. If they fail, or no result comes, it publishes nothing. A new merge to `main` doesn't cancel the checks of the commit before it.
 
 The next release is the lowest open [milestone](https://github.com/sachiachar/loopstrata/milestones) that is newer than the newest release tag. So close a milestone when its release is done. Until then, the daily images name the milestone after it. If no open milestone is newer, the run fails.
 
