@@ -65,6 +65,14 @@ type Cluster struct {
 	Config *rest.Config
 	// Reader is the address of the reader that Start gives the controller. Empty for none. A test that sets it sets it back.
 	Reader string
+	// Proxies answers for agent-proxy's replicas. Without it, they're asked as the program does it, and there are none.
+	Proxies engine.Proxies
+}
+
+// Settings is what a controller gets here.
+func (c *Cluster) Settings() engine.Settings {
+	return engine.Settings{Namespace: Namespace, HealthAddress: "0", Reader: c.Reader, Broker: "https://broker.example.net", AgentProxy: "agents.example.net",
+		LongestRequest: time.Second, Proxies: c.Proxies}
 }
 
 // Main runs a package's tests with a Cluster. Without KUBEBUILDER_ASSETS they're skipped, but not in CI.
@@ -257,7 +265,7 @@ func Read(file string) ([]*unstructured.Unstructured, error) {
 func (c *Cluster) Start(t testing.TB, set drivers.Set, loops ...engine.Loop) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	mgr, err := engine.New(ctx, c.Config, engine.Settings{Namespace: Namespace, HealthAddress: "0", Reader: c.Reader}, set, loops)
+	mgr, err := engine.New(ctx, c.Config, c.Settings(), set, loops)
 	if err != nil {
 		t.Fatal(err)
 	}

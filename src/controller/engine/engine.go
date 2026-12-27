@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -35,6 +37,7 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/proxies"
 	"loopstrata.org/controller/reader"
 )
 
@@ -43,6 +46,33 @@ type Settings struct {
 	Namespace     string // the controller's own: its Lease, and the Secrets of the Platform's providers
 	HealthAddress string // where it answers /healthz and /readyz. "0" for nowhere
 	Reader        string // the reader's address, such as http://reader.loopstrata-system.svc:8080. Empty for none
+
+	Broker         string        // the identity broker's address, https. A sandbox sends all its calls to models and tools there
+	AgentProxy     string        // the host at which people reach agent-proxy, for `status.endpoint`
+	LongestRequest time.Duration // how long agent-proxy lets a request take: what serves no more stays that long
+	Proxies        Proxies       // asks agent-proxy's replicas. Only a test sets it
+}
+
+// Proxies asks each replica of agent-proxy where it sends requests. If one doesn't answer, it's an error.
+type Proxies interface {
+	Ask(context.Context) ([]proxies.State, error)
+}
+
+// MostRequest is what Substrate 1.0.1's router lets a request take.
+const MostRequest = 5 * time.Minute
+
+// wrong says which setting can't be used.
+func (s Settings) wrong() error {
+	u, err := url.Parse(s.Broker)
+	switch {
+	case err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		return errors.New("--identity-broker must be the identity broker's address, with https")
+	case s.AgentProxy == "" || strings.ContainsAny(s.AgentProxy, "/@?# "):
+		return errors.New("--agent-proxy must be the host at which people reach agent-proxy, with no scheme and no path")
+	case s.LongestRequest <= 0 || s.LongestRequest > MostRequest:
+		return fmt.Errorf("--longest-request must be more than 0 and at most %s", MostRequest)
+	}
+	return nil
 }
 
 // Lease is the name of the Lease in the controller's namespace. Who holds it is the leader.
@@ -72,6 +102,9 @@ func Scheme() *runtime.Scheme {
 
 // New makes the controller, with these drivers and loops. It works once it's started, and has the Lease.
 func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loops []Loop) (ctrl.Manager, error) {
+	if err := s.wrong(); err != nil {
+		return nil, err
+	}
 	mgr, err := ctrl.NewManager(to, ctrl.Options{
 		Scheme: Scheme(),
 		Cache: cache.Options{
@@ -104,8 +137,11 @@ func New(ctx context.Context, to *rest.Config, s Settings, set drivers.Set, loop
 			return nil, fmt.Errorf("can't watch %T: are the CRDs installed? %w", k.Object, err)
 		}
 	}
-	kit := &Kit{Reader: mgr.GetCache(), Live: mgr.GetAPIReader(), Writer: mgr.GetClient(), status: mgr.GetClient().Status(), Drivers: set, Namespace: s.Namespace,
+	kit := &Kit{Reader: mgr.GetCache(), Live: mgr.GetAPIReader(), Writer: mgr.GetClient(), status: mgr.GetClient().Status(), Drivers: set, Namespace: s.Namespace, Settings: s,
 		Documents: reader.NewClient(s.Reader), calls: make(chan event.GenericEvent, 1)}
+	if s.Proxies == nil {
+		kit.Settings.Proxies = proxies.New(mgr.GetAPIReader())
+	}
 	for _, loop := range loops {
 		if err := loop(mgr, kit); err != nil {
 			return nil, err

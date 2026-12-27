@@ -262,7 +262,7 @@ func secretOf(t *testing.T, org string) *corev1.Secret {
 func keyOf(t *testing.T, org string, want key) *corev1.Secret {
 	t.Helper()
 	for began := time.Now(); time.Since(began) < 100*time.Second; time.Sleep(100 * time.Millisecond) {
-		if s := secretOf(t, org); s != nil && string(s.Data["Authorization"]) == want.header() {
+		if s := secretOf(t, org); s != nil && headerIn(s) == want.header() {
 			return s
 		}
 	}
@@ -327,7 +327,7 @@ func TestWithARealLangfuse(t *testing.T) {
 		if s == nil || s.Annotations[drivers.HostsAnnotation] != host || len(s.Data) != 1 {
 			t.Fatal("it has no Secret, or a wrong one")
 		}
-		header, trace, now := string(s.Data["Authorization"]), random(16), time.Now()
+		header, trace, now := headerIn(s), random(16), time.Now()
 		span := map[string]any{"traceId": trace, "spanId": random(8), "name": "try", "kind": 1, "startTimeUnixNano": fmt.Sprint(now.Add(-time.Second).UnixNano()), "endTimeUnixNano": fmt.Sprint(now.UnixNano())}
 		body, _ := json.Marshal(map[string]any{"resourceSpans": []any{map[string]any{"scopeSpans": []any{map[string]any{"spans": []any{span}}}}}})
 		if status, _ := send(t, http.DefaultClient, http.MethodPost, "/api/public/otel/v1/traces", asJSON("Authorization", header, "x-langfuse-ingestion-version", "4"), body); status != http.StatusOK {
@@ -400,7 +400,7 @@ func TestWithARealLangfuse(t *testing.T) {
 		is(t, globex, "TracesReady", "True", "TracesReady")
 		is(t, acme, "TracesReady", "True", "TracesReady")
 		mine, theirs := secretOf(t, acme.Name), secretOf(t, globex.Name)
-		if globex.Status.Scopes["traces"] != second || acme.Status.Scopes["traces"] != project || mine == nil || theirs == nil || string(mine.Data["Authorization"]) == string(theirs.Data["Authorization"]) {
+		if globex.Status.Scopes["traces"] != second || acme.Status.Scopes["traces"] != project || mine == nil || theirs == nil || headerIn(mine) == headerIn(theirs) {
 			t.Error("the two Orgs don't have a project and a key each")
 		}
 		// Each with the other's key.
@@ -437,4 +437,14 @@ func TestWithARealLangfuse(t *testing.T) {
 			t.Error("the key or the project's name is still there")
 		}
 	})
+}
+
+// headerIn is the header Authorization in an Org's Secret for traces. Its key there has the store's host too.
+func headerIn(s *corev1.Secret) string {
+	for key, value := range s.Data {
+		if strings.HasPrefix(key, "Authorization.") {
+			return string(value)
+		}
+	}
+	return ""
 }

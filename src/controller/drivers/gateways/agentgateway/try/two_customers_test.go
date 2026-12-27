@@ -237,7 +237,7 @@ func twoTraces(w *two) {
 		w.condition(org, "TracesReady")
 		s := &corev1.Secret{}
 		w.get(s, org, "traces")
-		keys[org], traces[org] = string(s.Data["Authorization"]), hexOf(16)
+		keys[org], traces[org] = headerIn(s), hexOf(16)
 		span := map[string]any{"traceId": traces[org], "spanId": hexOf(8), "name": "try", "kind": 1,
 			"startTimeUnixNano": fmt.Sprint(began.Add(-time.Second).UnixNano()), "endTimeUnixNano": fmt.Sprint(began.UnixNano())}
 		body, _ := json.Marshal(map[string]any{"resourceSpans": []any{map[string]any{"scopeSpans": []any{map[string]any{"spans": []any{span}}}}}})
@@ -438,4 +438,14 @@ func twoStop(w *two) {
 	for _, org := range orgs {
 		w.untilPublished(org, 5*time.Minute)
 	}
+}
+
+// headerIn is the header Authorization in an Org's Secret for traces. Its key there has the store's host too.
+func headerIn(s *corev1.Secret) string {
+	for key, value := range s.Data {
+		if strings.HasPrefix(key, "Authorization.") {
+			return string(value)
+		}
+	}
+	return ""
 }

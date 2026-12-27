@@ -101,8 +101,8 @@ func echo() {
 func sandboxes(ctx context.Context, d *substrate.Driver, space, org, image string) {
 	none := drivers.Provider{}
 	host := "http://echo." + org + ".svc"
-	broker := drivers.Reach{Hosts: []string{"echo." + org + ".svc"}, Plain: true, Add: &drivers.Added{Header: "Authorization", Prefix: "Bearer ", Proof: audience}}
-	key := drivers.Reach{Hosts: []string{"key." + org + ".svc"}, Plain: true, Add: &drivers.Added{Header: "X-Key", Prefix: "Key ", Secret: &drivers.SecretKey{Namespace: org, Name: "key", Key: "value"}}}
+	broker := drivers.Reach{Hosts: []string{"echo." + org + ".svc"}, Plain: true, Add: []drivers.Added{{Header: "Authorization", Prefix: "Bearer ", Proof: audience}}}
+	key := drivers.Reach{Hosts: []string{"key." + org + ".svc"}, Plain: true, Add: []drivers.Added{{Header: "X-Key", Prefix: "Key ", Secret: &drivers.SecretKey{Namespace: org, Name: "key", Key: "value"}}}}
 	public := drivers.Reach{Hosts: []string{"kubernetes.io"}}
 	template := func(name string, env map[string]string) drivers.Template {
 		return drivers.Template{Name: name, Image: image, Port: 8080, Ready: "/readyz", Env: env, CPU: 100, Memory: 128 << 20, Within: 90 * time.Second}

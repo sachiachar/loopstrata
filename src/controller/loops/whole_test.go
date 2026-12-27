@@ -65,7 +65,7 @@ func newReplica(t *testing.T, set drivers.Set) *replica {
 	r := &replica{ended: make(chan error, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	var err error
-	if r.Manager, err = engine.New(ctx, via(r.between).Config, engine.Settings{Namespace: testcluster.Namespace, HealthAddress: "0", Reader: cluster.Reader}, set, loops.All); err != nil {
+	if r.Manager, err = engine.New(ctx, via(r.between).Config, cluster.Settings(), set, loops.All); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

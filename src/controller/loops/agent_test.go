@@ -38,6 +38,7 @@ type office struct {
 	agent *v1alpha1.Agent
 	login *login
 	gate  *gate
+	ate   *ate
 }
 
 // agentLoops is the loops that an Agent's rights go through.
@@ -57,7 +58,7 @@ func newOffice(t *testing.T, name string, change func(*v1alpha1.AgentSpec)) offi
 	})
 	o := gatewayOrg(t, name, nil)
 	orgStatus(t, o, map[string]string{"identity": "org/" + name, "sandboxes": name + "-space"})
-	w := office{world: world{org: o, tool: gatewayTool(t, o)}, login: &login{places: map[string]place{}}, gate: newGate()}
+	w := office{world: world{org: o, tool: gatewayTool(t, o)}, login: &login{places: map[string]place{}}, gate: newGate(), ate: newProducts().ate}
 	w.agent = newAgent(t, name, "helper", change)
 	return w
 }
@@ -70,7 +71,10 @@ func orgStatus(t *testing.T, o *v1alpha1.Org, scopes map[string]string) {
 	}
 	o.Status.Scopes = scopes
 	o.Status.ObservedGeneration = o.Generation
-	o.Status.Conditions = []status.Condition{{Type: "IdentityReady", Status: "True", Reason: "IdentityReady", ObservedGeneration: o.Generation, LastTransitionTime: time.Now().UTC().Format(time.RFC3339)}}
+	o.Status.Conditions = nil
+	for _, c := range []string{"IdentityReady", "SandboxesReady", "TracesReady"} {
+		o.Status.Conditions = append(o.Status.Conditions, status.Condition{Type: c, Status: "True", Reason: c, ObservedGeneration: o.Generation, LastTransitionTime: time.Now().UTC().Format(time.RFC3339)})
+	}
 	writeStatus(t, o)
 }
 
@@ -87,7 +91,7 @@ func newAgent(t *testing.T, org, name string, change func(*v1alpha1.AgentSpec)) 
 }
 
 func (w office) drivers(f *fuse) drivers.Set {
-	return drivers.Set{"keycloak": loginDriver{w.login, f}, "agentgateway": gateDriver{w.gate, f}, "openai-compatible": service{}}
+	return drivers.Set{"keycloak": loginDriver{w.login, f}, "agentgateway": gateDriver{w.gate, f}, "openai-compatible": service{}, "substrate": ateDriver{w.ate, f}}
 }
 
 // secret is the Agent's credential as it's stored. It's nil if there's none.
@@ -156,10 +160,7 @@ func TestAnAgentGetsItsClientAndItsRoutes(t *testing.T) {
 			t.Errorf("%s is %+v", c, conditionOf(w.agent, c))
 		}
 	}
-	// Nothing starts it yet, so nothing says that it's ready.
-	if c := conditionOf(w.agent, "Ready"); c.Status != "Unknown" || c.Reason != "NotChecked" {
-		t.Errorf("Ready is %+v", c)
-	}
+	w.says(t, "Ready", "True", "Ready", "") // release_test.go has what it started
 
 	is, there := w.login.accountOf("ag-new", "helper")
 	if !there || is.agent != w.agent.UID || !slices.Equal(is.audiences, []string{"gw-models", "gw-tools"}) {
@@ -573,8 +574,8 @@ func TestTheAgentsLoopCanBeKilledAnywhere(t *testing.T) {
 				if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.agent), w.agent); err != nil {
 					return err
 				}
-				if c := conditionOf(w.agent, "GatewaysReady"); c.Status != "True" {
-					return fmt.Errorf("GatewaysReady is %+v", c)
+				if c := conditionOf(w.agent, "Ready"); c.Status != "True" {
+					return fmt.Errorf("Ready is %+v", c)
 				}
 				return nil
 			}
@@ -610,11 +611,13 @@ func TestTheAgentsLoopCanBeKilledAnywhere(t *testing.T) {
 			for i := range w.agent.Status.Conditions {
 				w.agent.Status.Conditions[i].LastTransitionTime = ""
 			}
-			b, err := json.Marshal([]any{r, s.Labels, s.Annotations, string(s.Data["id"]), w.agent.Status, has.audiences})
+			current := w.agent.Status.Revisions.Current
+			current.Since = ""
+			b, err := json.Marshal([]any{r, s.Labels, s.Annotations, string(s.Data["id"]), w.agent.Status, has.audiences, w.boxes()})
 			if err != nil {
 				t.Fatal(err)
 			}
-			is = strings.NewReplacer(string(w.org.UID), "<org>", string(w.agent.UID), "<helper>", string(w.agent.UID[:8]), "<helper8>", w.org.Name, "<name>").Replace(string(b))
+			is = strings.NewReplacer(string(w.org.UID), "<org>", string(w.agent.UID), "<helper>", string(w.agent.UID[:8]), "<helper8>", w.org.Name, "<name>", current.Template, "<template>").Replace(string(b))
 		})
 		return killed, is
 	}

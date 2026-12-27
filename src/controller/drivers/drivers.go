@@ -204,9 +204,9 @@ type Start struct {
 // Reach is hosts that a sandbox may connect to, and what's added outside it to the requests that go there.
 type Reach struct {
 	Hosts []string
-	Ports []int // none is the usual one
-	Plain bool  // http, and not https
-	Add   *Added
+	Ports []int   // none is the usual one
+	Plain bool    // http, and not https
+	Add   []Added // a header each
 }
 
 // Added is a header whose value is replaced outside the sandbox. A request without that header stays without it.
@@ -249,6 +249,7 @@ type Traces interface {
 type Project struct {
 	ID      string        // for `status.scopes.traces`
 	Host    string        // the only host that the headers may go to
+	Address string        // where an agent sends its traces, by OTLP over http, without /v1/traces. It's at Host, and holds no secret
 	Headers SecretHeaders // what the egress gateway adds to the traces that an agent sends
 	// WriteOnly says that the driver tried to read with the headers, and the store refused. If it can't tell, it's false: an agent that can
 	// read could see the traces of all the Org's users.

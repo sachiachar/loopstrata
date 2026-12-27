@@ -130,7 +130,7 @@ spec:
         - name: controller
           image: $CONTROLLER
           imagePullPolicy: Never
-          args: [--namespace=loopstrata-system, --health-address=:8081]
+          args: [--namespace=loopstrata-system, --health-address=:8081, --identity-broker=https://broker.example.net, --agent-proxy=agents.example.net]
           ports: [{ name: health, containerPort: 8081 }]
           readinessProbe: { httpGet: { path: /readyz, port: health } }
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }

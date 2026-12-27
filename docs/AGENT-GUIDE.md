@@ -96,6 +96,7 @@ The resource that runs it is in [API.md](API.md#agent). Its `needs` must name ea
 | `MODEL_URL` | The address for models. Use the format in the Model's [`api`](API.md#model) |
 | `MCP_URL` | The address for tools and knowledge, as one MCP server. It lists only what your agent is granted and the user's role allows. A tool's name there is `<tool>_<operation>` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send traces |
+| `OTEL_EXPORTER_OTLP_HEADERS` **(new)** | Headers for the traces, such as `Authorization=none`. The platform replaces each value outside your sandbox. OpenTelemetry's libraries send them by themselves |
 | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` **(new)** | `NO_CONTENT`: leave out what was said. [Why](#traces) |
 | `OTEL_SERVICE_NAME` **(new)** | Your Agent's name, for your traces |
 | `LOOPSTRATA_REVISION` | Your version's hash |

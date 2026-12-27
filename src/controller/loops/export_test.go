@@ -1,9 +1,15 @@
 package loops
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	ctrl "sigs.k8s.io/controller-runtime"
+
+	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/engine"
 )
 
 // QuickGateways makes the gateways' loop look often, and wait `batch` for changes to share a deploy, until the test ends. Call it before the
@@ -49,10 +55,26 @@ func RemovalGap(t testing.TB, gap time.Duration) {
 	t.Cleanup(func() { removalGap = 0 })
 }
 
+// KeyFor is keyFor.
+var KeyFor = keyFor
+
 // QuickAgents makes the loops for Agents and for the broker's routes look often, until the test ends. Call it before the test starts a controller.
 func QuickAgents(t testing.TB) {
 	t.Helper()
-	was := []time.Duration{agentLooks, agentIdle, routesLooks}
+	was := []time.Duration{agentLooks, agentIdle, routesLooks, releaseLooks, startFirst}
+	releaseLooks, startFirst = 100*time.Millisecond, 300*time.Millisecond
 	agentLooks, agentIdle, routesLooks = 200*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
-	t.Cleanup(func() { agentLooks, agentIdle, routesLooks = was[0], was[1], was[2] })
+	t.Cleanup(func() {
+		agentLooks, agentIdle, routesLooks, releaseLooks, startFirst = was[0], was[1], was[2], was[3], was[4]
+	})
+}
+
+// AgentWithoutStatus is the Agents' loop with a copy in memory that never has a status, as if it were always too old.
+func AgentWithoutStatus(mgr ctrl.Manager, k *engine.Kit) error {
+	a := newAgents()
+	return agentsWith(func(ctx context.Context, k *engine.Kit, of *v1alpha1.Agent) (time.Duration, error) {
+		of = of.DeepCopyObject().(*v1alpha1.Agent)
+		of.Status = v1alpha1.AgentStatus{}
+		return a.run(ctx, k, of)
+	})(mgr, k)
 }
