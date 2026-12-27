@@ -4,8 +4,8 @@
 
 **Status: mostly design.** [Steps 1 and 2a](#the-order-to-build-it-in) are built, in [src/controller/](../src/controller/README.md): the loops for Platform, Org, Model and EgressProfile. They were tested on a real API server, with stand-ins for the products.
 Of step 3, [the reader](#reading-what-an-org-points-to), the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), and [the gateways' loop](#what-the-gateways-loop-does-now) are built. These were tested with a stand-in for the gateway. They also ran with a real one, [for two Orgs on a real cluster](../tests/two-customers/README.md#results).
-Of step 4, [the loop for a `service` without Evals](#what-is-built-of-an-agent) is built. It gives an agent its account and its routes, and starts, releases and replaces its sandboxes. It ran with stand-ins for the products only. No agent ran in a cluster.
-**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's also keeps [an agent's client](DRIVERS.md#token-requests), and Substrate's makes templates, sandboxes and egress policies. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. No agent ran there. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1 on 14 Dec 2026, and again in those of 1.1.0 on 27 Dec. For controller-runtime it was 0.25.3, on 14 Dec. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
+Of step 4, [the loop for a `service` without Evals](#what-is-built-of-an-agent) is built. It gives an agent its account and its routes, and starts, releases and replaces its sandboxes. It ran with stand-ins for the products, and [on a real cluster](../tests/two-customers/README.md#results) with a test agent.
+**The program has these drivers:** for Keycloak and Substrate, [what an Org needs of them](#org). Keycloak's also keeps [an agent's client](DRIVERS.md#token-requests), and Substrate's makes templates, sandboxes and egress policies. Those for [model services](#model) say whether these answer. Langfuse's checks [an Org's project and its key](#the-key-for-traces). agentgateway's renders, deploys and asks each copy which rules it uses. It [ran together with the gateways' loop](../tests/agentgateway/README.md#the-joint-run) on 25 Dec 2026, for Models only. That day, the whole controller also ran for two Orgs [on a real cluster](../tests/two-customers/README.md#results), with Keycloak, agentgateway, Langfuse and Substrate. On 27 Dec, test agents ran there too. The loops and Keycloak's driver [ran with a real Keycloak](../tests/keycloak/README.md#results) on 17 Dec 2026. Before these, the program ran in a cluster once, [on 17 Dec 2026](../tests/cluster/README.md#the-driver). What's said of Substrate was read in the docs and code of 1.0.1 on 14 Dec 2026, and again in those of 1.1.0 on 27 Dec. For controller-runtime it was 0.25.3, on 14 Dec. [The admission policies](#what-the-admission-policies-refuse) were tested on an API server too.
 A throwaway cluster answered [some questions about Substrate](#answered) on 17 Dec 2026.
 
 | To learn | Read |
@@ -197,7 +197,7 @@ flowchart LR
 | Tool | Platform, Orgs. For `Published` also the Platform's status and the AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
 | Knowledge | Platform, Org, AccessPolicy, its Tool | `refresh` |
 | AccessPolicy | Org, Platform, Tools, Models, Agents, EgressProfiles | 30 s, and 10 s until it's `Published`: its gateways going live wakes no loop |
-| Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents. Today it's 10 s until its rights are live, then 1 min: no loop lists sandboxes, and gateways that go live wake no loop |
+| Agent | Org, AccessPolicy, EgressProfiles, Tools, Models, Evals, Holds; its gateways going live | 15 s: one list of sandboxes for each Org, shared by its Agents. Today each Agent asks for its own: every 10 s until its rights are live, then every 15 s. Gateways that go live wake no loop |
 | An Org's routes for the identity broker | Org, Platform, Models, Agents, AccessPolicy | 1 min |
 | Eval | Its ConfigMap, Org, Agents | 10 min |
 | Hold | Agents | 5 s until `Stopped`, then 1 min |
@@ -946,7 +946,7 @@ The steps from `RevisionReady` on are in [Releasing](#releasing).
 
 #### What is built of an Agent
 
-The Agents' loop goes as far as `Ready`, for a `service` without an Eval that blocks. **It was tested on a real API server, with stand-ins for the products.** It never started an agent in a cluster.
+The Agents' loop goes as far as `Ready`, for a `service` without an Eval that blocks. **It was tested on a real API server, with stand-ins for the products.** On 27 Dec 2026 it also [started test agents on a real cluster](../tests/two-customers/README.md#results).
 
 | Step | What the loop does |
 |---|---|
@@ -965,6 +965,8 @@ The Agents' loop goes as far as `Ready`, for a `service` without an Eval that bl
 - **If a condition isn't `True` any more,** the revision that serves goes on, and its crashed sandboxes are made again. Nothing new is released.
 - **If [the platform's part](#when-the-platforms-part-changes) changes, the revision that serves rolls** to a new template. The old sandboxes serve until all the new ones answer.
 - **With fewer `replicas`,** the sandboxes that are too many leave the list first. They're deleted when no request can be under way there.
+- **An agent that [hangs or ends](ARCHITECTURE.md#an-agent-that-hangs-or-exits) counts as a crash.** Its sandbox is made again when every replica of `agent-proxy` with a fresh view says that it doesn't answer. If one replica gives the controller no answer, nothing is replaced. During a Hold nobody asks the sandboxes, so nothing is replaced either.
+- **If Substrate's router is down, every agent looks as if it hangs.** The controller then makes sandboxes again without need. [The limit for all starts](#who-goes-first) and the next rule slow this down.
 - **A sandbox that crashed three times in 10 minutes** is tried again only every 5 minutes: `Crashing`.
 - **After something was taken away, [new sandboxes](#connections-that-stay-open) take the place of those that run.** `status.revisions.current.replacing` names those that must go.
 - **While [a Hold](#holds) is there, the loop starts nothing,** and `Ready` is `False`. It doesn't suspend the sandboxes that run, except those in `replacing` after 15 minutes. `agent-proxy` refuses their requests.
@@ -973,7 +975,6 @@ The Agents' loop goes as far as `Ready`, for a `service` without an Eval that bl
 
 **Not built of a release:**
 - Evals, and so the gate.
-- An agent that [hangs](ARCHITECTURE.md#an-agent-that-hangs-or-exits). `agent-proxy` says which sandboxes don't answer, and the controller doesn't replace them yet.
 - [The turns of the Orgs](#who-goes-first). There's only the limit for all starts.
 
 #### When a right is taken away
@@ -1005,7 +1006,7 @@ So an agent could keep a connection to a host for a long time after it was taken
 4. Put each on `current.sandboxes` when it answers `/readyz`. When all do, take the old ones off, in one write. They get no new requests.
 5. Do step 8 of [a release](#releasing). Compare the sandboxes' names, since the template doesn't change. Then delete the old ones, and take their names off `replacing`.
 
-**This is built,** and was tested with stand-ins only. Nobody tried on a cluster if a suspend ends a sandbox's connections.
+**This is built,** and [ran on a cluster](../tests/two-customers/README.md#results) on 27 Dec 2026: the new sandbox took over, and the open connection ended with the old one. What follows after 15 minutes was tested with stand-ins only.
 
 **After 15 minutes it waits no longer.** New sandboxes may not start, or a replica of the proxy may not answer. Without a limit, the connections would stay open for as long as that lasts. So 15 minutes after step 1:
 - If the new sandboxes serve, it deletes the old ones.
@@ -1013,7 +1014,7 @@ So an agent could keep a connection to a host for a long time after it was taken
 - If the status can't be written, it suspends none, and tries again. This isn't as for [a Hold](#holds): it would send requests to a suspended sandbox.
 - If a suspend or a resume fails, it deletes that sandbox. It then makes it again, as after a crash.
 
-This cuts off requests under way. With one replica, the agent is away for that moment. Substrate closes a sandbox's connections before it suspends it: read in the code and the guide of 1.1.0, [not run](#to-try-first).
+This cuts off requests under way. With one replica, the agent is away for that moment. Substrate closes a sandbox's connections before it suspends it: read in the code and the guide of 1.1.0, and [seen once on a cluster](../tests/cluster/README.md#what-a-suspend-ends).
 
 ###### The old policy lasts a little longer
 
@@ -1023,7 +1024,7 @@ Substrate's egress gateway keeps a policy for 10 seconds, under the sandbox's na
 
 - **A name stays in `replacing` for these 15 seconds at least,** also after a crash or a Hold. After a restart, the controller applies the policy again and begins to count again.
 - **A longer `--egress-policy-cache-ttl` at the gateway needs a longer wait.** 10 seconds is its default.
-- This was read in the code of 1.1.0, and [not run](#to-try-first). Our one try doesn't show the limit.
+- The limit was read in the code of 1.1.0. On a cluster, [6.9 seconds](../tests/cluster/README.md#what-a-suspend-ends) was the longest of five tries.
 
 ###### What counts, and what can go wrong
 
@@ -2015,7 +2016,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 1 | **Built.** Findings and shared cases, in Python. The same checks, the revision's hash and the summing up of conditions, in Go | Nothing |
 | 2 | **2a, built:** Platform, Org, Model and EgressProfile, with owner marks, tested with fake drivers. **2b, in part:** the drivers for Keycloak and Substrate do what an Org needs. One [ran with a real Keycloak](../tests/keycloak/README.md#results), and the other [on a cluster](../tests/cluster/README.md#the-driver). They [ran together](../tests/two-customers/README.md#results) on 25 Dec 2026. The drivers for [model services](#model) say whether these answer. [Langfuse's](#the-key-for-traces) checks the Org's project and its key. It [ran with a real Langfuse](../tests/langfuse/README.md#results) | Questions: what else a client may do, where the owner mark goes. For Keycloak, [its skill](../.claude/skills/driver-keycloak/SKILL.md) has the answers for an Org |
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results). There it also [ran with the loops](../tests/agentgateway/README.md#the-joint-run), for Models only. Later it ran [on LKE](../tests/two-customers/README.md#results), with OpenAPI Tools and the reader too | Questions: the tunnel, what a backend receives |
-| 4 | Agents without Evals: start, switch, roll, crash, turns. **In part:** [the loop for a `service`](#what-is-built-of-an-agent): its account and routes, start, switch, roll, crash, and new sandboxes after a right is taken away. It was tested with stand-ins only | Questions: what a suspend closes, streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, and the sandboxes to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
+| 4 | Agents without Evals: start, switch, roll, crash, turns. **In part:** [the loop for a `service`](#what-is-built-of-an-agent): its account and routes, start, switch, roll, crash, and new sandboxes after a right is taken away. It [ran on a cluster](../tests/two-customers/README.md#results) with a test agent | Questions: streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, and the sandboxes to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
 | 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
 | 7 | Holds | Nothing more |
@@ -2063,8 +2064,7 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 | Does the bucket refuse a second object under the same name, and can it lock objects? | Say in ARCHITECTURE.md what the audit record can't prove |
 | What else does Keycloak allow a client with that credential? In a small test ([issue 54](https://github.com/sachiachar/loopstrata/issues/54)), it was refused each admin call that we tried. [The driver's test](../tests/keycloak/README.md#results) showed the same with the token of a user who has all rights over the realm | Limit it there. Only the broker has that credential, so this is a second line of defence |
 | Where can RAGFlow keep [an owner mark](#the-owner-mark), and can an Org admin change it there? For a realm and an agent's client, [Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md#watch-out-for) has the answer | Part of the uid in the name |
-| Does the egress gateway stop using an old policy within 14 seconds? Also for a sandbox made again under the same name? The code of 1.1.0 says so | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
-| Does a suspend end a sandbox's open connections? The code and the guide of 1.1.0 say so | After 15 minutes, delete the old sandboxes, also if no new one serves |
+| Does the egress gateway always stop using an old policy within 14 seconds? The code of 1.1.0 says so. On a cluster it was [6.9 seconds at most](../tests/cluster/README.md#what-a-suspend-ends), in five tries with a sandbox that was suspended and started again. One made again under the same name wasn't tried | [Wait longer](#the-old-policy-lasts-a-little-longer) before a start, or never use a name twice |
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |

@@ -32,10 +32,10 @@ import (
 
 // The run with two customers, on a real cluster: the whole controller with a real Keycloak, agentgateway and Langfuse. tests/two-customers/run.sh
 // starts TestTwoCustomers in a pod once for each step. It uses the joint run's helpers and its steps remove, cut and heal, but with users:
-// each call has the token of a person who signed in, exchanged for one of an agent, as the identity broker will do it.
+// each call has the token of a person who signed in, exchanged for one of an agent, as the identity broker does it.
 //
-// Three things are the test's, because nothing else does them yet: each Org's project and key in Langfuse, each agent's client in Keycloak, made
-// with the driver, with its id in the Agent's status, and the broker's part.
+// Each Org's project and key in Langfuse are the test's, because nothing else makes them yet. In the steps that call the gateways directly, the
+// broker's part is the test's too. The steps of two_agents_test.go go the whole way instead: agent-proxy, a sandbox, the broker and the gateways.
 
 const (
 	langfuseHost = "web.lt-langfuse.svc.cluster.local"
@@ -56,6 +56,7 @@ func TestTwoCustomers(t *testing.T) {
 	steps := map[string]func(*two){"two-keys": twoKeys, "two-rights": twoRights, "two-traces": twoTraces, "two-stop": twoStop,
 		"two-tools": twoTools, "two-reach": twoReach, "two-bad": twoBad, "two-take": twoTake, "two-first": twoFirst,
 		"two-mcp": twoMCP, "two-mcptake": twoMCPTake, "two-mcpgone": twoMCPGone,
+		"two-agents": twoAgents, "two-roll": twoRoll, "two-crash": twoCrash, "two-taken": twoTaken, "two-hold": twoHold,
 		"two-remove": func(w *two) { jointRemove(w.joint) }, "two-cut": func(w *two) { jointCut(w.joint) }, "two-heal": func(w *two) { jointHeal(w.joint) }}
 	if steps[role] == nil {
 		t.Skip("not a step of the run with two customers")
@@ -296,15 +297,13 @@ func twoRights(w *two) {
 	for _, org := range orgs {
 		w.untilPublished(org, 5*time.Minute)
 	}
-	w.each("Acme's user through agent a, before its Agent has an identity client", http.StatusNotFound, "acme", "m1", "acme", "agent-acme--a")
-	for _, org := range orgs {
+	for _, org := range orgs { // the controller makes the client, and says so
 		for _, name := range []string{"a", "b"} {
-			a, c := &v1alpha1.Agent{}, w.agent["agent-"+org+"--"+name]
-			w.get(a, org, name)
-			a.Status.IdentityClient, a.Status.Audience = c.ID, c.Audience
-			if err := w.status.Status().Update(w.ctx, a); err != nil {
-				t.Fatal(err)
-			}
+			w.until(org+"'s agent "+name+" has its account", 3*time.Minute, func() (bool, string) {
+				a := &v1alpha1.Agent{}
+				w.get(a, org, name)
+				return a.Status.IdentityClient == w.agent["agent-"+org+"--"+name].ID, a.Status.IdentityClient
+			})
 		}
 	}
 	began := time.Now()
@@ -318,7 +317,7 @@ func twoRights(w *two) {
 		}
 		return true, ""
 	})
-	result(t, "Both Orgs' users get through, after the identity clients are in status", secs(began, time.Now()))
+	result(t, "Both Orgs' users get through, after the controller made the agents' accounts", secs(began, time.Now()))
 	for _, org := range orgs {
 		w.untilPublished(org, 3*time.Minute)
 		w.condition(org, "Ready")

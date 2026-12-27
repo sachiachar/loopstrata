@@ -98,7 +98,7 @@ The realm gets three settings when it's made. The driver never changes them late
 ## Not built or checked
 
 - **An agent's audience, tried on 25 Dec 2026:** a mapper `oidc-audience-mapper` on the front end's client puts the agent's client in `aud`. `agent-proxy`'s checks took such a token. An ID token has the front end's own client there, so they refuse it.
-- **The Agents' loop never ran with a real Keycloak,** and no broker used a client that it made. The loop puts the client's secret in the broker's namespace.
+- **The Agents' loop and the identity broker ran with a real Keycloak** [on 27 Dec 2026](../../../tests/two-customers/README.md#results): the loop made the clients, and the broker exchanged users' tokens with them. The loop puts the client's secret in the broker's namespace.
 - **No gateway got an exchanged token yet.** At a real one, we tried the issuer, the claim `azp` and the audience with client credentials only, on 25 Dec 2026. The test with a real Keycloak compares an exchanged token with what `Token` says. Keycloak puts its own address in `iss`. If it uses another address than the provider's `url`, such as a public host name, no gateway accepts the token.
 - **A token stays good until it ends,** 5 minutes by default, also after its client is deleted.
 - **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.

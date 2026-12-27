@@ -150,7 +150,7 @@ def test_the_token_goes_to_linode_only(made):
 def test_a_trace_does_not_show_the_token(s, how):
     for tool in ("go", "git"):
         s.put(tool, "exit 1")
-    for script in ("up.sh", "create.sh", "cost.sh", "preflight.sh", "network-check.sh", "install.sh", "image.sh", "broker-tests.sh", "questions.sh", "proxy-questions.sh", "sandboxes.sh", "destroy.sh"):
+    for script in ("up.sh", "create.sh", "cost.sh", "preflight.sh", "network-check.sh", "install.sh", "image.sh", "broker-tests.sh", "questions.sh", "proxy-questions.sh", "sandboxes.sh", "suspend.sh", "destroy.sh"):
         assert "set +x" in s.run(script, **how).stderr                          # it was traced. run() looks for the token
 
 
@@ -638,7 +638,7 @@ def test_nothing_else_deletes_at_linode():
     for path in HERE.glob("*.sh"):
         found = [line for line in path.read_text().splitlines() if "request DELETE" in line or "-X DELETE" in line or "--request DELETE" in line]
         assert found == (['    request DELETE "lke/clusters/$1"'] if path.name == "lib.sh" else []), path
-        assert "curl" not in path.read_text() or path.name in ("lib.sh", "image.sh", "install.sh", "up.sh", "broker-tests.sh", "questions.sh", "driver.sh"), path
+        assert "curl" not in path.read_text() or path.name in ("lib.sh", "image.sh", "install.sh", "up.sh", "broker-tests.sh", "questions.sh", "driver.sh", "suspend.sh"), path
 
 
 # Where things go

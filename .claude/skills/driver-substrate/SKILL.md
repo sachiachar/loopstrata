@@ -18,7 +18,7 @@ sandbox. [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#how-each-archetype-maps
 Tool's hosts and no credential. [How a call goes](../../../docs/ARCHITECTURE.md#on-substrate).
 
 **What's built,** in Go: [substrate.go](../../../src/controller/drivers/sandboxes/substrate/substrate.go) keeps an Org's atespace, and [secrets.go](../../../src/controller/drivers/sandboxes/substrate/secrets.go) keeps
-the credential provider's list and restarts the provider. [sandboxes.go](../../../src/controller/drivers/sandboxes/substrate/sandboxes.go) keeps templates, sandboxes and their egress policies. The Agent's loop calls it, but the two never ran together. Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
+the credential provider's list and restarts the provider. [sandboxes.go](../../../src/controller/drivers/sandboxes/substrate/sandboxes.go) keeps templates, sandboxes and their egress policies. The Agent's loop calls it, and the two [ran together](../../../tests/two-customers/README.md#results). Try a change on a cluster with [driver.sh](../../../tests/cluster/driver.sh).
 
 ## Watch out for
 
@@ -41,15 +41,16 @@ the credential provider's list and restarts the provider. [sandboxes.go](../../.
 - **A list that can't be read doesn't stop a provider that runs** (1.1.0). It goes on with the list before it, and `/statusz` shows the error. A right that's taken away with such a list stays.
 - **Taking away an EgressProfile is the controller's work,** on each running sandbox: no gateway sees that traffic.
 - **A new egress policy stops new calls, and leaves open ones.** In the one try on a cluster, the first new call was refused. The result doesn't show which part refused it: the lookup of the name or the gateway. Two open streams went on to their normal end. So [the controller replaces the sandboxes](../../../docs/CONTROLLER.md#connections-that-stay-open).
-  A suspend closes a sandbox's connections first (`tunnel.Deactivate`, in the gVisor worker's checkpoint). [The guide of 1.1.0](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/guides/egress-traffic.md#websocket) says so too, for WebSockets. Read, not run. The controller relies on it when a right was taken away: `Stop` in sandboxes.go. So try that first on a cluster.
+  A suspend closes a sandbox's connections first (`tunnel.Deactivate`, in the gVisor worker's checkpoint). [The guide of 1.1.0](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/guides/egress-traffic.md#websocket) says so too, for WebSockets. On a cluster, the last byte came 0.6 s after the call, in one try with 1.1.0. The controller relies on it when a right was taken away: `Stop` in sandboxes.go. [suspend.sh](../../../tests/cluster/suspend.sh) tries it: run it with each new release.
 - **The egress gateway can use an old policy for up to 14 seconds.** That holds for a new sandbox under the same name too. It keeps a policy for 10 seconds (`--egress-policy-cache-ttl`) by atespace and name, and a fetch can take 4.
-  The DNS relay keeps its own copy for 5 seconds. Read in the code of 1.1.0 (`policycache.go`, `egresspolicy.go`), not run. Substrate's guide says never to use a sandbox's name twice, for this reason. So [the controller waits 15 seconds](../../../docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer) before it starts one again.
+  The DNS relay keeps its own copy for 5 seconds. Read in the code of 1.1.0 (`policycache.go`, `egresspolicy.go`). On a cluster, a sandbox that was suspended and started again used the old policy for 0.7 to 6.9 s, in five tries. Substrate's guide says never to use a sandbox's name twice, for this reason. So [the controller waits 15 seconds](../../../docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer) before it starts one again.
 - **`kubectl ate get egress-policy` ends with 0 when the sandbox has none,** and says so in words only. So look for `rules` in its JSON. A sandbox without a policy can look up no name, which looks like a fault of DNS.
 - **Egress rules have no path.** A credential is added to every request to that host that carries the header.
 - **A sandbox has the name of its template,** `<agent>--v<n>-<hash>`. Which one serves is in `status.revisions.current.template`: don't derive it.
 - **A template can't be changed,** and has no labels. Make another, under another name.
 - There's no watch: list the actors of an atespace.
 - **The router wakes a suspended sandbox for any request,** `/healthz` too, and starts one that was never started. On a cluster, `/healthz` got a 200 from a suspended sandbox, which then ran. It goes on with a start after the caller has left. On a cluster that woke a sandbox 19 seconds later, after it had been suspended: a replica of `ateapi` had stood still meanwhile.
+- **With its telemetry on, the router writes `traceparent` again and turns sampling off** in most requests, since it samples 1 in 100. On a cluster, all 20 requests reached the agent with the flag `00`. With the header `x-client-trace-id` too, all 20 kept `01`. So `agent-proxy` sends that header.
 - **It accepts a `CONNECT` tunnel before it looks for the sandbox,** so an open tunnel proves nothing. It ends a tunnel after 5 minutes without a byte, and no flag changes that. On a cluster, a silent request ended after 301 seconds, also with `--route-timeout=10m`.
 - **The router ends a request after 5 minutes,** the default of `--route-timeout`. It counts the whole request, and not its silence. On a cluster we ran into it at 300 seconds. Envoy's log then has the flag `UT`.
 - **A new router cuts long requests.** On a cluster this came 34 to 43 seconds after the replacement began, also with a longer `--drain-timeout`.
@@ -59,7 +60,7 @@ the credential provider's list and restarts the provider. [sandboxes.go](../../.
 - **Its certificate comes from the signer `servicedns`,** and a client's from `podidentity`. Each has a trust bundle of its own, and lives for 24 hours at most. This was read in the code and not run: [what `agent-proxy` does about them](../../../docs/AGENT-PROXY.md#choosing-a-sandbox).
 - **Everything an agent prints goes to its worker pod's log, unchanged.** Substrate hides nothing in it.
 - **A sandbox that dies is reported** (`CRASHED`, with a reason), by the gVisor worker too. The observability guide of 1.1.0 still says that it isn't: the code is right.
-- **An agent's process that exits or hangs isn't,** while its sandbox stays up. 1.1.0 logs an exit (`Actor container exited`) and leaves the state at `RUNNING`.
+- **An agent's process that exits or hangs isn't,** while its sandbox stays up. 1.1.0 logs an exit (`Actor container exited`) and leaves the state at `RUNNING`. `agent-proxy` notices it, and the controller makes the sandbox again: on a cluster the agent answered after 55 s.
 - **In a sandbox, only names in its egress policy can be looked up.** The DNS relay answers `NXDOMAIN` for all others, and `broker.ns.svc` is looked up as `broker.ns.svc.cluster.local`. So a rule for a host in the cluster
   needs both names. Read in the code of 1.1.0 (`internal/atunnel/dns`). With both names it worked on a cluster. With one, it wasn't tried.
 - **`ate-setup` knows two issuers of service accounts' tokens,** `https://kubernetes.default.svc`, with or without `.cluster.local`. With another one that only the cluster can reach, the install succeeds and `kubectl ate` should be refused. Then write the ConfigMap
@@ -79,7 +80,7 @@ the credential provider's list and restarts the provider. [sandboxes.go](../../.
 
 ## Not built or checked
 
-- **The Agents' loop calls this driver, and the two never ran together.** The loop's tests use a stand-in.
+- **The Agents' loop calls this driver.** The loop's own tests use a stand-in. The two ran together [for two Orgs](../../../tests/two-customers/README.md#results).
 - Designed against **1.1.0 exactly**, read in its docs and code. Before 27 Dec 2026 it was 1.0.1, and most of what ran on a cluster ran with that. Some of it ran [on a throwaway cluster](../../../tests/cluster/README.md#results), with a test broker, and with the driver's part for an Org. [The whole controller used it](../../../tests/two-customers/README.md#results) for two Orgs on 25 Dec 2026. On 27 Dec 2026 a sandbox called a Service with a Secret's value added, through the list that the driver writes. [What the layer uses](../../../docs/COMPATIBILITY.md#the-substrate-features-the-layer-uses) is the list to compare with each new release.
 - **Half of the starts there took about 0.5 s cold and 0.6 s warm.** The image was small, and the nodes had it already. The first start on a node also fetches the image and gVisor, which wasn't measured. The network worked after a warm start.
 - **Never accept a gVisor older than `20261130.0`:** [why](../../../docs/COMPATIBILITY.md#the-gvisor-release). `kubectl get sandboxconfigs -o yaml` shows which releases a sandbox can start with. [install.sh](../../../tests/cluster/install.sh) checks it.

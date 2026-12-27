@@ -366,7 +366,8 @@ func twoTools(w *two) {
 	}
 	result(t, "Calls that the APIs got while these were refused", "None")
 
-	for user, want := range map[string]string{person: "[orders_get_order]", helper: "[orders_get_order orders_refund]"} {
+	// One address serves all Tools of an Org. The server of `stock` doesn't answer a client of this older form, so its operations aren't there.
+	for user, want := range map[string]string{person: "[orders_get_order stock-old_get_stock]", helper: "[orders_get_order orders_refund stock-old_get_stock stock-old_order_stock]"} {
 		for _, ip := range w.copies() {
 			if got := listed(ip, "acme", w.as("acme", "a", user)); got != want {
 				t.Errorf("Acme's %s lists %s, and not %s", user, got, want)

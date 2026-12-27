@@ -4,7 +4,7 @@
 
 `agent-proxy` is the only way in to an agent. It checks who asks, chooses a sandbox, and passes on the message without the user's token.
 
-**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the request's id](#the-requests-id), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md) and [src/requestid/](../src/requestid/). The program sends a user's message to an agent and gives back the reply. **It did this only in tests, where a program played the router and the agent.** [The identity broker](IDENTITY-BROKER.md) that opens the id is built too. The two programs never ran together, so no agent has called a model or a tool in this way yet. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate was read in its docs and code, 1.0.1 on 16 Dec 2026 and 1.1.0 on 27 Dec, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
+**Status: design, and most of its path of a request.** Only [its view of the cluster](#its-view-of-the-cluster), [the checks of tokens and roles](#tokens), [the reading of a message](#the-message), [the way to a sandbox](#choosing-a-sandbox), [the request's id](#the-requests-id), [the port for users](#what-it-offers-to-clients) and [`/state`](#the-address-for-the-controller) are built, in [src/proxy/](../src/proxy/README.md) and [src/requestid/](../src/requestid/). The program sends a user's message to an agent and gives back the reply. [The identity broker](IDENTITY-BROKER.md) that opens the id is built too. **On 27 Dec 2026 both [ran on a cluster](../tests/two-customers/README.md#results) with the controller:** a test agent of two Orgs called a model and a tool as the signed-in user. The model service and the tools' servers were stand-ins there, and no real agent ran yet. The controller writes the two records that the view reads, [`signin-<org>`](#what-the-controller-gives-it) and [`policy-<org>`](#who-may-use-an-agent). Of the other parts, only small tests of Go's own libraries were run. Substrate was read in its docs and code, 1.0.1 on 16 Dec 2026 and 1.1.0 on 27 Dec, and A2A 1.0 in its specification. A few things were tried on a cluster on 17 Dec 2026: the text says so there. On 25 Dec 2026 a test client took the proxy's part there. Numbers marked **(guess)** aren't measured.
 Choices that a person must still confirm are in [To decide](#to-decide). The text describes the recommended one.
 
 | To learn | Read |
@@ -316,7 +316,7 @@ openssl genpkey -algorithm ed25519 -out signing.key     # the proxy's: --signing
 openssl pkey -in signing.key -pubout -out signing.pub   # for the broker
 ```
 
-**Built,** in [src/requestid/](../src/requestid/): to seal and to open. The proxy uses the first, and [the broker](IDENTITY-BROKER.md) the second. The two programs never ran together.
+**Built,** in [src/requestid/](../src/requestid/): to seal and to open. The proxy uses the first, and [the broker](IDENTITY-BROKER.md) the second. They [ran together on a cluster](../tests/two-customers/README.md#results).
 
 **How large it is.** A token of 8 KiB gives about 11.5 KiB: 11,722 bytes at most in our test. Some web servers accept 16 KiB for all headers together, so the token's limit must not grow.
 On 25 Dec 2026 we sent a header of 11.5 KiB to eleven web servers with their default settings. [Four refused it](../tests/cluster/README.md#long-headers): Gunicorn, Tomcat, Jetty and nginx. They took 7 KiB. An agent on one of these must raise its limit. The tokens of Keycloak in our tests were about 1.3 KB, which gives a header far below that.
@@ -446,10 +446,12 @@ Both directions have a list of what may pass. The rest is removed, so a header t
 
 | | Passed on | Added |
 |---|---|---|
-| **To the agent** | `Accept-Language`, up to 256 bytes. `A2A-Version`, always `1.0` | `Content-Type: application/json` and the same `Accept`, whatever the client sent. `Loopstrata-Request`, and `traceparent`: `00-<trace's id>-<a new span's id>-01` |
+| **To the agent** | `Accept-Language`, up to 256 bytes. `A2A-Version`, always `1.0` | `Content-Type: application/json` and the same `Accept`, whatever the client sent. `Loopstrata-Request`, `traceparent`: `00-<trace's id>-<a new span's id>-01`, and `x-client-trace-id` |
 | **To the client** | `Content-Type`, if it's JSON. Another type is `AgentFailed` | `Loopstrata-Trace` **(new)**: the trace's id, to name in a complaint. `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` |
 
 With `00` at the end of `traceparent`, an agent with OpenTelemetry's [default sampler](https://opentelemetry.io/docs/specs/otel/trace/sdk/#built-in-samplers) would send no traces.
+
+**Substrate's router needs one more header for that:** `x-client-trace-id`, with the trace's id. Without it, Envoy in the router ended every `traceparent` with `00`, in 20 of 20 requests on a cluster. It does that when Substrate's telemetry is on, by its own sampling of 1 in 100. With the header, all 20 ended with `01`.
 
 The router sends a `POST` with the type `application/grpc` to the agent as HTTP/2. That's one more reason why the client's `Content-Type` isn't passed on.
 
@@ -510,7 +512,7 @@ The watch brings a Hold at once. If the watch is broken, the next list does, aft
 
 ## The address for the controller
 
-**Built,** in [src/proxy/state/](../src/proxy/state/): `GET /state`, and the check of the controller's token. [The controller asks it](../src/controller/proxies/proxies.go) before it deletes a sandbox. The two never ran together. [Evals' way in](#an-evals-way-in) isn't built.
+**Built,** in [src/proxy/state/](../src/proxy/state/): `GET /state`, and the check of the controller's token. [The controller asks it](../src/controller/proxies/proxies.go) before it deletes a sandbox, and to find an agent that hangs. The two [ran together](../tests/two-customers/README.md#results). [Evals' way in](#an-evals-way-in) isn't built.
 
 On a port of its own it takes [Evals](#an-evals-way-in), and answers `GET /state`:
 
@@ -707,7 +709,7 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 | **Sandboxes that aren't started** | `replicas` goes from 1 to 3, and a sandbox crashes and is made again. No request and no health check names one before it's in `current.sandboxes`. The new one doesn't inherit the old one's failures |
 | **The message** | Each row of [the table](#the-message), at each level. The agent and the audit service get the same text, and it isn't the client's. With `application/grpc`, nothing is sent. 1 MiB of small values needs little more memory than its text |
 | **The id** | Opened with another key, for another sandbox, Org or Agent, too late, changed, or signed by another or a removed key: refused. So is one from the future, and one that's valid for too long. The largest token fits |
-| **Headers** | A list of made-up headers, in both directions: none passes. The user's token is in no request to the sandbox. `traceparent` ends with `01` |
+| **Headers** | A list of made-up headers, in both directions: none passes. The user's token is in no request to the sandbox. `traceparent` ends with `01`, also at an agent on a cluster |
 | **Addresses** | `..`, encoded slashes, double slashes, upper case and a query never reach another agent or address |
 | **A release** | One replica sees the switch late. Under load, no request fails. The same for fewer `replicas`, and for sandboxes that are [replaced under the same template](CONTROLLER.md#connections-that-stay-open) |
 | **Replaced** | Replicas are replaced one by one under load. No request fails |

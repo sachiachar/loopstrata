@@ -97,8 +97,9 @@ func image(letter string) string {
 // proxy stands in for agent-proxy's replicas. Each says the template that it's given, for every agent.
 type proxy struct {
 	mu     sync.Mutex
-	say    []string // by replica
-	boxes  []string // the sandboxes that each replica sends to. None is a replica that names none
+	say    []string           // by replica
+	boxes  []string           // the sandboxes that each replica sends to. None is a replica that names none
+	fails  map[string][]int64 // for a sandbox, since how many seconds each replica gets no answer from it
 	refuse bool
 	err    error
 	asked  int
@@ -115,7 +116,11 @@ func (p *proxy) Ask(context.Context) ([]proxies.State, error) {
 		if !p.refuse {
 			s.Agents = append(s.Agents, proxies.Agent{UID: "another", Template: "other"}, proxies.Agent{UID: p.uid, Template: t})
 			for _, b := range p.boxes {
-				s.Agents[1].Sandboxes = append(s.Agents[1].Sandboxes, proxies.Sandbox{Name: b})
+				one := proxies.Sandbox{Name: b}
+				if p.fails[b] != nil {
+					one.FailingFor = p.fails[b][n]
+				}
+				s.Agents[1].Sandboxes = append(s.Agents[1].Sandboxes, one)
 			}
 		}
 		out = append(out, s)
@@ -203,9 +208,6 @@ func TestARelease(t *testing.T) {
 	w := started(t, "rel-next", nil)
 	cluster.Start(t, w.drivers(nil), agentLoops...)
 	v1 := w.serves(t, 1, 1)
-	if p.asks() != 0 {
-		t.Error("the proxy was asked, and nothing leaves")
-	}
 	p.set(func() { p.uid, p.say = w.agent.UID, []string{v1, v1} })
 
 	// While the new one starts, the old one serves.
@@ -393,6 +395,48 @@ func TestASandboxThatCrashes(t *testing.T) {
 	})
 }
 
+// The agent in a sandbox ends or hangs, and Substrate says that the sandbox runs. agent-proxy notices it.
+func TestAnAgentThatDoesNotAnswer(t *testing.T) {
+	forward := loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	p := withProxy(t)
+	w := newOffice(t, "rel-hangs", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
+	newPolicy(t, w.world, granting(getOnly))
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	template := w.serves(t, 1, 2)
+	second := template + "-2"
+	const mark = 7 // on the ones that are there now. One that's made again has another number
+	w.ate.set(func() {
+		w.ate.boxes["rel-hangs-space/"+template].runs, w.ate.boxes["rel-hangs-space/"+second].runs = mark, mark
+	})
+	stays := func(why string, change func()) {
+		t.Helper()
+		p.set(change)
+		for range 3 { // what the replicas said is kept for some seconds
+			forward(10 * time.Second)
+			time.Sleep(700 * time.Millisecond)
+		}
+		if p.asks() == 0 {
+			t.Fatal("no replica was asked")
+		}
+		if b := w.box(template); b.runs != mark {
+			t.Fatalf("%s, and it was made again", why)
+		}
+	}
+	stays("one replica reaches it", func() {
+		p.uid, p.say, p.boxes, p.fails = w.agent.UID, []string{template, template}, []string{template, second}, map[string][]int64{template: {5, 0}}
+	})
+	stays("a replica gives no answer", func() { p.fails[template][1], p.err = 5, errors.New("no answer") })
+	stays("no view is fresh", func() { p.err, p.refuse = nil, true })
+	p.set(func() { p.refuse = false })
+	forward(10 * time.Second)
+	w.eventually(t, "it's made again, and the other one stays", func(r v1alpha1.AgentStatusRevisions) bool {
+		return w.box(template).runs == 1 && w.box(second).runs == mark && len(r.Current.Sandboxes) == 2
+	})
+	p.set(func() { p.fails = nil })
+	w.serves(t, 1, 2)
+}
+
 // A sandbox that works and crashes, again and again.
 func TestASandboxThatCrashesTooOften(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
@@ -498,9 +542,6 @@ func TestARoll(t *testing.T) {
 	w.eventually(t, "both old ones serve", func(r v1alpha1.AgentStatusRevisions) bool {
 		return r.Current.Template == old && len(r.Current.Sandboxes) == 2 && r.Candidate == nil && len(w.boxes()) == 4
 	})
-	if p.asks() != 0 {
-		t.Error("the proxy was asked, and nothing leaves")
-	}
 	w.ate.set(func() { w.ate.starts = nil })
 	w.eventually(t, "the new ones serve", func(r v1alpha1.AgentStatusRevisions) bool { return r.Current.Template != old })
 	r := w.agent.Status.Revisions

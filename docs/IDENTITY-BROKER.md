@@ -4,7 +4,7 @@
 
 When an agent calls a model or a tool, the call must carry a token for the right user. The **identity broker** adds it. It's a service of ours in the cluster, with several replicas, outside every sandbox. So an agent never holds a token.
 
-**Status: built, and never run with the real products.** [src/broker/](../src/broker/README.md) has the program, for calls to models and to tools. Its tests use a real API server, and stand-ins for Substrate, the identity provider and the gateway. The controller writes [its routes](#what-the-controller-gives-it), but the two never ran together. It has no audit record, so it refuses the calls of an Org with an `audit`. Before that, a small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026, and again on 27 Dec for 1.1.0.
+**Status: built, and run on a cluster with the real products and a test agent.** [src/broker/](../src/broker/README.md) has the program, for calls to models and to tools. Its own tests use a real API server, and stand-ins for Substrate, the identity provider and the gateway. On 27 Dec 2026 it [ran with the real ones](../tests/two-customers/README.md#results), and with `agent-proxy` and the controller, which writes [its routes](#what-the-controller-gives-it). It has no audit record, so it refuses the calls of an Org with an `audit`. Before that, a small [test broker](#test-first) passed three of four tests on a cluster. What's said of Substrate was read in its docs and code on 16 Dec 2026, and again on 27 Dec for 1.1.0.
 
 ```mermaid
 flowchart LR

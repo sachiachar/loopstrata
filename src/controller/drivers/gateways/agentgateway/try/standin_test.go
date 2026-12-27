@@ -35,7 +35,7 @@ func TestStandIn(t *testing.T) {
 	case "standin-issuer":
 		h = issuer()
 	case "standin-model":
-		h = http.HandlerFunc(model)
+		h = counted(model)
 	case "standin-api":
 		h = api()
 	case "standin-dial":

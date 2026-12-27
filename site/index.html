@@ -36,7 +36,7 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://loopstrata.org/#project",
       "name": "Loopstrata",
-      "description": "An open-source Kubernetes API for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: the first part of its controller works in tests, and no agent runs on it yet.",
+      "description": "An open-source Kubernetes API for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: its first parts work in tests, and only a test agent has run on it.",
       "url": "https://loopstrata.org/",
       "image": "https://loopstrata.org/card.png",
       "creativeWorkStatus": "Design stage",
@@ -520,7 +520,7 @@ spec:
 
     <details id="broker"><summary>The identity broker<small>Why no token enters a sandbox</small></summary>
       <p>When an agent calls a model or a tool, the call must carry a token for the right user. The identity broker adds it. It runs in the cluster, outside every sandbox. So an agent never holds a token.</p>
-      <p><b>It’s built, but no agent uses it yet.</b> Its tests use stand-ins for the products. Before that, a small test broker passed three of four tests on a cluster.</p>
+      <p><b>It’s built, and a test agent has used it on a test cluster.</b> Keycloak, agentgateway and Agent Substrate were real there. The model and the tools were stand-ins.</p>
       <h3>What this gives</h3>
       <ul>
         <li>No user’s token enters a sandbox, its snapshot or its logs.</li>
@@ -567,8 +567,9 @@ spec:
         <li>A call that no access policy allows is refused, and a test shows it.</li>
         <li>When a right is taken away, the gateways refuse the next call.</li>
       </ul>
-      <p>Built so far, in tests: the drivers for Keycloak, agentgateway and Langfuse are begun, and the loops for tools, access policies and the gateways are built. They ran together on a real cluster, with two customers. Neither customer reached the other’s models, tools or traces. A test took the place of the agent.</p>
+      <p>Built so far, in tests: the drivers for Keycloak, agentgateway and Langfuse are begun, and the loops for tools, access policies and the gateways are built. They ran together on a real cluster, with two customers. Neither customer reached the other’s models, tools or traces.</p>
       <h3>0.3.0: the first agent runs</h3>
+      <p>Built so far, in tests: agent-proxy, the identity broker, and the loop that starts and replaces an agent. A small test agent ran with them on a real cluster. No agent for real work has run yet.</p>
       <ul>
         <li>An image with no Loopstrata code in it answers a signed-in user.</li>
         <li>A test shows that the sandbox holds no key and no token.</li>

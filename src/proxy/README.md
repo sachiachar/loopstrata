@@ -1,6 +1,6 @@
 # `agent-proxy`, in Go
 
-This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and [the request's id](../../docs/AGENT-PROXY.md#the-requests-id) are built.** It keeps no audit record yet, so an Org with an `audit` gets `NotReady` for each message. [The identity broker](../broker/README.md) opens the id, but the two programs never ran together. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
+This is the start of the proxy that [AGENT-PROXY.md](../../docs/AGENT-PROXY.md) describes: the only way in to an agent. **Only its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and [the request's id](../../docs/AGENT-PROXY.md#the-requests-id) are built.** It keeps no audit record yet, so an Org with an `audit` gets `NotReady` for each message. [The identity broker](../broker/README.md) opens the id. The two programs [ran together on a cluster](../../tests/two-customers/README.md#results), with a test agent. [Issue 180](https://github.com/sachiachar/loopstrata/issues/180) has the parts, in their order.
 
 | Here | What |
 |---|---|
@@ -21,7 +21,22 @@ It's a Go module of its own. It uses [src/requestid/](../requestid/). From the c
 
 ## Run it
 
-There is no image and no manifest yet. Outside a cluster, it needs a kubeconfig, and these files:
+### In a cluster
+
+[deployment.yaml](deployment.yaml) has two replicas, the Service and a NetworkPolicy. **No image is published yet:** [issue 99](https://github.com/sachiachar/loopstrata/issues/99). Set the image's digest and `--host`. Then make the Secret `agent-proxy` in the namespace `loopstrata-proxy`:
+
+| Key | What |
+|---|---|
+| `host.crt`, `host.key` | The certificate and the key for the users' host |
+| `edge-authority.crt` | The authority that signs the edge's client certificate |
+| `broker.pub` | The identity broker's public key |
+| `signing.key` | The proxy's own signing key. [How to make both](../../docs/AGENT-PROXY.md#the-requests-id) |
+
+Substrate must be there first, since its signer gives the pod a certificate. Its router must also let in the proxy's account: the first lines of the manifest say how. [tests/two-customers/run.sh](../../tests/two-customers/run.sh) does all this for a test.
+
+### Outside a cluster
+
+It needs a kubeconfig, and these files:
 - a certificate with its key, for the router and the controller;
 - the authorities that sign the router's certificate;
 - the certificate and the key for the users' host;
@@ -61,9 +76,8 @@ The test `TestTokensOfARealKeycloak` is skipped here. [tests/keycloak/run.sh](..
 Here, a program plays Substrate's router and the agents. [tests/cluster/sandboxes.sh](../../tests/cluster/README.md#agent-proxys-own-code) runs [substrate_test.go](sandboxes/substrate_test.go) with the real ones, and it's skipped otherwise.
 
 **Not tested:**
-- The id with a real broker: the test opens it.
-- The program in a cluster, with certificates that Substrate gives it. The test starts it as a process on the computer.
-- A controller that asks for `/state`: a test plays it.
+- The id with a real broker: the test opens it. [The run on a cluster](../../tests/two-customers/README.md) has the real one.
+- The program in a cluster, and the controller that asks for `/state`. The same run has both.
 - An identity provider other than Keycloak.
 - A message from a real A2A client.
 - Many issuers at once.

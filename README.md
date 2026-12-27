@@ -15,7 +15,7 @@
 Each team in a company picks its own agents, frameworks and models. Loopstrata is an open-source project to run them all on one secure platform, on Kubernetes. An agent can be in any language, with any framework, if its container image meets
 [a small contract](docs/AGENT-GUIDE.md). Models, sign-in, gateways and knowledge bases plug in, so you can replace one and keep the rest. Agents do the repeated work, and people keep the decisions.
 
-**Today it's an open design with its first working code, and we're looking for partners to build it with.** What you read here is what it's designed to do. No agent runs on it yet. You can already [run the console](#run-the-console), and [see the first part of the controller work](#see-the-controller-work).
+**Today it's an open design with its first working code, and we're looking for partners to build it with.** What you read here is what it's designed to do. Only [a test agent](tests/two-customers/README.md#results) has run on it, on a test cluster. You can already [run the console](#run-the-console), and [see the first part of the controller work](#see-the-controller-work).
 
 [![Watch the introduction to Loopstrata. The picture: your agents do the work, and your teams stay in control. Security asks: are our agents safe? Cost: what do they cost us? Process: do they deliver? Risk: can we trust them?](site/video.svg)](https://youtu.be/sL0r6LuGa94)
 

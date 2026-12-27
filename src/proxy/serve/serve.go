@@ -241,7 +241,9 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			if err != nil {
 				return nil, err
 			}
-			h := http.Header{requestid.Header: {id}, "Traceparent": {"00-" + q.trace + "-" + newID(8) + "-01"}, "A2a-Version": {version}}
+			h := http.Header{requestid.Header: {id}, "Traceparent": {"00-" + q.trace + "-" + newID(8) + "-01"}, "A2a-Version": {version},
+				// Without this, Envoy in Substrate's router ends 99 of 100 traceparents with 00, by its own sampling. Then the agent sends no traces.
+				"X-Client-Trace-Id": {q.trace}}
 			if l := r.Header.Get("Accept-Language"); l != "" && len(l) <= maxLanguage {
 				h.Set("Accept-Language", l)
 			}

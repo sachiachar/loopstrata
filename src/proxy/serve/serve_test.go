@@ -404,12 +404,15 @@ func TestAMessageGoesThrough(t *testing.T) {
 		t.Fatal("the agent got", r.requests, r.bodies)
 	}
 	got, trace := r.requests[0].Header, a.header.Get("Loopstrata-Trace")
-	want := []string{"A2a-Version", "Accept", "Accept-Language", "Content-Length", "Content-Type", "Loopstrata-Request", "Traceparent"}
+	want := []string{"A2a-Version", "Accept", "Accept-Language", "Content-Length", "Content-Type", "Loopstrata-Request", "Traceparent", "X-Client-Trace-Id"}
 	if names := slices.Sorted(maps.Keys(got)); !slices.Equal(names, want) {
 		t.Error("the agent gets the headers", names)
 	}
 	if got.Get("Loopstrata-Request") != "the-id" || got.Get("Accept-Language") != "de" || got.Get("A2a-Version") != "1.0" {
 		t.Error("the agent gets", got)
+	}
+	if got.Get("X-Client-Trace-Id") != trace { // Envoy then leaves 01 at the end of the next one
+		t.Errorf("X-Client-Trace-Id is %q, and not the trace's id", got.Get("X-Client-Trace-Id"))
 	}
 	if s := strings.Split(got.Get("Traceparent"), "-"); len(s) != 4 || s[0] != "00" || s[1] != trace || len(trace) != 32 || len(s[2]) != 16 || s[3] != "01" {
 		t.Error("the trace is", s, "and the user's", trace)

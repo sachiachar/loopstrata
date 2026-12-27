@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/checks"
@@ -35,6 +36,8 @@ import (
 var (
 	// releaseLooks is how often the loop looks at an Agent whose sandboxes start or go. nextStep is after it wrote what the next run does.
 	releaseLooks, nextStep = 2 * time.Second, 50 * time.Millisecond
+	// servesLooks is how often it looks at an Agent that serves. Substrate has no watch, so a crash is noticed only then.
+	servesLooks = 15 * time.Second
 	// longestStart is how long a sandbox may take to start.
 	longestStart = 120 * time.Second
 	// A sandbox that didn't start is tried again after startFirst, and then twice as long each time, up to startLast.
@@ -63,6 +66,8 @@ type starts struct {
 	up      map[string]time.Time   // when it was last seen running, after it answered
 	crashes map[string][]time.Time // of the last crashWindow
 	left    map[string]time.Time   // since when no replica of agent-proxy sends requests to it
+	listed  map[string]time.Time   // when it answered its start, and got requests
+	hung    map[string]time.Time   // since when it counts as crashed, because its agent doesn't answer
 	taken   map[string]time.Time   // since when it must go, until the status says so
 
 	still map[types.UID]time.Time       // since when no sandbox of an Agent has more than it may
@@ -192,6 +197,40 @@ func (s *starts) crashed(key, name string) {
 	}
 }
 
+// answered notes when a sandbox gets on the list of those that serve.
+func (s *starts) answered(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.listed, func(_ string, at time.Time) bool { return now().Sub(at) > crashWindow })
+	s.listed[key] = now()
+}
+
+// hangs marks a sandbox whose agent didn't answer since then, until it's deleted. It doesn't count if that began before the sandbox of this name
+// got on the list: a replica can miss the short time without the name, and speak of the one before.
+func (s *starts) hangs(key string, since time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if at, has := s.listed[key]; has && since.Before(at) && now().Sub(at) < time.Minute { // by then, each replica has asked the new one
+		return false
+	}
+	maps.DeleteFunc(s.hung, func(_ string, at time.Time) bool { return now().Sub(at) > time.Hour }) // of Agents that are gone
+	s.hung[key] = now()
+	return true
+}
+
+func (s *starts) isHung(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, is := s.hung[key]
+	return is
+}
+
+func (s *starts) deleted(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.hung, key)
+}
+
 func inWords(d time.Duration) string { return fmt.Sprintf("%.0f minutes", d.Minutes()) }
 
 // unused is how long no replica has sent requests to a sandbox. forget begins again.
@@ -273,7 +312,66 @@ func (g *agents) newRelease(ctx context.Context, k *engine.Kit, world []checks.R
 	}); err != nil {
 		return r, err
 	}
+	r.hung(ctx)
 	return r, r.limit(ctx)
+}
+
+// where remembers for a moment what the replicas of agent-proxy said, since each says it for all Agents at once.
+type where struct {
+	mu     sync.Mutex
+	at     time.Time
+	states []proxies.State
+}
+
+const whereFor = 5 * time.Second
+
+func (w *where) ask(ctx context.Context, k *engine.Kit) (states []proxies.State, at time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if now().Sub(w.at) >= whereFor {
+		states, err := k.Settings.Proxies.Ask(ctx)
+		if err != nil {
+			states = nil // one that gives no answer could still reach the sandbox
+		}
+		w.at, w.states = now(), states
+	}
+	return w.states, w.at
+}
+
+// hung finds the sandboxes that run, and whose agent has ended or hangs. Substrate doesn't say so, but agent-proxy asks each for /healthz. Once
+// every replica with a fresh view says that one doesn't answer, it counts as crashed: it leaves the list, is deleted, and is made again.
+func (r *release) hung(ctx context.Context) {
+	for _, name := range or(or(r.a.Status.Revisions).Current).Sandboxes {
+		key := r.space + "/" + name
+		if r.there[name].State != drivers.Running || r.g.starts.isHung(key) || len(r.a.Status.HeldBy) > 0 { // nobody asks it during a Hold
+			continue
+		}
+		fresh, since := 0, time.Time{}
+		states, asked := r.g.where.ask(ctx, r.k)
+		for _, s := range states {
+			serves, known := s.Serves(r.a.UID)
+			if !known {
+				continue
+			}
+			i := slices.IndexFunc(serves.Sandboxes, func(b proxies.Sandbox) bool { return b.Name == name && b.FailingFor > 0 })
+			if fresh++; i < 0 {
+				fresh = 0
+				break
+			}
+			if at := asked.Add(-time.Duration(serves.Sandboxes[i].FailingFor) * time.Second); at.After(since) {
+				since = at // the last one that began to fail
+			}
+		}
+		if fresh > 0 && r.g.starts.hangs(key, since) {
+			ctrl.LoggerFrom(ctx).Info("an agent doesn't answer, so its sandbox is made again", "org", r.a.Namespace, "agent", r.a.Name, "sandbox", name, "since", since.UTC().Format(time.RFC3339))
+		}
+	}
+	for name, s := range r.there {
+		if s.State == drivers.Running && r.g.starts.isHung(r.space+"/"+name) {
+			s.State = drivers.Crashed
+			r.there[name] = s
+		}
+	}
 }
 
 // limit gives each sandbox what the Agent may reach now. A new policy stops no connection that's open. So one that loses something must go: its
@@ -497,6 +595,7 @@ func (r *release) run(ctx context.Context, judged engine.Judged, may bool) time.
 	}
 	look := cmp.Or(r.clean(ctx), agentIdle)
 	if c := revs.Current; c != nil { // it goes on, whatever becomes of the next one
+		look = min(look, servesLooks)
 		listed, must := slices.Clone(c.Sandboxes), len(c.Replacing)
 		if must > 0 {
 			look = min(look, agentLooks)
@@ -798,6 +897,7 @@ func (r *release) keep(ctx context.Context, number int64, template, hash string,
 		}
 		if answers {
 			on = append(on, name)
+			r.g.starts.answered(r.space + "/" + name)
 		}
 		up = up && answers
 	}
@@ -835,6 +935,9 @@ func (r *release) haveTemplate(ctx context.Context, number int64, name, hash str
 func (r *release) start(ctx context.Context, name, template string) (answers bool, why error) {
 	key := r.space + "/" + name
 	last := r.g.starts.last(key)
+	if _, there := r.there[name]; !there {
+		r.g.starts.deleted(key) // somebody else did it
+	}
 	switch state := r.there[name].State; {
 	case state == drivers.Crashed:
 		r.g.starts.crashed(key, name)
@@ -863,6 +966,7 @@ func (r *release) remove(ctx context.Context, name string) error {
 	err := engine.Ask(ctx, longestStep, func(ctx context.Context) error { return r.d.Remove(ctx, r.p, r.space, name) })
 	if err == nil {
 		r.g.starts.forget(r.space + "/" + name)
+		r.g.starts.deleted(r.space + "/" + name)
 		r.g.starts.ended(r.space+"/"+name, nil, false)
 	}
 	return err
@@ -947,7 +1051,7 @@ func (r *release) unused(ctx context.Context, to string, names []string) (free [
 		key, sends := r.space+"/"+name, err != nil
 		for _, s := range states {
 			serves, known := s.Serves(r.a.UID)
-			if known && serves.Template == to && !slices.Contains(serves.Sandboxes, proxies.Sandbox{Name: name}) {
+			if known && serves.Template == to && !serves.Sends(name) {
 				continue
 			}
 			sends = true

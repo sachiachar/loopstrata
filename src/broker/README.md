@@ -1,6 +1,6 @@
 # The identity broker, in Go
 
-This is the program that [IDENTITY-BROKER.md](../../docs/IDENTITY-BROKER.md) describes. It adds the user's token to an agent's calls, outside the agent's sandbox. **It never ran in a cluster, or with a real Substrate, Keycloak or agentgateway.** [The controller writes its routes](../../docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker), but the two never ran together. The controller starts agents only in tests with stand-ins, so no agent used it yet. It keeps no audit record, so an Org with an `audit` gets `NotRecorded`.
+This is the program that [IDENTITY-BROKER.md](../../docs/IDENTITY-BROKER.md) describes. It adds the user's token to an agent's calls, outside the agent's sandbox. **It [ran on a cluster](../../tests/two-customers/README.md#results) with the real Substrate, Keycloak and agentgateway, for a test agent.** [The controller writes its routes](../../docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker). It keeps no audit record, so an Org with an `audit` gets `NotRecorded`.
 
 | Here | What |
 |---|---|
@@ -10,7 +10,7 @@ This is the program that [IDENTITY-BROKER.md](../../docs/IDENTITY-BROKER.md) des
 | [serve/](serve/) | [The path of a call](../../docs/IDENTITY-BROKER.md#the-order-of-the-checks). `serve.go` has its steps. Also [the headers](../../docs/IDENTITY-BROKER.md#headers), [the limits](../../docs/IDENTITY-BROKER.md#limits), the answers and the decision log |
 | [cmd/identity-broker/](cmd/identity-broker/) | The program: its flags, its two ports, and [how it ends](../../docs/IDENTITY-BROKER.md#replacing-it) |
 | [src/requestid/](../requestid/) | Opens the request's id. `agent-proxy` seals it with the same code |
-| [src/controller/routes/](../controller/routes/) | The format of `routes-<org>`, which the controller will write |
+| [src/controller/routes/](../controller/routes/) | The format of `routes-<org>`, which the controller writes |
 | [src/controller/follow/](../controller/follow/) | The watches, the lists and the view's age. `agent-proxy` uses it too |
 | [policies/identity-broker-rights.yaml](../../policies/identity-broker-rights.yaml) | Its rights in Kubernetes. It only reads. The tests run with them |
 
@@ -18,7 +18,21 @@ It's a Go module of its own. A test checks which of the controller's packages ar
 
 ## Run it
 
-There is no image and no manifest yet. Outside a cluster, it needs a kubeconfig, and these files:
+### In a cluster
+
+[deployment.yaml](deployment.yaml) has two replicas, the Service and a NetworkPolicy. **No image is published yet:** [issue 99](https://github.com/sachiachar/loopstrata/issues/99). Set the image's digest. Then make the Secret `identity-broker` in the namespace `loopstrata-broker`:
+
+| Key | What |
+|---|---|
+| `tls.crt`, `tls.key` | The certificate and the key for the broker's name. Substrate's egress gateway must trust its authority: [the limits](../../docs/IDENTITY-BROKER.md#three-limits-of-substrate) |
+| `broker.key` | The broker's private key |
+| `signing.pub` | The public part of `agent-proxy`'s signing key. [How to make both](../../docs/AGENT-PROXY.md#the-requests-id) |
+
+Give the controller the broker's address with `--identity-broker`. [tests/two-customers/run.sh](../../tests/two-customers/run.sh) does all this for a test, with a private authority.
+
+### Outside a cluster
+
+It needs a kubeconfig, and these files:
 - a certificate with its key, for the broker's name;
 - the authorities that sign the certificate of Substrate's issuer;
 - the broker's private key, and `agent-proxy`'s public one ([how to make them](../../docs/AGENT-PROXY.md#the-requests-id)).
@@ -48,7 +62,8 @@ go test -count=1 -race ./...
 
 They take about half a minute. They run the whole program, with an API server and stand-ins for the products. At the end, they search its logs for each token and id that they used.
 
+The tests here have no real product. [The run on a cluster](../../tests/two-customers/README.md) has them.
+
 **Not tried:**
-- the program in a cluster, with real products, or with `agent-proxy`;
 - the load that [the limits](../../docs/IDENTITY-BROKER.md#limits) allow, and the time that the broker adds to a call;
 - whether Keycloak refuses a user's token that has expired. The broker refuses such a token itself.

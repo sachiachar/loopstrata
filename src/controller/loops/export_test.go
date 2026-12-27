@@ -61,12 +61,12 @@ var KeyFor = keyFor
 // QuickAgents makes the loops for Agents and for the broker's routes look often, until the test ends. Call it before the test starts a controller.
 func QuickAgents(t testing.TB) {
 	t.Helper()
-	was := []time.Duration{agentLooks, agentIdle, routesLooks, releaseLooks, startFirst, quietFor}
+	was := []time.Duration{agentLooks, agentIdle, routesLooks, releaseLooks, startFirst, quietFor, servesLooks}
 	releaseLooks, startFirst = 100*time.Millisecond, 300*time.Millisecond
-	quietFor = quietIs
+	quietFor, servesLooks = quietIs, 500*time.Millisecond
 	agentLooks, agentIdle, routesLooks = 200*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
 	t.Cleanup(func() {
-		agentLooks, agentIdle, routesLooks, releaseLooks, startFirst, quietFor = was[0], was[1], was[2], was[3], was[4], was[5]
+		agentLooks, agentIdle, routesLooks, releaseLooks, startFirst, quietFor, servesLooks = was[0], was[1], was[2], was[3], was[4], was[5], was[6]
 	})
 }
 

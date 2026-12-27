@@ -108,9 +108,12 @@ func TestWhereAReplicaSends(t *testing.T) {
 		t.Fatalf("it says %+v, %v", states, err)
 	}
 	for uid, want := range map[string]string{"u1": "helper--v1-abcdef", "u2": "", "u3": ""} {
-		if got, known := states[0].Serves(types.UID(uid)); got.Template != want || !known || (want != "") != slices.Equal(got.Sandboxes, []Sandbox{{want}, {want + "-2"}}) {
+		if got, known := states[0].Serves(types.UID(uid)); got.Template != want || !known || (want != "") != slices.Equal(got.Sandboxes, []Sandbox{{Name: want}, {Name: want + "-2", FailingFor: 41}}) {
 			t.Errorf("%s goes to %+v, %t", uid, got, known)
 		}
+	}
+	if a, _ := states[0].Serves("u1"); !a.Sends("helper--v1-abcdef-2") || a.Sends("helper--v2-abcdef") {
+		t.Error("a sandbox that doesn't answer isn't on the list, or one that nobody sends to is")
 	}
 	states[0].RefusesAll, states[0].Agents = true, nil
 	if _, known := states[0].Serves("u1"); known {

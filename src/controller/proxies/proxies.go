@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,13 @@ type Agent struct {
 // Sandbox is one that gets requests.
 type Sandbox struct {
 	Name string `json:"name"`
+	// FailingFor is since how many seconds it doesn't answer /healthz. It's 0 until it failed three times.
+	FailingFor int64 `json:"failingFor"`
+}
+
+// Sends says whether an agent's new requests can go to this sandbox. One that doesn't answer still counts: it gets them again once it does.
+func (a Agent) Sends(name string) bool {
+	return slices.ContainsFunc(a.Sandboxes, func(s Sandbox) bool { return s.Name == name })
 }
 
 // Serves is where this replica sends an agent's new requests. It has no template for none, and `known` is false if its view is old.
