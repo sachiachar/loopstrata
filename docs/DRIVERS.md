@@ -204,7 +204,7 @@ Each entry is one JSON object:
 - **The caller gets the reason too, but not the policy.** An agent can then say why it can't help.
 - **The driver writes it to the product's own log,** and says how it's read. The security owner may read it for their Orgs, and so may [the Risk owner](ARCHITECTURE.md#the-risk-owner). The agent can't reach it.
 
-Only [`agent-proxy`](AGENT-PROXY.md#the-decision-log) and [the identity broker](IDENTITY-BROKER.md) write it so far. The broker adds `sandbox`, and `why`: which check failed. The agent never sees `why`. Whether each product can write such an entry isn't checked.
+Only [`agent-proxy`](AGENT-PROXY.md#the-decision-log) and [the identity broker](IDENTITY-BROKER.md) write it so far. agentgateway's driver doesn't yet: [issue 276](https://github.com/sachiachar/loopstrata/issues/276). The broker adds `sandbox`, and `why`: which check failed. The agent never sees `why`. Whether each product can write such an entry isn't checked.
 
 ## Checked against a second product
 
