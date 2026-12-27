@@ -47,6 +47,12 @@ type standIn struct {
 	caller string                           // who called last, as its certificate says
 	fail   func(method, space string) error // before anything is done
 	lose   bool                             // make it, and say that it didn't answer
+
+	templates map[string]*ateapi.ActorTemplate // these are in sandboxes_test.go, by atespace and name
+	actors    map[string]*ateapi.Actor
+	policies  map[string]*ateapi.EgressPolicy
+	answers   chan error // how a start ends. Without one it goes on until its caller leaves
+	log       []string   // what was changed, in order
 }
 
 func (s *standIn) set(change func()) { s.mu.Lock(); defer s.mu.Unlock(); change() }
@@ -176,7 +182,8 @@ func begin(t *testing.T, name string) (*standIn, *Driver, files, authority, auth
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &standIn{spaces: map[string]bool{}}
+	s := &standIn{spaces: map[string]bool{}, templates: map[string]*ateapi.ActorTemplate{}, actors: map[string]*ateapi.Actor{}, policies: map[string]*ateapi.EgressPolicy{},
+		answers: make(chan error, 10)}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clients.pool()})),
 		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: time.Second, MaxConnectionAgeGrace: time.Second}))
 	ateapi.RegisterControlServer(server, s)

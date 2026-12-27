@@ -368,6 +368,20 @@ func TestWhatAnAgentIsGranted(t *testing.T) {
 	w.says(t, "Granted", "False", "NewOwner", "orders.get_order")
 }
 
+// A new AccessPolicy can bring the grant. So until it's judged, nobody says that the Agent has no right.
+func TestAnAgentWhosePolicyIsNotJudgedYet(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	w := newOffice(t, "ag-unjudged", nil)
+	newPolicy(t, w.world, granting(getOnly))
+	t.Run("without its loop", func(t *testing.T) {
+		cluster.Start(t, w.drivers(nil), loops.Platform, loops.Gateways, loops.Agent, loops.Routes)
+		w.says(t, "Granted", "Unknown", "Waiting", "the AccessPolicy isn't accepted yet, and the version in force doesn't grant orders.get_order")
+	})
+	cluster.Start(t, w.drivers(nil), agentLoops...)
+	w.says(t, "GatewaysReady", "True", "GatewaysReady", "")
+}
+
 // Other archetypes come later, so nothing is made for them.
 func TestAnAgentThatIsNoServiceGetsNothing(t *testing.T) {
 	for _, archetype := range []string{"session", "task"} {

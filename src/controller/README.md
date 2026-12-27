@@ -42,7 +42,7 @@ So in a cluster, the program would do only this today:
 - The loops of the other kinds, the other drivers and the releases.
 - Metrics, and Events on a resource.
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
-- Starting an Agent: its templates, its sandboxes and its egress policies.
+- Starting an Agent. Substrate's driver can make its templates, its sandboxes and its egress policies, but no loop calls it for that.
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
 
 ## See it work

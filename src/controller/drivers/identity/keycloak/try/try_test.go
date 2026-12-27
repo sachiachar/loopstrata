@@ -70,8 +70,11 @@ type gateway struct{}
 func (gateway) Hosts(drivers.Provider) []string               { return nil }
 func (gateway) Check(context.Context, drivers.Provider) error { return nil }
 
-type sandboxes struct{ gateway }
+// What isn't written here isn't called.
+type sandboxes struct{ drivers.Sandboxes }
 
+func (sandboxes) Hosts(drivers.Provider) []string               { return nil }
+func (sandboxes) Check(context.Context, drivers.Provider) error { return nil }
 func (sandboxes) KeepSpace(_ context.Context, _ drivers.Provider, o drivers.Org) (string, error) {
 	return o.Marked(), nil
 }

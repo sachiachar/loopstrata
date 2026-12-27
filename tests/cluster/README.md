@@ -108,10 +108,10 @@ tests/cluster/sandboxes.sh              # agent-proxy's own code: about 5 minute
 
 ```sh
 CONTROLLER=1 tests/cluster/up.sh        # with the credential provider, and the controller as an owner at Substrate
-tests/cluster/driver.sh                 # about 2 minutes
+tests/cluster/driver.sh                 # about 4 minutes
 ```
 
-`driver.sh` runs [the controller's driver for Substrate](../../src/controller/drivers/sandboxes/substrate/substrate.go) in a pod, with the controller's account, certificate, rights and admission policies. Then it asks the credential provider what it has loaded.
+`driver.sh` runs [the controller's driver for Substrate](../../src/controller/drivers/sandboxes/substrate/substrate.go) in a pod, with the controller's account, certificate, rights and admission policies. It also starts sandboxes, with a test agent in them. For that it makes a WorkerPool with one worker, and an Org's namespace, and removes both afterwards. The namespace `loopstrata-system` stays. Then it asks the credential provider what it has loaded.
 
 **It passed on 17 Dec 2026,** on LKE with Kubernetes 1.37.1, kernel 6.12.118 and Substrate 1.0.1:
 - Two Orgs got their atespaces. After 66 seconds the driver said that both may read their Secrets, with one restart of the provider. A minute of that is our own wait.
@@ -120,7 +120,20 @@ tests/cluster/driver.sh                 # about 2 minutes
 
 On another cluster of the same kind, earlier that day, the whole controller ran from [deployment.yaml](../../src/controller/deployment.yaml), by hand. Both replicas got ready and one got the Lease. It made an Org's namespace, and said which drivers are missing. The driver changed a little after that.
 
-Not tried: a sandbox that reads a Secret through this list, a provider on a node that dies, and an update of Substrate.
+**It passed again on 27 Dec 2026,** on LKE with Kubernetes 1.37.1 and Substrate 1.0.1, now with sandboxes:
+
+| Tried | Result |
+|---|---|
+| A sandbox that may reach three hosts | It started after 6 to 9 seconds. The node had to fetch the image first. Before it said that it's ready, it had called all three. Two Services got what the gateway adds: the proof of the sandbox, and a Secret's value. The third was a public site over `https` |
+| The same sandbox calls two other hosts | No answer from either |
+| An agent that needs 25 seconds | It started. The calls of the driver were shorter |
+| An agent that never answers, and one that ends at once | `StartFailed`. Each took as long as its probe may take. Then it was removed |
+| A start that's cut off after 3 seconds, four times | `StartFailed`, or removed while it started. Substrate failed the first delete each time, and did the second one, about a second later |
+| A sandbox that fits on no worker | The driver says at once that there's no room |
+
+The try also changes the policy of a running sandbox. It looks only at the answer of Substrate's API, and not at whether the sandbox loses the host.
+
+Not tried: a crash of a running sandbox, a start that a second controller goes on with, a provider on a node that dies, and an update of Substrate.
 
 ### All the others
 

@@ -1,5 +1,6 @@
 // Try runs the driver against a real Substrate, in a pod with the controller's account and rights. tests/cluster/driver.sh starts it.
-// It isn't a part of the controller. It makes two atespaces, and entries in the credential provider's list.
+// It isn't a part of the controller. It makes two atespaces, and entries in the credential provider's list. With an image, it also starts
+// sandboxes. That image is this program too (agent.go).
 package main
 
 import (
@@ -37,7 +38,13 @@ func reason(err error) string {
 }
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	if len(os.Args) > 1 && os.Args[1] == "agent" {
+		agent()
+	}
+	if len(os.Args) > 1 && os.Args[1] == "echo" {
+		echo()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	kube, err := client.New(ctrl.GetConfigOrDie(), client.Options{Scheme: engine.Scheme()})
 	if err != nil {
@@ -55,7 +62,11 @@ func main() {
 	err = d.Check(ctx, none)
 	check(err == nil, "Substrate answers: %v", err)
 
-	stamp := fmt.Sprintf("%08x", time.Now().Unix()) // an atespace's name is never used twice
+	if len(os.Args) != 3 {
+		fmt.Println("usage: try stranger | agent | echo | <stamp> <image>")
+		os.Exit(2)
+	}
+	stamp := os.Args[1] // 8 characters. An atespace's name is never used twice
 	one, two := "try-one-"+stamp, "try-two-"+stamp
 	orgs := []drivers.Org{{Name: one, UID: types.UID(stamp + "-1")}, {Name: two, UID: types.UID(stamp + "-2")}}
 	spaces := map[string]string{}
@@ -109,6 +120,8 @@ func main() {
 	there.Spec.Template.Spec.Containers[0].Image = "registry.example.net/another"
 	err = kube.Patch(ctx, there, patch, client.DryRunAll)
 	check(err != nil, "another image for the provider: %v", err)
+
+	sandboxes(ctx, d, spaces[one], one, os.Args[2])
 	end()
 }
 

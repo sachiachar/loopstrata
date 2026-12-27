@@ -947,7 +947,7 @@ The steps from `RevisionReady` on are in [Releasing](#releasing).
 
 #### What is built of an Agent
 
-The Agents' loop goes as far as `GatewaysReady`. **It starts no agent,** so `RevisionReady` stays `Unknown`, with the reason `NotChecked`. It was tested on a real API server, with stand-ins for the products.
+The Agents' loop goes as far as `GatewaysReady`. **It starts no agent,** so `RevisionReady` stays `Unknown`, with the reason `NotChecked`. [Substrate's driver](../src/controller/drivers/sandboxes/substrate/sandboxes.go) has what a start needs, and the loop doesn't call it yet. It was tested on a real API server, with stand-ins for the products.
 
 | Step | What the loop does |
 |---|---|

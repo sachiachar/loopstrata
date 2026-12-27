@@ -99,6 +99,7 @@ The resource that runs it is in [API.md](API.md#agent). Its `needs` must name ea
 | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` **(new)** | `NO_CONTENT`: leave out what was said. [Why](#traces) |
 | `OTEL_SERVICE_NAME` **(new)** | Your Agent's name, for your traces |
 | `LOOPSTRATA_REVISION` | Your version's hash |
+| `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` **(new)** | A file with the certificate authorities to trust. Each `https` connection from the sandbox ends at the platform's own egress gateway, so your libraries must use this file. OpenSSL, Go, Python's `requests` and Node read these variables. Java doesn't |
 
 ### What every agent does
 
