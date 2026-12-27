@@ -1,5 +1,5 @@
 // Package keycloak is the driver for Keycloak, where people sign in. docs/DRIVERS.md has the contract, and the skill driver-keycloak what to
-// set up there, and what to watch out for. It was tested with 26.8.3.
+// set up there, and what to watch out for. It was tested with 26.8.4.
 //
 // It does what an Org needs: a realm, and its roles. agents.go keeps a client for each Agent. token.go says how the realm's tokens are checked,
 // and how the identity broker gets them.
@@ -323,7 +323,7 @@ func (d *Driver) call(ctx context.Context, r *http.Request, what string, into an
 	case status == http.StatusNotFound:
 		return status, drivers.Refused("there's nothing at Keycloak's url %s: look at its path, and whether a proxy in front leaves /admin out", what)
 	case status < 200 || status >= 300:
-		return status, drivers.Refused("Keycloak refuses %s, with the status %d. The driver was tested with 26.8.3", what, status)
+		return status, drivers.Refused("Keycloak refuses %s, with the status %d. The driver was tested with 26.8.4", what, status)
 	case err != nil:
 		return status, drivers.TryAgain("Keycloak's answer broke off %s", what)
 	case len(text) > longestAnswer:

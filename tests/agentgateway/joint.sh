@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 CLUSTER=${CLUSTER:-lt-171-joint}
-KEYCLOAK=quay.io/keycloak/keycloak:26.8.3
+KEYCLOAK=quay.io/keycloak/keycloak:26.8.4
 CONTROLLER=loopstrata-controller-try:$CLUSTER
 . tests/agentgateway/cluster.sh
 make_cluster

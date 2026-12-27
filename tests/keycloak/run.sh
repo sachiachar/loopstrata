@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-IMAGE=quay.io/keycloak/keycloak:26.8.3
+IMAGE=quay.io/keycloak/keycloak:26.8.4
 PORT=${PORT:-18443}
 export KEYCLOAK_URL=https://127.0.0.1:$PORT KEYCLOAK_CONTAINER=loopstrata-keycloak-$$
 # Made up for this run, and never printed. The signs at the end of the client's show that the driver escapes them.
@@ -42,7 +42,7 @@ kc add-roles -r master --uusername service-account-loopstrata-controller --rolen
 scope=$(kc get client-scopes -r master --fields id,name --format csv --noquotes | sed -n 's/,kc-admin-api$//p')
 kc update "clients/$client/default-client-scopes/$scope" -r master
 
-echo "Keycloak 26.8.3, $(date -u +%FT%TZ)"
+echo "Keycloak ${IMAGE##*:}, $(date -u +%FT%TZ)"
 cd src/controller
 go test -count=1 -v -run TestWithARealKeycloak ./drivers/identity/keycloak/try
 # What agent-proxy checks of a user's token, with realms of its own.

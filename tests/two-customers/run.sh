@@ -20,7 +20,7 @@ helm() { command helm --kubeconfig "$KUBE" "$@"; }
 export HELM_CACHE_HOME=$WORK/helm HELM_CONFIG_HOME=$WORK/helm HELM_DATA_HOME=$WORK/helm
 PULL=IfNotPresent
 . tests/agentgateway/gateway.sh
-KEYCLOAK=quay.io/keycloak/keycloak:26.8.3
+KEYCLOAK=quay.io/keycloak/keycloak:26.8.4
 LANGFUSE=4.101.0                            # tests/langfuse/cluster.yaml has it too
 gateway_api=https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml
 orgs="acme globex"

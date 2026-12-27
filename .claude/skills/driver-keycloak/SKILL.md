@@ -9,7 +9,7 @@ Module **identity**: [keycloak.py](../../../src/drivers/identity/keycloak.py). [
 
 ## How it does its part
 
-**Built,** in Go: [keycloak.go](../../../src/controller/drivers/identity/keycloak/keycloak.go) does what an Org needs. It ran against a real Keycloak 26.8.3: [the results](../../../tests/keycloak/README.md#results).
+**Built,** in Go: [keycloak.go](../../../src/controller/drivers/identity/keycloak/keycloak.go) does what an Org needs. It ran against a real Keycloak 26.8.4, and before that 26.8.3: [the results](../../../tests/keycloak/README.md#results).
 
 - An Org becomes a realm with the Org's name. So no Org can have the name `master`: Keycloak's own admins are there.
 - The [owner mark](../../../docs/CONTROLLER.md#the-owner-mark) is the realm's attribute `loopstrata.org/owner`. One write makes the realm, its mark and its roles.
@@ -103,5 +103,5 @@ The realm gets three settings when it's made. The driver never changes them late
 - **A token stays good until it ends,** 5 minutes by default, also after its client is deleted.
 - **An `http` url puts the keys on plain HTTP.** `Token` takes it, and the gateway then fetches the signing keys without TLS. Use it only for an address inside the cluster.
 - Not built: deleting a realm, users, and the link to an Org's own accounts.
-- Not tried: a Keycloak with a database of its own or with several nodes, one behind a proxy, and another version than 26.8.3.
+- Not tried: a Keycloak with a database of its own or with several nodes, one behind a proxy, and another version than 26.8.3 and 26.8.4.
 - Tried in a kind cluster over http, with a real gateway, on 25 Dec 2026. With a real Substrate, Langfuse and users of two Orgs, it ran [on LKE](../../../tests/two-customers/README.md#results) that day. On 26 Dec, a gateway there also used the roles in its tokens.
