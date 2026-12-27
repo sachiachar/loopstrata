@@ -438,7 +438,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <section class="page" id="status" data-t="Tests and gaps">
 <h1>Two customers ran on a real cluster, with models and tools.</h1>
 <p class="lead">The controller ran with Keycloak, agentgateway, Langfuse, Substrate and the reader together. On 27 December, <code>agent-proxy</code>, the identity broker and a test agent ran there too.</p>
-<figure data-d="gap"><figcaption>The main path to 0.2.0. Dashed boxes and arrows have not been done. The table below has the other gaps.</figcaption></figure>
+<figure data-d="gap"><figcaption>The main path to 0.2.0, which was released on 27 December 2026.</figcaption></figure>
 <h2>What was tried with something real</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>With</th><th>Result</th></tr></thead><tbody>
 <tr><td>Loops and policies</td><td>A real API server, Kubernetes 1.37.0</td><td>Pass, with stand-ins for the products</td></tr>
@@ -465,10 +465,6 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>A suspend of a sandbox</td><td>Substrate 1.1.0 on the LKE cluster, with a test agent</td><td>Tried on 27 December. It ended the open connection. A host that was removed meanwhile could be reached for 7 seconds at most after the start, in five tries. The controller waits 15 seconds</td></tr>
 <tr><td>The MCP server for AI tools</td><td>Claude Code 2.1.223, with made-up data</td><td>Tried twice on 27 December. It wrote a valid Org, Tool, Agent and AccessPolicy, and named who decides each. It didn't follow an instruction that was hidden in a file. OpenCode wasn't tried</td></tr>
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
-</tbody></table></div>
-<h2>What is missing for 0.2.0</h2>
-<div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
-<tr><td>The release itself. Its planned work is done</td><td>None yet</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
 <ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits, budgets and OAuth in agentgateway's driver (issue 119). The example customer can then move to agentgateway (issue 118).</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
@@ -563,9 +559,9 @@ request:()=>graph('Requesting an agent creates two changes, one for the team and
 small:()=>graph('A call goes from the agent through the first gateway and the small gateway to the API of the Tool.',[
  ['a',0,0,'Agent','calls a tool'],['f',1,0,'First gateway','token, grant, role','yes'],['s',2,0,'Small gateway','one for each Tool','yes'],['p',3,0,'API','in the Org\'s namespace']],
  [['a','f',''],['f','s','allowed'],['s','p','']]),
-gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools, MCP Tools and a test agent. The work for large sizes is built. It is measured in 0.3.0. The release itself is still to come.',[
- ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','Tools, a test agent','yes'],['m',2,2,'Large sizes','built, not measured','yes'],['r',3,1,'0.2.0','can be released','plan']],
- [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b',''],['t','b',''],['b','r','',{dash:1}],['m','r','',{dash:1}]])
+gap:()=>graph('The controller has run for two customers on a real cluster, with Models, OpenAPI Tools, MCP Tools and a test agent. The work for large sizes is built. It is measured in 0.3.0. 0.2.0 is released.',[
+ ['k',0,0,'Keycloak','ran with the loops','yes'],['l',0,1,'Langfuse','ran with the loops','yes'],['g',0,2,'agentgateway','ran with its driver','yes'],['s',0,3,'Substrate','ran with the loops','yes'],['a',1,1,'Two customers','real cluster, Models','yes'],['t',1,2,'OpenAPI, MCP Tools','loop and gateway','yes'],['b',2,1,'Two customers','Tools, a test agent','yes'],['m',2,2,'Large sizes','built, not measured','yes'],['r',3,1,'0.2.0','released','yes']],
+ [['k','a',''],['l','a',''],['g','a',''],['s','a',''],['a','b',''],['t','b',''],['b','r',''],['m','r','']])
 };
 for(const f of document.querySelectorAll('[data-d]'))f.insertAdjacentHTML('afterbegin',D[f.dataset.d]());
 for(const t of document.querySelectorAll('.stack')){const h=[...t.tHead.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i])}
