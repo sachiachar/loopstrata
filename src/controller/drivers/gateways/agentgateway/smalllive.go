@@ -2,9 +2,9 @@ package agentgateway
 
 import (
 	"context"
+	"maps"
 	"net"
 	"slices"
-	"strings"
 	"sync"
 
 	corev1 "k8s.io/api/core/v1"
@@ -27,7 +27,7 @@ const askedAtOnce = 256
 //
 // Live calls it only once each copy of the first gateway has the configuration. A copy then sends a Tool's calls only to the small gateway that is
 // named there. So if a silent one still answers agents, they get what was approved, and no more.
-func (d *Driver) silent(ctx context.Context, s settings, provider string, objects []*unstructured.Unstructured, copies []string) ([]drivers.Left, error) {
+func (d *Driver) silent(ctx context.Context, s settings, provider string, objects []*unstructured.Unstructured, policies map[string]*unstructured.Unstructured, copies []string) ([]drivers.Left, error) {
 	tools := map[string]string{} // by the small gateway's name
 	for _, o := range objects {
 		if o.GetKind() == "Deployment" && isSmall(o) {
@@ -45,10 +45,10 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 		return nil, asked(err, "to list the pods of the small gateways")
 	}
 	// A pod that answers isn't enough. A Tool whose small gateway couldn't be written in full has no place in its Org's backend, though an earlier pod
-	// may still run. The policy of the Org's Tools has the name of their backend, so it's listed first.
-	way := map[string]map[string]bool{"AgentgatewayPolicy": {}, "AgentgatewayBackend": {}, "Service": {}} // the small gateways that have each of these
-	whole := map[string]bool{}
-	for _, k := range []struct{ apiVersion, kind, namespace string }{{agw, "AgentgatewayPolicy", s.namespace}, {agw, "AgentgatewayBackend", s.namespace}, {"v1", "Service", s.small.namespace}} {
+	// may still run.
+	way := map[string]map[string]bool{"AgentgatewayBackend": {}, "Service": {}} // the small gateways that have each of these
+	takes := map[string]*unstructured.Unstructured{}                            // the policy of the route to each. It has the name of its Org's backend
+	for _, k := range []struct{ apiVersion, kind, namespace string }{{agw, "AgentgatewayBackend", s.namespace}, {"v1", "Service", s.small.namespace}} {
 		found := &unstructured.UnstructuredList{}
 		found.SetAPIVersion(k.apiVersion)
 		found.SetKind(k.kind + "List")
@@ -58,11 +58,9 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 		for _, o := range found.Items {
 			switch {
 			case o.GetLabels()[probeLabel] != "": // only Live uses it, and no call
-			case k.kind == "AgentgatewayPolicy":
-				whole[o.GetName()] = wholly(&o)
 			case k.kind == "AgentgatewayBackend":
 				for n := range s.smallsOf(&o) {
-					way[k.kind][n], way["AgentgatewayPolicy"][n] = true, whole[o.GetName()]
+					way[k.kind][n], takes[n] = true, policies[o.GetName()]
 				}
 			default:
 				way[k.kind][o.GetLabels()[smallLabel]] = true
@@ -78,19 +76,25 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 	}
 
 	var mu sync.Mutex
-	why := map[string]string{} // for each that hasn't answered
+	why := map[string]drivers.Left{} // for each that isn't live
+	not := func(n, reason, message string) {
+		mu.Lock()
+		defer mu.Unlock()
+		why[n] = drivers.Left{What: "Tool " + tools[n], Reason: reason, Message: message}
+	}
 	var all sync.WaitGroup
 	room := make(chan struct{}, askedAtOnce)
 	for n := range tools {
 		switch {
 		case !way["AgentgatewayBackend"][n] || !way["Service"][n]:
-			why[n] = "the first gateway has no way to its own gateway"
+			not(n, "NotLive", "the first gateway has no way to its own gateway")
 			continue
 		case !runs[n]:
-			why[n] = "its own gateway has no pod that runs"
+			not(n, "NotLive", "its own gateway has no pod that runs")
 			continue
-		case !way["AgentgatewayPolicy"][n]:
-			why[n] = "agentgateway hasn't taken all of its rules yet, such as the keys of the Org's issuer"
+		}
+		if reason, message := missing(takes[n]); reason != "" {
+			not(n, reason, message)
 			continue
 		}
 		for _, at := range copies {
@@ -98,39 +102,13 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 			all.Go(func() {
 				defer func() { <-room }()
 				if d.textAt(ctx, "http://"+at+smallPath(n)) != n {
-					mu.Lock()
-					defer mu.Unlock()
-					why[n] = "a copy of the first gateway gets no answer from its own gateway"
+					not(n, "NotLive", "a copy of the first gateway gets no answer from its own gateway")
 				}
 			})
 		}
 	}
 	all.Wait()
-	var out []drivers.Left
-	for n, message := range why {
-		out = append(out, drivers.Left{What: "Tool " + tools[n], Reason: "NotLive", Message: message})
-	}
-	slices.SortFunc(out, func(a, b drivers.Left) int { return strings.Compare(a.What, b.What) })
-	return out, nil
-}
-
-// wholly says whether agentgateway's controller took a policy as a whole. It fetches the keys of an issuer only once a policy names them. Until it has
-// them, it gives the copies the policy without any key, and each token gets 401. A copy's answer can't show that, but the policy's status does.
-//
-// Status isn't proof that a copy has something, so it never makes a Tool live: it only keeps one from being called so. A policy that's changed can
-// have the status from before for a moment. That's left as it is: to wait for each new one would stop a Tool at each change.
-func wholly(policy *unstructured.Unstructured) bool {
-	ancestors, _, _ := unstructured.NestedSlice(policy.Object, "status", "ancestors")
-	for _, a := range ancestors {
-		one, _ := a.(map[string]any)
-		conditions, _, _ := unstructured.NestedSlice(one, "conditions")
-		for _, c := range conditions {
-			if c, _ := c.(map[string]any); c["type"] == "Accepted" {
-				return c["status"] == "True" && c["reason"] == "Valid" // with a part left out, 1.8.1 says True and PartiallyValid
-			}
-		}
-	}
-	return false
+	return slices.Collect(maps.Values(why)), nil
 }
 
 // getsCalls says whether a pod of a small gateway can get calls: its Service sends none to one that ends or isn't ready.

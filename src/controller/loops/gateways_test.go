@@ -53,6 +53,7 @@ type gate struct {
 	again     int                         // Deploy says "try again" this many more times
 	down      bool                        // Check fails: the provider isn't ready
 	fails     map[string]string           // the Tools that don't go live, as `Tool <org>/<tool>`, with the reason. Nobody reaches one
+	keyless   string                      // an Org whose issuer gave no keys, so none of its Models goes live
 	clings    bool                        // such a Tool still answers as it did before, so the driver can't name it yet
 	names     []drivers.Left              // what Live names besides, whether it's right or not
 	serves    map[string]drivers.Tool     // what answers for each Tool, as each has a process of its own
@@ -292,6 +293,19 @@ func (d gateDriver) Live(ctx context.Context, _ drivers.Provider, want drivers.R
 		left, still := d.starts()
 		if l.Left = left; still {
 			l.Has = "some"
+		}
+	}
+	if want.Part == "models" && d.keyless != "" && l.Has == "all" {
+		models := map[string]bool{}
+		for _, o := range d.rendered[want.Hash].Orgs {
+			for _, a := range o.Agents {
+				for _, m := range a.Models {
+					if o.Org.Name == d.keyless && !models[m] {
+						models[m] = true
+						l.Left = append(l.Left, drivers.Left{What: "Model " + o.Org.Name + "/" + m, Reason: "KeysMissing", Message: "the stand-in's own words"})
+					}
+				}
+			}
 		}
 	}
 	return l, nil

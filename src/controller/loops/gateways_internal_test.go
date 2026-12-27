@@ -282,11 +282,12 @@ func TestADocumentThatIsLost(t *testing.T) {
 	})
 }
 
-// A gateway can say only of a Tool in the configuration that it doesn't go live. One that the driver left out isn't in it, and a gateway that can't
-// tell what it has says nothing of its Tools.
+// A gateway can say only of a Tool or a Model in the configuration that it doesn't go live. One that the driver left out isn't in it, and a gateway that
+// can't tell what it has says nothing of them.
 func TestWhatDoesNotGoLive(t *testing.T) {
 	rules := func(org, hash string, out ...left) *orgRules {
-		return &orgRules{Hash: hash, Left: out, Rules: drivers.Rules{Org: drivers.Org{Name: org}, Tools: []drivers.Tool{{Name: "orders"}, {Name: "stock"}}}}
+		return &orgRules{Hash: hash, Left: out, Rules: drivers.Rules{Org: drivers.Org{Name: org}, Tools: []drivers.Tool{{Name: "orders"}, {Name: "stock"}},
+			Agents: []drivers.Rights{{Name: "helper", Models: []string{"small", "large", "shared"}}, {Name: "rogue", Models: []string{"small", "secret"}}}}}
 	}
 	of := func(org string, p *orgPart) *member {
 		return &member{org: &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: org}}, held: held{rec: &orgRecord{Parts: map[string]*orgPart{"tools": p}}}}
@@ -294,7 +295,8 @@ func TestWhatDoesNotGoLive(t *testing.T) {
 	before := []left{{"Tool one/orders", "Before"}}
 	world := func() *round {
 		r := &round{ctx: t.Context(), part: "tools", members: []*member{
-			of("one", &orgPart{Live: rules("one", "new", left{"Tool one/stock", "NotSupported"})}),
+			of("one", &orgPart{Live: rules("one", "new", left{"Tool one/stock", "NotSupported"}, left{"Model one/large", "NotSupported"}, left{"Model shared", "CannotSignIn"},
+				left{"Agent one/rogue", "NotSupported"})}),
 			of("two", &orgPart{Live: rules("two", "old"), Deploying: rules("two", "new", left{"Org two", "NotSupported"})}),
 			of("old", &orgPart{Live: rules("old", "old")}),
 			of("none", nil),
@@ -311,6 +313,15 @@ func TestWhatDoesNotGoLive(t *testing.T) {
 		{"nothing", "all", nil, "all", nil},
 		{"a Tool", "all", []string{"Tool one/orders"}, "all", []left{{"Tool one/orders", "NotLive"}}},
 		{"twice", "all", []string{"Tool one/orders", "Tool one/orders"}, "all", []left{{"Tool one/orders", "NotLive"}}},
+		{"a Model", "all", []string{"Model one/small"}, "all", []left{{"Model one/small", "NotLive"}}},
+		{"both", "all", []string{"Tool one/orders", "Model one/small"}, "all", []left{{"Model one/small", "NotLive"}, {"Tool one/orders", "NotLive"}}},
+		{"a Model without its Org", "all", []string{"Model small"}, "some", before},
+		{"a Model that the driver left out for this Org", "all", []string{"Model one/large"}, "some", before},
+		{"a Model that the driver left out for each Org", "all", []string{"Model one/shared"}, "some", before},
+		{"a Model of an agent that the driver left out", "all", []string{"Model one/secret"}, "some", before},
+		{"a Model of an Org that the driver left out", "all", []string{"Model two/small"}, "some", before},
+		{"a Model that nobody is granted", "all", []string{"Model one/gone"}, "some", before},
+		{"a Model of an Org that leaves", "all", []string{"Model left/small"}, "all", nil},
 		{"a Tool of an Org that leaves", "all", []string{"Tool left/orders"}, "all", nil},
 		{"one that the driver left out", "all", []string{"Tool one/stock"}, "some", before},
 		{"one of an Org that the driver left out", "all", []string{"Tool two/orders"}, "some", before},
@@ -325,7 +336,7 @@ func TestWhatDoesNotGoLive(t *testing.T) {
 			for _, n := range c.names {
 				l.Left = append(l.Left, drivers.Left{What: n})
 			}
-			wrong := r.onlyTools(&l, "new")
+			wrong := r.onlyItsOwn(&l, "new")
 			r.setDown(l, "new")
 			if l.Has != c.then || (wrong != "") != (c.has == "all" && c.then == "some") {
 				t.Errorf("Has is %s, and the text %q", l.Has, wrong)

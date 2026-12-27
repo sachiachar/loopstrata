@@ -97,14 +97,14 @@ func (s *starting) Get(ctx context.Context, key client.ObjectKey, o client.Objec
 	return nil
 }
 
-// List gives each policy the status that agentgateway's controller writes.
+// List gives each policy the status that agentgateway's controller writes, unless a test gave it one.
 func (s *starting) List(ctx context.Context, l client.ObjectList, opts ...client.ListOption) error {
 	if err := s.Client.List(ctx, l, opts...); err != nil {
 		return err
 	}
 	if u, ok := l.(*unstructured.UnstructuredList); ok && u.GetKind() == "AgentgatewayPolicyList" {
 		for _, o := range u.Items {
-			if reason := s.keys(o.GetLabels()[ownerLabel]); reason != "" {
+			if reason := s.keys(o.GetLabels()[ownerLabel]); reason != "" && o.Object["status"] == nil {
 				o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"conditions": []any{map[string]any{"type": "Accepted", "status": "True", "reason": reason}}}}}
 			}
 		}

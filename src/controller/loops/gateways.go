@@ -115,7 +115,7 @@ type gateways struct {
 // repair is a configuration that's live but for some Tools: the loop sends it again, later and later.
 type repair struct {
 	hash  string
-	tools map[string]bool // each that was left since the last time that none was
+	down  map[string]bool // each that was left since the last time that none was
 	tries int
 	next  time.Time
 }
@@ -161,18 +161,18 @@ func (g *gateways) deploys(key string) {
 }
 
 // repairDue says which try to repair is due now, or 0. The first waits for retryFirst, since a new process needs a moment, and each other twice as long
-// as the one before. A Tool that wasn't left before starts that again.
-func (g *gateways) repairDue(key, hash string, tools []drivers.Left) int {
+// as the one before. A Tool or a Model that wasn't left before starts that again.
+func (g *gateways) repairDue(key, hash string, down []drivers.Left) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	s := g.repairs[key]
 	if s == nil || s.hash != hash {
-		s = &repair{hash: hash, tools: map[string]bool{}}
+		s = &repair{hash: hash, down: map[string]bool{}}
 		g.repairs[key] = s
 	}
-	for _, t := range tools {
-		if !s.tools[t.What] {
-			s.tools[t.What] = true
+	for _, t := range down {
+		if !s.down[t.What] {
+			s.down[t.What] = true
 			s.tries, s.next = 0, now().Add(retryFirst)
 		}
 	}
@@ -267,7 +267,7 @@ type orgRules struct {
 	// Rules is what the driver was given. Left is what it left out of them.
 	Rules drivers.Rules `json:"rules"`
 	Left  []left        `json:"left,omitempty"`
-	// Down is each Tool that the driver didn't leave out, but that doesn't go live: Live.Left. Nobody can use it. Only live rules have it.
+	// Down is each Tool and Model that the driver didn't leave out, but that doesn't go live: Live.Left. Nobody can use it. Only live rules have it.
 	Down []left `json:"down,omitempty"`
 	// Full is true if these are the Org's accepted rules, and not only what they take away.
 	Full bool `json:"full,omitempty"`
@@ -313,9 +313,9 @@ func (r *round) leftOut(p *orgPart, from drivers.Rendered, rules drivers.Rules) 
 	return out
 }
 
-// toolsIn is each Tool that the configuration with this hash has, as the Orgs' records say, by `Tool <org>/<tool>`. What the driver left out
-// isn't in it.
-func (r *round) toolsIn(hash string) map[string]bool {
+// itemsIn is each Tool and each Org's Model that the configuration with this hash has, as the Orgs' records say, by `Tool <org>/<tool>` and
+// `Model <org>/<model>`. What the driver left out isn't in it.
+func (r *round) itemsIn(hash string) map[string]bool {
 	out := map[string]bool{}
 	add := func(p *orgPart) {
 		if p == nil {
@@ -329,9 +329,22 @@ func (r *round) toolsIn(hash string) map[string]bool {
 			gone := func(what string) bool {
 				return slices.ContainsFunc(given.Left, func(l left) bool { return l.What == what })
 			}
+			if gone("Org " + org) {
+				return
+			}
 			for _, t := range given.Rules.Tools {
-				if what := "Tool " + org + "/" + t.Name; !gone(what) && !gone("Org "+org) {
+				if what := "Tool " + org + "/" + t.Name; !gone(what) {
 					out[what] = true
+				}
+			}
+			for _, a := range given.Rules.Agents {
+				if gone("Agent " + org + "/" + a.Name) {
+					continue
+				}
+				for _, m := range a.Models {
+					if what := "Model " + org + "/" + m; !gone(what) && !gone("Model "+m) { // left out for this Org, or for each
+						out[what] = true
+					}
 				}
 			}
 			return
@@ -348,14 +361,14 @@ func (r *round) toolsIn(hash string) map[string]bool {
 	return out
 }
 
-// onlyTools checks what the gateway says doesn't go live. It can name only Tools of the configuration that was asked about. Anything else could be
-// something that was taken away and is still there, so then the copies don't have the configuration. The text says so.
-func (r *round) onlyTools(l *drivers.Live, hash string) string {
+// onlyItsOwn checks what the gateway says doesn't go live. It can name only Tools and Models of the configuration that was asked about. Anything
+// else could be something that was taken away and is still there, so then the copies don't have the configuration. The text says so.
+func (r *round) onlyItsOwn(l *drivers.Live, hash string) string {
 	if l.Has != "all" || len(l.Left) == 0 {
 		l.Left = nil
 		return ""
 	}
-	in := r.toolsIn(hash)
+	in := r.itemsIn(hash)
 	for _, x := range l.Left {
 		if !in[x.What] {
 			l.Has, l.Left = "some", nil
@@ -380,13 +393,13 @@ func (r *round) setDown(l drivers.Live, hash string) {
 		}
 		var down []left
 		for _, x := range l.Left {
-			if !strings.HasPrefix(x.What, "Tool "+m.org.Name+"/") {
+			if !strings.HasPrefix(x.What, "Tool "+m.org.Name+"/") && !strings.HasPrefix(x.What, "Model "+m.org.Name+"/") {
 				continue
 			}
 			one := left{x.What, cmp.Or(x.Reason, "NotLive")}
 			down = append(down, one)
 			if !slices.Contains(p.Live.Down, one) {
-				ctrl.LoggerFrom(r.ctx).Info("a Tool doesn't go live at the gateway, so nobody can use it", "provider", r.provider, "part", r.part,
+				ctrl.LoggerFrom(r.ctx).Info("a Tool or a Model doesn't go live at the gateway, so nobody can use it", "provider", r.provider, "part", r.part,
 					"org", m.org.Name, "what", one.What, "reason", one.Reason, "message", x.Message)
 			}
 		}
@@ -398,7 +411,7 @@ func (r *round) setDown(l drivers.Live, hash string) {
 }
 
 // leftRoom is the most that an Org's `left` and `down` can need in its record, for these rules: an entry for each thing that can be left out. A Tool
-// is in one of the two at most.
+// or a Model is in one of the two at most.
 func leftRoom(rules drivers.Rules) int {
 	const entry = 200 // two names of 63 characters, a reason and the JSON around them
 	models := map[string]bool{}
@@ -1749,7 +1762,7 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		e := asError(err)
 		return lagging(e.Reason, "the gateway doesn't say which configuration it uses: "+e.Message)
 	}
-	wrong := r.onlyTools(&l, want.Hash)
+	wrong := r.onlyItsOwn(&l, want.Hash)
 	switch l.Has {
 	case "all", "unknown":
 		r.g.forget(quiet)
@@ -1767,9 +1780,9 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 			return verdict{status.True, gatewaysDeployed, "the driver can't tell which configuration each copy uses, so this is a guess"}, idleLooks, nil
 		}
 		if n := len(l.Left); n > 0 {
-			// The Tool can go live without another deploy, such as once its own process has started.
+			// It can go live without another deploy, such as once a Tool's own process has started, or the gateway has an issuer's keys.
 			r.repair(want, l.Left)
-			return verdict{status.True, gatewaysDeployed, fmt.Sprintf("%d of the Orgs' Tools don't go live. Each one's Published says why", n)}, deployLooks, nil
+			return verdict{status.True, gatewaysDeployed, fmt.Sprintf("%d of the Orgs' Tools and Models don't go live. The Published of each Tool and AccessPolicy says why", n)}, deployLooks, nil
 		}
 		r.g.repaired(r.key())
 		return verdict{status.True, gatewaysDeployed, ""}, idleLooks, nil
@@ -1787,21 +1800,21 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 	return lagging("NoAnswer", copiesMessage(l, want.Hash)+wrong)
 }
 
-// repair sends the configuration that's live again, from time to time, while a Tool of it isn't. Its own process may have been deleted, or not been written
-// in full, and then waiting doesn't help. It gives nobody a right: each copy has this configuration already, and the records say so. So they stay as they
-// are, and no Org's Published changes. A failure is only logged: everything else is live.
-func (r *round) repair(want drivers.Rendered, tools []drivers.Left) {
-	try := r.g.repairDue(r.key(), want.Hash, tools)
+// repair sends the configuration that's live again, from time to time, while a Tool or a Model of it isn't. A Tool's own process may have been
+// deleted, or not been written in full, and then waiting doesn't help. It gives nobody a right: each copy has this configuration already, and the
+// records say so. So they stay as they are, and no Org's Published changes. A failure is only logged: everything else is live.
+func (r *round) repair(want drivers.Rendered, down []drivers.Left) {
+	try := r.g.repairDue(r.key(), want.Hash, down)
 	if try == 0 {
 		return
 	}
 	err := engine.Ask(r.ctx, askGateway, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, want) })
-	log := ctrl.LoggerFrom(r.ctx).WithValues("provider", r.provider, "part", r.part, "hash", want.Hash, "tools", len(tools), "try", try)
+	log := ctrl.LoggerFrom(r.ctx).WithValues("provider", r.provider, "part", r.part, "hash", want.Hash, "down", len(down), "try", try)
 	if err != nil {
-		log.Info("the configuration was sent again for Tools that aren't live, and the gateway didn't take it", "message", asError(err).Message)
+		log.Info("the configuration was sent again for Tools or Models that aren't live, and the gateway didn't take it", "message", asError(err).Message)
 		return
 	}
-	log.Info("the configuration was sent again for Tools that aren't live")
+	log.Info("the configuration was sent again for Tools or Models that aren't live")
 }
 
 // unused forgets the part of a gateway that no Org uses, once a configuration without rights is live there. Its record goes when it has no
@@ -2084,7 +2097,7 @@ func (r *round) waitFor(d *deploying) (verdict, time.Duration, error) {
 	l, answered, asked := r.copies(want)
 	wrong := ""
 	if answered && asked == nil {
-		wrong = r.onlyTools(&l, d.Hash)
+		wrong = r.onlyItsOwn(&l, d.Hash)
 	}
 	switch {
 	case !answered && since < notLiveAfter:

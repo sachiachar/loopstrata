@@ -49,7 +49,7 @@ func copies(t *testing.T, answer map[string]http.HandlerFunc, pods ...client.Obj
 func serves(hash string, orgs ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		for _, o := range orgs {
-			if r.URL.Path == "/.loopstrata/tools/"+o {
+			if r.URL.Path == "/.loopstrata/tools/"+o || r.URL.Path == "/.loopstrata/models/"+o {
 				_, _ = w.Write([]byte(hash))
 				return
 			}
@@ -88,13 +88,13 @@ func TestEveryCopyMustSayItHasTheConfiguration(t *testing.T) {
 			_, _ = w.Write([]byte(want.Hash))
 		}}, "some", []string{want.Hash, ""}, "didn't answer with one"},
 	} {
-		d := copies(t, c.answer, copyAt("gateway-b", "10.0.0.2", corev1.PodRunning), copyAt("gateway-a", "10.0.0.1", corev1.PodRunning),
-			copyAt("gateway-c", "", corev1.PodPending), copyAt("gateway-d", "10.0.0.4", corev1.PodSucceeded))
+		d := copies(t, c.answer, append(taken(t, want, nil), copyAt("gateway-b", "10.0.0.2", corev1.PodRunning), copyAt("gateway-a", "10.0.0.1", corev1.PodRunning),
+			copyAt("gateway-c", "", corev1.PodPending), copyAt("gateway-d", "10.0.0.4", corev1.PodSucceeded))...)
 		live, err := d.Live(t.Context(), gateway, want)
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if live.Has != c.has || len(live.Copies) != 2 {
+		if live.Has != c.has || len(live.Copies) != 2 || len(live.Left) > 0 {
 			t.Errorf("%s: %+v", name, live)
 			continue
 		}

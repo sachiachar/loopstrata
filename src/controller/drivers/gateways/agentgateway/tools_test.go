@@ -349,7 +349,11 @@ func TestABrokenSmallGatewayTakesOnlyItsTool(t *testing.T) {
 		}
 	}
 	// Live names it, since the backend leads nowhere for it.
-	left, err := c.silent(t.Context(), mustSettings(t), "gateway", objectsOf(t, after), nil)
+	policies, err := c.policies(t.Context(), mustSettings(t), "gateway", "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := c.silent(t.Context(), mustSettings(t), "gateway", objectsOf(t, after), policies, nil)
 	if err != nil || !slices.ContainsFunc(left, func(l drivers.Left) bool {
 		return l.What == "Tool acme/orders" && strings.Contains(l.Message, "no way")
 	}) {
