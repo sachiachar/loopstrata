@@ -107,10 +107,12 @@ def check_rules(s, v, path, errors):
 
 def check_resource(doc, where):
     errors = []
+    if not isinstance(doc.get("kind"), str) or not isinstance(doc.get("metadata"), dict):
+        return [f"{where}: kind is text, and metadata is a map"]
     k = KINDS.get(doc.get("kind"))
     if doc.get("apiVersion") != API_VERSION or not k:
         return [f"{where}: not an {API_VERSION} kind"]
-    meta = {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "namespace": {"type": "string"}}}
+    meta = {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "namespace": {"type": "string", "pattern": model.NAME, "maxLength": 63}}}
     if k["scope"] == "Namespaced":
         meta["required"] = ["name", "namespace"]
     whole = {"type": "object", "required": ["apiVersion", "kind", "metadata", "spec"],

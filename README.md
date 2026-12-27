@@ -128,6 +128,7 @@ Add tools, knowledge, tests and Loops when you need them. [examples/acme/](examp
 | **Connect a product** | [DRIVERS.md](docs/DRIVERS.md): what a driver must do<br>[VENDOR-MAP.md](docs/VENDOR-MAP.md): products in each layer |
 | **Work on the controller** | [src/controller/](src/controller/README.md): what runs today, how to test it, and how to write a loop |
 | **Use the console** | [CONSOLE.md](docs/CONSOLE.md): what it does, and why<br>[src/console/](src/console/README.md): how to run it |
+| **Use an AI assistant** | [src/assistant/](src/assistant/README.md): describe a customer or an agent in Claude Code or OpenCode, and get checked resources |
 | **Compare** | [LANDSCAPE.md](docs/LANDSCAPE.md): similar projects, and how this differs |
 | **Follow the project** | [ROADMAP.md](ROADMAP.md): what comes next<br>[CONTRIBUTING.md](CONTRIBUTING.md): how to help<br>[GOVERNANCE.md](GOVERNANCE.md): how decisions are made<br>[SECURITY.md](SECURITY.md): how to report a vulnerability |
 

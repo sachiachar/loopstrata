@@ -22,6 +22,45 @@ FILES = {"Platform": "platform.yaml", "Model": "models.yaml", "EgressProfile": "
          "Eval": "orgs/{ns}/evals.yaml", "Loop": "orgs/{ns}/loops.yaml", "Agent": "orgs/{ns}/agents/{name}.yaml"}
 
 
+class NotRead(ValueError):
+    """A text isn't one YAML document as we take them. Says why and where, without what it holds."""
+
+
+class _Strict(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for k, _ in node.value:
+            if (k.tag, str(k.value)) in seen:
+                raise NotRead(f"line {k.start_mark.line + 1}: the same field twice")
+            seen.add((k.tag, str(k.value)))
+        return super().construct_mapping(node, deep)
+
+
+def load(text):
+    """One document, from somebody else. Some lines of aliases can stand for gigabytes, a change through one reaches what shares it, and of a field
+    that's there twice only the last would be checked. So it takes neither."""
+    try:
+        depth = documents = 0
+        for e in yaml.parse(text, Loader=yaml.SafeLoader):
+            line = e.start_mark.line + 1
+            documents += isinstance(e, yaml.DocumentStartEvent)
+            depth += isinstance(e, yaml.CollectionStartEvent) - isinstance(e, yaml.CollectionEndEvent)
+            if isinstance(e, yaml.AliasEvent):
+                raise NotRead(f"line {line}: an alias (*). Write the value out")
+            if documents > 1:
+                raise NotRead(f"line {line}: a second document. Separate them with a line that has only ---")
+            if depth > 50:
+                raise NotRead(f"line {line}: more than 50 levels")
+        return yaml.load(text, Loader=_Strict)
+    except yaml.YAMLError as x:
+        mark = getattr(x, "problem_mark", None)
+        raise NotRead(f"line {mark.line + 1 if mark else '?'}: {x.problem if isinstance(x, (yaml.scanner.ScannerError, yaml.parser.ParserError)) else 'not valid YAML'}") from None
+    except NotRead:
+        raise
+    except ValueError:
+        raise NotRead("a date or a number that doesn't exist") from None
+
+
 class Conflict(Exception):
     """The change no longer fits what's on main."""
 

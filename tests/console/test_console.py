@@ -252,6 +252,9 @@ def test_yaml_is_checked_as_it_is_typed(p):
     assert "idle is for session agents" in p.post("/drafts", {"edits": [{"yaml": text + "  idle: 5m\n"}]})["errors"][0]
     hold = "apiVersion: loopstrata.org/v1alpha1\nkind: Hold\nmetadata: { name: x, namespace: acme }\nspec: { org: true, reason: x, by: x }\n"
     assert p.post("/drafts", {"edits": [{"yaml": hold}]})["errors"] == ["A Hold isn't kept in git."]
+    last = len(text.rstrip("\n").split("\n"))
+    for more, why in (("spec: {}\n", f"Line {last + 1}: the same field twice"), ("x: &a [1]\ny: *a\n", f"Line {last + 2}: an alias (*). Write the value out")):
+        assert p.post("/drafts", {"edits": [{"yaml": text.rstrip("\n") + "\n" + more}]})["errors"] == [why]
 
 
 def test_changes_to_the_same_lines_conflict(p):

@@ -15,6 +15,7 @@ import checks
 import drivers
 import model
 import references
+from drafts import lacks
 from traces import Traces
 
 # How long each step takes here, in seconds. Real gateway deploys take minutes.
@@ -234,10 +235,10 @@ class Simulator:
         login = self.provider(ns, "identity")
         identity = now >= rt["born"] + IDENTITY and (login not in self.down or bool(cur))
         default = self.objects.get(("Org", None, ns), {"doc": {"spec": {}}})["doc"]["spec"].get("defaultEgress", [])
-        missing, wrong = self.missing(spec, self.rights(ns, n), default), self.found(ns, "Agent", n)
+        missing, wrong = lacks(spec, self.rights(ns, n), default), self.found(ns, "Agent", n)
         stops = {f.condition for f in wrong} - {None}
         live = self.live.get(ns)
-        deployed = bool(live) and not self.missing(spec, self.rights(ns, n, live["spec"]), default)
+        deployed = bool(live) and not lacks(spec, self.rights(ns, n, live["spec"]), default)
         conds = {
             "IdentityReady": (True, "Done", "") if identity else (None, "Creating", f"Waiting for {login}."),
             "GatewaysReady": (True, "Deployed", "") if deployed else (None, "Deploying", "The gateways are being deployed with its rights."),
@@ -258,12 +259,6 @@ class Simulator:
                    identityClient=f"agent-{ns}--{n}" if identity else None, audience=f"agent-{ns}--{n}" if identity else None,
                    revisions={k: v for k, v in revisions.items() if v}, evals=list(rt["evals"].values()),
                    sandboxes={"running": 0, "suspended": 0} if spec["archetype"] != "service" else None)
-
-    @staticmethod
-    def missing(spec, rights, default_egress):
-        needs = spec.get("needs", {})
-        return [x for x in needs.get("tools", []) if x not in rights["tools"]] + [x for x in needs.get("models", []) if x not in rights["models"]] \
-            + [f"egress {e}" for e in spec.get("egress", []) if e not in rights["egress"] + default_egress]
 
     def _release(self, ns, n, spec, rt, cand, conds, no_gate):
         now = self.now()
