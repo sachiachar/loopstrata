@@ -39,7 +39,7 @@ import (
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first.
+	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
@@ -403,6 +403,14 @@ func TestWithARealAgentgateway(t *testing.T) {
 		heal(t)
 	case "external":
 		external(t)
+	case "drain":
+		drain(t)
+	case "scale":
+		scale(t)
+	case "sizes":
+		sizes(t)
+	case "memory":
+		memory(t)
 	default:
 		t.Skip("a stand-in")
 	}

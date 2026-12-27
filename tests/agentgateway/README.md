@@ -209,6 +209,45 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 
 **Not tried:** an agent, many small gateways, TLS to the API, a slow API and a long run.
 
+## Copies that come and go
+
+**27 Dec 2026, for [issue 158](https://github.com/sachiachar/loopstrata/issues/158): no call was cut when a copy stopped, or when the autoscaler took one away.** [scale.sh](scale.sh) ran agentgateway 1.8.1 and the Gateway API 1.7.0 on LKE, with Kubernetes 1.37.4 and two nodes. The driver ran alone. The issuer, the model service and the MCP servers were stand-ins. The copy that was stopped had 50 open calls. Five more began 10 s after the signal.
+
+| A copy is stopped | agentgateway's own settings, 60 s | [gateway.yaml](../../src/controller/drivers/gateways/agentgateway/gateway.yaml), 330 s |
+|---|---|---|
+| 20 streams (SSE) of 4 minutes, HTTP/1.1 | All were cut, 55 s after the signal | None was cut |
+| 20 streams of 4 minutes, HTTP/2, on one connection | All were cut, 55 s after the signal | None was cut |
+| 5 answers with no byte for 4 minutes and 50 seconds | All were cut, 55 s after the signal | None was cut |
+| 5 tool calls of 4 minutes and 50 seconds | All were cut, 55 s after the signal | None was cut |
+| 5 streams of 5 minutes that begin 10 s after the signal | All were refused: the port was closed | None was cut |
+| About 60 short calls a second to the Service, over new and open connections, and HTTP/2 | None of 3,576 failed | None of 18,888 failed |
+| The copy was gone after | 56 s | 311 s |
+
+**The run found a fault in the driver, which is fixed.** A copy that stops closes its port, and then finishes its calls. `Live` still asked it, and got no answer. With 330 s, in a run before the correction, it didn't say `all` for 295 s, though nothing had changed. Now it leaves out a copy that Kubernetes told to stop and that refuses the connection. In the next run, `Live` missed `all` once, 1 s after the signal. That fits the new copy, which ran before its port was open.
+
+| Memory of one copy | |
+|---|---|
+| Without open calls | 19 MiB |
+| 250, 500, 1,000 and 2,000 open streams, with a piece a second in each | 43, 66, 115 and 215 MiB |
+| After the streams | 41 MiB |
+
+| The autoscaler, with a target of 100 open requests for each copy | Result |
+|---|---|
+| 300 streams at a time, each of 30 s or 2 minutes | A third copy was ready after 24 s |
+| Then 30 streams at a time, each of 2 minutes | Two copies again 5 minutes later. That's Kubernetes' own wait |
+| Streams that were cut, all this time | None of 960 |
+| Short calls to the Service that failed, all this time | None of 36,066 |
+| 2,000 streams at one copy, in the step for the memory | 10 copies, the most that the file allows. Later, one copy went each minute at most |
+
+| Size of a call | Result |
+|---|---|
+| A prompt of 1, 3, 20 and 31 MiB | 200 |
+| A prompt of 33 MiB | 413 |
+| A tool call of 1 MiB | 200 |
+| A tool call of 3 MiB | 413, twice. Once, the gateway closed the connection before the test had sent all of it |
+
+**Not tried:** a real model service, TLS, calls at more than three copies, a node that's emptied or fails, the memory while many large prompts come at once, and the controller's loops with a copy that stops. The small gateways of OpenAPI Tools stop within 5 s, and nobody tried a long call there.
+
 ## Run it
 
 You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 10 minutes. The longest part is the wait for the copy that was cut off:
@@ -225,6 +264,12 @@ With `EXTERNAL_KEY_FILE=<a file with a key for Anthropic's API>`, it also runs t
 
 ```sh
 tests/agentgateway/first.sh        # ROUNDS="new again" tests/agentgateway/first.sh does only these two
+```
+
+**[Copies that come and go](#copies-that-come-and-go)** needs [the test cluster](../cluster/README.md), Helm and Go, and no Docker. It takes about 40 minutes: the calls and the autoscaler's own waits are long. It installs everything, and removes it at the end:
+
+```sh
+tests/agentgateway/scale.sh        # STEPS="drain" tests/agentgateway/scale.sh runs only this step
 ```
 
 **The joint run** needs the same programs, and takes about 20 minutes:

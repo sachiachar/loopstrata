@@ -43,16 +43,18 @@ func counted(h http.HandlerFunc) http.Handler {
 	var mu sync.Mutex
 	seen := map[string]int{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
 		if r.URL.Path == "/seen" {
+			mu.Lock()
+			defer mu.Unlock()
 			answer(w, seen)
 			return
 		}
-		b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<26))
 		var in struct{ Model string }
 		_ = json.Unmarshal(b, &in)
+		mu.Lock()
 		seen[in.Model]++
+		mu.Unlock() // an answer can take minutes, and others go on
 		r.Body = io.NopCloser(bytes.NewReader(b))
 		h(w, r)
 	})

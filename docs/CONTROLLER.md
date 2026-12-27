@@ -1138,6 +1138,7 @@ sequenceDiagram
 - **`Published` and `GatewaysReady` come from the live gateway,** never from a deploy that was accepted. A gateway can have many nodes, and a deploy reaches them one after the other. The hash is live only when
   **each node** has it. One answer with the new hash doesn't show that: a node with the old configuration can still allow a call that was taken away. The driver says how it knows.
   [agentgateway's](../.claude/skills/driver-agentgateway/SKILL.md) asks each copy at its own address, and never Kubernetes' status.
+- **A copy that stops counts until it takes no new call.** It can then finish its open calls for minutes, [as it must](../.claude/skills/driver-agentgateway/SKILL.md#copies-that-come-and-go), and holds no deploy back.
 - **A deploy that isn't live after 15 minutes** makes `GatewaysDeployed` false, and is tried again after a growing delay.
 - **One Org's change never holds back another's.** Accepted input can still make a deploy fail, for example when it makes the configuration too large.
   The controller then deploys again, without the newest change of one Org at a time. The Org whose change fails alone stays out: its AccessPolicy or Tool

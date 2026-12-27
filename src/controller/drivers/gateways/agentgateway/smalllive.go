@@ -101,7 +101,7 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 			room <- struct{}{}
 			all.Go(func() {
 				defer func() { <-room }()
-				if textAt(ctx, d.probe, "http://"+at+smallPath(n)) != n {
+				if said, _ := textAt(ctx, d.probe, "http://"+at+smallPath(n)); said != n {
 					not(n, "NotLive", "a copy of the first gateway gets no answer from its own gateway")
 				}
 			})

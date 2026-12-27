@@ -3,6 +3,7 @@ package agentgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -26,7 +28,7 @@ const copiesAtOnce = 16
 // rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
 //
 // A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
-// controller, doesn't. So Live says `all` only when each copy that runs said so itself. Then it names each
+// controller, doesn't. So Live says `all` only when each copy that takes calls said so itself. Then it names each
 // Model and Tool whose tokens the copies can't check yet (keyslive.go), and asks the small gateways, through each copy (smalllive.go).
 func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
 	s, err := settingsOf(p)
@@ -58,10 +60,11 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		return drivers.Live{}, asked(err, "to list the copies of the gateway")
 	}
 	out := drivers.Live{Has: "some"}
-	var copies []string // where each answers
 	var all sync.WaitGroup
 	room := make(chan struct{}, copiesAtOnce)
 	found := make([]drivers.Copy, len(pods.Items)) // so that each answer has a place of its own
+	at := make([]string, len(pods.Items))          // where each answers
+	closed := make([]bool, len(pods.Items))        // it ends, and takes no new call
 	for i, pod := range pods.Items {
 		switch pod.Status.Phase {
 		case corev1.PodPending, corev1.PodSucceeded, corev1.PodFailed:
@@ -74,19 +77,24 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		case net.ParseIP(ip) == nil:
 			c.Problem = "it has no address yet"
 		case len(paths) > 0:
-			at := net.JoinHostPort(ip, strconv.Itoa(s.port))
-			copies = append(copies, at)
+			at[i] = net.JoinHostPort(ip, strconv.Itoa(s.port))
 			room <- struct{}{}
 			all.Go(func() {
 				defer func() { <-room }()
-				c.Hash, c.Problem = d.ask(ctx, at, paths)
+				var refused bool
+				c.Hash, c.Problem, refused = d.ask(ctx, at[i], paths)
+				// A copy that's told to stop closes its port after `shutdown.min`, and then only finishes its open calls, for minutes. Those go on in
+				// every copy when a right is taken away. Only a refused connection shows that it takes no new call: one that's cut off gives no answer.
+				closed[i] = refused && pod.DeletionTimestamp != nil
 			})
 		}
 	}
 	all.Wait()
-	for _, c := range found {
-		if c.Name != "" { // it runs
+	var copies []string
+	for i, c := range found {
+		if c.Name != "" && !closed[i] { // it takes calls
 			out.Copies = append(out.Copies, c)
+			copies = append(copies, at[i])
 		}
 	}
 	slices.SortFunc(out.Copies, func(a, b drivers.Copy) int { return strings.Compare(a.Name, b.Name) })
@@ -114,44 +122,45 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 }
 
 // ask asks one copy at each path, and stops at the first that shows it lacks the configuration: a copy that doesn't answer takes the time of
-// a call for each. Its hash is the one that every path gave. The problem doesn't name an Org: who reads it may not see them.
+// a call for each. Its hash is the one that every path gave. The problem doesn't name an Org: who reads it may not see them. `refused` says that
+// the copy's port is closed.
 //
 // All these questions go over one connection, which is closed at the end. The next call of Live makes a new one: an old one could reach a copy that's gone.
-func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash, problem string) {
+func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash, problem string, refused bool) {
 	t := d.probe.Transport.(*http.Transport).Clone()
 	t.DisableKeepAlives, t.MaxConnsPerHost = false, 1
 	defer t.CloseIdleConnections()
 	probe := *d.probe
 	probe.Transport = t
 	for _, p := range paths {
-		h := textAt(ctx, &probe, "http://"+address+p)
+		h, err := textAt(ctx, &probe, "http://"+address+p)
 		switch {
 		case !hashForm(h):
-			return "", "a route that tells the configuration didn't answer with one"
+			return "", "a route that tells the configuration didn't answer with one", errors.Is(err, syscall.ECONNREFUSED)
 		case hash != "" && h != hash:
-			return "", "its routes tell different configurations: it has part of a new one"
+			return "", "its routes tell different configurations: it has part of a new one", false
 		}
 		hash = h
 	}
-	return hash, ""
+	return hash, "", false
 }
 
-// textAt is the short text that an address answers with, or nothing.
-func textAt(ctx context.Context, probe *http.Client, address string) string {
+// textAt is the short text that an address answers with, or nothing. The error is only that of the connection.
+func textAt(ctx context.Context, probe *http.Client, address string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	answer, err := probe.Do(req)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer answer.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(answer.Body, 64))
 	if err != nil || answer.StatusCode != http.StatusOK {
-		return ""
+		return "", nil
 	}
-	return string(body)
+	return string(body), nil
 }
 
 // version is the version of agentgateway in a copy: the tag or the digest of its image.
