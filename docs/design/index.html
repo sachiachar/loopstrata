@@ -65,7 +65,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <section class="page" id="overview" data-t="Overview">
 <h1>The controller sets up a customer. A test agent has run.</h1>
 <p class="lead">Loopstrata runs AI agents for several customers on Kubernetes. People write what they want in git. A controller sets up the products to match, and reports what is true.</p>
-<figure data-d="overview"><figcaption>Blue boxes are ours and are built, some in part. White boxes are other products or people. Dashed boxes are designed, and not built.</figcaption></figure>
+<figure data-d="overview"><figcaption>Blue boxes are ours and are built, some in part. White boxes are other products or people.</figcaption></figure>
 <h2>What is built</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Feature</th><th>State</th><th>What it does today</th></tr></thead><tbody>
 <tr><td><a href="#resources">Resources</a></td><td><span class="b">Built</span></td><td>12 kinds with fields, defaults, limits and rules</td></tr>
@@ -75,7 +75,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td><a href="#drivers">Drivers</a></td><td><span class="p">Six begun</span></td><td>Keycloak, Substrate, Langfuse, agentgateway and two for model services</td></tr>
 <tr><td><a href="#security">Admission policies</a></td><td><span class="b">Built</span></td><td>Limits that Kubernetes roles can't set</td></tr>
 <tr><td><a href="#console">Console</a></td><td><span class="p">Simulated</span></td><td>A web console over a simulated platform</td></tr>
-<tr><td>agent-proxy</td><td><span class="p">Most of it</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. Chooses a sandbox, asks if it answers, and sends the message once. If the sandbox dies, the request ends. This was tried with a real Substrate. The program runs, and tells the controller which Holds it refuses for. The controller asks it before it deletes a sandbox, so far only in tests. Its port for users lets only the edge in. It gives the agent's card, limits each user, and logs who was refused. It seals the user's token into the request's id, which goes to the agent with the message. The identity broker, which opens the id, is not built. So an agent can't call a model or a tool yet. On 25 December, a test client tried its way to a sandbox on a cluster</td></tr>
+<tr><td><a href="#console">MCP server for AI tools</a></td><td><span class="b">Built</span></td><td>Lets an AI tool, such as Claude Code, describe, read and check resources. It saves nothing</td></tr>
+<tr><td>agent-proxy</td><td><span class="p">Most of it</span></td><td>Knows Orgs, Agents, Holds and each Org's two records, and how old that is. After 30 seconds without news it refuses. Checks a user's token, and whether a role may use an agent. Checks a message's form and writes it again. Chooses a sandbox, asks if it answers, and sends the message once. If the sandbox dies, the request ends. This was tried with a real Substrate. The program runs, and tells the controller which Holds it refuses for. The controller asks it before it deletes a sandbox, so far only in tests. Its port for users lets only the edge in. It gives the agent's card, limits each user, and logs who was refused. It seals the user's token into the request's id, which goes to the agent with the message. The identity broker opens the id. On 27 December, a test agent on a cluster answered users through it, and called a model and a tool. Both were stand-ins</td></tr>
 <tr><td>Identity broker</td><td><span class="p">Built</span></td><td>Checks which sandbox calls, and opens the request's id. Looks for Holds. Exchanges the user's token, and makes a new call to the model or tool gateway. Passes the answer on as it comes. The controller writes its routes. A test agent used it on a cluster. It refuses an Org with an audit</td></tr>
 <tr><td>Audit service</td><td><span class="d">Design only</span></td><td>Nothing</td></tr>
 </tbody></table></div>
@@ -421,7 +422,16 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <p class="note"><strong>Don't make it reachable from other machines.</strong> There is no password: you pick a person. It listens only on this machine, and refuses other host names.</p>
 <pre>uv run src/console/serve.py     # then open http://127.0.0.1:8700</pre>
 <p>The simulator shows the finished product. So some of its conditions are <code>True</code> where the real controller says <code>Unknown</code> or <code>False</code>.</p>
-<p class="src">Source: docs/CONSOLE.md, src/console/README.md, src/controller/README.md (Where the simulator differs).</p>
+<h2>The same checks for an AI tool</h2>
+<p>An MCP server gives an AI tool three tools. The tool writes the resources, and the server checks them with the console's code.</p>
+<figure data-d="assistant"><figcaption>The person chooses the folder, and not the model. The server saves nothing.</figcaption></figure>
+<div class="scroll"><table class="stack"><thead><tr><th>Tool</th><th>What it gives</th></tr></thead><tbody>
+<tr><td><code style="white-space:nowrap">describe</code></td><td>The kinds and drivers with their fields and rules, and which of them the controller has code for</td></tr>
+<tr><td><code>read</code></td><td>The resources in the folder, and what is wrong with them. A file that also holds something else, such as a Secret, is left out</td></tr>
+<tr><td><code>draft</code></td><td>For a change: its errors, its effect in words, the rights it adds, and who decides each part</td></tr>
+</tbody></table></div>
+<p class="note"><strong>It doesn't limit the AI tool.</strong> That tool can have a shell of its own. What the server returns goes to the model's provider.</p>
+<p class="src">Source: docs/CONSOLE.md, src/console/README.md, src/assistant/README.md, src/controller/README.md (Where the simulator differs).</p>
 </section>
 
 <section class="page" id="status" data-t="Tests and gaps">
@@ -451,12 +461,12 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Loops and Langfuse</td><td>Langfuse 4.101.0 in a test cluster</td><td>Passed on 22 December</td></tr>
 <tr><td>The identity broker</td><td>A real API server, with stand-ins for Substrate, the identity provider and the gateway</td><td>Passed on 26 December. Each wrong proof, id or token was refused with the same answer. With the real products, see the row on agents</td></tr>
 <tr><td>A suspend of a sandbox</td><td>Substrate 1.1.0 on the LKE cluster, with a test agent</td><td>Tried on 27 December. It ended the open connection. A host that was removed meanwhile could be reached for 7 seconds at most after the start, in five tries. The controller waits 15 seconds</td></tr>
+<tr><td>The MCP server for AI tools</td><td>Claude Code 2.1.223, with made-up data</td><td>Tried twice on 27 December. It wrote a valid Org, Tool, Agent and AccessPolicy, and named who decides each. It didn't follow an instruction that was hidden in a file. OpenCode wasn't tried</td></tr>
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What is missing for 0.2.0</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Gap</th><th>Issue</th></tr></thead><tbody>
 <tr><td>Make deploys and removals work at a large size</td><td>155 (a part is done) and 158</td></tr>
-<tr><td>The MCP server that helps AI tools write resources</td><td>107. A draft exists, and isn't merged</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
 <ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits, budgets and OAuth in agentgateway's driver (issue 119). The example customer can then move to agentgateway (issue 118).</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
@@ -495,7 +505,7 @@ const D={
 overview:()=>graph('People write resources in git. Argo CD applies them. The controller reads them and sets up products through drivers.',[
  ['who',0,0,'Teams and admins','write what they want'],['git',1,0,'git','reviews, then|Argo CD applies'],['k8s',2,0,'Kubernetes API','resources and status'],['ctl',2,1,'Controller','nine loops','ours'],
  ['con',0,1,'Console','over a simulator','ours'],['pol',3,0,'Admission policies','refuse unsafe writes','ours'],['rd',3,1,'Reader','no rights','ours'],['drv',2,2,'Drivers','six begun','ours'],
- ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','not in use yet','plan'],['ms',3,2,'Model services','do they answer?']],
+ ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','ran with a test agent','ours'],['ms',3,2,'Model services','do they answer?']],
  [['who','git','writes'],['git','k8s','applies'],['pol','k8s','guards'],['k8s','ctl','reads, writes status'],['ctl','rd','asks'],['ctl','drv','calls'],['drv','ms','GET'],['drv','kc','',{v:1}],['drv','ag','',{v:1}],['drv','lf','sets up and checks'],['drv','sub','',{v:1}]]),
 kinds:()=>graph('Platform lists providers used by Org and Model. AccessPolicy grants Models, Tools and egress to an Agent.',[
  ['p',0,0,'Platform','providers and their use'],['m',1,0,'Model','served by a provider'],['e',2,0,'EgressProfile','hosts to reach'],['o',0,1,'Org','roles and limits'],['a',1,1,'AccessPolicy','grants and roles','ours'],['t',2,1,'Tool','operations'],['g',1,2,'Agent','image and needs'],['api',3,1,'Business API','the Tool\'s backend']],
@@ -542,6 +552,9 @@ secret:()=>graph('Before using a Secret the controller compares its allowed host
 console:()=>graph('Browser talks to the console server, which uses real checks and git, a simulator, and optionally Langfuse.',[
  ['b',0,0,'Browser','plain JavaScript'],['s',1,0,'Console server','Python, FastAPI','ours'],['k',2,0,'Schema checks','real','yes'],['g',2,1,'git repository','real, but temporary','yes'],['m',2,2,'Simulator','stands in for the|controller and cluster','no'],['t',1,1,'Langfuse','optional: real traces']],
  [['b','s','/api'],['s','k','checks'],['s','g',''],['g','m','applies'],['s','t','reads']]),
+assistant:()=>graph('A person asks an AI tool. The tool calls the MCP server, which reads one folder and uses the same checks as the console.',[
+ ['p',0,0,'Person','asks, and chooses|the folder'],['a',1,0,'AI tool','such as Claude Code'],['s',2,0,'MCP server','describe, read, draft','ours'],['f',3,0,'Folder','only read'],['k',2,1,'Schema checks','as in the console','ours']],
+ [['p','a','asks'],['a','s','calls'],['s','f','reads'],['s','k','checks']]),
 request:()=>graph('Requesting an agent creates two changes, one for the team and one for the security owner.',[
  ['a',0,0,'Ana defines an agent','picks tools, a model'],['c',1,0,'Agent change','Ana merges it'],['r',1,1,'Rights change','Sam decides'],['w',2,0,'Agent waits','says for whom','no'],['l',3,0,'Release goes live','step by step','yes']],
  [['a','c',''],['a','r',''],['c','w',''],['w','l',''],['r','l','approved']]),

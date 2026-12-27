@@ -16,6 +16,7 @@ import references
 from checks import KINDS, check_config, check_resource, check_status, revision_hash
 from generate import ROOT, resources_in_docs, rules_of
 from references import address_error
+from version1 import comes_later, not_built
 
 
 # Keycloak, the only identity driver, gives each Org an issuer of its own. A driver made elsewhere may give all Orgs one issuer, as a
@@ -89,26 +90,36 @@ def test_examples_are_valid():
 
 def test_acme_is_for_version_1():
     """examples/acme has nothing that docs/CONTROLLER.md, "What version 1 covers", says is refused."""
-    for d in load("examples", "acme"):
-        where, s = key(d), d["spec"]
-        assert d["kind"] not in ("Memory", "Loop"), where
-        if d["kind"] == "Platform":
-            assert set(s["use"]) <= {"identity", "models", "tools", "knowledge", "traces", "sandboxes", "audit"}, where
-            assert {p["driver"] for p in s["providers"].values()} <= {
-                "keycloak", "agentgateway", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate", "s3"}, where
-        if d["kind"] == "Org":
-            assert not {"code", "history", "memory", "state"} & set(s.get("use", {})), where
-            assert not {"costPerMonth", "warnAt"} & set(s.get("limits", {})), where
-        if d["kind"] == "Agent":
-            assert s.get("archetype", "service") == "service", where
-        if d["kind"] == "Tool":
-            assert set(s["backend"]) <= {"openapi", "mcp"}, where
-        if d["kind"] == "Eval":
-            assert "conversations" not in s, where
-        if d["kind"] == "Knowledge":
-            assert "embeddingModel" not in s and all("git" in source for source in s["sources"]), where
-        if d["kind"] == "AccessPolicy":
-            assert "approvals" not in s and not re.search("costPerMonth|warnAt", str(s)), where
+    assert {key(d): later for d in load("examples", "acme") if (later := comes_later(d))} == {}
+
+
+@pytest.mark.parametrize("kind, spec, later", [
+    ("Memory", {}, ["the kind Memory"]),
+    ("Loop", {}, ["the kind Loop"]),
+    ("Platform", {"use": {"identity": "a", "state": "b", "code": "c"}, "providers": {"b": {"driver": "postgresql"}}}, ["use.code", "use.state", "the driver postgresql"]),
+    ("Org", {"use": {"memory": "a", "tools": "b"}, "limits": {"costPerMonth": 1}}, ["use.memory", "limits.costPerMonth"]),
+    ("Agent", {"archetype": "task"}, ["the archetype task"]),
+    ("Tool", {"backend": {"codeSandbox": {}}}, ["backend.codeSandbox"]),
+    ("Tool", {"backend": {"mcp": {}}}, []),
+    ("Eval", {"conversations": {}}, ["conversations"]),
+    ("Knowledge", {"embeddingModel": "m", "sources": [{"git": {}}, {"bucket": {}}]}, ["embeddingModel", "a source that isn't git"]),
+    ("AccessPolicy", {"approvals": {}, "agents": {"a": {"budget": {"costPerMonth": 1, "warnAt": 80}}}}, ["approvals", "costPerMonth", "warnAt"]),
+    ("Hold", {"loop": "a"}, ["a Hold on a Loop"]),
+    ("Agent", {}, []),
+])
+def test_what_comes_after_version_1_is_named(kind, spec, later):
+    assert comes_later({"kind": kind, "spec": spec}) == later
+
+
+@pytest.mark.parametrize("kind, spec, missing", [
+    ("Eval", {}, ["the kind Eval"]),
+    ("Loop", {}, []),                          # it comes after version 1, which comes_later says
+    ("Platform", {"providers": {"a": {"driver": "s3"}, "b": {"driver": "keycloak"}, "c": {"driver": "postgresql"}}}, ["the driver s3"]),
+    ("Agent", {"evals": [{"name": "a", "blocks": True}]}, ["Evals that block a revision, so it never starts"]),
+    ("Agent", {"evals": [{"name": "a", "blocks": False}]}, []),
+])
+def test_what_is_not_built_yet_is_named(kind, spec, missing):
+    assert not_built({"kind": kind, "spec": spec}) == missing
 
 
 CASES = [
@@ -246,6 +257,12 @@ CASES = [
 def test_rule_rejects(kind, name, change, expected):
     errors = errors_after(kind, name, change)
     assert any(expected in e for e in errors), errors
+
+
+@pytest.mark.parametrize("change", [{"metadata": {"name": "a", "namespace": "../../acme"}}, {"metadata": {"name": "a", "namespace": "Acme"}}, {"metadata": ["a"]}, {"kind": ["Agent"]}])
+def test_what_no_resource_can_have_is_refused(change):
+    """The API server refuses these too. Here a namespace becomes part of a file's path, and a list as metadata once ended the check."""
+    assert check_resource({**copy.deepcopy(example("Agent", "service-agent")), **change}, "test")
 
 
 def test_only_some_changes_make_a_revision():

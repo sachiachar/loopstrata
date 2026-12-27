@@ -2,7 +2,7 @@
 
 # Contributing
 
-Loopstrata is at the design stage: the schema, its checks and a [console](src/console/README.md) over a simulated platform
+Loopstrata is at the design stage: the schema, its checks, a [console](src/console/README.md) over a simulated platform and [an MCP server for AI tools](src/assistant/README.md)
 exist. Of the controller, [its checks and its first nine loops](src/controller/README.md) exist, and the reader. Of `agent-proxy`, [its view of the cluster, its checks of tokens and roles, its reading of a message, its way to a sandbox, its port for users, its address for the controller, and the request's id](src/proxy/README.md) exist. So does [the identity broker](src/broker/README.md). The controller has parts of its first drivers, for Keycloak, Substrate and for model services. Only [a test agent](tests/two-customers/README.md#results) has run, on a test cluster. So comments on the design help as much as code does.
 
 ## Where help counts most
@@ -73,7 +73,7 @@ Only a change to the controller or to `agent-proxy` needs more: Go, in the versi
 | Regenerate the CRDs and docs/REFERENCE.md, and check the examples | `uv run python src/schema/generate.py` |
 | Write the cases that Python and Go share, after a change to the checks | `uv run python tests/schema/cases.py` |
 | Run the schema's tests | `uv run pytest tests/schema tests/drivers` |
-| Run the console's tests | `uv run pytest tests/console` |
+| Run the console's tests, and the assistant's | `uv run pytest tests/console tests/assistant` |
 | Run the controller's tests, in `src/controller/` | `go test -count=1 -race -timeout 25m ./...` |
 | Run the tests of `agent-proxy`, in `src/proxy/`, of the identity broker, in `src/broker/`, or of the request's id, in `src/requestid/` | `go test -count=1 -race ./...` |
 | Run all the tests in Python | `uv run pytest` |

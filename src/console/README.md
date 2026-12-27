@@ -102,6 +102,7 @@ Approvals, Loops' runs, notifications and replacing a model everywhere aren't in
 | File | Does |
 |---|---|
 | `service.py` | What the console knows: what a change would do, who decides it, why an agent isn't live. Start here |
+| `drafts.py` | Works out what a change would be: its errors, its effect, the rights it lacks and who decides. It needs no cluster, and [the assistant](../assistant/README.md) uses it too |
 | `setup.py` | The setup steps, and the fields each product needs, from its driver's schema |
 | `app.py` | The HTTP API, under `/api`, and its protection |
 | `repo.py` | Reads and changes the resources in git, keeping comments and layout |
