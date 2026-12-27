@@ -277,7 +277,11 @@ func TestWhatIsTakenAwayDoesNotWait(t *testing.T) {
 				case c.sendsTo(t) == is:
 				case (name == "a call's path" || name == "the server") && len(rights) > 0:
 					t.Errorf("the old small gateway still gets %v", rights)
-				case !all && len(rights) > 0 || slices.ContainsFunc(rights, func(r right) bool { return !slices.Contains(allowed, r) }):
+				case !all && len(rights) > 0 || slices.ContainsFunc(rights, func(r right) bool {
+					return !slices.ContainsFunc(allowed, func(a right) bool {
+						return a.tool == r.tool && a.name == r.name && (a.may == r.may || strings.HasSuffix(r.may, " && ("+a.may+")"))
+					})
+				}):
 					t.Errorf("it waits, and still gives %v", rights)
 				}
 			}

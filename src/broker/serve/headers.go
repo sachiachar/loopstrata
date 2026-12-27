@@ -25,7 +25,7 @@ const (
 var passed = []string{"Content-Type", "Accept", "Mcp-Session-Id", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Last-Event-ID"}
 
 // answered is what an agent gets of a gateway's.
-var answered = []string{"Content-Type", "Mcp-Session-Id"}
+var answered = []string{"Content-Type", "Mcp-Session-Id", "Retry-After"}
 
 // secret gives the one value of a header that proves something. Two values, or one with a comma, could mean two things to two readers.
 func secret(h http.Header, name string, most int) (string, bool) {

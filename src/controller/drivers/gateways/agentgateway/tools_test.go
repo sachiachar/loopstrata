@@ -281,6 +281,79 @@ func TestOneToolLosesARightWhileAnotherMoves(t *testing.T) {
 	}
 }
 
+// stock.count changes who may use it, while orders moves to a new small gateway. Whoever may use it before and after goes on. Who is new waits, and
+// who isn't there any more is out at once.
+func TestARightThatChangesStaysForThoseWhomBothAllow(t *testing.T) {
+	c := newSmallCluster(t)
+	before := both(nil)
+	before.Orgs[0].Roles["stock.count"] = []string{"customer", "clerk"}
+	c.deploy(t, renderSmall(t, before))
+	mayCount := func() (out []string) {
+		rights, _ := rightsOf(c.backend(t, "acme"))
+		for _, r := range rights {
+			if r.tool == "stock" && r.name == `"count"` {
+				out = append(out, r.may)
+			}
+		}
+		return out
+	}
+	was := mayCount()
+	in := both(anotherText)
+	in.Orgs[0].Roles["stock.count"] = []string{"customer", "auditor"}
+	after := renderSmall(t, in)
+	is := smallNameOf(t, after, "acme")
+	var want string
+	for _, r := range rightsIn(find(objectsOf(t, after), "AgentgatewayBackend", acmes)) {
+		if r.tool == "stock" && r.name == `"count"` {
+			want = r.may
+		}
+	}
+	looked := 0
+	c.kube.ready = func(name string) bool {
+		if name == is {
+			looked++
+			if got := mayCount(); len(was) != 1 || !slices.Equal(got, []string{"(" + was[0] + ") && (" + want + ")"}) {
+				t.Errorf("while it waits, stock.count is for %q", got)
+			}
+		}
+		return looked > 1
+	}
+	c.deploy(t, after)
+	if got := mayCount(); looked < 2 || !slices.Equal(got, []string{want}) {
+		t.Errorf("looked %d times, and at the end stock.count is for %q", looked, got)
+	}
+}
+
+func rightsIn(b *unstructured.Unstructured) []right { rights, _ := rightsOf(b); return rights }
+
+func TestBothRights(t *testing.T) {
+	a, b := right{"orders", `"get"`, `x == "a"`}, right{"orders", `"get"`, `x == "b"`}
+	both, ok := a.and(b)
+	if !ok || both.may != `(x == "a") && (x == "b")` {
+		t.Errorf("%v, %t", both, ok)
+	}
+	if again, ok := both.and(b); !ok || again != both {
+		t.Errorf("a deploy that's tried again makes it longer: %v", again)
+	}
+	if same, ok := a.and(a); !ok || same != a {
+		t.Errorf("%v", same)
+	}
+	// If agentgateway wouldn't take the rule, the right goes.
+	long := right{"orders", `"get"`, strings.Repeat("y", mostExpression-100)}
+	if _, ok := a.and(long); !ok {
+		t.Error("a rule that fits is refused")
+	}
+	long.may = strings.Repeat("y", mostExpression-20)
+	if _, ok := a.and(long); ok {
+		t.Error("a rule that's too long is written")
+	}
+	b2 := &unstructured.Unstructured{Object: map[string]any{}}
+	setRights(b2, []right{both})
+	if rights, all := rightsOf(b2); !all || !slices.Equal(rights, []right{both}) {
+		t.Errorf("read again: %v", rights)
+	}
+}
+
 // If nothing waits for a small gateway, one write takes the right away and gives the new ones, before the small gateways are looked at.
 func TestARightGoesInOneWrite(t *testing.T) {
 	c := newSmallCluster(t)

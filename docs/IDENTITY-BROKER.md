@@ -75,7 +75,7 @@ sequenceDiagram
 It can ask for a token as any agent, so it's as sensitive as a key store. **If somebody breaks into it, they can act as every agent, and as every user with a request under way.** These rules keep that small and unlikely:
 
 - **It's a program of its own,** and not a part of `agent-proxy`. The proxy faces people. If somebody breaks into the proxy, they get the tokens that pass, but no agent's credential.
-- **Only Substrate's egress gateway may connect to it,** by network policy.
+- **(Not built.) Only Substrate's egress gateway may connect to it,** by network policy. The broker has no deployment yet, and the policy comes with it.
 - **It has a namespace of its own,** `loopstrata-broker`. The agents' credentials are there, one Secret for each, and the controller makes them. No person may read them.
 - **In Kubernetes it may read only** that namespace, and Holds. It writes nothing there.
 - **It asks for tokens for the Org's gateways only,** at the addresses that the controller gives it.
@@ -175,8 +175,8 @@ Each limit counts in one replica. **The numbers are guesses,** and nobody has me
 | Calls under way, for each sandbox | 50 | One agent can't take all places |
 | Calls under way in a replica | 2,000 | [The load that we design for](#test-first). With several Orgs, each gets half at most |
 | Exchanges in a minute, for each Org | 600 | They cost the identity provider work |
-| A body | 4 MiB | The broker keeps the whole body until the gateway answers |
-| All bodies together | 512 MiB | The memory of the pod |
+| A body | 4 MiB | The broker must read it before it sends the call. It keeps the body until the answer ends |
+| All bodies together | 512 MiB | The memory of the pod. With several Orgs, each gets half at most. A call that doesn't say its length counts as the largest body |
 | An id, `Authorization`, all headers | 12 KiB, 8 KiB, 32 KiB | An id has 11.5 KiB at most |
 | The time to receive a call | 30 s | A slow sender takes a place |
 | The time to connect | 2 s, and 2 s more for TLS | A gateway that died doesn't answer |

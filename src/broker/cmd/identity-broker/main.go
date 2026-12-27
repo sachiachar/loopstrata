@@ -82,7 +82,7 @@ func main() {
 	flag.IntVar(&s.serve.PerSandbox, "per-sandbox", 50, "the most calls under way, for each sandbox")
 	flag.IntVar(&s.serve.PerReplica, "per-replica", 2000, "the most calls under way in this replica")
 	flag.Int64Var(&s.bodySizeInMiB, "body-size", 4, "the largest body of a call, in MiB")
-	flag.Int64Var(&s.memoryInMiB, "body-memory", 512, "the memory for the bodies of calls that no gateway has answered yet, in MiB")
+	flag.Int64Var(&s.memoryInMiB, "body-memory", 512, "the memory for the bodies of all calls under way, in MiB. With several Orgs, each gets half at most")
 	flag.Parse()
 
 	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)

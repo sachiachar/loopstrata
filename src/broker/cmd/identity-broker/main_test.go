@@ -219,7 +219,7 @@ func newWorld(dir string) (*world, error) {
 	s := settings{namespace: routes.Namespace, address: free(), health: free(), certificate: file("cert", "CERTIFICATE", cert), key: file("cert.key", "PRIVATE KEY", certKey),
 		issuer: w.substrate.URL, issuerAuthorities: file("substrate", "CERTIFICATE", w.substrate.Certificate().Raw), audience: "loopstrata-broker",
 		authorities: file("others", "CERTIFICATE", w.gateway.Certificate().Raw), brokerKeys: list{file("own", "PRIVATE KEY", private)}, proxyKeys: list{file("proxy", "PUBLIC KEY", public)},
-		longest: 5 * time.Minute, exchange: exchange.Settings{Keep: 5 * time.Minute, PerMinute: 30}, serve: serve.Settings{PerSandbox: 10, PerReplica: 40}, bodySizeInMiB: 1, memoryInMiB: 64}
+		longest: 5 * time.Minute, exchange: exchange.Settings{Keep: 5 * time.Minute, PerMinute: 30}, serve: serve.Settings{PerSandbox: 10, PerReplica: 40}, bodySizeInMiB: 1, memoryInMiB: 4}
 	s.kubeconfig = filepath.Join(dir, "kubeconfig")
 	if e := clientcmd.WriteToFile(clientcmdapi.Config{CurrentContext: "c", Contexts: map[string]*clientcmdapi.Context{"c": {Cluster: "c", AuthInfo: "u"}},
 		Clusters:  map[string]*clientcmdapi.Cluster{"c": {Server: broker.Host, CertificateAuthorityData: broker.CAData}},
@@ -353,6 +353,13 @@ func (w *world) serve(o http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(o, "the first half")
 		http.NewResponseController(o).Flush()
 		panic(http.ErrAbortHandler)
+	case "thinks": // it begins its answer, and says no more until the call ends
+		fmt.Fprint(o, "begin\n")
+		http.NewResponseController(o).Flush()
+		<-r.Context().Done()
+	case "busy":
+		h.Set("Retry-After", "7")
+		o.WriteHeader(429)
 	case "waits": // without a word, until the call ends
 		<-r.Context().Done()
 	case "streams":
@@ -403,7 +410,7 @@ func newPlace(t *testing.T, name string) *place {
 		Models: &routes.Models{Gateway: to("models"), Models: map[string]routes.Model{}},
 		Tools:  &routes.Tools{Gateway: to("tools"), URL: one.gateway.URL + "/tools/" + name + "/all"},
 		Agents: map[string]routes.Agent{"helper": {UID: types.UID(name + "-helper-uid"), Audience: name + "-helper"}, "other": {UID: types.UID(name + "-other-uid"), Audience: name + "-other"}}}}
-	for _, m := range []string{"fast", "moves", "forbids", "breaks", "waits", "streams"} {
+	for _, m := range []string{"fast", "moves", "forbids", "breaks", "waits", "streams", "thinks", "busy"} {
 		p.r.Models.Models[m] = routes.Model{Call: "chat/completions", URL: one.gateway.URL + "/models/" + name + "/" + m + "/v1/chat/completions"}
 	}
 	create(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}})
@@ -617,7 +624,7 @@ func TestWhatIsRefused(t *testing.T) {
 		c := []byte(parts[part])
 		c[3] ^= 1
 		if part >= 3 && !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", rune(c[3])) {
-			c[3] = 'A'
+			c[3] = 'B' // not A: that's one of the characters that lead here, and then nothing would change
 		}
 		parts[part] = string(c)
 		return strings.Join(parts, ".")
@@ -1043,6 +1050,73 @@ func TestTheLimits(t *testing.T) {
 	}
 	if s != 429 {
 		t.Errorf("after 40 exchanges, the answer is %d", s)
+	}
+}
+
+// A body counts until the answer ends, since the broker still holds it. The limit for all is 4 MiB here, and an Org gets 2.
+func TestABodyCountsUntilTheAnswerEnds(t *testing.T) {
+	p, other := newPlace(t, "p-bodies"), newPlace(t, "p-bodies-other")
+	large := func() *ask {
+		a := p.ask("ada")
+		a.body = `{"model": "thinks", "x": "` + strings.Repeat("a", 900<<10) + `"}`
+		return a
+	}
+	var open []*http.Response
+	for range 2 {
+		a := large()
+		r, err := a.send(t)
+		if err != nil || r.StatusCode != 200 {
+			t.Fatalf("%v, %v", r, err)
+		}
+		open = append(open, r)
+	}
+	a := large()
+	if s, x, _ := a.answer(t); s != 429 || x != `{"error":"LimitReached"}` {
+		t.Errorf("a third body: %d %s", s, x)
+	}
+	if s, x, _ := other.ask("bob").answer(t); s != 200 {
+		t.Errorf("another Org: %d %s", s, x)
+	}
+	for _, r := range open {
+		r.Body.Close()
+	}
+	p.eventually(t, 200, "")
+}
+
+// Calls of one Org that say no length and send nothing leave room for another Org.
+func TestCallsThatSendNothingStopOnlyTheirOrg(t *testing.T) {
+	p, other := newPlace(t, "p-silent"), newPlace(t, "p-silent-other")
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	for range 4 {
+		a := p.ask("ada")
+		a.edit = func(r *http.Request) {
+			*r = *r.WithContext(ctx)
+			body, _ := io.Pipe()
+			r.Body, r.ContentLength = body, -1
+		}
+		go func() {
+			if r, err := a.send(t); err == nil {
+				r.Body.Close()
+			}
+		}()
+	}
+	p.eventually(t, 429, `{"error":"LimitReached"}`)
+	if s, x, _ := other.ask("bob").answer(t); s != 200 {
+		t.Errorf("another Org: %d %s", s, x)
+	}
+}
+
+func TestAnAgentReadsHowLongToWait(t *testing.T) {
+	a := newPlace(t, "p-busy").ask("ada")
+	a.body = `{"model": "busy"}`
+	r, err := a.send(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 429 || r.Header.Get("Retry-After") != "7" {
+		t.Errorf("%d, Retry-After %q", r.StatusCode, r.Header.Get("Retry-After"))
 	}
 }
 

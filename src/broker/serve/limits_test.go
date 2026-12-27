@@ -30,13 +30,26 @@ func TestThePlaces(t *testing.T) {
 
 func TestTheMemory(t *testing.T) {
 	l := newLimits(Settings{Memory: 10})
-	done := l.hold(6)
-	if done == nil || l.hold(5) != nil || l.hold(4) == nil {
+	done := l.hold("a", 6, false)
+	if done == nil || l.hold("a", 5, false) != nil || l.hold("b", 5, false) != nil || l.hold("b", 4, false) == nil {
 		t.Error("the memory isn't counted")
 	}
 	done()
 	done()
-	if l.hold(7) != nil || l.hold(6) == nil {
+	if l.hold("a", 7, false) != nil || l.hold("a", 6, false) == nil {
 		t.Error("the memory isn't given back once")
+	}
+}
+
+// One Org can't take the memory that another needs.
+func TestAnOrgGetsHalfOfTheMemory(t *testing.T) {
+	l := newLimits(Settings{Memory: 10})
+	first := l.hold("a", 5, true)
+	if first == nil || l.hold("a", 1, true) != nil || l.hold("b", 5, true) == nil {
+		t.Error("an Org gets more than half, or another less")
+	}
+	first()
+	if l.hold("c", 5, true) == nil || len(l.bodies) != 2 {
+		t.Errorf("what an Org gave back isn't there: %v", l.bodies)
 	}
 }

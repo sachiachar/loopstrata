@@ -77,7 +77,7 @@ An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [is
 **1.8.1 doesn't translate between the MCP form of 2026-07-28 and the earlier ones.** A client of one form gets an error at a server that has only the other ([issue 246](https://github.com/sachiachar/loopstrata/issues/246)). A list leaves out the Tools of such a server. `server/discover` fails with -32601 if one of the agent's servers has only an earlier form. A client then falls back to that form, and doesn't get the Tools of servers with only the new one. So give an Org MCP servers with a form in common. Tried on 26 Dec 2026, in standalone mode.
 
 **A change of one Tool writes the object that all of the Org's Tools use.** So Deploy keeps this order ([tooldeploy.go](../../../src/controller/drivers/gateways/agentgateway/tooldeploy.go)):
-1. Take out of the backend each right that the configuration doesn't have, and each Tool whose server changed.
+1. Take out of the backend each right that the configuration doesn't have, and each Tool whose server changed. If other agents or roles get an operation, only those keep it now whom the old rule and the new one both allow.
 2. Write the new small gateways, and wait for them.
 3. Write the new backend.
 
