@@ -2,7 +2,7 @@
 
 | Status | Date |
 |---|---|
-| Merged, and open for objections in [#32](https://github.com/sachiachar/loopstrata/issues/32) until at least 24 Dec 2026 | 16 Dec 2026 |
+| Accepted | 16 Dec 2026 |
 
 ## The problem
 
@@ -30,6 +30,6 @@ The Platform has the address of each product. Somebody could change an address t
 
 ## Links
 
-- **Issue:** [#32](https://github.com/sachiachar/loopstrata/issues/32). It also asks about the owner mark and the decision log.
+- **Issue:** [#32](https://github.com/sachiachar/loopstrata/issues/32). It also asked about the owner mark and the decision log: [0015](0015-mark-objects-log-decisions.md).
 - **Pull requests:** [#22](https://github.com/sachiachar/loopstrata/pull/22) for the policy, [#23](https://github.com/sachiachar/loopstrata/pull/23) for the design
 - **Details:** [Where a Secret may be sent](../CONTROLLER.md#where-a-secret-may-be-sent)

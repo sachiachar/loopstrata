@@ -20,14 +20,15 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0006](0006-status-by-the-controller-only.md) | Only the controller writes status | Accepted | 16 Dec 2026 |
 | [0007](0007-go-for-the-controller.md) | The controller is written in Go | Accepted | 16 Dec 2026 |
 | [0008](0008-identity-broker-outside-the-sandbox.md) | The identity broker is outside the sandbox | Merged, open in [#36](https://github.com/sachiachar/loopstrata/issues/36) | 16 Dec 2026 |
-| [0009](0009-secrets-name-their-hosts.md) | A Secret names the hosts that may get it | Merged, open in [#32](https://github.com/sachiachar/loopstrata/issues/32) | 16 Dec 2026 |
+| [0009](0009-secrets-name-their-hosts.md) | A Secret names the hosts that may get it | Accepted | 16 Dec 2026 |
 | [0010](0010-audit-record-outside-the-agent.md) | The audit record is made outside the agent | Merged, open in [#38](https://github.com/sachiachar/loopstrata/issues/38) | 16 Dec 2026 |
 | [0011](0011-shared-cases-for-two-languages.md) | The same checks in Python and Go, kept in step by shared cases | Accepted | 16 Dec 2026 |
 | [0012](0012-agent-proxy-the-only-way-in.md) | `agent-proxy` is the only way in, without streaming in version 1 | Merged, streaming open in [#36](https://github.com/sachiachar/loopstrata/issues/36) | 17 Dec 2026 |
 | [0013](0013-act-as-the-signed-in-user.md) | An agent acts as the signed-in user, and the gateways check each call | Accepted | 11 Dec 2026 |
 | [0014](0014-openapi-tools.md) | Each OpenAPI Tool gets a checked document and a gateway of its own | Accepted | 26 Dec 2026 |
+| [0015](0015-mark-objects-log-decisions.md) | Drivers mark what they make, and gateways log what they decide | Accepted | 16 Dec 2026 |
 
-**0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time".
+**0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time". 0015 was written on 27 Dec, in the same way.
 
 **The date** is the day when a commit or a pull request brought the decision into the documents.
 
@@ -37,7 +38,6 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 
 | Decision | Where it is |
 |---|---|
-| The owner mark on each object, and the decision log | [#32](https://github.com/sachiachar/loopstrata/issues/32), merged before its issue |
 | Budgets in money | [#43](https://github.com/sachiachar/loopstrata/issues/43), merged before its issue |
 | One installation for each cluster, and each Org in one cluster | [Several clusters](../CONTROLLER.md#several-clusters) |
 | The Evals that block must pass before a new revision serves | [Releasing](../CONTROLLER.md#releasing) |
@@ -65,7 +65,7 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 4. Add a line to the table in [All decisions](#all-decisions).
 5. Send it in the pull request that changes the design's documents. If somebody else wrote that one, send the file in a pull request of your own.
 
-A change to the API or the driver contract [starts as an issue](../../GOVERNANCE.md#decisions). If it needs a file, the file comes when the issue closes. Four of the open issues [#32](https://github.com/sachiachar/loopstrata/issues/32) to [#43](https://github.com/sachiachar/loopstrata/issues/43) are about something that was merged before: [#32](https://github.com/sachiachar/loopstrata/issues/32), [#36](https://github.com/sachiachar/loopstrata/issues/36), [#38](https://github.com/sachiachar/loopstrata/issues/38) and [#43](https://github.com/sachiachar/loopstrata/issues/43). Of that, 0008, 0009, 0010 and 0012 have a file already.
+A change to the API or the driver contract [starts as an issue](../../GOVERNANCE.md#decisions). If it needs a file, the file comes when the issue closes. Two of the open issues are about something that was merged before: [#38](https://github.com/sachiachar/loopstrata/issues/38) and [#43](https://github.com/sachiachar/loopstrata/issues/43). For the first, 0010 is there already.
 
 ## Status, and changes
 

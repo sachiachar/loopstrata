@@ -70,7 +70,6 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 
 **Left:**
 - Make the gateways work at a large size: issues [155](https://github.com/sachiachar/loopstrata/issues/155) and [158](https://github.com/sachiachar/loopstrata/issues/158).
-- Settle the three rules for every driver: [issue 32](https://github.com/sachiachar/loopstrata/issues/32).
 - Build the MCP server that lets AI tools describe, read and check resources: [issue 107](https://github.com/sachiachar/loopstrata/issues/107).
 
 ### 0.3.0
