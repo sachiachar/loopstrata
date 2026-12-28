@@ -2,6 +2,7 @@ package substrate
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -55,13 +56,13 @@ func (d *Driver) KeepTemplate(ctx context.Context, _ drivers.Provider, space str
 		return err
 	}
 	if there.GetMetadata() == nil {
-		return d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) error {
+		return d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (bool, error) {
 			_, err := api.CreateActorTemplate(ctx, &ateapi.CreateActorTemplateRequest{ActorTemplate: templateOf(space, t)})
 			if status.Code(err) == codes.AlreadyExists { // made meanwhile: the next call looks at it
-				return status.Error(codes.Aborted, "")
+				return false, status.Error(codes.Aborted, "")
 			}
-			return err
-		}, "to make a template")
+			return true, err
+		}, "to make a template", space+"/"+t.Name)
 	}
 	want, is := templateOf(space, t), proto.CloneOf(there)
 	for _, one := range []*ateapi.ActorTemplate{want, is} {
@@ -119,10 +120,10 @@ func (d *Driver) Templates(ctx context.Context, _ drivers.Provider, space string
 
 // RemoveTemplate deletes a template.
 func (d *Driver) RemoveTemplate(ctx context.Context, _ drivers.Provider, space, name string) error {
-	return d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) error {
+	return d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (bool, error) {
 		_, err := api.DeleteActorTemplate(ctx, &ateapi.DeleteActorTemplateRequest{ActorTemplate: ref(space, name)})
-		return unless(err, codes.NotFound)
-	}, "to delete a template")
+		return done(err, codes.NotFound)
+	}, "to delete a template", space+"/"+name)
 }
 
 // --- sandboxes ---
@@ -182,13 +183,13 @@ func (d *Driver) Start(ctx context.Context, _ drivers.Provider, space string, s 
 		return false, err
 	}
 	if a.GetMetadata() == nil {
-		if err := d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
+		if err := d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (_ bool, err error) {
 			a, err = api.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{Metadata: &ateapi.ResourceMetadata{Atespace: space, Name: s.Name}, ActorTemplate: ref(space, s.Template)}})
 			if status.Code(err) == codes.AlreadyExists {
-				return status.Error(codes.Aborted, "")
+				return false, status.Error(codes.Aborted, "")
 			}
-			return err
-		}, "to make a sandbox"); err != nil {
+			return true, err
+		}, "to make a sandbox", space+"/"+s.Name); err != nil {
 			return false, err
 		}
 	}
@@ -220,6 +221,11 @@ func (d *Driver) Start(ctx context.Context, _ drivers.Provider, space string, s 
 		defer close(under.done)
 		defer cancel()
 		under.err = d.resume(apart, space, s.Name)
+		if e, ours := errors.AsType[*drivers.Error](under.err); ours && e.Reason == "StartFailed" { // it was started all the same
+			drivers.Changed(apart, "substrate", "start a sandbox, whose agent didn't answer: "+space+"/"+s.Name, nil)
+		} else {
+			drivers.Changed(apart, "substrate", "start a sandbox: "+space+"/"+s.Name, under.err)
+		}
 	}()
 	return false, nil
 }
@@ -267,10 +273,10 @@ func (d *Driver) crashed(ctx context.Context, space, name string) bool {
 
 // Stop suspends an actor. Substrate closes its connections before it makes the snapshot. One that's suspended already stays as it is.
 func (d *Driver) Stop(ctx context.Context, _ drivers.Provider, space, name string) error {
-	return d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) error {
+	return d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (bool, error) {
 		_, err := api.SuspendActor(ctx, &ateapi.SuspendActorRequest{Actor: ref(space, name), Options: &ateapi.SuspendOptions{Mode: ateapi.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS}})
-		return err
-	}, "to suspend a sandbox")
+		return true, err
+	}, "to suspend a sandbox", space+"/"+name)
 }
 
 // Remove deletes an actor, and with it its egress policy.
@@ -286,10 +292,10 @@ func (d *Driver) Remove(ctx context.Context, _ drivers.Provider, space, name str
 			return drivers.TryAgain("the start of the sandbox %s hasn't ended yet", name)
 		}
 	}
-	if err := d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) error {
+	if err := d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (bool, error) {
 		_, err := api.DeleteActor(ctx, &ateapi.DeleteActorRequest{Actor: ref(space, name)})
-		return unless(err, codes.NotFound)
-	}, "to delete a sandbox"); err != nil {
+		return done(err, codes.NotFound)
+	}, "to delete a sandbox", space+"/"+name); err != nil {
 		return err
 	}
 	d.mu.Lock()
@@ -362,7 +368,7 @@ func (d *Driver) Limit(ctx context.Context, _ drivers.Provider, space, name stri
 	if there.GetMetadata() != nil && proto.Equal(&ateapi.EgressPolicy{Rules: there.Rules}, &ateapi.EgressPolicy{Rules: want.Rules}) {
 		return nil
 	}
-	return d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
+	return d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (_ bool, err error) {
 		if there.GetMetadata() == nil {
 			_, err = api.CreateActorEgressPolicy(ctx, &ateapi.CreateActorEgressPolicyRequest{Actor: ref(space, name), EgressPolicy: want})
 		} else {
@@ -371,10 +377,10 @@ func (d *Driver) Limit(ctx context.Context, _ drivers.Provider, space, name stri
 		}
 		switch status.Code(err) {
 		case codes.AlreadyExists, codes.NotFound: // it, or its sandbox, came or went since the look
-			return status.Error(codes.Aborted, "")
+			return false, status.Error(codes.Aborted, "")
 		}
-		return err
-	}, "to write an egress policy")
+		return true, err
+	}, "to write an egress policy", space+"/"+name)
 }
 
 func rulesOf(only []drivers.Reach) []*ateapi.EgressRule {

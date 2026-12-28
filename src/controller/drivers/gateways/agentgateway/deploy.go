@@ -335,7 +335,7 @@ func (d *Driver) put(ctx context.Context, want, there *unstructured.Unstructured
 	for range 3 {
 		if there == nil {
 			if err = d.kube.Create(ctx, want.DeepCopy()); !apierrors.IsAlreadyExists(err) {
-				return asked(err, what)
+				return wrote(ctx, err, what)
 			}
 		} else {
 			if err := marked(there.GetLabels(), want.GetLabels(), fmt.Sprintf("The %s %s in the namespace %s", want.GetKind(), want.GetName(), want.GetNamespace())); err != nil {
@@ -348,7 +348,7 @@ func (d *Driver) put(ctx context.Context, want, there *unstructured.Unstructured
 			changed.Object["spec"] = want.DeepCopy().Object["spec"]
 			changed.SetLabels(want.GetLabels())
 			if err = d.kube.Update(ctx, changed); !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
-				return asked(err, what)
+				return wrote(ctx, err, what)
 			}
 		}
 		there = object(want.GetAPIVersion(), want.GetKind())
@@ -383,7 +383,7 @@ func (d *Driver) putKey(ctx context.Context, s settings, provider, part string, 
 	there := &corev1.Secret{}
 	err = d.kube.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: k.Secret}, there)
 	if apierrors.IsNotFound(err) {
-		return asked(d.kube.Create(ctx, &corev1.Secret{ObjectMeta: objectMeta(s.namespace, k.Secret, labels, k.To.Hostname()), Data: data}), what)
+		return wrote(ctx, d.kube.Create(ctx, &corev1.Secret{ObjectMeta: objectMeta(s.namespace, k.Secret, labels, k.To.Hostname()), Data: data}), what)
 	}
 	if err != nil {
 		return asked(err, what)
@@ -399,7 +399,7 @@ func (d *Driver) putKey(ctx context.Context, s settings, provider, part string, 
 		there.Annotations = map[string]string{}
 	}
 	there.Annotations[hostsAnnotation] = k.To.Hostname()
-	return asked(d.kube.Update(ctx, there), what)
+	return wrote(ctx, d.kube.Update(ctx, there), what)
 }
 
 // prune removes the driver's objects of this provider and part that the configuration doesn't have, or has for another owner: routes, then
@@ -487,7 +487,7 @@ func (d *Driver) remove(ctx context.Context, o client.Object, what string) error
 		case apierrors.IsNotFound(err):
 			return nil
 		case !apierrors.IsConflict(err):
-			return asked(err, what)
+			return wrote(ctx, err, what)
 		}
 		if err := d.kube.Get(ctx, client.ObjectKeyFromObject(o), o); apierrors.IsNotFound(err) {
 			return nil

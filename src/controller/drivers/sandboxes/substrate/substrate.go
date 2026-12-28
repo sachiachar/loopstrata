@@ -7,6 +7,7 @@ package substrate
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,18 +67,35 @@ func (d *Driver) KeepSpace(ctx context.Context, _ drivers.Provider, o drivers.Or
 		return "", err
 	}
 	if !there {
-		err = d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) error {
+		err = d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (bool, error) {
 			_, err := api.CreateAtespace(ctx, &ateapi.CreateAtespaceRequest{Atespace: &ateapi.Atespace{Metadata: &ateapi.ResourceMetadata{Name: space}}})
-			if status.Code(err) == codes.AlreadyExists { // made by a run whose answer was lost
-				return nil
-			}
-			return err
-		}, "to make the Org's atespace")
+			return done(err, codes.AlreadyExists) // made by a run whose answer was lost
+		}, "to make the Org's atespace", space)
 		if err != nil {
 			return "", err
 		}
 	}
 	return space, nil
+}
+
+// change is call for one that changes something. `do` says whether it did: what's there already, or gone already, is no error and no change.
+// of is what it changes, for the log.
+func (d *Driver) change(ctx context.Context, do func(context.Context, ateapi.ControlClient) (bool, error), what, of string) error {
+	did, refused := false, false
+	err := d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
+		did, err = do(ctx, api)
+		refused = status.Code(err) == codes.Aborted // somebody else was faster, so this changed nothing
+		return err
+	}, what)
+	if (did || err != nil) && !refused {
+		drivers.Changed(ctx, "substrate", strings.TrimPrefix(what, "to ")+": "+of, err)
+	}
+	return err
+}
+
+// done says whether a call did what was asked. With this code there was nothing to do.
+func done(err error, nothing codes.Code) (bool, error) {
+	return err == nil, unless(err, nothing)
 }
 
 // call makes one call to ateapi. What it answers goes nowhere: a message of its own says what was tried.

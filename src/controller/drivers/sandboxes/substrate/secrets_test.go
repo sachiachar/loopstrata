@@ -18,6 +18,7 @@ import (
 
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/testcluster"
+	"loopstrata.org/controller/testlog"
 )
 
 // installed puts the two objects there, as Substrate's installer does, and a driver that has the controller's own rights.
@@ -518,5 +519,22 @@ func TestAnOldCopyIsPutBack(t *testing.T) {
 	ready(t, d, "one", "two")
 	if restarts(t) != had+1 {
 		t.Error("restarts:", restarts(t)-had)
+	}
+}
+
+func TestTheListsChangesAreInTheLog(t *testing.T) {
+	d := installed(t, "policies: []\n")
+	ctx, lines := testlog.Into(t.Context())
+	again := func() { _ = d.LetRead(ctx, nobody, "acme-3f9c21ab", "acme") }
+	testcluster.Eventually(t, func() error {
+		if again(); restarts(t) != 1 {
+			return errors.New("not restarted")
+		}
+		return nil
+	})
+	roll(t)
+	again()
+	if text := strings.Join(lines(), "\n"); len(lines()) != 2 || !strings.Contains(text, "change the ConfigMap "+list) || !strings.Contains(text, "restart the Deployment "+provider) {
+		t.Errorf("the log has\n%s", text)
 	}
 }

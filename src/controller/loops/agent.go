@@ -117,7 +117,7 @@ func (g *agents) run(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (tim
 	}
 
 	// The status is the API server's too. An old copy could have a revision that serves no more, and what the loop does follows from it.
-	after := live.DeepCopyObject().(*v1alpha1.Agent)
+	before, after := live.DeepCopyObject().(*v1alpha1.Agent), live.DeepCopyObject().(*v1alpha1.Agent) // limit writes a part of the status first, so `live` changes
 	if after.Status.HeldBy, err = holdsOn(ctx, k, a); err != nil {
 		return 0, err
 	}
@@ -166,7 +166,11 @@ func (g *agents) run(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (tim
 		after.Status.Endpoint = "https://" + k.Settings.AgentProxy + "/" + a.Namespace + "/" + a.Name
 	}
 	judged.True(status.Ready)
-	return look, errors.Join(k.WriteStatus(ctx, live, after, judged), again)
+	if err := k.WriteStatus(ctx, live, after, judged); err != nil {
+		return 0, errors.Join(err, again)
+	}
+	k.Record(ctx, live, eventsOf(before, after)...)
+	return look, again
 }
 
 // holdsOn is the names of the Holds that stop an Agent, its Org's included. agent-proxy refuses for each one that's there, so each counts here.

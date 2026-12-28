@@ -257,6 +257,16 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 	if err := <-two.ended; err != nil {
 		t.Errorf("the second ended with %v", err)
 	}
+	// Each line of a run says for which resource and which generation of it. A driver's lines come from the same logger.
+	if !slices.ContainsFunc(strings.Split(one.logged(), "\n"), func(line string) bool {
+		var l struct {
+			Msg, ControllerKind, Name string
+			Generation                int64
+		}
+		return json.Unmarshal([]byte(line), &l) == nil && l.Msg == "wrote the status" && l.ControllerKind == "Org" && l.Name == before.Name && l.Generation == 1
+	}) {
+		t.Error("no line says that the Org's status was written, with its generation")
+	}
 	// A right that's missing shows here, such as the one to write the election's Events.
 	for _, r := range []*replica{one, two} {
 		for line := range strings.Lines(r.logged()) {

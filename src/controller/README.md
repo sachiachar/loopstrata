@@ -24,9 +24,9 @@ So in a cluster, the program would do only this today:
 | [api/v1alpha1/](api/v1alpha1/) | The kinds as Go types. [gotypes.py](../schema/gotypes.py) writes `types.go`: don't edit it |
 | [follow/](follow/) | A view of the cluster that knows how old it is. `agent-proxy` and the identity broker use it, and the controller doesn't |
 | [routes/](routes/) | [The format of `routes-<org>`](../../docs/IDENTITY-BROKER.md#what-the-controller-gives-it), which the broker reads and [loops/routes.go](loops/routes.go) writes |
-| [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, writing a status, and [the metrics](../../docs/CONTROLLER.md#who-may-read-the-metrics) |
+| [engine/](engine/) | What every loop runs in: leader election, what wakes a loop, retries, reading, writing a status and [Events](../../docs/CONTROLLER.md#events), and [the metrics](../../docs/CONTROLLER.md#who-may-read-the-metrics) |
 | [loops/](loops/) | What the controller does for each kind, a file for each. The stand-ins for the products are in its tests |
-| [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, and a credential that goes only to the hosts its Secret names |
+| [drivers/](drivers/) | What loops know of a product: the parts' interfaces, their errors, [the log of changes](../../docs/CONTROLLER.md#the-log-of-changes), and a credential that goes only to the hosts its Secret names |
 | [drivers/identity/keycloak/](drivers/identity/keycloak/) | The driver for Keycloak, also for agents' clients. And a test that [tries it with a real one](../../tests/keycloak/README.md) |
 | [drivers/traces/langfuse/](drivers/traces/langfuse/) | The driver for Langfuse, and a test that [tries it with a real one](../../tests/langfuse/README.md) |
 | [drivers/sandboxes/substrate/](drivers/sandboxes/substrate/) | The driver for Substrate, and a program that [tries it on a cluster](../../tests/cluster/README.md#the-driver) |
@@ -35,13 +35,14 @@ So in a cluster, the program would do only this today:
 | [proxies/](proxies/) | How the controller asks each replica of `agent-proxy` where it sends requests |
 | [cmd/controller/](cmd/controller/) | The program |
 | [reader/](reader/), [cmd/reader/](cmd/reader/) | The reader, a program of its own: it opens the addresses that an Org's team wrote, without rights and without credentials. It reads OpenAPI documents, and can list the tools of an MCP server. Also how the controller asks it |
+| [testlog/](testlog/) | For tests: keeps what is logged |
 | [testcluster/](testcluster/) | For tests: a real API server, with the admission policies and the controller's own rights |
 | [Dockerfile](Dockerfile) | The image of the controller, and of the reader: [the images](#the-images) |
 | [deployment.yaml](deployment.yaml) | Two replicas of it, and two of the reader, with its NetworkPolicy. The reader's NetworkPolicy [was tried on a kind cluster](../../tests/reader/README.md#results) on 18 Dec 2026. Set the digests of [the images](#the-images) in it, and the addresses that say `SET-AT-INSTALLATION`. It ran in a cluster once, [on 17 Dec 2026](../../tests/cluster/README.md#the-driver). It needs Substrate there. Its rights are in [policies/controller-rights.yaml](../../policies/controller-rights.yaml) and [controller-substrate.yaml](../../policies/controller-substrate.yaml) |
 
 **Not here yet:**
 - The loops of the other kinds and the other drivers.
-- Events on a resource, and some of [the metrics](../../docs/CONTROLLER.md#what-to-watch).
+- Some of [the metrics](../../docs/CONTROLLER.md#what-to-watch).
 - Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
 - Parts of an Agent's release, such as Evals and rolls: [the list](../../docs/CONTROLLER.md#what-is-built-of-an-agent).
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.

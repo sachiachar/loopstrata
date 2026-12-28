@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/testlog"
 )
 
 // accounts is the clients and the client scopes of a realm in the stand-in. It answers as 26.8.3 did.
@@ -534,4 +535,76 @@ func TestTheTokenRequests(t *testing.T) {
 	is(t, err, "Refused", false, "no realm of its own")
 	_, err = New().TokenRequests(p, acme, "acme", "a b")
 	is(t, err, "Refused", false, "audience")
+}
+
+// The log is the record of what the controller did here: a line for each write, and none if there was nothing to do.
+func TestEachChangeIsInTheLog(t *testing.T) {
+	s, d, p := start(t)
+	ctx, lines := testlog.Into(t.Context())
+	all := func(roles []string, audiences []string, renew bool) {
+		t.Helper()
+		if _, err := d.KeepOrg(ctx, p, acme, roles); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.KeepAgent(ctx, p, acme, "acme", helper, audiences, renew); err != nil {
+			t.Fatal(err)
+		}
+	}
+	written := 0
+	check := func(what string, some bool, words ...string) {
+		t.Helper()
+		text := strings.Join(lines(), "\n")
+		if n := strings.Count(text, "changed a provider"); n != len(s.writes) || n > written != some {
+			t.Errorf("%s: %d lines for %d writes, and %d before:\n%s", what, n, len(s.writes), written, text)
+		}
+		written = len(s.writes)
+		for _, w := range words {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: no %q in\n%s", what, w, text)
+			}
+		}
+		for _, never := range []string{secret, "token-", s.realms["acme"].client(helperID).Secret} {
+			if strings.Contains(text, never) {
+				t.Errorf("%s: a secret is in the log:\n%s", what, text)
+			}
+		}
+	}
+	all([]string{"customer"}, both, false)
+	check("new", true, "make realm acme", "make client "+helperID, "make client scope loopstrata-agw-models")
+	all([]string{"customer"}, both, false)
+	check("the same again", false)
+	all([]string{"buyer"}, both[:1], true)
+	check("changed", true, "make role buyer in realm acme", "remove a role from realm acme, at realms/acme/roles-by-id/"+idOf("customer"), "renew the secret of client "+helperID)
+	if err := d.RemoveAgent(ctx, p, acme, "acme", helper); err != nil {
+		t.Fatal(err)
+	}
+	if text := strings.Join(lines(), "\n"); !strings.Contains(text, "remove client "+helperID) {
+		t.Error(text)
+	}
+}
+
+// A write whose answer was lost could have been done, and the next try writes nothing. So the log must say so now. One that's refused did nothing.
+func TestALostAnswerIsInTheLog(t *testing.T) {
+	for status, want := range map[int]string{0: "perhaps changed a provider", 503: "perhaps changed a provider", 429: "", 403: "", 409: ""} {
+		s, d, p := start(t)
+		s.instead = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/admin/realms" {
+				return false
+			}
+			if status == 0 {
+				panic(http.ErrAbortHandler)
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(words))
+			return true
+		}
+		ctx, lines := testlog.Into(t.Context())
+		if _, err := d.KeepOrg(ctx, p, acme, nil); err == nil {
+			t.Fatal("no error")
+		}
+		text := strings.Join(lines(), "\n")
+		if want == "" && text != "" || !strings.Contains(text, want) || strings.Contains(text, words) {
+			t.Errorf("%d: the log has %q, and not %q", status, text, want)
+		}
+	}
 }

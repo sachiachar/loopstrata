@@ -1819,10 +1819,35 @@ controller-runtime has metrics for its queues and errors. The others are ours to
 - **A resource that no loop has judged has no conditions,** so it isn't in the metrics.
 - A condition's message isn't there: it's for people, and changes often.
 - Nothing collects the metrics yet, and no alert exists: [the hosted platform](https://github.com/sachiachar/loopstrata-platform/issues/21) has to add them.
-- **Not built:** the other rows of the first table, Events, and the log line below. [Issue 283](https://github.com/sachiachar/loopstrata/issues/283) has the last two.
+- **Not built:** the other rows of the first table.
 
-- **Events** on a resource say what the controller did: a release started, a switch, a sandbox replaced. A retry makes no new Event.
-- **A log line for each change at a provider** says what changed, for which resource and generation. Keep these logs: they're the record of what the controller did with its rights.
+#### Events
+
+An Event is a short note on a resource. `kubectl describe` shows it. Kubernetes deletes it after a while, by default after an hour. The controller writes these on an Agent:
+
+| Reason | When |
+|---|---|
+| `ReleaseStarted` | A new version starts |
+| `VersionSwitched` | Another version serves now |
+| `SandboxReplaced` | A sandbox stopped, or its agent didn't answer: a warning. Or it could still have [a connection to what was taken away](#connections-that-stay-open), or the platform's part changed |
+
+- **A retry makes no new Event.** They follow from what changed in the Agent's status, once that is written.
+- **An Event can be lost,** such as when the controller stops just after it wrote the status. The status is what counts.
+- The controller may only create Events in an Org's namespace. It can't change or delete one there.
+
+#### The log of changes
+
+**A log line for each change at a provider** says what changed, for which resource and generation. The drivers for Keycloak, Substrate and agentgateway write it. The others only read.
+
+| Message | Means |
+|---|---|
+| `changed a provider` | The provider did what was asked. `change` says what, such as `make realm acme` |
+| `perhaps changed a provider: it gave no clear answer` | The answer was lost, or was a fault. The next try can find the change done, and then writes no line |
+
+- A request that was refused changed nothing, so it has no line here. The status says why.
+- The line has no secret, and nothing of a provider's answer but an id.
+- What the controller writes for itself in the cluster, such as its records, isn't in this log.
+- **Keep these logs:** they're the record of what the controller did with its rights. Nothing keeps them yet.
 
 #### Who may read the metrics
 

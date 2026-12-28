@@ -172,8 +172,9 @@ func (d *Driver) LetRead(ctx context.Context, _ drivers.Provider, space, namespa
 		}
 		found.Annotations = with(found.Annotations, due, next.UTC().Format(time.RFC3339Nano))
 		found.Annotations = with(found.Annotations, sum, hash(found.Data[listFile]))
-		if err := d.kube.Update(ctx, found); err != nil { // refused if somebody changed it meanwhile
-			return kube(err, "to change the ConfigMap "+list)
+		// It's refused if somebody changed it meanwhile.
+		if err := wrote(ctx, d.kube.Update(ctx, found), "to change the ConfigMap "+list); err != nil {
+			return err
 		}
 		at = next
 	}
@@ -219,8 +220,8 @@ func (d *Driver) inForce(ctx context.Context, there *appsv1.Deployment, now gran
 	}
 	before := there.DeepCopy()
 	there.Spec.Template.Annotations = with(there.Spec.Template.Annotations, read, want)
-	if err := d.kube.Patch(ctx, there, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
-		return kube(err, "to restart the Deployment "+provider)
+	if err := wrote(ctx, d.kube.Patch(ctx, there, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})), "to restart the Deployment "+provider); err != nil {
+		return err
 	}
 	return drivers.TryAgain("Substrate's credential provider restarts")
 }
@@ -233,6 +234,18 @@ func restarted(d *appsv1.Deployment) bool {
 	}
 	s := d.Status
 	return wanted > 0 && s.ObservedGeneration >= d.Generation && s.Replicas <= s.UpdatedReplicas && s.AvailableReplicas >= wanted
+}
+
+// wrote is kube after a change. After a conflict, nothing was changed, so the log has no line.
+func wrote(ctx context.Context, err error, what string) error {
+	conflict := apierrors.IsConflict(err)
+	if err != nil {
+		err = kube(err, what)
+	}
+	if !conflict {
+		drivers.Changed(ctx, "substrate", strings.TrimPrefix(what, "to "), err)
+	}
+	return err
 }
 
 // kube is what the API server's answer means here. Its words go nowhere.

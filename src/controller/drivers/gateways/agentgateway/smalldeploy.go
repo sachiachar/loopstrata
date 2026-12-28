@@ -96,7 +96,7 @@ func (d *Driver) putOne(ctx context.Context, want *unstructured.Unstructured) er
 	there := object(want.GetAPIVersion(), want.GetKind())
 	err := d.kube.Get(ctx, client.ObjectKeyFromObject(want), there)
 	if apierrors.IsNotFound(err) {
-		return asked(d.kube.Create(ctx, want.DeepCopy()), what)
+		return wrote(ctx, d.kube.Create(ctx, want.DeepCopy()), what)
 	}
 	if err != nil {
 		return asked(err, what)
@@ -114,7 +114,7 @@ func (d *Driver) putOne(ctx context.Context, want *unstructured.Unstructured) er
 		if err := d.remove(ctx, there, "to remove the changed "+want.GetKind()+" "+want.GetName()); err != nil {
 			return err
 		}
-		return asked(d.kube.Create(ctx, want.DeepCopy()), what)
+		return wrote(ctx, d.kube.Create(ctx, want.DeepCopy()), what)
 	}
 	there.Object["spec"] = want.DeepCopy().Object["spec"]
 	there.SetLabels(want.GetLabels())
@@ -126,7 +126,7 @@ func (d *Driver) putOne(ctx context.Context, want *unstructured.Unstructured) er
 		annotations[callsAnnotation] = v
 		there.SetAnnotations(annotations)
 	}
-	return asked(d.kube.Update(ctx, there), what)
+	return wrote(ctx, d.kube.Update(ctx, there), what)
 }
 
 // within says whether everything in want is there too, as it is in want. A list must have the same length.

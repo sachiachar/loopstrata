@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -324,6 +325,45 @@ func (k *Kit) WriteStatus(ctx context.Context, before, after v1alpha1.Object, ju
 		return err
 	}
 	ready := conditions[len(conditions)-1]
-	ctrl.LoggerFrom(ctx).Info("wrote the status", "ready", ready.Status, "reason", ready.Reason, "generation", before.GetGeneration())
+	ctrl.LoggerFrom(ctx).Info("wrote the status", "ready", ready.Status, "reason", ready.Reason)
 	return nil
+}
+
+// --- Events ---
+
+// Event is a short note on a resource: what the controller did there. `kubectl describe` shows it, and Kubernetes deletes it after a while.
+type Event struct {
+	Warning         bool   // something went wrong
+	Reason, Message string // Message is the controller's own words, for the Org's team
+}
+
+const writeEventFor = 5 * time.Second
+
+// Record writes Events on a resource with a namespace. Call it only after the status that they follow from is written: so a retry makes none. One
+// that can't be written is lost, and the loop goes on: the status is what counts.
+//
+// It makes each one itself, and doesn't use client-go's recorder: that one also changes Events, and so needs the right to change everybody's.
+func (k *Kit) Record(ctx context.Context, on v1alpha1.Object, events ...Event) {
+	kind, err := kindOf(on)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "an Event isn't written")
+		return
+	}
+	for _, e := range events {
+		at, how := metav1.Now(), corev1.EventTypeNormal
+		if e.Warning {
+			how = corev1.EventTypeWarning
+		}
+		limited, cancel := context.WithTimeout(ctx, writeEventFor)
+		err := k.Create(limited, &corev1.Event{
+			ObjectMeta: metav1.ObjectMeta{Namespace: on.GetNamespace(), GenerateName: on.GetName() + "."},
+			InvolvedObject: corev1.ObjectReference{APIVersion: v1alpha1.GroupVersion.String(), Kind: kind, Namespace: on.GetNamespace(), Name: on.GetName(),
+				UID: on.GetUID(), ResourceVersion: on.GetResourceVersion()},
+			Type: how, Reason: e.Reason, Message: e.Message, Count: 1, FirstTimestamp: at, LastTimestamp: at, Source: corev1.EventSource{Component: "loopstrata-controller"},
+		})
+		cancel()
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "an Event isn't written", "event", e.Reason)
+		}
+	}
 }

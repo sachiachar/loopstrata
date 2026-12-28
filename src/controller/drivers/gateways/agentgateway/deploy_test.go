@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/testlog"
 )
 
 // changedOnce is a client that changes the object once, as agentgateway's controller does when it writes a status, just before the first
@@ -455,4 +456,49 @@ func TestACrashReachesTheCaller(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The log is the record of what the controller did here: a line for each write, and none if there was nothing to do.
+func TestEachChangeIsInTheLog(t *testing.T) {
+	c := newSmallCluster(t)
+	ctx, lines := testlog.Into(t.Context())
+	d := newDriver(c.kube, nil)
+	d.waits = c.waits
+	for _, step := range []struct {
+		what string
+		r    drivers.Rendered
+		some bool
+	}{
+		{"models", render(t, orgs("models")), true},
+		{"models again", render(t, orgs("models")), false},
+		{"no models", render(t, drivers.Accepted{Part: "models"}), true},
+		{"tools", renderSmall(t, openapiOrgs(nil)), true},
+		{"tools again", renderSmall(t, openapiOrgs(nil)), false},
+		{"no tools", renderSmall(t, drivers.Accepted{Part: "tools"}), true},
+	} {
+		*c.log = nil
+		before := len(lines())
+		if err := d.Deploy(ctx, gatewayWithSmall, step.r); err != nil {
+			t.Fatal(step.what, err)
+		}
+		got := lines()[before:]
+		if len(got) != len(*c.log) || len(got) > 0 != step.some {
+			t.Errorf("%s: wrote %v, and the log has\n%s", step.what, *c.log, strings.Join(got, "\n"))
+		}
+		for _, w := range *c.log {
+			_, object, _ := strings.Cut(w, "/")
+			if !strings.Contains(strings.Join(got, "\n"), object) {
+				t.Errorf("%s: %s isn't in the log", step.what, w)
+			}
+		}
+	}
+	if text := strings.Join(lines(), "\n"); strings.Contains(text, "made-up-key") {
+		t.Error("a key is in the log")
+	}
+	*c.log = nil
+	c.fail = func(string, client.Object) error { return apierrors.NewConflict(schema.GroupResource{}, "x", nil) }
+	before := len(lines())
+	if err := d.Deploy(ctx, gateway, render(t, orgs("models"))); err == nil || len(lines()) != before {
+		t.Errorf("a conflict changes nothing, and gave %v and %v", err, lines()[before:])
+	}
 }
