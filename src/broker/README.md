@@ -21,7 +21,7 @@ It's a Go module of its own. A test checks which of the controller's packages ar
 
 ### In a cluster
 
-[deployment.yaml](deployment.yaml) has two replicas, the Service and a NetworkPolicy. **No image is published yet, and [the Dockerfile](Dockerfile) wasn't built yet:** [issue 99](https://github.com/sachiachar/loopstrata/issues/99). [The controller's README](../controller/README.md#the-images) says how the images are made, and how to check one. Set the image's digest. Then make the Secret `identity-broker` in the namespace `loopstrata-broker`:
+[deployment.yaml](deployment.yaml) has two replicas, the Service and a NetworkPolicy. **No image is published yet:** [issue 99](https://github.com/sachiachar/loopstrata/issues/99). [The Dockerfile](Dockerfile) built in [a test on 28 Dec 2026](https://github.com/sachiachar/loopstrata/issues/99#issuecomment-8136507835), and its image started. [The controller's README](../controller/README.md#the-images) says how the images are made, and how to check one. Set the image's digest. Then make the Secret `identity-broker` in the namespace `loopstrata-broker`:
 
 | Key | What |
 |---|---|
