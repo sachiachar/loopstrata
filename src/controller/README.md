@@ -139,16 +139,16 @@ A stand-in for a product is for tests only. It never gets into the program.
 
 ## The images
 
-[images.yaml](../../.github/workflows/images.yaml) publishes the images to GitHub's registry. All of them come from [the Dockerfile](Dockerfile).
+[images.yaml](../../.github/workflows/images.yaml) publishes the images of Loopstrata's four programs to GitHub's registry. The controller and the reader come from [the Dockerfile](Dockerfile) here, `agent-proxy` from [its own](../proxy/Dockerfile), and the identity broker from [its own](../broker/Dockerfile).
 
 | Image | What it is | Tags | How long it stays |
 |---|---|---|---|
-| `ghcr.io/sachiachar/loopstrata/controller`, `…/reader` | A release | `v0.2.0`, `latest`, and `sha-` with 12 characters of the commit | Always |
-| `ghcr.io/sachiachar/loopstrata/controller-daily`, `…/reader-daily` | The top of `main`. For tests only | `main`, the next release and the date such as `0.2.0-dev.20261219`, and `sha-` | Until the next release |
+| `ghcr.io/sachiachar/loopstrata/controller`, `…/reader`, `…/agent-proxy`, `…/identity-broker` | A release | `v0.2.0`, `latest`, and `sha-` with 12 characters of the commit | Always |
+| The same names with `-daily`, such as `…/controller-daily` | The top of `main`. For tests only | `main`, the next release and the date such as `0.2.0-dev.20261219`, and `sha-` | Until the next release |
 
-**A release:** a maintainer pushes the tag. The commit must be on `main`, and its *Checks passed* must pass there. When both images of the release are published, the workflow deletes the two daily packages whole. It never deletes part of a package: a release's own manifests and attestations stay.
+**A release:** a maintainer pushes the tag. The commit must be on `main`, and its *Checks passed* must pass there. When all images of the release are published, the workflow deletes the daily packages whole. It never deletes part of a package: a release's own manifests and attestations stay.
 
-**The daily images:** the workflow runs once a day, at 03:17 UTC, for the commit at the top of `main`. It builds only if a file of `src/controller/` changed since the last images, other than a `.md` file. After a release, it compares with the release. The commit's *Checks passed* must pass. Pull requests build no image.
+**The daily images:** the workflow runs once a day, at 03:17 UTC, for the commit at the top of `main`. It builds all four if a file of `src/controller/`, `src/proxy/`, `src/broker/` or `src/requestid/` changed since the last images, other than a `.md` file. It also builds them if one of the four has no image. After a release, it compares with the release. The commit's *Checks passed* must pass. Pull requests build no image.
 
 **The wait for the checks:** after a merge, the checks take about 15 minutes. The workflow waits for their result for up to 40 minutes, also for a release. If they fail, or no result comes, it publishes nothing. A new merge to `main` doesn't cancel the checks of the commit before it.
 
@@ -162,11 +162,13 @@ Pull an image by its digest, never by a tag. The workflow writes the digest in i
 gh attestation verify oci://ghcr.io/sachiachar/loopstrata/controller@sha256:<digest> --repo sachiachar/loopstrata
 ```
 
-The answer names the commit and the workflow that built it. To build an image yourself, run `docker build src/controller`, and add `--build-arg PROGRAM=reader` for the reader.
+The answer names the commit and the workflow that built it. To build an image yourself, run `docker build src/controller`, and add `--build-arg PROGRAM=reader` for the reader. For the two others, run `docker build -f src/proxy/Dockerfile src` or `docker build -f src/broker/Dockerfile src`.
 
-**Not checked yet:** no image is published until this workflow runs. Then a maintainer makes each package public in its settings on GitHub, if GitHub made it private. GitHub's docs disagree on this. A daily package is new after each release, so check it again then. That the workflow may delete a package is in GitHub's docs, but in preview. It isn't tested.
+**Checked with the release 0.2.0, on 28 Dec 2026:** the controller's and the reader's packages are public, and the workflow deleted their daily packages. `gh attestation verify` accepted the controller's image.
 
-A change to the Dockerfile or to a base image is first built that night, not in its pull request.
+**Not checked yet:** the images of `agent-proxy` and the identity broker. Their Dockerfiles were never built. After their first run, a maintainer makes each package public in its settings on GitHub, if GitHub made it private. A daily package is new after each release, so check it again then.
+
+A change to a Dockerfile or to a base image is first built that night, not in its pull request.
 
 ## Run the tests
 
