@@ -1,5 +1,6 @@
 """images.yaml publishes only a commit whose checks passed. It runs the step `check` itself, with stand-ins for gh, git and sleep."""
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,7 +9,11 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).parents[2] / ".github/workflows"
-STEPS = yaml.safe_load((WORKFLOWS / "images.yaml").read_text())["jobs"]["ready"]["steps"]
+ROOT = WORKFLOWS.parents[1]
+JOBS = yaml.safe_load((WORKFLOWS / "images.yaml").read_text())["jobs"]
+STEPS = JOBS["ready"]["steps"]
+BUILDS = JOBS["publish"]["strategy"]["matrix"]["include"]
+PROGRAMS = {"controller", "reader", "agent-proxy", "identity-broker"}
 SCRIPT = next(s["run"] for s in STEPS if s.get("id") == "check")
 
 # Each call answers with the next line of `answers`, and the last line again after that. "error" is a call that fails.
@@ -63,3 +68,81 @@ def test_only_a_commit_whose_checks_passed(tmp_path, answers, expected):
 def test_a_merge_does_not_cancel_the_checks_of_the_commit_before():
     group = yaml.safe_load((WORKFLOWS / "checks.yaml").read_text())["concurrency"]["group"]
     assert group == "checks-${{ github.event_name == 'push' && github.sha || github.ref }}"
+
+
+# docker says of which commit an image is, from the file `images`. git says that the folders in `changed` differ from the commit `old`.
+DOCKER = """#!/bin/bash
+[ "$1" = buildx ] || exit 0
+commit=$(sed -n "s|^${@: -1} ||p" "$STAND_IN/images")
+[ -n "$commit" ] || exit 1
+echo '{"annotations":{"org.opencontainers.image.revision":"'$commit'"}}'
+"""
+GIT = """#!/bin/bash
+case "$1" in
+  cat-file) [ "$3" != "gone^{commit}" ] ;;
+  diff) [ "$3" = old ] || exit 0; for path in "$@"; do ! grep -qx -- "$path" "$STAND_IN/changed" || exit 1; done ;;
+  tag) echo v0.2.0 ;;
+esac
+"""
+DAILY = {f"{p}-daily:main": "old" for p in PROGRAMS}
+RELEASE = {f"{p}:latest": "old" for p in PROGRAMS}
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+@pytest.mark.parametrize("images, changed, publishes", [
+    (DAILY, "", False),
+    (RELEASE, "", False),                                                       # a release deleted the daily images
+    (DAILY, "docs", False),
+    *((DAILY, f"src/{folder}", True) for folder in ("controller", "proxy", "broker", "requestid")),
+    (RELEASE, "src/proxy", True),
+    ({}, "", True),
+    *(({k: v for k, v in DAILY.items() if k != f"{p}-daily:main"}, "", True) for p in sorted(PROGRAMS)),   # one has no image
+    (DAILY | {"reader-daily:main": "gone"}, "", True),                          # its commit isn't in the history
+    (RELEASE | {"agent-proxy-daily:main": "new"}, "src/proxy", True),           # only one was built the last time
+    ({k: "new" for k in DAILY} | RELEASE, "src/proxy", False),                  # the daily image counts, not the older release
+])
+def test_a_day_without_a_change_publishes_nothing(tmp_path, images, changed, publishes):
+    gh = GH.replace("echo call", 'case "$*" in *milestones*) echo 0.3.0; exit ;; esac\necho call')
+    for name, text in {"gh": gh, "git": GIT, "docker": DOCKER, "sleep": "#!/bin/sh\n"}.items():
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+    (tmp_path / "answers").write_text(runs("success") + "\n")
+    (tmp_path / "images").write_text("".join(f"ghcr.io/o/r/{name} {commit}\n" for name, commit in images.items()))
+    (tmp_path / "changed").write_text(changed + "\n")
+    output = tmp_path / "output"
+    script = SCRIPT.replace("${GITHUB_REPOSITORY,,}", "o/r")        # the bash of macOS can't write small letters so
+    done = subprocess.run(
+        ["bash", "-e", "-c", script], capture_output=True, text=True, timeout=60,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "STAND_IN": str(tmp_path), "GITHUB_OUTPUT": str(output), "GH_TOKEN": "x",
+             "GITHUB_ACTOR": "a", "GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "main", "GITHUB_SHA": "new", "GITHUB_REPOSITORY": "O/R"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    written = output.read_text().splitlines()
+    assert f"publish={str(publishes).lower()}" in written
+    assert any(re.fullmatch(r"version=0\.3\.0-dev\.\d{8}", line) for line in written) == publishes
+
+
+def test_each_program_is_built_compared_and_its_daily_images_deleted():
+    assert {b["program"] for b in BUILDS} == PROGRAMS
+    for script in (SCRIPT, JOBS["delete-daily"]["steps"][0]["run"]):
+        assert set(re.search(r"for program in (.+); do", script)[1].split()) == PROGRAMS
+
+
+def test_each_build_has_what_it_needs():
+    for build in BUILDS:
+        dockerfile = ROOT / build["dockerfile"]
+        assert (dockerfile.parent / "cmd" / build["program"] / "main.go").is_file(), build
+        for line in re.findall(r"^COPY (?!--from)(.+)$", dockerfile.read_text(), re.M):
+            for source in line.split()[:-1]:
+                assert (ROOT / build["context"] / source).exists(), f"{build['dockerfile']}: {source}"
+        # A module that go.mod takes from this repository must be in the image that builds.
+        for other in re.findall(r"=> \.\./(\S+)$", (dockerfile.parent / "go.mod").read_text(), re.M):
+            assert f"COPY {other} /src/{other}\n" in dockerfile.read_text(), f"{build['dockerfile']}: {other}"
+
+
+def test_the_dockerfiles_have_the_same_base_images_and_the_go_of_the_checks():
+    found = {b["dockerfile"]: re.findall(r"^FROM (.+)$", (ROOT / b["dockerfile"]).read_text(), re.M) for b in BUILDS}
+    bases = found["src/controller/Dockerfile"]
+    assert all(b == bases for b in found.values()), found
+    assert len(bases) == 2 and all(re.search(r"@sha256:[0-9a-f]{64}( AS build)?$", b) for b in bases)
+    version = re.search(r'go-version: "(.+)"', (WORKFLOWS / "checks.yaml").read_text())[1]
+    assert f"golang:{version}@" in bases[0]

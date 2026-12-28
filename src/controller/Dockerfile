@@ -1,4 +1,5 @@
 # The controller's image, and with --build-arg PROGRAM=reader the reader's. .github/workflows/images.yaml publishes both.
+# The base images of src/proxy/Dockerfile and src/broker/Dockerfile are the same: change all three files together.
 # Keep the Go version equal to go-version in .github/workflows/checks.yaml. go.mod names only the lowest version.
 FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 WORKDIR /src

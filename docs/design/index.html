@@ -199,7 +199,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 </tbody></table></div>
 <p>The first three records and the copies are ConfigMaps in the controller's namespace. They hold no secret. The last two are in the identity broker's namespace.</p>
 <h2>How it is packaged</h2>
-<p>There are two images: the controller and the reader. Each Deployment has two replicas. The images have no shell, and run as an ordinary user. The manifest pins an image by its digest.</p>
+<p>The controller and the reader have an image each. <code>agent-proxy</code> and the identity broker have a Dockerfile each, and their images aren't published yet. Each Deployment has two replicas. The images have no shell, and run as an ordinary user. The manifest pins an image by its digest.</p>
 <p class="src">Source: docs/CONTROLLER.md (The shape, What it stores), src/controller/engine/, src/controller/loops/, src/controller/deployment.yaml.</p>
 </section>
 

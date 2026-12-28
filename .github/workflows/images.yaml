@@ -1,5 +1,5 @@
-# Publishes the controller's and the reader's images to ghcr.io, each with a provenance attestation: which commit and
-# workflow built it. It runs once a day on main, and on a release tag. Never on a pull request or on workflow_run: those
+# Publishes the images of the controller, the reader, agent-proxy and the identity broker to ghcr.io, each with a
+# provenance attestation: which commit and workflow built it. It runs once a day on main, and on a release tag. Never on a pull request or on workflow_run: those
 # can run code that no maintainer merged. src/controller/README.md says how to check an image.
 # The daily images go in packages of their own, <program>-daily. A release deletes those packages whole: so nothing of a
 # release's own images, such as a platform's manifest or the attestation, can be deleted with them.
@@ -45,16 +45,23 @@ jobs:
           else
             # Each day: build only if what the images are made of changed since the last ones. A release tag always gets its images.
             echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-            # The last daily images, or after a release deleted them, the newest release.
-            last=""
-            for ref in controller-daily:main controller:latest; do
-              last=$(docker buildx imagetools inspect --raw "ghcr.io/${GITHUB_REPOSITORY,,}/$ref" 2>/dev/null \
-                | jq -r '.annotations["org.opencontainers.image.revision"] // empty' || true)
-              [ -n "$last" ] && break
+            # Each program is asked for: one can be missing, if it's new or if its last build failed. All are built together.
+            changed=""
+            for program in controller reader agent-proxy identity-broker; do
+              # The last daily image, or after a release deleted it, the newest release.
+              last=""
+              for ref in "$program-daily:main" "$program:latest"; do
+                last=$(docker buildx imagetools inspect --raw "ghcr.io/${GITHUB_REPOSITORY,,}/$ref" 2>/dev/null \
+                  | jq -r '.annotations["org.opencontainers.image.revision"] // empty' || true)
+                [ -n "$last" ] && break
+              done
+              echo "The last image of $program is of: ${last:-none}"
+              if [ -z "$last" ] || ! git cat-file -e "$last^{commit}" 2>/dev/null \
+                || ! git diff --quiet "$last" "$GITHUB_SHA" -- src/controller src/proxy src/broker src/requestid ':!*.md'; then
+                changed=true
+              fi
             done
-            echo "The last images are of: ${last:-none}"
-            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null \
-              && git diff --quiet "$last" "$GITHUB_SHA" -- src/controller ':!*.md'; then
+            if [ -z "$changed" ]; then
               echo "No change since then: no images today"
               echo "publish=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -100,7 +107,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [controller, reader]
+        include:                      # the two last ones use other modules of src/, so they're built from there
+          - { program: controller, context: src/controller, dockerfile: src/controller/Dockerfile }
+          - { program: reader, context: src/controller, dockerfile: src/controller/Dockerfile }
+          - { program: agent-proxy, context: src, dockerfile: src/proxy/Dockerfile }
+          - { program: identity-broker, context: src, dockerfile: src/broker/Dockerfile }
     permissions:
       contents: read
       packages: write
@@ -108,6 +119,8 @@ jobs:
       attestations: write
     env:
       PROGRAM: ${{ matrix.program }}
+      CONTEXT: ${{ matrix.context }}
+      DOCKERFILE: ${{ matrix.dockerfile }}
       VERSION: ${{ needs.ready.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
@@ -130,7 +143,7 @@ jobs:
           fi
           tags+=(--tag "$image:sha-${GITHUB_SHA::12}")
           docker buildx create --use --driver docker-container
-          docker buildx build src/controller --push "${tags[@]}" \
+          docker buildx build "$CONTEXT" --file "$DOCKERFILE" --push "${tags[@]}" \
             --platform linux/amd64,linux/arm64 --build-arg "PROGRAM=$PROGRAM" --provenance=false --sbom=false \
             --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
@@ -148,7 +161,7 @@ jobs:
           push-to-registry: true
           create-storage-record: false  # GitHub makes storage records only for an organisation's repositories
 
-  # A release is done when both of its images are published: then the daily images go.
+  # A release is done when all of its images are published: then the daily images go.
   delete-daily:
     name: Delete the daily images
     needs: publish
@@ -165,7 +178,7 @@ jobs:
           owner="users/$GITHUB_REPOSITORY_OWNER"
           [ "$OWNER_TYPE" = Organization ] && owner="orgs/$GITHUB_REPOSITORY_OWNER"
           repo="${GITHUB_REPOSITORY#*/}"
-          for program in controller reader; do
+          for program in controller reader agent-proxy identity-broker; do
             package="${repo,,}%2F$program-daily"     # the package's name has a /, so it is encoded
             if ! error=$(gh api "$owner/packages/container/$package" --silent 2>&1); then
               case "$error" in
