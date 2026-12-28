@@ -1,6 +1,6 @@
 # Publishes the images of the controller, the reader, agent-proxy and the identity broker to ghcr.io, each with a
 # provenance attestation: which commit and workflow built it. It runs once a day on main, and on a release tag. Never on a pull request or on workflow_run: those
-# can run code that no maintainer merged. src/controller/README.md says how to check an image.
+# can run code that no maintainer merged. A maintainer can also start the day's run by hand, on main only: it publishes what the day's run would. src/controller/README.md says how to check an image.
 # The daily images go in packages of their own, <program>-daily. A release deletes those packages whole: so nothing of a
 # release's own images, such as a platform's manifest or the attestation, can be deleted with them.
 name: Images
@@ -10,6 +10,7 @@ on:
     - cron: "17 3 * * *"              # each day at 03:17 UTC, for the commit at the top of main
   push:
     tags: ["v*"]
+  workflow_dispatch:                  # by hand, on main only: the same as the day's run. The step `check` refuses another branch or a tag
 
 permissions: {}
 
@@ -40,6 +41,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # By hand on a tag, it would publish that release again, move `latest` to it and delete the daily images.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::start it on main, not on $GITHUB_REF_NAME"; exit 1
+          fi
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$GITHUB_REF_NAME isn't a release tag such as v0.2.0"; exit 1; }
           else
