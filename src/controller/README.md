@@ -150,6 +150,8 @@ A stand-in for a product is for tests only. It never gets into the program.
 
 **The daily images:** the workflow runs once a day, at 03:17 UTC, for the commit at the top of `main`. It builds all four if a file of `src/controller/`, `src/proxy/`, `src/broker/` or `src/requestid/` changed since the last images, other than a `.md` file. It also builds them if one of the four has no image. After a release, it compares with the release. The commit's *Checks passed* must pass. Pull requests build no image.
 
+**A run by hand:** a maintainer can start the day's run early, with *Run workflow* on GitHub or `gh workflow run images.yaml --ref main`. It follows the same rules, so it builds nothing when nothing changed. The workflow refuses a run by hand on another branch or on a tag.
+
 **The wait for the checks:** after a merge, the checks take about 15 minutes. The workflow waits for their result for up to 40 minutes, also for a release. If they fail, or no result comes, it publishes nothing. A new merge to `main` doesn't cancel the checks of the commit before it.
 
 The next release is the lowest open [milestone](https://github.com/sachiachar/loopstrata/milestones) that is newer than the newest release tag. So close a milestone when its release is done. Until then, the daily images name the milestone after it. If no open milestone is newer, the run fails.
@@ -168,7 +170,7 @@ The answer names the commit and the workflow that built it. To build an image yo
 
 **Not checked yet:** the published images of `agent-proxy` and the identity broker. The workflow hasn't published them yet. Their Dockerfiles built in [a test on 28 Dec 2026](https://github.com/sachiachar/loopstrata/issues/99#issuecomment-8136507835), for both platforms, and each image started. After the workflow's first run with them, a maintainer makes each package public in its settings on GitHub, if GitHub made it private. A daily package is new after each release, so check it again then.
 
-A change to a Dockerfile or to a base image is first built that night, not in its pull request.
+A change to a Dockerfile or to a base image is first built that night or in a run by hand, not in its pull request.
 
 ## Run the tests
 

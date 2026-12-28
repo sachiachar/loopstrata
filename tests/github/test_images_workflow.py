@@ -102,6 +102,14 @@ RELEASE = {f"{p}:latest": "old" for p in PROGRAMS}
     ({k: "new" for k in DAILY} | RELEASE, "src/proxy", False),                  # the daily image counts, not the older release
 ])
 def test_a_day_without_a_change_publishes_nothing(tmp_path, images, changed, publishes):
+    done, written = daily(tmp_path, images, changed)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"publish={str(publishes).lower()}" in written
+    assert any(re.fullmatch(r"version=0\.3\.0-dev\.\d{8}", line) for line in written) == publishes
+
+
+def daily(tmp_path, images, changed, **env):
+    """Run the step for a branch, main unless `env` says another. Returns the run, and the lines of its output."""
     gh = GH.replace("echo call", 'case "$*" in *milestones*) echo 0.3.0; exit ;; esac\necho call')
     for name, text in {"gh": gh, "git": GIT, "docker": DOCKER, "sleep": "#!/bin/sh\n"}.items():
         (tmp_path / name).write_text(text)
@@ -110,15 +118,41 @@ def test_a_day_without_a_change_publishes_nothing(tmp_path, images, changed, pub
     (tmp_path / "images").write_text("".join(f"ghcr.io/o/r/{name} {commit}\n" for name, commit in images.items()))
     (tmp_path / "changed").write_text(changed + "\n")
     output = tmp_path / "output"
+    output.touch()
     script = SCRIPT.replace("${GITHUB_REPOSITORY,,}", "o/r")        # the bash of macOS can't write small letters so
     done = subprocess.run(
         ["bash", "-e", "-c", script], capture_output=True, text=True, timeout=60,
         env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "STAND_IN": str(tmp_path), "GITHUB_OUTPUT": str(output), "GH_TOKEN": "x",
-             "GITHUB_ACTOR": "a", "GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "main", "GITHUB_SHA": "new", "GITHUB_REPOSITORY": "O/R"})
+             "GITHUB_ACTOR": "a", "GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "main", "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "schedule",
+             "GITHUB_SHA": "new", "GITHUB_REPOSITORY": "O/R"} | env)
+    return done, output.read_text().splitlines()
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+@pytest.mark.parametrize("images, publishes", [(DAILY, False), ({}, True)])
+def test_a_run_by_hand_on_main_is_the_days_run(tmp_path, images, publishes):
+    done, written = daily(tmp_path, images, "", GITHUB_EVENT_NAME="workflow_dispatch")
     assert done.returncode == 0, done.stdout + done.stderr
-    written = output.read_text().splitlines()
     assert f"publish={str(publishes).lower()}" in written
-    assert any(re.fullmatch(r"version=0\.3\.0-dev\.\d{8}", line) for line in written) == publishes
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+@pytest.mark.parametrize("ref_type, name, ref", [
+    ("branch", "mine", "refs/heads/mine"),
+    ("tag", "v0.2.0", "refs/tags/v0.2.0"),        # it would publish the release again, and delete the daily images
+    ("tag", "main", "refs/tags/main"),
+])
+def test_a_run_by_hand_is_refused_off_main(tmp_path, ref_type, name, ref):
+    done, written = daily(tmp_path, {}, "", GITHUB_EVENT_NAME="workflow_dispatch",
+                          GITHUB_REF_TYPE=ref_type, GITHUB_REF_NAME=name, GITHUB_REF=ref)
+    assert done.returncode == 1 and "start it on main" in done.stdout, done.stdout + done.stderr
+    assert written == [] and not (tmp_path / "calls").exists()      # it asked nothing, and publishes nothing
+
+
+def test_only_these_start_it():
+    on = yaml.safe_load((WORKFLOWS / "images.yaml").read_text())[True]       # YAML reads the key `on` as true
+    assert set(on) == {"schedule", "push", "workflow_dispatch"} and on["push"] == {"tags": ["v*"]}
+    assert not on["workflow_dispatch"]                                       # no inputs: a person chooses nothing
 
 
 def test_each_program_is_built_compared_and_its_daily_images_deleted():
