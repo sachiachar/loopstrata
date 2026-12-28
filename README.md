@@ -15,7 +15,15 @@
 Each team in a company picks its own agents, frameworks and models. Loopstrata is an open-source project to run them all on one secure platform, on Kubernetes. An agent can be in any language, with any framework, if its container image meets
 [a small contract](docs/AGENT-GUIDE.md). Models, sign-in, gateways and knowledge bases plug in, so you can replace one and keep the rest. Agents do the repeated work, and people keep the decisions.
 
-**Today it's an open design with its first working code, and we're looking for partners to build it with.** What you read here is what it's designed to do. Only [a test agent](tests/two-customers/README.md#results) has run on it, on a test cluster. You can already [run the console](#run-the-console), and [see the first part of the controller work](#see-the-controller-work).
+**Today it's an open design, and a first agent works end to end in a test.** We're looking for partners to build it with. Most of what you read here is what it's designed to do. [A small test agent](#an-agent-end-to-end) answered signed-in users on a real cluster, with stand-ins for the model and the tools. No agent for real work has run. You can already [run the console](#run-the-console), and [see the controller work](#see-the-controller-work).
+
+| Release | Goal | State |
+|---|---|---|
+| [0.1.0](CHANGELOG.md#010-17-december-2026) | People can read the design and try it | Released on 17 December 2026 |
+| [0.2.0](CHANGELOG.md#020-27-december-2026) | A customer is set up fully, with its own sign-in, gateways, tools and rights | Released on 27 December 2026 |
+| [0.3.0](ROADMAP.md#030) | The first agent runs, and answers a customer's users | Open |
+
+**Don't use it in production.** No release can run an agent yet: `agent-proxy` and the identity broker have no published images.
 
 [![Watch the introduction to Loopstrata. The picture: your agents do the work, and your teams stay in control. Security asks: are our agents safe? Cost: what do they cost us? Process: do they deliver? Risk: can we trust them?](site/video.svg)](https://youtu.be/sL0r6LuGa94)
 
@@ -38,9 +46,30 @@ Choose *Explore the demo* to begin with a customer and its agents, or *Set up yo
 
 ## See the controller work
 
-The controller is the program that makes real what you describe. Its first part is written, in Go: it handles a Platform, its customers (Orgs), the models, the tools, the hosts that agents may reach, and the access policies. It also deploys the gateways' configuration.
+The controller is the program that makes real what you describe. It's written in Go. It handles a Platform, its customers (Orgs), the models, the tools, the hosts that agents may reach, and the access policies. It also deploys the gateways' configuration.
+
+It starts agents too. It gives an always-on Agent an account and its rights, and releases a new version beside the one that serves. It makes a crashed sandbox again. In `main`, after 0.2.0, it also has [metrics](docs/CONTROLLER.md#who-may-read-the-metrics), and writes [Events](docs/CONTROLLER.md#events) on an Agent.
 
 A test starts it on a real Kubernetes API server, with the example customer "acme". Two products go down and come back, and you see in a table what each resource says. **The products are stand-ins there.** The first real drivers are begun: for sign-in, for the sandboxes, for the model services, for the gateways, and for traces. [How to run it](src/controller/README.md#see-it-work).
+
+## An agent, end to end
+
+Two more programs stand between a user and an agent: [`agent-proxy`](src/proxy/README.md) and [the identity broker](src/broker/README.md). Both are written, in Go. With the controller, they ran [on a real cluster](tests/two-customers/README.md#results) for two customers, on 27 December 2026. The products were Keycloak, agentgateway, Langfuse and Agent Substrate.
+
+| Tried | Result |
+|---|---|
+| A user of each customer asks their agent, which calls a model and a tool | The model got the gateway's key. The tool's API got that user's token for that agent |
+| A user of the other customer, a user without the role, and no token | Refused |
+| The agent calls a model or an operation that the policy doesn't grant | Refused |
+| The agent opens connections by itself, past the broker | No connection |
+| The sandbox is searched for 38 secret values, for tokens and for private keys | None |
+| A new version, while people ask the agent | All 556 requests got their reply |
+| The agent's program ends | The agent answered again after 56 s |
+
+**What it doesn't show:**
+- The agent was [a small test agent](tests/two-customers/agent/main.go), and the model and the tools were stand-ins.
+- The programs were built from the code for the test. The images of `agent-proxy` and the identity broker aren't published yet.
+- A Hold refused new requests at once, but a connection that was open went on. [Nothing suspends a held sandbox yet](docs/CONTROLLER.md#what-is-built-of-an-agent).
 
 ## How it works
 
@@ -64,7 +93,7 @@ flowchart LR
     gateways --> out["models, business systems,<br/>knowledge"]
 ```
 
-An agent holds no key and no token. It acts as the signed-in user, or as itself when nobody asked. [ARCHITECTURE.md](docs/ARCHITECTURE.md) has the whole picture.
+An agent holds no key and no token. It acts as the signed-in user, or as itself when nobody asked. This path is the one that [ran with a test agent](#an-agent-end-to-end). [ARCHITECTURE.md](docs/ARCHITECTURE.md) has the whole picture.
 
 ## What you write
 
@@ -127,6 +156,7 @@ Add tools, knowledge, tests and Loops when you need them. [examples/acme/](examp
 | **Build an agent** | [AGENT-GUIDE.md](docs/AGENT-GUIDE.md): the contract, a complete example, and how to protect personal data |
 | **Connect a product** | [DRIVERS.md](docs/DRIVERS.md): what a driver must do<br>[VENDOR-MAP.md](docs/VENDOR-MAP.md): products in each layer |
 | **Work on the controller** | [src/controller/](src/controller/README.md): what runs today, how to test it, and how to write a loop |
+| **Work on the path to an agent** | [src/proxy/](src/proxy/README.md): `agent-proxy`, and how to run it<br>[src/broker/](src/broker/README.md): the identity broker, and how to run it<br>[tests/two-customers/](tests/two-customers/README.md): the run on a real cluster, and its results |
 | **Use the console** | [CONSOLE.md](docs/CONSOLE.md): what it does, and why<br>[src/console/](src/console/README.md): how to run it |
 | **Use an AI assistant** | [src/assistant/](src/assistant/README.md): describe a customer or an agent in Claude Code or OpenCode, and get checked resources |
 | **Compare** | [LANDSCAPE.md](docs/LANDSCAPE.md): similar projects, and how this differs |
