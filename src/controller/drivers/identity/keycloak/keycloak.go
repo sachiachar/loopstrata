@@ -192,7 +192,7 @@ func (s session) keepRoles(ctx context.Context, realm, defaultRole string, roles
 		if slices.ContainsFunc(there, func(t role) bool { return t.Name == r }) {
 			continue
 		}
-		status, err := s.admin(ctx, http.MethodPost, "to make a role in realm "+realm, role{Name: r}, nil, "realms", realm, "roles")
+		status, err := s.admin(ctx, http.MethodPost, "to make role "+r+" in realm "+realm, role{Name: r}, nil, "realms", realm, "roles")
 		if err != nil && status != http.StatusConflict { // made meanwhile
 			return err
 		}
@@ -298,6 +298,10 @@ func (s session) adminWith(ctx context.Context, method, what string, query url.V
 		err = drivers.Refused("Keycloak refuses %s: the controller's client needs the role create-realm, and its rights over the realms that it made", what)
 	case http.StatusRequestHeaderFieldsTooLarge:
 		err = drivers.Refused("the controller's token has grown too large for Keycloak: turn on lightweight access tokens for its client")
+	}
+	if method != http.MethodGet && status != http.StatusTooManyRequests {
+		// With the place, since a role or a mapper that's removed has a name that somebody else gave it. Each part of it is `plain`.
+		drivers.Changed(ctx, "keycloak", strings.TrimPrefix(what, "to ")+", at "+strings.Join(path, "/"), err)
 	}
 	return status, err
 }

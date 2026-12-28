@@ -3,6 +3,7 @@ package engine_test
 import (
 	"errors"
 	"fmt"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"strings"
 	"testing"
 
@@ -91,6 +92,10 @@ func TestTheControllersRights(t *testing.T) {
 		{"update", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
 		{"delete", "", "configmaps", testcluster.Namespace, "live-acme--gateway", true},
 
+		{"create", "", "events", "acme", "", false}, // it has rights there only once it has bound its role
+		{"patch", "", "events", "acme", "x", false},
+		{"create", "", "events", "default", "", false},
+
 		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "loopstrata-org", true},
 
 		{"get", "loopstrata.org", "agents", "acme", "x", true},
@@ -176,6 +181,20 @@ func TestTheControllerMakesAnOrgsNamespaceAndNoOther(t *testing.T) {
 	} {
 		if err := cluster.Controller.Create(t.Context(), c.make); (err == nil) != c.may {
 			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+	// It says there what it did, and changes nothing that others said.
+	said := &corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "said", Namespace: "rights-org"}, InvolvedObject: corev1.ObjectReference{Namespace: "rights-org"}, Reason: "Test"}
+	testcluster.Eventually(t, func() error { return cluster.Controller.Create(t.Context(), said.DeepCopy()) }) // the binding takes a moment
+	changed := said.DeepCopy()
+	changed.Reason = "Other"
+	for what, err := range map[string]error{
+		"update": cluster.Controller.Update(t.Context(), changed.DeepCopy()),
+		"patch":  cluster.Controller.Patch(t.Context(), changed.DeepCopy(), client.MergeFrom(said)),
+		"delete": cluster.Controller.Delete(t.Context(), said.DeepCopy()),
+	} {
+		if !apierrors.IsForbidden(err) {
+			t.Errorf("%s of an Event: %v", what, err)
 		}
 	}
 }

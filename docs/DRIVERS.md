@@ -105,6 +105,8 @@ vouch only for its own Org's agents. That's `org-issuers`. Only `agentgateway` h
 Every driver checks that its product answers and its credential works. One for a model service checks only the first. Every `ensure` can be repeated
 safely, and every `remove` undoes it.
 
+**A driver writes [a log line](CONTROLLER.md#the-log-of-changes) for each change that it makes,** with `drivers.Changed`. It writes none if there was nothing to do.
+
 **Every object that a driver makes carries [its owner's mark](CONTROLLER.md#the-owner-mark),** the uid of its Org, and of its Agent if it has one. The driver reports the mark of an object that exists already. It
 never takes over, changes or removes an object with another mark or none. If the product can't keep a mark, the driver puts part of the uid in the object's name.
 

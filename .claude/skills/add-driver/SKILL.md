@@ -65,6 +65,8 @@ In [test_model.py](../../../tests/schema/test_model.py):
 - each rule of its settings **refuses** what it should;
 - for each feature it lacks, a resource that needs it is refused. `test_what_a_driver_cannot_do_is_refused` shows how.
 
+Also test that each write gives [one line in the log](../../../docs/CONTROLLER.md#the-log-of-changes), that a second call gives none, and that no line has a secret.
+
 ## 5. Write its skill
 
 `.claude/skills/driver-<name>/SKILL.md`, one for each driver even if it serves two modules. Use [driver-okf](../driver-okf/SKILL.md) as the pattern, with the same three headings. It holds

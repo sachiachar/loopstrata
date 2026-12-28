@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -232,4 +233,14 @@ func asked(err error, what string) error {
 		return &drivers.Error{Reason: "NoAnswer", Message: "somebody else changed it at the same time, " + what, Again: true}
 	}
 	return drivers.TryAgain("the API server didn't answer the controller, %s", what)
+}
+
+// wrote is asked after a change. After a conflict, nothing was changed, so the log has no line.
+func wrote(ctx context.Context, err error, what string) error {
+	clash := apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
+	err = asked(err, what)
+	if !clash {
+		drivers.Changed(ctx, "agentgateway", strings.TrimPrefix(what, "to "), err)
+	}
+	return err
 }

@@ -3,6 +3,7 @@ package substrate
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/testcluster"
+	"loopstrata.org/controller/testlog"
 )
 
 // --- the stand-in's sandboxes, as Substrate's code does them ---
@@ -675,4 +677,51 @@ func TestAStop(t *testing.T) {
 	}
 	s.set(func() { s.lose = true })
 	is(t, d.Stop(t.Context(), nobody, "acme-1", begins.Name), "NoAnswer", true)
+}
+
+// The log is the record of what the controller did here: a line for each change, and none if there was nothing to do.
+func TestEachChangeIsInTheLog(t *testing.T) {
+	s, d, _, _, _ := begin(t, serverName)
+	ctx, lines := testlog.Into(t.Context())
+	do := func(want string, does func() error) {
+		t.Helper()
+		before := len(lines())
+		if err := does(); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		testcluster.Eventually(t, func() error { // a start goes on by itself
+			if got = lines()[before:]; want != "" && len(got) == 0 {
+				return errors.New("no line yet: " + want)
+			}
+			return nil
+		})
+		if text := strings.Join(got, "\n"); len(got) > 1 && want != "" && !strings.Contains(want, ";") || want == "" && len(got) > 0 {
+			t.Errorf("%q gave\n%s", want, text)
+		}
+		for one := range strings.SplitSeq(want, ";") {
+			if !strings.Contains(strings.Join(got, "\n"), one) {
+				t.Errorf("no %q in %q", one, got)
+			}
+		}
+	}
+	template := drivers.Template{Name: begins.Template, Image: "x", Port: 8080, Ready: "/readyz", Within: time.Second, Env: map[string]string{"A": "a value that isn't logged"}}
+	make := func() error { return d.KeepTemplate(ctx, nobody, "acme-1", template) }
+	do("make a template: "+helper, make)
+	do("", make)
+	limit := func() error { return d.Limit(ctx, nobody, "acme-1", begins.Name, begins.Only) }
+	do("make a sandbox: "+helper+";write an egress policy: "+helper, func() error { _, err := d.Start(ctx, nobody, "acme-1", begins); return err })
+	do("start a sandbox: "+helper, func() error { s.answers <- nil; return nil })
+	do("", limit)
+	do("", func() error { _, err := d.Start(ctx, nobody, "acme-1", begins); return err })
+	do("suspend a sandbox: "+helper, func() error { return d.Stop(ctx, nobody, "acme-1", begins.Name) })
+	remove := func() error { return d.Remove(ctx, nobody, "acme-1", begins.Name) }
+	do("delete a sandbox: "+helper, remove)
+	do("", remove)
+	gone := func() error { return d.RemoveTemplate(ctx, nobody, "acme-1", begins.Template) }
+	do("delete a template: "+helper, gone)
+	do("", gone)
+	if text := strings.Join(lines(), "\n"); strings.Contains(text, "isn't logged") {
+		t.Error(text)
+	}
 }
