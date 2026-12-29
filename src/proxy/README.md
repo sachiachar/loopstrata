@@ -24,7 +24,7 @@ It's a Go module of its own. It uses [src/requestid/](../requestid/). From the c
 
 ### In a cluster
 
-[deployment.yaml](deployment.yaml) has two replicas, the Service and a NetworkPolicy. **No image is published yet:** [issue 99](https://github.com/sachiachar/loopstrata/issues/99). [The Dockerfile](Dockerfile) built in [a test on 28 Dec 2026](https://github.com/sachiachar/loopstrata/issues/99#issuecomment-8136507835), and its image started. [The controller's README](../controller/README.md#the-images) says how the images are made, and how to check one. Set the image's digest and `--host`. Then make the Secret `agent-proxy` in the namespace `loopstrata-proxy`:
+[deployment.yaml](deployment.yaml) has two replicas, the Service and a NetworkPolicy. **Only daily images are published, for tests:** no release has one yet. On 29 Dec 2026, [a cluster pulled one by its digest](https://github.com/sachiachar/loopstrata/issues/99#issuecomment-8171468882), without a pull secret. It started, but it served no request. [The controller's README](../controller/README.md#the-images) says how the images are made, and how to check one. Set the image's digest and `--host`. Then make the Secret `agent-proxy` in the namespace `loopstrata-proxy`:
 
 | Key | What |
 |---|---|

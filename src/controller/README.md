@@ -168,7 +168,9 @@ The answer names the commit and the workflow that built it. To build an image yo
 
 **Checked with the release 0.2.0, on 28 Dec 2026:** the controller's and the reader's packages are public, and the workflow deleted their daily packages. `gh attestation verify` accepted the controller's image.
 
-**Not checked yet:** the published images of `agent-proxy` and the identity broker. The workflow hasn't published them yet. Their Dockerfiles built in [a test on 28 Dec 2026](https://github.com/sachiachar/loopstrata/issues/99#issuecomment-8136507835), for both platforms, and each image started. After the workflow's first run with them, a maintainer makes each package public in its settings on GitHub, if GitHub made it private. A daily package is new after each release, so check it again then.
+**Checked with the first daily images of `agent-proxy` and the identity broker, on 29 Dec 2026:** both packages are public, and `gh attestation verify` accepted both images. [A cluster pulled each by its digest](https://github.com/sachiachar/loopstrata/issues/99#issuecomment-8171468882), without a pull secret. Each started as user 65532, and has no shell.
+
+**Not checked yet:** these two images while they serve requests, a start on `arm64`, and their release images. A daily package is new after each release, and a release makes these two for the first time. If GitHub made it private, a maintainer makes it public in its settings on GitHub.
 
 A change to a Dockerfile or to a base image is first built that night or in a run by hand, not in its pull request.
 
