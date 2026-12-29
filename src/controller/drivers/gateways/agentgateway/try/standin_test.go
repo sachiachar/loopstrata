@@ -151,6 +151,12 @@ func model(w http.ResponseWriter, r *http.Request) {
 	if len(in.Messages) > 0 && takesLong(w, r, in.Messages[0].Content) {
 		return
 	}
+	total := 2 // `tokens <n>` asks for an answer that says it used n tokens
+	if len(in.Messages) > 0 {
+		if n, ok := strings.CutPrefix(in.Messages[0].Content, "tokens "); ok {
+			total, _ = strconv.Atoi(n)
+		}
+	}
 	key := "none"
 	if a := r.Header.Get("Authorization"); a != "" {
 		key = "wrong"
@@ -161,7 +167,7 @@ func model(w http.ResponseWriter, r *http.Request) {
 	answer(w, map[string]any{"id": "x", "object": "chat.completion", "created": 1, "model": in.Model,
 		"choices": []any{map[string]any{"index": 0, "finish_reason": "stop",
 			"message": map[string]any{"role": "assistant", "content": "model=" + in.Model + " key=" + key + " path=" + r.URL.Path}}},
-		"usage": map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+		"usage": map[string]any{"prompt_tokens": 1, "completion_tokens": total - 1, "total_tokens": total}})
 }
 
 // takesLong does what a message asks for. `stream <n>` is an answer in n pieces, one a second. `wait <n>` says nothing for n seconds, and then answers

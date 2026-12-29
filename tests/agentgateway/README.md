@@ -264,7 +264,40 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 | `ratelimit` has another domain | Every call passes. `Check` refuses this counter |
 | A stream that the caller stops early, or an answer without usage | **It counts as 0 tokens.** This is a gap, not a wish |
 
-**Not tried:** anything of Kubernetes. agentgateway read the limits from a file, which the test makes from the driver's objects.
+**Not tried in this test:** anything of Kubernetes. agentgateway read the limits from a file, which the test makes from the driver's objects. The next section has a cluster.
+
+## Limits on a cluster
+
+**29 Dec 2026: passed, with the driver alone.** [limits.sh](limits.sh) ran agentgateway 1.8.1, and `ratelimit` and Valkey from [counter.yaml](../../src/controller/drivers/gateways/agentgateway/counter.yaml), on LKE with Kubernetes 1.37.4 and two nodes. An installation of agentgateway was there already, and the run used its controller. The Gateway had two copies, and the counter a namespace of its own. The issuer and the model service were stand-ins.
+
+| Who reaches the counter | `ratelimit` | Valkey |
+|---|---|---|
+| A pod with the controller's label, in the controller's namespace | Yes | No |
+| Another pod there, or another pod in the Gateway's namespace | No | No |
+| A pod with the controller's label, in another namespace | No | No |
+
+| Tried | Result |
+|---|---|
+| `Check`, with the counter in another namespace | Passed |
+| `Live` says `all` after a deploy | The first, without limits: 5.1 s. With limits: 0.2 s. A lower limit: 0.8 s. A higher one: 0.2 s |
+| 30 calls of one user over two copies, with a limit of 20 for each minute | 20 passed, and 10 got 429 |
+| Another user, and the same agent and user in the other Org | 200 |
+| Tokens of a user: 30 for each answer, and a limit of 100 for each day | Four calls passed, and the next two got 429 |
+| An agent's budget is spent | 429 for another user of it. An agent without limits and the other Org go on |
+| An Org's budget is spent | 429 for its other agent. The other Org goes on |
+| A copy of `ratelimit` is replaced while calls run | None of 680 calls failed |
+| Valkey stops, or `ratelimit` stops | 500. `Check` says which one doesn't answer |
+| Valkey starts again | Calls pass after 9 s. A user without tokens left still gets 429 |
+| `ratelimit` starts again | Calls pass after 4 s. That user still gets 429 |
+
+| Time of 100 calls, one after the other | Median | 95th of 100 |
+|---|---|---|
+| Without limits | 1.7 ms | 2.7 ms |
+| With limits | 4.5 ms | 8.3 ms |
+
+**Two earlier tries that day stopped at the installation's own rules,** and the script now fits them. agentgateway's controller had rights in named namespaces only, so it made no copies for the new Gateway. And the admission policy `secrets.loopstrata.org` refused the test's Secret for a model's key, as it should: only the controller may write one. So the Model here has no key.
+
+**Not tried:** the controller's loops, a real model service, a Model with a key, heavy load, more than two copies, and namespaces whose NetworkPolicies stop what leaves them. Streams weren't tried here either: the gap in the section before was seen without a cluster.
 
 ## Run it
 
@@ -290,7 +323,13 @@ tests/agentgateway/first.sh        # ROUNDS="new again" tests/agentgateway/first
 tests/agentgateway/scale.sh        # STEPS="drain" tests/agentgateway/scale.sh runs only this step
 ```
 
-**The joint run** needs the same programs, and takes about 20 minutes:
+**[Limits on a cluster](#limits-on-a-cluster)** needs [the test cluster](../cluster/README.md), an installation of agentgateway in `agentgateway-system`, and Go. It needs no Docker. Run [image.sh](../cluster/image.sh) first: it makes the registry. The run takes about 5 minutes. It uses four namespaces of its own, `lt-119-…`, and one NetworkPolicy in `agentgateway-system`. It stops if the installation beside it changes, and removes its parts at the end. Its image stays in the cluster's registry:
+
+```sh
+tests/agentgateway/limits.sh       # tests/agentgateway/limits.sh --remove removes what an earlier run left
+```
+
+**The joint run** needs the same programs as the first run, and takes about 20 minutes:
 
 ```sh
 tests/agentgateway/joint.sh        # STEPS="rights remove" tests/agentgateway/joint.sh runs only these steps

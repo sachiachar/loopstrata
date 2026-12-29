@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -512,5 +513,23 @@ func TestEachChangeIsInTheLog(t *testing.T) {
 	before := len(lines())
 	if err := d.Deploy(ctx, gateway, render(t, orgs("models"))); err == nil || len(lines()) != before {
 		t.Errorf("a conflict changes nothing, and gave %v and %v", err, lines()[before:])
+	}
+}
+
+// The API server answers 422 both for a resource that isn't valid and for one that an admission policy refuses. So the message names both, and
+// repeats nothing of the answer: that can hold the object's content.
+func TestARefusalNamesAnAdmissionPolicyToo(t *testing.T) {
+	answer := apierrors.NewInvalid(schema.GroupKind{Kind: "Secret"}, "a-model", field.ErrorList{field.Invalid(field.NewPath("data"), "from the object", "refused")})
+	err := asked(answer, "to write the Secret a-model")
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, want := range []string{"to write the Secret a-model", "this version of agentgateway", "an admission policy"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the message doesn't name %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "from the object") {
+		t.Errorf("the message repeats the object's content: %v", err)
 	}
 }

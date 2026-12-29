@@ -241,7 +241,7 @@ func asked(err error, what string) error {
 	case meta.IsNoMatchError(err):
 		return drivers.Refused("the API server doesn't know agentgateway's kinds, or those of the Gateway API: install agentgateway first")
 	case apierrors.IsInvalid(err):
-		return drivers.Refused("the API server refuses %s: the resource isn't valid for this version of agentgateway", what)
+		return drivers.Refused("the API server refuses %s: the resource isn't valid for this version of agentgateway, or an admission policy doesn't allow it", what)
 	case apierrors.IsConflict(err), apierrors.IsAlreadyExists(err):
 		return &drivers.Error{Reason: "NoAnswer", Message: "somebody else changed it at the same time, " + what, Again: true}
 	}
