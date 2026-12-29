@@ -8,6 +8,7 @@ package try
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -39,16 +40,18 @@ import (
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory.
+	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory. limits.sh has limits.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
 
-const (
-	gatewayNS = "loopstrata-gateways"
-	issuerAt  = "http://issuer.lt-run.svc.cluster.local:9000/"
-	modelAt   = "http://model.lt-run.svc.cluster.local:9000/v1"
-	gwHost    = "gateway.loopstrata-gateways.svc.cluster.local"
+// The namespaces have other names in limits.sh, which runs beside another installation.
+var (
+	gatewayNS = cmp.Or(os.Getenv("GATEWAY_NAMESPACE"), "loopstrata-gateways")
+	modelHost = "model." + cmp.Or(os.Getenv("RUN_NAMESPACE"), "lt-run") + ".svc.cluster.local"
+	issuerAt  = "http://issuer." + cmp.Or(os.Getenv("RUN_NAMESPACE"), "lt-run") + ".svc.cluster.local:9000/"
+	modelAt   = "http://" + modelHost + ":9000/v1"
+	gwHost    = "gateway." + gatewayNS + ".svc.cluster.local"
 )
 
 func TestMain(m *testing.M) {
@@ -77,7 +80,7 @@ func provider() drivers.Provider {
 //	agent d    get_order                                          get_order
 func accepted(part string, step int) drivers.Accepted {
 	key := drivers.NewCredential(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "in-house",
-		Annotations: map[string]string{drivers.HostsAnnotation: gwHost + ",model.lt-run.svc.cluster.local"}},
+		Annotations: map[string]string{drivers.HostsAnnotation: gwHost + "," + modelHost}},
 		Data: map[string][]byte{"api-key": []byte(os.Getenv("MODEL_KEY"))}})
 	in := drivers.Accepted{Part: part, Models: []drivers.Model{{Name: "m1", UID: "uid-of-m1", Upstream: "made-up-model-1", API: "openai-chat",
 		Service: drivers.Service{Name: "in-house", Driver: "openai-compatible", URL: modelAt, Auth: "api-key", Credential: key, Version: "1"}}}}
@@ -411,6 +414,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 		sizes(t)
 	case "memory":
 		memory(t)
+	case "limits":
+		limits(t)
 	default:
 		t.Skip("a stand-in")
 	}

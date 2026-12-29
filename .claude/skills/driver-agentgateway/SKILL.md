@@ -170,13 +170,14 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 ## Limits and the shared counter
 
-**Built, and run on 29 Dec 2026** with agentgateway 1.8.1, Envoy's `ratelimit` at f69b44c and Valkey 9.2.2, [as programs and without Kubernetes](../../../tests/agentgateway/README.md#limits-over-two-copies). [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter.
+**Built, and run on 29 Dec 2026** with agentgateway 1.8.1, Envoy's `ratelimit` at f69b44c and Valkey 9.2.2: [as programs](../../../tests/agentgateway/README.md#limits-over-two-copies), and [on LKE](../../../tests/agentgateway/README.md#limits-on-a-cluster) with the driver alone. [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter.
 
 **To switch it on:**
 1. Install [counter.yaml](../../../src/controller/drivers/gateways/agentgateway/counter.yaml). It makes the namespace `loopstrata-counter`, two copies of `ratelimit`, one Valkey with a volume, and the NetworkPolicies.
 2. Make the Secret `store` in that namespace, with the key `password`. Use letters and digits only: `ratelimit` reads a `:` as the end of a user's name.
 3. If the Gateway, the controller or their namespaces have other names, change the NetworkPolicy `ratelimit` and the ReferenceGrant.
 4. Set `counter: { namespace: loopstrata-counter }` in the provider's `config`. Without it, a policy with limits or budgets isn't `Enforceable`.
+5. Does a NetworkPolicy stop what leaves the Gateway's namespace or the controller's? Then allow both the way to `ratelimit`, port 8081. counter.yaml only allows what comes in to the counter. This wasn't tried.
 
 The controller needs no new rights. `Check` asks the counter two questions that count nothing. A limit of 0 must be refused, and a limit of 1 must be allowed. So it finds a counter that's down, one without its store, and one with another domain.
 
@@ -202,14 +203,16 @@ The Org and the agent are counted by their uids. So a new one with an old name s
 - **A limit above 4,294,967,295 is refused.** The counter takes no higher number.
 - **Raise a limit during the day, and the count stays.** Valkey keeps it over a restart too, but for about the last second.
 - **When Valkey's memory is full, it refuses to count,** and so the calls are refused. Don't change `noeviction`: another policy forgets counts.
-- **Valkey is one copy.** While it restarts or moves to another node, calls with a limit are refused.
+- **Valkey is one copy.** While it restarts or moves to another node, calls with a limit are refused. On LKE, calls passed again 9 s after its start, and the counts were still there.
+- **agentgateway's controller can have rights in named namespaces only.** Then it makes no copies for a Gateway in another namespace. Give it the same role there with a RoleBinding, as [limits.sh](../../../tests/agentgateway/limits.sh) does.
+- **The API server gives the same answer, 422, for a resource that isn't valid and for one that an admission policy refuses.** The driver's message names both. `secrets.loopstrata.org` refused a test that wrote a model's key and wasn't the controller.
 
 ## Not built or checked
 
 - **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools), and on 26 Dec [with them, for two Orgs](../../../tests/two-customers/README.md#results). Not with TLS or more than two copies.
 - **One address for an Org's Tools ran on kind on 26 Dec 2026,** [with the driver alone](../../../tests/agentgateway/README.md#one-address-for-an-orgs-tools). MCP servers and a small gateway were behind it together. On 27 Dec it ran [with the controller's loops, Keycloak and the identity broker](../../../tests/two-customers/README.md#results), on LKE. Not tried: more than two copies, and load.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
-- **The limits never ran on a cluster.** Not tried: agentgateway's Kubernetes objects for them, a counter in another namespace, counter.yaml and its NetworkPolicies, load, and the time that a question to the counter takes.
+- **The limits ran on a cluster with the driver alone.** Not tried there: the controller's loops, a real model service, a Model with a key, heavy load, more than two copies, and streams.
 - **The limits of a policy's `services` have no effect yet.** The driver gives `eval-runner` and `knowledge-base` no route, so they can't call a Model at all.
 - **`budget.then` isn't built.** agentgateway can't change the Model when a budget is spent. The driver doesn't have `budget-switch`, so a policy with `then` is refused.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked: [issue 276](https://github.com/sachiachar/loopstrata/issues/276).

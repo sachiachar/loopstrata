@@ -1,6 +1,6 @@
 # The counter, where all copies of the gateway count limits and budgets together: Envoy's `ratelimit`, and Valkey, which keeps the counts.
 # The skill driver-agentgateway, "Limits and the shared counter", says how to install it. A test in tests/drivers/ checks this file, and
-# counter_run_test.go runs the two programs with the settings here. It never ran on a cluster.
+# counter_run_test.go runs the two programs with the settings here. tests/agentgateway/limits.sh installs it on a cluster.
 #
 # First make the Secret `store` in this namespace. Its key `password` has only letters and digits, such as from `openssl rand -hex 32`.
 apiVersion: v1
