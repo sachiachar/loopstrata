@@ -45,6 +45,17 @@ func TestEachDriverHasWhatTheChecksRead(t *testing.T) {
 				t.Errorf("%s: no feature %s", name, f)
 			}
 		}
+		for f, setting := range d.FeatureSettings {
+			if !slices.Contains(d.Features, f) || d.Config.Properties[setting] == nil {
+				t.Errorf("%s: %s needs the setting %s, and it doesn't have both", name, f, setting)
+			}
+			if can, missing := d.Enforces(f, nil); can || missing != setting {
+				t.Errorf("%s without a config: %s is %v, %q", name, f, can, missing)
+			}
+			if can, missing := d.Enforces(f, map[string]any{setting: map[string]any{}}); !can || missing != "" {
+				t.Errorf("%s with %s: %s is %v, %q", name, setting, f, can, missing)
+			}
+		}
 	}
 }
 

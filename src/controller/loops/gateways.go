@@ -1088,7 +1088,7 @@ func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent
 		rights := accepted.rightsOf(name, effects)
 		given := drivers.Rights{Name: name, UID: a.UID, Client: a.Status.IdentityClient}
 		if r.part == "models" {
-			given.Models = rights.Models
+			given.Models, given.Limits = rights.Models, agentLimits(granted[name], or(m.org.Spec.Limits).PerUser)
 		} else {
 			given.Operations = rights.Tools
 		}
@@ -1105,8 +1105,32 @@ func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent
 			}
 		}
 	}
+	if r.part == "models" {
+		out.TokensPerDay = int(or(m.org.Spec.Limits).ModelTokensPerDay)
+	}
 	out.Needs = checks.Needs(accepted.Spec, limitsOf(m.org))
 	return normal(out)
+}
+
+// agentLimits is the limits in an agent's grant. The Org's `perUser` counts only where the grant has none.
+func agentLimits(grant any, perUser *v1alpha1.Rate) drivers.Limits {
+	g, _ := grant.(map[string]any)
+	budget, _ := g["budget"].(map[string]any)
+	out := drivers.Limits{TokensPerDay: checks.Whole(budget["modelTokensPerDay"])}
+	if own, given := g["perUser"].(map[string]any); given {
+		out.UserRequestsPerMinute, out.UserTokensPerDay = checks.Whole(own["requestsPerMinute"]), checks.Whole(own["modelTokensPerDay"])
+	} else if perUser != nil {
+		out.UserRequestsPerMinute, out.UserTokensPerDay = int(perUser.RequestsPerMinute), int(perUser.ModelTokensPerDay)
+	}
+	return out
+}
+
+// lower is the stricter of two limits, where 0 is none.
+func lower(a, b int) int {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+	return min(a, b)
 }
 
 // limitsOf is the Org's limits, as their JSON has them: a field that's set is a key.
@@ -1320,7 +1344,7 @@ func normal(in drivers.Rules) drivers.Rules {
 		}
 		return slices.Compact(slices.Sorted(slices.Values(s)))
 	}
-	out := drivers.Rules{Org: in.Org, Token: in.Token, Needs: sorted(in.Needs)}
+	out := drivers.Rules{Org: in.Org, Token: in.Token, Needs: sorted(in.Needs), TokensPerDay: in.TokensPerDay}
 	for _, a := range in.Agents {
 		a.Models, a.Operations = sorted(a.Models), sorted(a.Operations)
 		out.Agents = append(out.Agents, a)
@@ -1356,6 +1380,7 @@ func removals(live *orgRules, full drivers.Rules) drivers.Rules {
 	}
 	was := live.Rules
 	out.Token, out.Needs = was.Token, append(slices.Clone(was.Needs), full.Needs...) // a need more takes rights away
+	out.TokensPerDay = lower(was.TokensPerDay, full.TokensPerDay)                    // a lower limit takes away too. A higher one, or none, waits
 	both := func(a, b []string) []string {
 		return slices.DeleteFunc(slices.Clone(a), func(s string) bool { return !slices.Contains(b, s) })
 	}
@@ -1363,6 +1388,9 @@ func removals(live *orgRules, full drivers.Rules) drivers.Rules {
 		i := slices.IndexFunc(full.Agents, func(b drivers.Rights) bool { return b.Name == a.Name && b.UID == a.UID && b.Client == a.Client })
 		if i >= 0 {
 			a.Models, a.Operations = both(a.Models, full.Agents[i].Models), both(a.Operations, full.Agents[i].Operations)
+			now := full.Agents[i].Limits
+			a.Limits = drivers.Limits{UserRequestsPerMinute: lower(a.Limits.UserRequestsPerMinute, now.UserRequestsPerMinute),
+				UserTokensPerDay: lower(a.Limits.UserTokensPerDay, now.UserTokensPerDay), TokensPerDay: lower(a.Limits.TokensPerDay, now.TokensPerDay)}
 			out.Agents = append(out.Agents, a)
 		}
 	}

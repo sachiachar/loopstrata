@@ -325,14 +325,28 @@ func (g *given) uses(part, org string) bool {
 
 // lacks says whether a driver the Org uses can't do it. Where the Org uses none for the part, that's reported instead.
 func (g *given) lacks(feature, org string) bool {
+	lacks, _ := g.lacking(feature, org)
+	return lacks
+}
+
+// lacking is lacks, with the setting that's missing if the driver could do it with one.
+func (g *given) lacking(feature, org string) (lacks bool, setting string) {
 	f, ok := g.cat.Features[feature]
 	if !ok {
 		panic("checks: no feature named " + feature)
 	}
-	return slices.ContainsFunc(f.Parts, func(part string) bool {
+	for _, part := range f.Parts {
 		d := g.driverFor(part, org)
-		return d != nil && !slices.Contains(d.Features, feature)
-	})
+		if d == nil {
+			continue
+		}
+		can, missing := d.Enforces(feature, dict(at(g.platform, "providers", g.providerFor(part, org), "config")))
+		lacks = lacks || !can
+		if setting == "" {
+			setting = missing
+		}
+	}
+	return lacks, setting
 }
 
 // issuer is who issues the tokens of an Org's users and agents: a provider, for all that use it or for one Org alone.
@@ -568,6 +582,14 @@ func checkMemories(g *given) {
 	}
 }
 
+// WithoutSetting ends a sentence about what a driver can't do, if a setting would change that.
+func WithoutSetting(setting string) string {
+	if setting == "" {
+		return ""
+	}
+	return " without its setting `" + setting + "`"
+}
+
 // Needs is the features of a gateway that an AccessPolicy's spec needs, with its Org's `limits`, in a fixed order. checkPolicies refuses a
 // policy whose gateway lacks one, and the gateways' loop gives them to the driver.
 func Needs(policy, limits map[string]any) []string {
@@ -587,6 +609,7 @@ func Needs(policy, limits map[string]any) []string {
 	}{
 		{"rate-limits", has(limits, "perUser") || slices.ContainsFunc(grants, func(g map[string]any) bool { return has(g, "perUser") || has(g, "rate") })},
 		{"budgets", asks("modelTokensPerDay")},
+		{"budget-switch", slices.ContainsFunc(grants, func(g map[string]any) bool { return has(dict(g["budget"]), "then") })},
 		{"cost-budgets", asks("costPerMonth")},
 		{"usage", asks("warnAt")},
 		{"approvals", len(dict(policy["approvals"])) > 0},
@@ -620,8 +643,8 @@ func checkPolicies(g *given) {
 
 		// What the gateways can't enforce is refused, not dropped: `Enforceable`.
 		for _, feature := range Needs(sp, limits) {
-			if g.lacks(feature, org) {
-				say("Enforceable", "NotSupported", "%s, which the gateway's driver can't enforce", g.cat.Features[feature].Asks)
+			if lacks, setting := g.lacking(feature, org); lacks {
+				say("Enforceable", "NotSupported", "%s, which the gateway's driver can't enforce%s", g.cat.Features[feature].Asks, WithoutSetting(setting))
 			}
 		}
 		// A call to a Model without a price would count as free, and the budget would never be spent.

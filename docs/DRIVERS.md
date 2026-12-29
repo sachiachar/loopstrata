@@ -81,7 +81,8 @@ limit that looks set but isn't enforced is worse than none.
 | Feature | Part | Needed for | Reported by |
 |---|---|---|---|
 | `rate-limits` | models | `perUser` and `rate` limits | AccessPolicy `Enforceable` |
-| `budgets` | models | Daily budgets with a fallback, an Org's `modelTokensPerDay` | AccessPolicy `Enforceable` |
+| `budgets` | models | Daily budgets, an Org's `modelTokensPerDay` | AccessPolicy `Enforceable` |
+| `budget-switch` | models | A budget's `then`: another Model once it's spent | AccessPolicy `Enforceable` |
 | `approvals` | tools | AccessPolicy `approvals` | AccessPolicy `Enforceable` |
 | `cost-budgets` | models | Budgets in money, `costPerMonth` | AccessPolicy `Enforceable` |
 | `usage` | models | [What was used](ARCHITECTURE.md#usage), and `warnAt` | AccessPolicy `Enforceable` |
@@ -94,6 +95,8 @@ limit that looks set but isn't enforced is worse than none.
 | `direct` | code | A `codeSandbox` with `route: direct` | Tool `Published` |
 
 While an AccessPolicy isn't `Enforceable`, the version before stays in force.
+
+**Some features need a setting.** A driver can have a feature only if its provider's `config` has a certain setting. Its description says which, in `feature_settings`. Without the setting, the feature counts as missing, and the reason names the setting. For `agentgateway`, `rate-limits` and `budgets` need [`counter`](REFERENCE.md#gateways-agentgateway).
 
 ### An issuer for each Org
 
@@ -113,7 +116,7 @@ never takes over, changes or removes an object with another mark or none. If the
 | Part | Must | So that |
 |---|---|---|
 | **identity** | Keep an Org's place and roles; say [how a user's token is checked](AGENT-PROXY.md#what-the-controller-gives-it), as data; keep a client for each agent, and report its id and audience; never enable an earlier agent's client again; keep a client for each Org's `eval-runner`, after version 1; give the token requests ([below](#token-requests)) | Agents act as the user, or as themselves, with a token for one gateway only |
-| **models** | Render the configuration, and list what it leaves out, and why; deploy it, without waiting; say where each Model is served; say which configuration is live on every node: `all`, `some` or `unknown`, and how long to wait if it's `unknown` ([issue 33](https://github.com/sachiachar/loopstrata/issues/33)); name an Org's Model that [doesn't go live](CONTROLLER.md#a-tool-that-doesnt-go-live), such as while the issuer's keys are missing, only once nobody reaches more of it than the deploy gives; check the token's issuer and agent together, and its audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens; refuse a call if a limit can't be counted; count an Eval's calls against [`eval-runner`'s budget](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget); keep [the decision log](#the-decision-log) | No agent holds a model key |
+| **models** | Render the configuration, and list what it leaves out, and why; deploy it, without waiting; say where each Model is served; say which configuration is live on every node: `all`, `some` or `unknown`, and how long to wait if it's `unknown` ([issue 33](https://github.com/sachiachar/loopstrata/issues/33)); name an Org's Model that [doesn't go live](CONTROLLER.md#a-tool-that-doesnt-go-live), such as while the issuer's keys are missing, only once nobody reaches more of it than the deploy gives; check the token's issuer and agent together, and its audience; allow each agent only its granted models; sign in to each model service, renewing OAuth tokens; count each limit in all copies together, and refuse a call if a limit can't be counted; count an Eval's calls against [`eval-runner`'s budget](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget); keep [the decision log](#the-decision-log) | No agent holds a model key |
 | **tools** | The same for tools; serve all Tools of an Org at one MCP address, say which, and show an operation as `<tool>_<operation>` ([issue 177](https://github.com/sachiachar/loopstrata/issues/177)); give a request with `Loopstrata-Tool-Call: true` a long time limit, and any other a short one; for an `openapi` Tool, take the document and its calls from the controller, never from its address, and refuse a call of any other operation in it; name a Tool that [doesn't go live](CONTROLLER.md#a-tool-that-doesnt-go-live) only once nobody reaches more of it than the deploy gives, also not through an earlier document; reach only the Services that published Tools name, if it has a way into the cluster; check the user's role and the agent's grant on every call; keep [the decision log](#the-decision-log); give the backend the caller's identity, or the key in the Tool's `credential` | The AccessPolicy holds on every call |
 | **knowledge** | Keep a dataset in step with given documents; answer searches over MCP, in that dataset only | A Knowledge is one Tool |
 | **traces** | Give an OpenTelemetry (HTTP) address and the headers to send, secret ones apart; say whose project it is; try to read with those headers, and say `writeOnly` only if the store refuses for want of that right; say how it's read back, if it can be | Any store works, no agent can read others' traces, and an eval framework that can't read it is refused |

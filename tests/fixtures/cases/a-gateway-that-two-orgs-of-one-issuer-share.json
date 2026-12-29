@@ -233,7 +233,7 @@
    "name": "default",
    "condition": "Enforceable",
    "reason": "NotSupported",
-   "message": "`perUser` and `rate` limits, which the gateway's driver can't enforce"
+   "message": "`perUser` and `rate` limits, which the gateway's driver can't enforce without its setting `counter`"
   },
   {
    "kind": "AccessPolicy",
@@ -241,7 +241,15 @@
    "name": "default",
    "condition": "Enforceable",
    "reason": "NotSupported",
-   "message": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce"
+   "message": "a budget's `then`, another Model once it's spent, which the gateway's driver can't enforce"
+  },
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "daily budgets, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce without its setting `counter`"
   },
   {
    "kind": "Agent",

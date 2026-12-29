@@ -90,7 +90,8 @@ func TestTheGatewaysTypesHaveTheirJSONNames(t *testing.T) {
 		Name: "in-house", Driver: "openai-compatible", URL: "https://llm.example.net/v1", Auth: "api-key", Credential: credential("llm.example.net"), Version: "7"}}
 	r := Rules{Org: Org{Name: "acme", UID: "o-1"}, Token: Token{Issuer: "https://auth.example.net/realms/acme", Keys: "https://auth.example.net/keys",
 		Audience: "loopstrata-tools", Agent: "azp", Roles: "realm_access.roles"},
-		Needs: []string{"rate-limits"}, Agents: []Rights{{Name: "helper", UID: "a-1", Client: "helper-client", Models: []string{"fast"}, Operations: []string{"orders.get_order"}}},
+		Needs: []string{"rate-limits"}, TokensPerDay: 9, Agents: []Rights{{Name: "helper", UID: "a-1", Client: "helper-client", Models: []string{"fast"}, Operations: []string{"orders.get_order"},
+			Limits: Limits{UserRequestsPerMinute: 1, UserTokensPerDay: 2, TokensPerDay: 3}}},
 		Roles: map[string][]string{"orders.get_order": {"customer"}},
 		Tools: []Tool{{Name: "orders", UID: "t-1", Backend: "openapi", URL: "https://orders.example.net", ActsAs: "user", Credential: true, Operations: map[string]string{"get_order": "get_order"},
 			API: &API{Hash: "d-1", Server: "https://api.example.net/v1", Calls: map[string]Call{"get_order": {Method: "GET", Path: "/orders"}}}}}}
@@ -100,7 +101,8 @@ func TestTheGatewaysTypesHaveTheirJSONNames(t *testing.T) {
 	}
 	want := `{"part":"models","orgs":[{"org":{"name":"acme","uid":"o-1"},` +
 		`"token":{"issuer":"https://auth.example.net/realms/acme","keys":"https://auth.example.net/keys","audience":"loopstrata-tools","agent":"azp","roles":"realm_access.roles"},` +
-		`"needs":["rate-limits"],"agents":[{"name":"helper","uid":"a-1","client":"helper-client","models":["fast"],"operations":["orders.get_order"]}],` +
+		`"needs":["rate-limits"],"tokensPerDay":9,"agents":[{"name":"helper","uid":"a-1","client":"helper-client","models":["fast"],"operations":["orders.get_order"],` +
+		`"limits":{"userRequestsPerMinute":1,"userTokensPerDay":2,"tokensPerDay":3}}],` +
 		`"roles":{"orders.get_order":["customer"]},` +
 		`"tools":[{"name":"orders","uid":"t-1","backend":"openapi","url":"https://orders.example.net","actsAs":"user","credential":true,"operations":{"get_order":"get_order"},` +
 		`"api":{"hash":"d-1","server":"https://api.example.net/v1","calls":{"get_order":{"method":"GET","path":"/orders"}}}}]}],` +

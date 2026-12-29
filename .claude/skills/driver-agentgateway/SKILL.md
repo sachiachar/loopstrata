@@ -40,7 +40,7 @@ For each Org that uses the provider, it writes:
 2. Apply [gateway.yaml](../../../src/controller/drivers/gateways/agentgateway/gateway.yaml). It makes the Gateway, with one HTTP listener that takes routes from its own namespace only. [Its settings](#copies-that-come-and-go) let copies come and go without cutting a call.
 3. The same file has the policy `loopstrata-deny`, which refuses every call that no route of the driver allows. The driver's `Check` refuses the provider without it. If you change the Gateway's name, change it there too.
 4. Apply [controller-agentgateway.yaml](../../../policies/controller-agentgateway.yaml), with the namespace changed if you use another.
-5. For Tools with an `openapi` backend, [set up their namespace](#openapi-tools) too.
+5. For Tools with an `openapi` backend, [set up their namespace](#openapi-tools) too. For limits and budgets, [install the counter](#limits-and-the-shared-counter).
 6. Keep the Gateway's certificates and agentgateway's own Secrets in another namespace. The controller can get any Secret in this one by name.
 7. Don't let Orgs' teams create Services. An `ExternalName` Service in an Org's namespace could send its Tool's calls to another Org.
 
@@ -170,28 +170,55 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 ## Limits and the shared counter
 
-**Not built. Read in the code of agentgateway 1.8.1 and of Envoy's `ratelimit` at f69b44c on 29 Dec 2026, and not run.** [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter: `ratelimit`, with Valkey.
+**Built, and run on 29 Dec 2026** with agentgateway 1.8.1, Envoy's `ratelimit` at f69b44c and Valkey 9.2.2, [as programs and without Kubernetes](../../../tests/agentgateway/README.md#limits-over-two-copies). [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter.
 
+**To switch it on:**
+1. Install [counter.yaml](../../../src/controller/drivers/gateways/agentgateway/counter.yaml). It makes the namespace `loopstrata-counter`, two copies of `ratelimit`, one Valkey with a volume, and the NetworkPolicies.
+2. Make the Secret `store` in that namespace, with the key `password`. Use letters and digits only: `ratelimit` reads a `:` as the end of a user's name.
+3. If the Gateway, the controller or their namespaces have other names, change the NetworkPolicy `ratelimit` and the ReferenceGrant.
+4. Set `counter: { namespace: loopstrata-counter }` in the provider's `config`. Without it, a policy with limits or budgets isn't `Enforceable`.
+
+The controller needs no new rights. `Check` asks the counter two questions that count nothing. A limit of 0 must be refused, and a limit of 1 must be allowed. So it finds a counter that's down, one without its store, and one with another domain.
+
+**What's counted:**
+
+| Limit | Of | Counted for |
+|---|---|---|
+| `user-requests`, `user-tokens` | An agent's `perUser`, or the Org's if it has none | The Org, the agent and the user |
+| `agent-tokens` | An agent's `budget.modelTokensPerDay` | The Org and the agent |
+| `org-tokens` | The Org's `limits.modelTokensPerDay` | The Org |
+
+The Org and the agent are counted by their uids. So a new one with an old name starts at 0. The user is the token's `sub`. All calls without a user count as one user.
+
+**What goes wrong:**
 - **Use `rateLimit.global`, never `local`.** Local limits count in each copy alone.
 - **Give every CEL expression of a limit a default:** its entries, `cost` and `limitOverride`. If one fails, agentgateway drops that limit without an error. If all fail, it asks nothing and lets the call through.
-- **`ratelimit` lets a call through if it doesn't know the domain,** also when the call brings its own limit in `limitOverride`. So its configuration must have our domain, and the driver must see that it does.
-- **Keep `failureMode` at `FailClosed`,** the default. A counter that doesn't answer then refuses the call, with 500.
+- **`ratelimit` lets a call through if it doesn't know the domain,** also when the call brings its own limit in `limitOverride`. This was tried. `Check` refuses such a counter, but nothing stops the calls if somebody changes the domain later.
+- **Keep `failureMode` at `FailClosed`,** the default. A call gets 500 if the counter or its store doesn't answer.
 - **Tokens are counted after the answer.** Before the call, agentgateway only asks if the limit is passed already. If the report after the answer fails, nothing repeats it.
-- **An answer without usage counts as 0 tokens.** A stream that the user stops early may do the same. Try this in the first run.
+- **A stream that the caller stops early counts as 0 tokens.** So does an answer without usage. An agent can so use more than its budget. agentgateway's Kubernetes API has no setting for this. A limit for requests does count these calls. The maintainer accepted this gap on 29 Dec 2026.
 - **One global limit policy applies to a route.** It can have up to 16 descriptors, so the limits of a user, an agent and an Org go into one policy.
+- **An expression has at most 16,384 characters,** and a limit names each agent of the route, with its uid. So a Model with limits takes fewer agents than one without. If they don't fit, the driver leaves that Org's route out.
+- **A limit above 4,294,967,295 is refused.** The counter takes no higher number.
+- **Raise a limit during the day, and the count stays.** Valkey keeps it over a restart too, but for about the last second.
+- **When Valkey's memory is full, it refuses to count,** and so the calls are refused. Don't change `noeviction`: another policy forgets counts.
+- **Valkey is one copy.** While it restarts or moves to another node, calls with a limit are refused.
 
 ## Not built or checked
 
 - **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools), and on 26 Dec [with them, for two Orgs](../../../tests/two-customers/README.md#results). Not with TLS or more than two copies.
 - **One address for an Org's Tools ran on kind on 26 Dec 2026,** [with the driver alone](../../../tests/agentgateway/README.md#one-address-for-an-orgs-tools). MCP servers and a small gateway were behind it together. On 27 Dec it ran [with the controller's loops, Keycloak and the identity broker](../../../tests/two-customers/README.md#results), on LKE. Not tried: more than two copies, and load.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
+- **The limits never ran on a cluster.** Not tried: agentgateway's Kubernetes objects for them, a counter in another namespace, counter.yaml and its NetworkPolicies, load, and the time that a question to the counter takes.
+- **The limits of a policy's `services` have no effect yet.** The driver gives `eval-runner` and `knowledge-base` no route, so they can't call a Model at all.
+- **`budget.then` isn't built.** agentgateway can't change the Model when a budget is spent. The driver doesn't have `budget-switch`, so a policy with `then` is refused.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked: [issue 276](https://github.com/sachiachar/loopstrata/issues/276).
 - **The backend gets the caller's token as it came,** for the tool gateway's audience. So a backend could call the gateway as that user and agent. The driver takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists. That needs a decision: [still open](../../../docs/CONTROLLER.md#still-open).
 - **An `ExternalName` Service isn't refused.** The driver can't read Services, and the gateway follows the alias. Reading the Service, or naming it in the backend as a reference, needs a decision.
 - **A copy that stays behind isn't replaced,** though [issue 55](https://github.com/sachiachar/loopstrata/issues/55) agreed it. It needs rights on the gateway's pods, which need a decision. Until then, use a Hold, as [issue 33](https://github.com/sachiachar/loopstrata/issues/33) says.
 - **Without an Org, Live says `unknown`.** No route then answers with the hash, so a copy cut off from agentgateway's controller can keep the last Org's routes. A route of the provider's own needs an owner mark, such as the Platform's uid, which the driver isn't given.
 - **A model's key is found by its backend's name.** The controller can't list Secrets. If somebody else deletes the backend first, the key stays.
-- Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature such as limits or budgets; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
+- Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature that the driver lacks, such as approvals, or limits without `counter`; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
 - Left out, with `NotSupported`: a Tool whose words don't fit. An Org's Tools have 16 guardrails together, each with at most 16,384 characters. The first Tools by name are served.
 - Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. The rule for all agents of an Org's Tools is split instead. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.

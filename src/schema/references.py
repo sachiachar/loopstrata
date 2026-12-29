@@ -182,8 +182,18 @@ class Given:
 
     def lacks(self, feature, ns):
         """Whether a driver the Org uses can't do it. Where the Org uses none for the part, that's reported instead."""
-        found = [self.driver_for(part.strip(), ns) for part in drivers.FEATURES[feature][0].split(",")]
-        return any(d and feature not in d["features"] for d in found)
+        found = self.asked(feature, ns)
+        return any(d and not can for d, (can, _) in found)
+
+    def missing_setting(self, feature, ns):
+        """The setting that a driver lacks for it, where that's all that's missing."""
+        return next((setting for d, (_, setting) in self.asked(feature, ns) if d and setting), None)
+
+    def asked(self, feature, ns):
+        """The driver that an Org uses for each part of a feature, and what drivers.enforces says of it."""
+        parts = [part.strip() for part in drivers.FEATURES[feature][0].split(",")]
+        found = [(self.driver_for(p, ns), self.platform["providers"].get(self.provider_for(p, ns), {}).get("config")) for p in parts]
+        return [(d, drivers.enforces(d, feature, config) if d else (False, None)) for d, config in found]
 
     def issuer(self, ns):
         """Who issues the tokens of an Org's users and agents: a provider, for all that use it or for this Org alone."""
@@ -361,12 +371,15 @@ def check_policies(given):
         grants = list(sp.get("agents", {}).values()) + list(sp.get("services", {}).values())
         needed = {"rate-limits": "perUser" in limits_ or any("perUser" in g or "rate" in g for g in grants),
                   "budgets": "modelTokensPerDay" in limits_ or any("modelTokensPerDay" in g.get("budget", {}) for g in grants),
+                  "budget-switch": any("then" in g.get("budget", {}) for g in grants),
                   "cost-budgets": "costPerMonth" in limits_ or any("costPerMonth" in g.get("budget", {}) for g in grants),
                   "usage": "warnAt" in limits_ or any("warnAt" in g.get("budget", {}) for g in grants),
                   "approvals": bool(sp.get("approvals"))}
         for feature, wanted in needed.items():
             if wanted and given.lacks(feature, ns):
-                errors.append(say("Enforceable", "NotSupported", f"{drivers.FEATURES[feature][1]}, which the gateway's driver can't enforce"))
+                setting = given.missing_setting(feature, ns)
+                without = f" without its setting `{setting}`" if setting else ""
+                errors.append(say("Enforceable", "NotSupported", f"{drivers.FEATURES[feature][1]}, which the gateway's driver can't enforce{without}"))
         # A call to a Model without a price would count as free, and the budget would never be spent.
         effect_of = lambda op: given.about.get((ns, op), ("", ""))[1]      # noqa: E731
         models = {f"agents.{a}": rights_of(sp, a, effect_of)["models"] for a in sp.get("agents", {})}

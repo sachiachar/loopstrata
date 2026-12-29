@@ -675,7 +675,7 @@ func TestARefusedPolicyLeavesTheOneBeforeInForce(t *testing.T) {
 	if c := conditionOf(p, "Published"); c.Status != status.Unknown || c.Reason != "Waiting" {
 		t.Errorf("Published is %+v", c)
 	}
-	if !slices.Equal(p.Status.Unenforceable, []string{"`perUser` and `rate` limits: agentgateway"}) {
+	if !slices.Equal(p.Status.Unenforceable, []string{"`perUser` and `rate` limits: agentgateway without its setting `counter`"}) {
 		t.Errorf("unenforceable: %q", p.Status.Unenforceable)
 	}
 	if p.Status.Hash != hash || len(p.Status.Agents) != 1 || !slices.Equal(p.Status.Agents["helper"].Tools, []string{"orders.get_order"}) {

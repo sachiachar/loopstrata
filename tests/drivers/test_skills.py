@@ -89,3 +89,33 @@ def test_the_gateways_install_file_cuts_no_call_and_scales():
     used = found["Gateway"]["spec"]["infrastructure"]["parametersRef"]["name"]
     assert used == found["AgentgatewayParameters"]["metadata"]["name"]
     assert found["AgentgatewayPolicy"]["spec"]["traffic"]["authorization"]["policy"]["matchExpressions"] == ["false"]
+
+
+def test_the_counters_install_file_refuses_rather_than_forgets():
+    """`ratelimit` and Valkey. A limit must hold: no count is dropped, and nobody else reaches the counts."""
+    folder = ROOT / "src/controller/drivers/gateways/agentgateway"
+    text = (folder / "counter.yaml").read_text()
+    found = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(text)}
+    assert {d["metadata"].get("namespace") for k, d in found.items() if k[0] != "Namespace"} == {"loopstrata-counter"}
+    assert not [k for k in found if k[0] == "Secret"], "the operator makes the password"
+    # The driver's own domain, name and port.
+    config = yaml.safe_load(found["ConfigMap", "ratelimit"]["data"]["config.yaml"])
+    assert config == {"domain": "loopstrata", "descriptors": []}
+    assert f'counterDomain = "{config["domain"]}"' in (folder / "counter.go").read_text()
+    given = drivers.CATALOGUE["gateways"]["agentgateway"]["config"]["properties"]["counter"]["properties"]
+    assert found["Service", "ratelimit"]["spec"]["ports"][0]["port"] == given["port"]["default"]
+    assert given["service"]["default"] == "ratelimit"
+    # Valkey forgets nothing: not when it's full, and not when it restarts.
+    settings = found["StatefulSet", "valkey"]["spec"]["template"]["spec"]["containers"][0]["args"][0]
+    assert "maxmemory-policy noeviction" in settings and "appendonly yes" in settings and "requirepass " in settings
+    assert found["StatefulSet", "valkey"]["spec"]["volumeClaimTemplates"]
+    # Two copies answer, and each pod is closed but for those who need it.
+    assert found["Deployment", "ratelimit"]["spec"]["replicas"] >= 2
+    assert found["NetworkPolicy", "closed"]["spec"] == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
+    who = [f["podSelector"]["matchLabels"] for r in found["NetworkPolicy", "ratelimit"]["spec"]["ingress"] for f in r["from"]]
+    assert who == [{"gateway.networking.k8s.io/gateway-name": "gateway"}, {"app": "controller"}]
+    assert "egress" not in found["NetworkPolicy", "valkey"]["spec"]
+    for kind, name in (("Deployment", "ratelimit"), ("StatefulSet", "valkey")):
+        pod = found[kind, name]["spec"]["template"]["spec"]
+        assert pod["automountServiceAccountToken"] is False
+        assert "@sha256:" in pod["containers"][0]["image"]

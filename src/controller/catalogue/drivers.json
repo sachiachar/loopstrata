@@ -3,6 +3,31 @@
     "agentgateway": {
       "config": {
         "properties": {
+          "counter": {
+            "properties": {
+              "namespace": {
+                "maxLength": 63,
+                "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+                "type": "string"
+              },
+              "port": {
+                "default": 8081,
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "service": {
+                "default": "ratelimit",
+                "maxLength": 63,
+                "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "namespace"
+            ],
+            "type": "object"
+          },
           "gateway": {
             "default": "gateway",
             "maxLength": 63,
@@ -49,9 +74,15 @@
         },
         "type": "object"
       },
+      "feature_settings": {
+        "budgets": "counter",
+        "rate-limits": "counter"
+      },
       "features": [
         "openapi",
-        "org-issuers"
+        "org-issuers",
+        "rate-limits",
+        "budgets"
       ],
       "keys": [],
       "parts": [
@@ -167,6 +198,7 @@
       "features": [
         "rate-limits",
         "budgets",
+        "budget-switch",
         "cost-budgets",
         "usage",
         "fallback",
@@ -557,8 +589,14 @@
         "tools"
       ]
     },
+    "budget-switch": {
+      "asks": "a budget's `then`, another Model once it's spent",
+      "parts": [
+        "models"
+      ]
+    },
     "budgets": {
-      "asks": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`",
+      "asks": "daily budgets, and an Org's `limits.modelTokensPerDay`",
       "parts": [
         "models"
       ]

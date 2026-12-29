@@ -1,0 +1,19 @@
+{
+ "name": "akamai-ai-api-manager without budget-switch",
+ "put": [],
+ "remove": [],
+ "withoutFeature": {
+  "driver": "akamai-ai-api-manager",
+  "feature": "budget-switch"
+ },
+ "findings": [
+  {
+   "kind": "AccessPolicy",
+   "org": "acme",
+   "name": "default",
+   "condition": "Enforceable",
+   "reason": "NotSupported",
+   "message": "a budget's `then`, another Model once it's spent, which the gateway's driver can't enforce"
+  }
+ ]
+}

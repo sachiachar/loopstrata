@@ -240,6 +240,14 @@ func (r *renderer) org(o drivers.Rules) (string, bool) {
 			return "", false
 		}
 	}
+	if i := slices.IndexFunc(needCounter, func(f string) bool { return slices.Contains(o.Needs, f) }); i >= 0 && r.s.counter.namespace == "" {
+		r.leave(what, "NotSupported", "its AccessPolicy needs %s, and the provider has no counter: each copy of the gateway would count for itself. Nothing of the Org is in the configuration", needCounter[i])
+		return "", false
+	}
+	if o.TokensPerDay > mostCounted {
+		r.leave(what, "NotSupported", "its modelTokensPerDay is more than the %d that the counter takes", mostCounted)
+		return "", false
+	}
 	t := o.Token
 	issuer, ok := quoted(t.Issuer)
 	if u, err := url.Parse(t.Issuer); !ok || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
@@ -425,10 +433,14 @@ func (r *renderer) models(given []drivers.Model) map[string]drivers.Model {
 // modelRoutes gives each Model that one of the Org's agents is granted a route, which only those agents pass. It returns the versions of the keys of
 // those Models, for the Org's hash.
 func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string]drivers.Model, used map[string]bool) (versions []string) {
-	granted := map[string][]string{}
+	granted, by := map[string][]string{}, map[string][]agent{}
 	for _, a := range r.agents(o) {
+		if why := uncountable(a.Rights); why != "" {
+			r.leave("Agent "+o.Org.Name+"/"+a.Name, "NotSupported", "%s. It gets no Models at this gateway", why)
+			continue
+		}
 		for _, m := range a.Models {
-			granted[m] = append(granted[m], a.client)
+			granted[m], by[m] = append(granted[m], a.client), append(by[m], a)
 		}
 	}
 	for _, m := range slices.Sorted(maps.Keys(granted)) {
@@ -441,11 +453,20 @@ func (r *renderer) modelRoutes(o drivers.Rules, issuer string, models map[string
 			r.leave("Model "+o.Org.Name+"/"+m, "NotSupported", "too many agents may use it: their rule has more than the %d characters that agentgateway takes", mostExpression)
 			continue
 		}
+		limits, fits := r.limits(o, by[m])
+		if !fits {
+			r.leave("Model "+o.Org.Name+"/"+m, "NotSupported", "too many agents may use it: their limits have more than the %d characters that agentgateway takes", mostExpression)
+			continue
+		}
 		used[m] = true
 		n := r.named(o.Org.Name, m)
+		traffic := r.check(o, rule)
+		if limits != nil {
+			traffic["rateLimit"] = limits
+		}
 		r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
 			"targetRefs": targets("HTTPRoute", gwGroup, n),
-			"traffic":    r.check(o, rule),
+			"traffic":    traffic,
 		})
 		r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, route(r.s.gateway, modelPath(o.Org.Name, m), "PathPrefix", r.named(m)))
 		if models[m].Service.Auth == "api-key" {

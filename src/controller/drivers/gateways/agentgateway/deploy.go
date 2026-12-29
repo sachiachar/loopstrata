@@ -315,7 +315,7 @@ func changesRules(there, want *unstructured.Unstructured) bool {
 	if want.GetKind() != "AgentgatewayPolicy" {
 		return !reflect.DeepEqual(there.Object["spec"], want.Object["spec"])
 	}
-	for _, field := range []string{"jwtAuthentication", "authorization"} {
+	for _, field := range []string{"jwtAuthentication", "authorization", "rateLimit"} {
 		was, _, _ := unstructured.NestedFieldNoCopy(there.Object, "spec", "traffic", field)
 		is, _, _ := unstructured.NestedFieldNoCopy(want.Object, "spec", "traffic", field)
 		if !reflect.DeepEqual(was, is) {

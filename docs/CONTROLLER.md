@@ -144,7 +144,7 @@ flowchart LR
 | Agent with `archetype: service` | `session` and `task` |
 | Tool with an `openapi` or `mcp` backend, and the Tool a Knowledge publishes | `codeSandbox` and `memory` backends |
 | Eval with `cases` | Eval with `conversations` |
-| Grants, sets, limits and budgets in tokens, in an AccessPolicy and an Org | `approvals`, `costPerMonth` and `warnAt` |
+| Grants, sets, limits and budgets in tokens, in an AccessPolicy and an Org | `approvals`, `costPerMonth`, `warnAt` and `then` |
 | A Knowledge that uses the knowledge base's own embedding model | `embeddingModel`, [for now](#a-knowledge-base-and-the-model-gateway) |
 | A Knowledge's `git` sources | `bucket` sources |
 | A Hold on an Agent or an Org | A Hold on a Loop |
@@ -464,7 +464,9 @@ parts:
         org: { name: acme, uid: <uid> }
         token: { issuer: <iss>, keys: <JWKS address>, audience: <aud>, agent: azp, roles: realm_access.roles }
         needs: [rate-limits]
-        agents: [{ name: helper, uid: <uid>, client: <identity client>, models: [], operations: [orders.get_order] }]
+        tokensPerDay: 50000000   # only in models: the Org's limit. Left out if none
+        agents: [{ name: helper, uid: <uid>, client: <identity client>, models: [], operations: [orders.get_order],
+          limits: { userRequestsPerMinute: 20, userTokensPerDay: 1000000, tokensPerDay: 10000000 } }]   # limits: only in models, and only those that are set
         roles: { orders.get_order: [customer] }
         tools: [{ name: orders, uid: <uid>, backend: openapi, url: <address>, actsAs: user, credential: true, operations: { get_order: get_order },
           description: <the Tool's>, descriptions: { get_order: <the operation's, if it has one> },
@@ -1257,7 +1259,7 @@ A token's audience says which gateway the token is for. The gateways' loop makes
 - **A change of `audience` is deployed at once,** like [a right that's taken away](#a-right-thats-taken-away-at-a-gateway). Tokens for the old name are refused when the deploy is live. So calls fail until the callers ask for the new name.
 - **The identity broker must ask for the same name.** It takes the name from [`routes-<org>`](IDENTITY-BROKER.md#what-the-controller-gives-it), where the controller writes the same name as in the gateway's rules.
 
-**Full, or removals only.** In each deploy, an Org gets either its accepted rules in full, or only its live rules less what the new ones take away. The second gives nothing new.
+**Full, or removals only.** In each deploy, an Org gets either its accepted rules in full, or only its live rules less what the new ones take away. The second gives nothing new. A lower limit takes away, so it goes in at once. A higher limit waits, and so does the removal of a limit.
 
 ```mermaid
 flowchart TD
@@ -1303,7 +1305,7 @@ flowchart TD
 - Nothing stops the Platform from taking out a provider that still has rights. The loop says so in `GatewaysDeployed`, as above.
 - While a condition before `GatewaysDeployed` is `False`, `GatewaysDeployed` is `Unknown`, with `Waiting`. Its message then doesn't say that a gateway can still have rights.
 - An MCP server that somebody else wrote. On 26 Dec 2026, `mcp` Tools ran [with a real gateway](../tests/two-customers/README.md#results), and with a stand-in for the MCP server.
-- In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. Acme moves to agentgateway once agentgateway's driver can enforce its limits and budgets ([issue 119](https://github.com/sachiachar/loopstrata/issues/119)).
+- In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. agentgateway's driver can enforce its limits and budgets with [a shared counter](decisions/0016-shared-counter-for-limits.md). Acme's move is [issue 118](https://github.com/sachiachar/loopstrata/issues/118).
 - The Platform's `status.providers[].deployedHash`.
 - A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
