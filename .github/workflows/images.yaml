@@ -73,7 +73,7 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_SHA isn't on main"; exit 1; }
-          # After a merge, the checks take about 15 minutes, and "Checks passed" is there only at their end. So wait for
+          # After a merge, the checks take about 8 minutes, and "Checks passed" is there only at their end. So wait for
           # it, for up to 40 minutes: the tests in Go alone may take 30. Any result but success refuses at once.
           result=waiting
           for _ in $(seq 80); do
