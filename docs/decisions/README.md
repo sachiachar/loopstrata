@@ -28,6 +28,7 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0014](0014-openapi-tools.md) | Each OpenAPI Tool gets a checked document and a gateway of its own | Accepted | 26 Dec 2026 |
 | [0015](0015-mark-objects-log-decisions.md) | Drivers mark what they make, and gateways log what they decide | Accepted | 16 Dec 2026 |
 | [0016](0016-shared-counter-for-limits.md) | The gateways count limits together, in a shared counter | Accepted | 29 Dec 2026 |
+| [0017](0017-rewrite-what-passes-the-proxy.md) | `agent-proxy` rewrites each message and each reply, and refuses hidden text | Accepted | 29 Dec 2026 |
 
 **0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time". 0015 was written on 27 Dec, in the same way.
 

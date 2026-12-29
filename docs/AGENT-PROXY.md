@@ -386,7 +386,7 @@ Go's `encoding/json/jsontext` refuses a key that's there twice, and keeps a numb
 
 ### The reply
 
-An Org's team writes the agent, so a reply is as untrusted as a message. **The proxy never passes on the agent's own bytes.** It checks the reply value by value, and writes it again. The user gets that text. The audit record will hold the same text, once it's built.
+An Org's team writes the agent, so a reply is as untrusted as a message. **The proxy never passes on the agent's own bytes.** It checks the reply value by value, and writes it again. The user gets that text. The audit record will hold the same text, once it's built. [Decision 0017](decisions/0017-rewrite-what-passes-the-proxy.md) says why.
 
 **This is built,** in [src/proxy/message/](../src/proxy/message/). The rows of [the message's table](#the-message) hold here too, except these:
 
