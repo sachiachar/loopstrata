@@ -532,7 +532,7 @@ func (at *orgAt) allows(platform *v1alpha1.Platform, a *v1alpha1.Agent, needs []
 			}
 		}
 		if len(out) > 0 {
-			return verdict{status.False, out[0].Reason, "nobody can use these at the gateway: " + leftNames(out)}
+			return verdict{status.False, out[0].Reason, "nobody can use these at the gateway: " + leftNames(out) + ". " + inTheLog}
 		}
 	}
 	switch {

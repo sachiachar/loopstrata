@@ -571,21 +571,21 @@ func jointRestart(j *joint) {
 	}
 }
 
-// jointLeft: a Model of the driver anthropic without a url reaches the driver with no address, so it's left out. Globex's policy says so, and
+// jointLeft: the driver sends no path of a model service's address, so a Model of a service with one is left out. Globex's policy says so, and
 // Acme's change goes on.
 func jointLeft(j *joint) {
 	t := j.t
-	j.grant("globex", "b", "claude")
+	j.grant("globex", "b", "elsewhere")
 	j.grant("acme", "b", "m2", "m3")
 	c := j.published("globex")
 	j.until("Globex's policy, with what was left out", 5*time.Minute, func() (bool, string) {
 		c = j.published("globex")
 		return c.Status == status.False, text(c)
 	})
-	result(t, "Globex grants a Model of the driver anthropic, without a url", text(c))
+	result(t, "Globex grants a Model whose service has a path in its address", text(c))
 	j.untilPublished("acme", 5*time.Minute)
 	j.each("Acme's change in the same deploy: agent b gets m3", 200, "acme", "m3", "acme", "agent-acme--b")
-	j.each("Globex's agent b at the Model that was left out", 404, "globex", "claude", "globex", "agent-globex--b")
+	j.each("Globex's agent b at the Model that was left out", 404, "globex", "elsewhere", "globex", "agent-globex--b")
 	j.grant("globex", "b")
 	j.untilPublished("globex", 5*time.Minute)
 	j.untilDeployed(3 * time.Minute)

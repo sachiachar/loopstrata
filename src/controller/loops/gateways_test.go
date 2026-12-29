@@ -352,19 +352,28 @@ func looksAgain(t *testing.T, g *gate, n int) {
 // noTokens is an identity driver without Token.
 type noTokens struct{ drivers.Identity }
 
-// service is a stand-in for a model service. It needs nothing.
-type service struct{}
+// service is a stand-in for a model service. It needs nothing. Its address is the provider's url, unless it has one of its own.
+type service struct{ fixed string }
 
 func (service) Hosts(drivers.Provider) []string               { return nil }
 func (service) Check(context.Context, drivers.Provider) error { return nil }
+func (s service) Address(p drivers.Provider) string {
+	if p.Credential.Has("api-key") {
+		panic("a credential that the driver doesn't need")
+	}
+	return cmp.Or(s.fixed, p.URL)
+}
 
 // --- what these tests use ---
 
 // gatewayDrivers is the stand-ins for identity and for the gateway, and for a model service. The fuse can be nil.
 func gatewayDrivers(g *gate, f *fuse) drivers.Set {
 	login := loginDriver{&login{places: map[string]place{}}, f}
-	return drivers.Set{"keycloak": login, "agentgateway": gateDriver{g, f}, "openai-compatible": service{}}
+	return drivers.Set{"keycloak": login, "agentgateway": gateDriver{g, f}, "openai-compatible": service{}, "anthropic": service{fixed: fixedAddress}}
 }
+
+// fixedAddress is that of the stand-in for a model service that needs no url.
+const fixedAddress = "https://fixed.models.example.net"
 
 // gatewayPlatform is a Platform whose gateways are the stand-in, until the test ends. The gateways' records go too. Call it before the
 // test starts a controller.
@@ -1213,6 +1222,7 @@ func TestTheModelsPart(t *testing.T) {
 			}
 			credential, _ := json.Marshal(got[0].Service.Credential)
 			if got[0].Name != m.Name || got[0].Upstream != "upstream-model" || got[0].Service.Name != "models" || got[0].Service.Version != version ||
+				got[0].Service.URL != "https://models.example.net/v1" ||
 				!strings.Contains(string(credential), `"secret":"gw-models"`) {
 				return fmt.Errorf("the part models has %+v", got)
 			}
@@ -1253,6 +1263,43 @@ func TestTheModelsPart(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The address of a model service comes from its driver. So a service with a fixed address needs no url, and a url there changes nothing.
+func TestTheGatewayGetsTheAddressThatTheModelServicesDriverKnows(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	m := modelPlatform(t)
+	set := func(address string) {
+		edit(t, &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}}, func(p *v1alpha1.Platform) {
+			p.Spec.Providers["models"] = v1alpha1.Provider{Driver: "anthropic", URL: address, Credential: &v1alpha1.Secret{Name: "gw-models"}}
+		})
+	}
+	set("")
+	g := newGate()
+	w := newWorld(t, "gw-address")
+	policy(t, w.org, w.tool, w.agents, map[string]any{"agents": map[string]any{"helper": map[string]any{"models": []string{m.Name}}}}, nil)
+	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Gateways)
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	serves := func() error {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		got := g.rendered[g.has["models"]].Models
+		if len(got) != 1 || got[0].Service.Driver != "anthropic" || got[0].Service.URL != fixedAddress {
+			return fmt.Errorf("the part models has %+v", got)
+		}
+		return nil
+	}
+	testcluster.Eventually(t, serves)
+
+	n := g.deployed("models")
+	set("https://models.example.net/another")
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	if err := serves(); err != nil {
+		t.Error(err)
+	}
+	if got := g.deployed("models") - n; got != 0 {
+		t.Errorf("%d deploys for a url that has no effect", got)
+	}
 }
 
 // An Org whose identity driver can't say how a gateway knows its tokens gets no rights. The condition says why, and names no Org.

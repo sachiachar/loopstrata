@@ -99,7 +99,7 @@ kc add-roles -r master --uusername service-account-loopstrata-controller --rolen
 scope=$(kc get client-scopes -r master --fields id,name --format csv --noquotes | sed -n 's/,kc-admin-api$//p')
 kc update "clients/$client/default-client-scopes/$scope" -r master
 
-# The Secrets of the Platform's providers. Each names its hosts. The key for Anthropic is made up, and no Model that uses it reaches the gateway.
+# The Secrets of the Platform's providers. Each names its hosts. The key of elsewhere is made up, and no Model that uses it reaches the gateway.
 gateway=gateway.loopstrata-gateways.svc.cluster.local
 secret() { # secret <name> <hosts> <--from-file>...
   local name=$1 hosts=$2
@@ -110,7 +110,7 @@ secret() { # secret <name> <hosts> <--from-file>...
 printf loopstrata-controller > "$WORK/controller-id"
 secret login keycloak.lt-run.svc.cluster.local --from-file=client-id="$WORK/controller-id" --from-file=client-secret="$WORK/controller-secret"
 secret in-house "model.lt-run.svc.cluster.local,$gateway" --from-file=api-key="$WORK/model-key"
-secret anthropic "api.anthropic.com,$gateway" --from-file=api-key="$WORK/client-secret"
+secret elsewhere "api.anthropic.com,$gateway" --from-file=api-key="$WORK/client-secret"
 
 # The controller, as src/controller/deployment.yaml has it, but without Substrate's certificate.
 kubectl apply -f - >/dev/null <<YAML
@@ -150,13 +150,13 @@ spec:
     login: { driver: keycloak, url: "http://keycloak.lt-run.svc.cluster.local:8080", credential: { name: login } }
     agw: { driver: agentgateway, url: "http://$gateway" }
     in-house: { driver: openai-compatible, url: "http://model.lt-run.svc.cluster.local:9000/v1", credential: { name: in-house } }
-    anthropic: { driver: anthropic, credential: { name: anthropic } }
+    elsewhere: { driver: openai-compatible, url: "https://api.anthropic.com/a-path", credential: { name: elsewhere } }   # agentgateway's driver sends no such path
   use: { identity: login, models: agw, tools: agw }
 ---
 apiVersion: loopstrata.org/v1alpha1
 kind: Model
-metadata: { name: claude }
-spec: { provider: anthropic, upstream: claude-haiku-5-5 }
+metadata: { name: elsewhere }
+spec: { provider: elsewhere, upstream: made-up }
 YAML
   for n in 1 2 3; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Model\nmetadata: { name: m%s }\nspec: { provider: in-house, upstream: made-up-%s }\n' $n $n; done
   for org in acme globex; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Org\nmetadata: { name: %s }\nspec: { roles: [customer] }\n' $org; done

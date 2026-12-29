@@ -1045,7 +1045,7 @@ func TestAPolicyThatTheDriverLeavesOut(t *testing.T) {
 	n := g.deployed("tools")
 
 	p := newPolicy(t, w, granting(getOnly))
-	if m := becomes(t, p, "Published", "False", "NotSupported"); !strings.Contains(m, "part tools: ") || !strings.Contains(m, "left out Tool ap-left/orders (NotSupported)") || strings.Contains(m, "stand-in") {
+	if m := becomes(t, p, "Published", "False", "NotSupported"); !strings.Contains(m, "part tools: ") || !strings.Contains(m, "left out Tool ap-left/orders (NotSupported). The controller's log says why") || strings.Contains(m, "stand-in") {
 		t.Errorf("it says %q", m)
 	}
 	if m := becomes(t, w.tool, "Published", "False", "NotSupported"); !strings.Contains(m, "left out Tool ap-left/orders") {

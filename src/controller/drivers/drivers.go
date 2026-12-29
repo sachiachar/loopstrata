@@ -305,6 +305,16 @@ const (
 	Leaving  SandboxState = "Leaving"
 )
 
+// ModelService is a Model's provider, the part `model-api`.
+type ModelService interface {
+	Driver
+
+	// Address is where the model gateway sends the calls: the whole address, with its scheme. It's fixed in the driver's code, or it's the
+	// provider's url. It calls nobody, and gets the provider without its credential. The gateway sends the key there only if its Secret names
+	// the host. An empty address, or one that the gateway can't use, leaves the Model out.
+	Address(Provider) string
+}
+
 // Traces is the part `traces`.
 type Traces interface {
 	Driver

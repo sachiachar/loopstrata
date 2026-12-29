@@ -341,6 +341,23 @@ func TestHostsAreWhereTheGatewaySendsTheCredential(t *testing.T) {
 	}
 }
 
+// The gateway gets a whole address, also for a service whose provider has no url. A url doesn't change an address that's fixed.
+func TestAddressIsWhereTheGatewayCalls(t *testing.T) {
+	for _, c := range []struct {
+		d         *Driver
+		url, want string
+	}{
+		{Anthropic(), "", "https://api.anthropic.com"},
+		{Anthropic(), "https://models.example.com", "https://api.anthropic.com"},
+		{OpenAICompatible(), "https://models.example.com/v1", "https://models.example.com/v1"},
+		{OpenAICompatible(), "", ""},
+	} {
+		if got := c.d.Address(drivers.Provider{URL: c.url}); got != c.want {
+			t.Errorf("with the url %q: %q, not %q", c.url, got, c.want)
+		}
+	}
+}
+
 // TestRealServices asks each real service once, without a key. It runs only with TRY_MODEL_SERVICES=1: CI must not depend on them.
 func TestRealServices(t *testing.T) {
 	if os.Getenv("TRY_MODEL_SERVICES") == "" {
