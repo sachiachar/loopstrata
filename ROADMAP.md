@@ -85,7 +85,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - A release, a crash and a right that's taken away each have a test. After a right is taken away, no running sandbox keeps it.
 
 **Adds:** agents that answer requests, the identity broker, the proxy in front of each agent, and versions of an agent.
-Also limits, budgets and OAuth in agentgateway's driver: [issue 119](https://github.com/sachiachar/loopstrata/issues/119). Acme's own gateways can then move to agentgateway: [issue 118](https://github.com/sachiachar/loopstrata/issues/118).
+Also limits, budgets and OAuth in agentgateway's driver: [issue 119](https://github.com/sachiachar/loopstrata/issues/119). The limits need [a shared counter](docs/decisions/0016-shared-counter-for-limits.md). Acme's own gateways can then move to agentgateway: [issue 118](https://github.com/sachiachar/loopstrata/issues/118).
 
 **Not in it:** tests before a release, the audit record, documents, and work that runs for a long time. Answers come whole, not streamed.
 

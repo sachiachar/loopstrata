@@ -139,7 +139,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 - **Only `Strict` for tokens.** The modes `Optional` and `Permissive` let a call without a token through.
 - **A tool call that's refused answers 400,** with the JSON-RPC error -32602, and not 403. A tool that isn't allowed is left out of the list.
 - **A route can reach a copy before its policy.** agentgateway doesn't say in which order a copy gets the objects. The policy `loopstrata-deny` then refuses the calls.
-- **A limit on a claim that a token lacks counts nothing.** It needs a default, such as `default(jwt.x, "nobody")`. The driver has no limits yet.
+- **A limit on a claim that a token lacks counts nothing.** It needs a default, such as `default(jwt.x, "nobody")`. [More on limits](#limits-and-the-shared-counter).
 - **The model's name is fixed in its backend.** Without it, an agent granted one model of a service could ask that service for another.
 - **So is the path.** Without `path` in the backend, agentgateway 1.8.1 sent the call's own path, such as `/models/acme/m1/v1/chat/completions`, to the model service.
 - **And so is the format.** An AI backend takes each call as OpenAI's completions unless `policies.ai.routes` names another type for the path's end. Without it, a call to Anthropic's API in Anthropic's format got an answer in OpenAI's, on 18 Dec. A call in OpenAI's format at `/v1/chat/completions` is still translated.
@@ -167,6 +167,18 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
   Live now asks through each copy, and also waits until the status of the Tool's policy says `Valid`. In twenty first starts on 26 Dec, under about 50 calls a second, none of 9,097 calls failed after Live said `all` ([the results](../../../tests/agentgateway/README.md#first-starts)). So never let Live ask a small gateway's pod itself.
 - **A Tool that comes back within about a minute can be out of use for as long as DNS keeps its old address.** Its status says `NotLive` until then.
+
+## Limits and the shared counter
+
+**Not built. Read in the code of agentgateway 1.8.1 and of Envoy's `ratelimit` at f69b44c on 29 Dec 2026, and not run.** [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter: `ratelimit`, with Valkey.
+
+- **Use `rateLimit.global`, never `local`.** Local limits count in each copy alone.
+- **Give every CEL expression of a limit a default:** its entries, `cost` and `limitOverride`. If one fails, agentgateway drops that limit without an error. If all fail, it asks nothing and lets the call through.
+- **`ratelimit` lets a call through if it doesn't know the domain,** also when the call brings its own limit in `limitOverride`. So its configuration must have our domain, and the driver must see that it does.
+- **Keep `failureMode` at `FailClosed`,** the default. A counter that doesn't answer then refuses the call, with 500.
+- **Tokens are counted after the answer.** Before the call, agentgateway only asks if the limit is passed already. If the report after the answer fails, nothing repeats it.
+- **An answer without usage counts as 0 tokens.** A stream that the user stops early may do the same. Try this in the first run.
+- **One global limit policy applies to a route.** It can have up to 16 descriptors, so the limits of a user, an agent and an Org go into one policy.
 
 ## Not built or checked
 
