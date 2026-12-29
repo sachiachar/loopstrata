@@ -201,7 +201,7 @@ func newPlace(t *testing.T, change func(*v1alpha1.Org, *v1alpha1.Agent)) *place 
 			if _, err := r.Headers("space", "one"); err != nil {
 				return nil, &sandboxes.Refused{Answer: view.NotReady, Why: "headers"}
 			}
-			return []byte(`{"says":"hi"}`), nil
+			return []byte(`{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`), nil
 		},
 		ID: func(a Asks) (string, error) { p.asked <- a; return "the-id", nil }}
 	p.http = httptest.NewServer(p.server)
@@ -375,7 +375,7 @@ func (r *router) serve(c net.Conn) {
 				reply(c)
 				return
 			}
-			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: a=b\r\nX-Agent: yes\r\nContent-Length: 13\r\n\r\n"+`{"says":"hi"}`)
+			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: a=b\r\nX-Agent: yes\r\nContent-Length: 74\r\n\r\n"+`{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`)
 		}
 	}
 }
@@ -398,7 +398,7 @@ func TestAMessageGoesThrough(t *testing.T) {
 	bad := []string{"Cookie", "a=b", "X-Forwarded-For", "10.0.0.1", "X-Envoy-Retry-On", "5xx", "Traceparent", "00-1-1-00", "Loopstrata-Request", "mine", "Loopstrata-Eval-Revision", "candidate", "X-New", "x"}
 	before := time.Now()
 	a := p.ask("POST", "/"+p.name+"/helper/message:send?x=y", token, strings.Replace(said, `{"message"`, `{"tenant":"other","message"`, 1), append(bad, "Accept-Language", "de")...)
-	if a.status != 200 || a.body != `{"says":"hi"}` {
+	if a.status != 200 || a.body != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 		t.Fatal(a, p.log)
 	}
 	if len(r.requests) != 1 || r.bodies[0] != said || r.requests[0].URL.String() != "/message:send" {
@@ -433,7 +433,7 @@ func TestAMessageGoesThrough(t *testing.T) {
 		t.Error("the agent gets a long header", long)
 	}
 	eventually(t, "the log", func() bool { return strings.Contains(p.log.String(), trace) })
-	for _, private := range []string{token, "a-private-question", "ada-id", "the-id", "says"} {
+	for _, private := range []string{token, "a-private-question", "ada-id", "the-id", "ROLE_AGENT"} {
 		if strings.Contains(p.log.String(), private) {
 			t.Error("the log has", private)
 		}
@@ -568,6 +568,17 @@ func TestTheCard(t *testing.T) {
 	none := newPlace(t, func(_ *v1alpha1.Org, a *v1alpha1.Agent) { a.Spec.Card = nil })
 	if a := none.ask("GET", "/"+none.name+"/helper/.well-known/agent-card.json", none.token(nil), ""); a.status != 200 || !strings.Contains(a.body, `"description":"","supp`) || !strings.Contains(a.body, `"skills":[]`) {
 		t.Error("without a card in the Agent:", a)
+	}
+}
+
+// The API server refuses such a card. One from before it did must not reach a model either.
+func TestACardWithHiddenText(t *testing.T) {
+	a := &v1alpha1.Agent{}
+	for _, c := range []*v1alpha1.AgentCard{{Description: new("It helps.\U000E0041")}, {Skills: []v1alpha1.AgentCardSkill{{Name: "talk\U000E0041"}}}} {
+		a.Spec.Card = c
+		if b, err := cardText(a, "", ""); err != errHidden || b != nil {
+			t.Errorf("%+q, %v", b, err)
+		}
 	}
 }
 

@@ -122,6 +122,8 @@ def test_what_is_not_built_yet_is_named(kind, spec, missing):
     assert not_built({"kind": kind, "spec": spec}) == missing
 
 
+HIDDEN = "\U000e0041\U000e007f"        # two characters of Unicode's block Tags
+
 CASES = [
     ("Hold", "task-agent-stopped", lambda d: d["spec"].update(loop="example-loop"), "a Hold stops exactly one of"),
     ("Hold", "task-agent-stopped", lambda d: d["spec"].pop("agent"), "a Hold stops exactly one of"),
@@ -191,6 +193,9 @@ CASES = [
     ("Agent", "service-agent", lambda d: d["spec"].update(schedule={"cron": "0 2 * * *", "goal": "x"}), "schedule is for task agents"),
     ("Agent", "scheduled-agent", lambda d: d["spec"]["schedule"].update(webhook=True), "exactly one of cron and webhook"),
     ("Agent", "task-agent", lambda d: d["spec"].update(card={"description": "x"}), "card is for service"),
+    ("Agent", "service-agent", lambda d: d["spec"].update(card={"description": "Answers questions" + HIDDEN}), "card.description: "),
+    ("Agent", "service-agent", lambda d: d["spec"].update(card={"skills": [{"name": "orders" + HIDDEN}]}), "card.skills.0.name: "),
+    ("Agent", "service-agent", lambda d: d["spec"].update(card={"skills": [{"name": "orders", "description": HIDDEN}]}), "card.skills.0.description: "),
     ("Agent", "service-agent", lambda d: d["spec"].update(image="registry.example.com/agent:latest"), "does not match"),
     ("Agent", "service-agent", lambda d: d["metadata"].update(name="a" * 31), "at most 30 characters"),
     ("Agent", "service-agent", lambda d: d["metadata"].update(name="a--b"), "without '--'"),

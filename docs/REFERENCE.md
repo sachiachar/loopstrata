@@ -497,10 +497,10 @@ An agent: how it runs, what it needs, and how it's released and reached.
 | spec.evals[].minPass | integer |  | `100` | The pass rate it needs, in percent. (1–100) |
 | spec.evals[].cron | string |  |  | Also run it against the revision serving, on this schedule, in UTC. Only reports. (`^(\S+\s+){4}\S+$`) |
 | spec.card | object |  |  | `service` and `session`: its A2A card, which tells clients what it does. |
-| spec.card.description | string |  |  | What it does, for people. (≤ 1024 characters) |
+| spec.card.description | string |  |  | What it does, for people. (≤ 1024 characters; `^[^\x{E0000}-\x{E007F}]*$`) |
 | spec.card.skills | list of object |  |  | Its skills. |
-| spec.card.skills[].name | string | yes |  | Its name. |
-| spec.card.skills[].description | string |  |  | What it does. |
+| spec.card.skills[].name | string | yes |  | Its name. (`^[^\x{E0000}-\x{E007F}]*$`) |
+| spec.card.skills[].description | string |  |  | What it does. (`^[^\x{E0000}-\x{E007F}]*$`) |
 
 ### Rules
 

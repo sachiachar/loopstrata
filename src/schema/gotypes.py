@@ -28,7 +28,7 @@ def exported(field):
 def takes_zero(s):
     """Whether "", 0 or false is a value that the schema takes, and so isn't the same as no value."""
     if s["type"] == "string":
-        return not s.get("minLength") and "enum" not in s and bool(re.search(s.get("pattern", ""), ""))
+        return not s.get("minLength") and "enum" not in s and bool(re.search(model.for_python(s.get("pattern", "")), ""))
     return s["type"] == "boolean" or s.get("minimum", 0) <= 0
 
 

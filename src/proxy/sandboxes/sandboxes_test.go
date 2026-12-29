@@ -330,7 +330,7 @@ func (p *place) waits(name string) (release chan struct{}) {
 func TestAMessageReachesTheAgent(t *testing.T) {
 	p := newPlace(t, calm, "a")
 	for range 2 {
-		if reply, no := p.send(); no != nil || reply != `{"says":"hi"}` {
+		if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 			t.Fatal(reply, no)
 		}
 	}
@@ -515,7 +515,7 @@ func TestNeverTwice(t *testing.T) {
 		"it dies in a reply without a length": {func(c net.Conn, _ *bufio.Reader, r *http.Request) {
 			io.Copy(io.Discard, r.Body)
 			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"says\":")
-		}, AgentFailed, "not JSON"},
+		}, AgentFailed, "json"},
 		"302": {redirect(302), AgentFailed, "status"}, "303": {redirect(303), AgentFailed, "status"},
 		"307": {redirect(307), AgentFailed, "status"}, "308": {redirect(308), AgentFailed, "status"},
 		"503": {func(c net.Conn, _ *bufio.Reader, r *http.Request) {
@@ -553,11 +553,15 @@ func redirect(status int) func(net.Conn, *bufio.Reader, *http.Request) {
 
 func TestTheReply(t *testing.T) {
 	p := newPlace(t, calm, "a")
-	long := `"` + strings.Repeat("a", maxReply-2) + `"`
+	const good = `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`
+	spaced, sized := " "+strings.Replace(good, `"hi"`, `"\u0068i"`, 1), fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(good), good)
+	long := strings.Replace(good, "hi", strings.Repeat("a", maxReply-len(good)+2), 1)
 	const kind = "Content-Type: application/json\r\n"
 	for what, c := range map[string]struct{ says, reply, why, word string }{
-		"A2A's type":            {"HTTP/1.1 200 OK\r\nContent-Type: application/a2a+json; charset=utf-8\r\nContent-Length: 2\r\n\r\n{}", "{}", "", ""},
-		"in chunks":             {"HTTP/1.1 200 OK\r\n" + kind + "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n", "{}", "", ""},
+		"A2A's type":            {"HTTP/1.1 200 OK\r\nContent-Type: application/a2a+json; charset=utf-8\r\n" + sized, good, "", ""},
+		"in chunks":             {"HTTP/1.1 200 OK\r\n" + kind + "Transfer-Encoding: chunked\r\n\r\n" + fmt.Sprintf("%x", len(good)) + "\r\n" + good + "\r\n0\r\n\r\n", good, "", ""},
+		"written another way":   {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s", kind, len(spaced), spaced), good, "", ""},
+		"no message":            {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 2\r\n\r\n{}", "", "not one message or task", ""},
 		"4 MiB":                 {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s", kind, len(long), long), long, "", ""},
 		"4 MiB and a byte":      {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s ", kind, len(long)+1, long), "", "form", ""},
 		"long headers":          {"HTTP/1.1 200 OK\r\nX: " + strings.Repeat("a", maxHeaders) + "\r\n" + kind + "Content-Length: 2\r\n\r\n{}", "", "form", ""},
@@ -568,11 +572,11 @@ func TestTheReply(t *testing.T) {
 		"100 first":             {"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n" + kind + "Content-Length: 2\r\n\r\n{}", "", "form", ""},
 		"101":                   {"HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\n", "", "form", ""},
 		"no HTTP":               {"hello\r\n\r\n", "", "form", ""},
-		"text":                  {"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\n{}", "", "not JSON", ""},
-		"no type":               {"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}", "", "not JSON", ""},
-		"no JSON":               {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 2\r\n\r\n{]", "", "not JSON", ""},
-		"nothing":               {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 0\r\n\r\n", "", "not JSON", ""},
-		"a key twice":           {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 13\r\n\r\n{\"a\":1,\"a\":2}", "", "not JSON", ""},
+		"text":                  {"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n" + sized, "", "type", ""},
+		"no type":               {"HTTP/1.1 200 OK\r\n" + sized, "", "type", ""},
+		"no JSON":               {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 2\r\n\r\n{]", "", "json", ""},
+		"nothing":               {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 0\r\n\r\n", "", "json", ""},
+		"a key twice":           {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 13\r\n\r\n{\"a\":1,\"a\":2}", "", "json", ""},
 		"201":                   {"HTTP/1.1 201 Created\r\n" + kind + "Content-Length: 2\r\n\r\n{}", "", "status", ""},
 		"204":                   {"HTTP/1.1 204 No Content\r\n\r\n", "", "status", ""},
 		"an error of one word":  {"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 23\r\n\r\n{\"error\":\"ModelFailed\"}", "", "status", "ModelFailed"},
@@ -606,7 +610,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 	evil := strings.Replace(okay, "hi", "no", 1)
 	p.set("a", func(b *box) { b.after = func(c net.Conn) { io.WriteString(c, evil) } })
 	for range 3 {
-		if reply, no := p.send(); no != nil || reply != `{"says":"hi"}` {
+		if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 			t.Fatal(reply, no)
 		}
 	}
@@ -616,7 +620,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"+evil)
 		}
 	})
-	if reply, no := p.send(); no != nil || reply != `{"says":"hi"}` {
+	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 		t.Fatal("after /healthz:", reply, no)
 	}
 	p.set("a", func(b *box) {
@@ -624,7 +628,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"+strings.Repeat(evil, 100)) // more than one buffer
 		}
 	})
-	if reply, no := p.send(); no != nil || reply != `{"says":"hi"}` {
+	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 		t.Fatal("after the body of /healthz:", reply, no)
 	}
 	// An agent that ends the connection after each answer can be used too.
@@ -634,7 +638,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 			c.Close()
 		}
 	})
-	if reply, no := p.send(); no != nil || reply != `{"says":"hi"}` {
+	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 		t.Fatal("with HTTP/1.0:", reply, no)
 	}
 }

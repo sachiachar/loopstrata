@@ -24,7 +24,7 @@ spec:
           ports: [{ name: users, containerPort: 8443 }, { name: controller, containerPort: 8444 }, { name: health, containerPort: 9090 }]
           livenessProbe: { httpGet: { path: /healthz, port: health } }
           readinessProbe: { httpGet: { path: /readyz, port: health }, periodSeconds: 2 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 1280Mi } } # 200 requests of 5 MiB, and the rest
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 1280Mi } } # 200 requests of 5 MiB, 150 MiB to rewrite replies, and the rest
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           volumeMounts:
             - { name: substrate, mountPath: /run/substrate, readOnly: true }

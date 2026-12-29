@@ -265,6 +265,7 @@ spec:
                   description:
                     type: string
                     description: What it does, for people.
+                    pattern: ^[^\x{E0000}-\x{E007F}]*$
                     maxLength: 1024
                   skills:
                     type: array
@@ -276,9 +277,11 @@ spec:
                         name:
                           type: string
                           description: Its name.
+                          pattern: ^[^\x{E0000}-\x{E007F}]*$
                         description:
                           type: string
                           description: What it does.
+                          pattern: ^[^\x{E0000}-\x{E007F}]*$
                       required:
                       - name
                     maxItems: 256

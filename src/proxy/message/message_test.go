@@ -389,7 +389,7 @@ func TestTheMemory(t *testing.T) {
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		_, err := rewrite([]byte(body))
+		_, err := rewrite([]byte(body), maxValues, request)
 		runtime.ReadMemStats(&after)
 		used := float64(after.TotalAlloc-before.TotalAlloc)/(1<<20) - 1 // rewrite's argument is a copy that the test makes
 		t.Logf("%s: %.1f MiB, %v", name, used, err)
