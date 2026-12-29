@@ -45,10 +45,19 @@ jobs:
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   checks:
+    name: Python (${{ matrix.tests }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:                      # tests/cluster takes longer than all the others together
+          - tests: tests/cluster
+            pytest: tests/cluster
+          - tests: the others
+            pytest: --ignore=tests/cluster
     env:
       UV_PYTHON: "3.14"               # the one version, as in pyproject.toml
       UV_LOCKED: "1"                  # fail if uv.lock doesn't match pyproject.toml
@@ -62,7 +71,7 @@ jobs:
       - name: Get a Kubernetes API server
         run: bash tests/get-apiserver.sh
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest ${{ matrix.pytest }}
 
   go:
     name: Go (${{ matrix.module }})
@@ -99,13 +108,58 @@ jobs:
       - name: Get a Kubernetes API server
         if: matrix.module != 'tests/broker' && matrix.module != 'src/requestid'
         run: bash "$GITHUB_WORKSPACE/tests/get-apiserver.sh"
-      # 25 minutes: the tests of loops/ wait for real retries, and Go stops a package after 10 without -timeout.
       # -count=1: Go's cache doesn't see a change in Python or in the shared cases, which are outside the module. It would answer "ok (cached)".
-      - run: go test -count=1 -race -timeout 25m ./...  # loops alone took about 9 min on 3 CPUs
+      # The job `loops` has the tests of the controller's loops/.
+      - run: |
+          packages=$(go list ./... | grep -v '^loopstrata.org/controller/loops$')
+          go test -count=1 -race -timeout 25m $packages
+
+  # The tests of the controller's loops/ wait for real retries and share one API server, so they run one after another. In one job they took 18 minutes.
+  loops:
+    name: Go (loops, part ${{ matrix.part }} of 4)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]            # as many as PARTS below
+    defaults:
+      run:
+        working-directory: src/controller
+    env:
+      GOTOOLCHAIN: local
+      UV_PYTHON: "3.14"
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5         # v7.1.0
+        with:
+          go-version: "1.27.5"
+          # Both files, and not only go.sum: the key is another one then. So this job and `go` don't save half of what the other needs.
+          cache-dependency-path: |
+            src/controller/go.mod
+            src/controller/go.sum
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951       # v10.4.2
+      - name: Get a Kubernetes API server
+        run: bash "$GITHUB_WORKSPACE/tests/get-apiserver.sh"
+      # -timeout: Go stops a package after 10 minutes without it.
+      - name: Tests
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: 4
+        run: |
+          names=$(go test -race -list . ./loops)
+          tests=$(python3 "$GITHUB_WORKSPACE/tests/split.py" "$PART" "$PARTS" <<< "$names")
+          echo "$tests"
+          go test -count=1 -race -timeout 25m -run "$tests" ./loops
 
   passed:
     name: Checks passed
-    needs: [changes, checks, go]
+    needs: [changes, checks, go, loops]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -114,10 +168,11 @@ jobs:
       CODE: ${{ needs.changes.outputs.code }}
       CHECKS: ${{ needs.checks.result }}
       GO: ${{ needs.go.result }}
+      LOOPS: ${{ needs.loops.result }}
     steps:
       - run: |
-          echo "What changed: $CHANGES. Code: $CODE. Checks: $CHECKS. Go: $GO."
-          case "$CHANGES $CODE $CHECKS $GO" in
-            "success true success success" | "success false skipped skipped") ;;
+          echo "What changed: $CHANGES. Code: $CODE. Checks: $CHECKS. Go: $GO. Loops: $LOOPS."
+          case "$CHANGES $CODE $CHECKS $GO $LOOPS" in
+            "success true success success success" | "success false skipped skipped skipped") ;;
             *) exit 1 ;;
           esac
