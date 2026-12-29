@@ -892,7 +892,7 @@ func policyPublished(ctx context.Context, k *engine.Kit, platform *v1alpha1.Plat
 				not = append(not, "these don't go live at the gateway, so nobody can use them: "+leftNames(down))
 			}
 			if len(not) > 0 {
-				v = verdict{status.False, append(slices.Clone(org.Live.Left), org.Live.Down...)[0].Reason, strings.Join(not, ". ")}
+				v = verdict{status.False, append(slices.Clone(org.Live.Left), org.Live.Down...)[0].Reason, strings.Join(not, ". ") + ". " + inTheLog}
 			}
 		}
 		said = append(said, at.about(v))
@@ -982,6 +982,9 @@ func atGateway(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, 
 	}
 	return at, nil
 }
+
+// inTheLog follows leftNames. The driver's own words can name what isn't the Org's, so the status doesn't repeat them.
+const inTheLog = "The controller's log says why"
 
 // leftNames is what was left out, each with its reason, and no more than 20.
 func leftNames(all []left) string {

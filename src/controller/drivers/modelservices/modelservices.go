@@ -7,6 +7,7 @@ package modelservices
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -27,7 +28,7 @@ type Driver struct {
 	tls     *tls.Config
 }
 
-var _ drivers.Driver = (*Driver)(nil)
+var _ drivers.ModelService = (*Driver)(nil)
 
 // Anthropic is the driver for Anthropic's API, at its one address. It looks at no url.
 func Anthropic() *Driver { return newDriver("https://api.anthropic.com") }
@@ -38,6 +39,9 @@ func OpenAICompatible() *Driver { return newDriver("") }
 func newDriver(address string) *Driver {
 	return &Driver{address: address, dial: new(net.Dialer).DialContext, tls: &tls.Config{NextProtos: []string{"http/1.1"}}}
 }
+
+// Address is the fixed address, whatever the provider's url says, or else that url. Check asks the same one.
+func (d *Driver) Address(p drivers.Provider) string { return cmp.Or(d.address, p.URL) }
 
 // Hosts is where the model gateway sends the credential, besides the provider's url: the fixed address, or the tokenUrl. The controller itself
 // sends it nowhere.
@@ -63,11 +67,7 @@ func (d *Driver) Hosts(p drivers.Provider) []string {
 //   - 429 limits this caller, who has no key. The gateway has a limit of its own, so its calls may well go through.
 //   - A redirect is an answer of the address itself. It isn't followed: nobody put the next address in the Platform.
 func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
-	address := d.address
-	if address == "" {
-		address = p.URL
-	}
-	u, err := url.Parse(address)
+	u, err := url.Parse(d.Address(p))
 	if err != nil { // not the error itself: it has the whole address
 		return drivers.Refused("its url can't be read")
 	}

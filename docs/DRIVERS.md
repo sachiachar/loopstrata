@@ -126,7 +126,7 @@ never takes over, changes or removes an object with another mark or none. If the
 | **audit** | Add a record, and refuse a second one under the same name; never change one; find an Org's by time, agent, user and trace; delete those whose time is over | What agents did can be shown later |
 | **memory** | Add a memory, find a user's, and delete one, reaching only the Org, Memory and user it's told; show a new one at once, and an expired one never; delete a user's or a whole Memory's | Nobody sees another's memories, whatever the store, and they can be erased |
 | **state** | Give a PostgreSQL connection | Runs and decisions survive a restart |
-| **model-api** (a Model's provider) | Say its address and how it's signed in to: a fixed key, OAuth, or nothing. Say whether the address answers, [without a credential](CONTROLLER.md#model) | Any model gateway can call it |
+| **model-api** (a Model's provider) | Say its whole address, with its scheme: the provider's `url`, or one that's fixed in its code, and then a `url` has no effect. Say how it's signed in to: a fixed key, OAuth, or nothing. Say whether the address answers, [without a credential](CONTROLLER.md#model) | Any model gateway can call it |
 | **evals** (an Eval's `driver`) | Run a specification as the given test users; report each behaviour's pass rate and every error; say which trace stores it reads | The controller decides, not the framework |
 
 ## Token requests

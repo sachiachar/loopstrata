@@ -910,7 +910,7 @@ A list in the status has 256 entries at most. The message or the last entry says
 | `Unknown`, `Waiting` | This version isn't `Enforceable`. The version in force can still be live |
 | `False`, `DeployFailed` | A gateway refused the change. The message has only the driver's reason, since its words can name another Org |
 | `False`, `TooLarge` | The rules grew since the policy was accepted, and [don't fit in the gateway's record](#what-it-stores) |
-| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. Or one of its Tools or Models [doesn't go live](#a-tool-that-doesnt-go-live). The message names it |
+| `False`, the driver's reason | The configuration is live, but the driver [left out](#what-the-gateways-loop-does-now) a part of what the policy grants. Or one of its Tools or Models [doesn't go live](#a-tool-that-doesnt-go-live). The message names it, and the controller's log has the driver's words |
 | `False`, `NotLive` | A deploy isn't live after 15 minutes |
 | `False`, `WrongPart`, `DriverNotFound`, `NotFound` or `NotSupported` | No deploy can come: the provider isn't there, its driver isn't a gateway's, or the identity driver gives no `Token` |
 | `False`, another reason | The provider doesn't answer, or the gateway takes no configuration. The Platform's `GatewaysDeployed` says why |
@@ -1239,7 +1239,7 @@ Each piece must be there and be the Org's own. If one isn't, the Org gets less, 
 | Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
 | Tools | Those with an `openapi` or `mcp` backend, the uid, kind, host and server that the record has, and all their operations found: `OperationsFound` is `True`, or [the document can't be read now](#a-document-that-cant-be-read-any-more). Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
 | Each such Tool's document | Its [present copy](#keeping-the-copy). For what stays live, the copy that's live | The Tool is left out until its document is read again. The rest is deployed |
-| Models | Each Model granted to an agent, if it's `Available`. The version of its service's Secret is in the hash | The Model is left out |
+| Models | Each Model granted to an agent, if it's `Available`. Its service's address comes from [that service's driver](DRIVERS.md#what-a-driver-must-do). The version of the service's Secret is in the hash | The Model is left out |
 | Roles, and the features that the policy needs | The policy, and the Org's limits | — |
 
 Everything is put in order first, so the same input gives the same bytes.
@@ -1307,7 +1307,7 @@ flowchart TD
 - An MCP server that somebody else wrote. On 26 Dec 2026, `mcp` Tools ran [with a real gateway](../tests/two-customers/README.md#results), and with a stand-in for the MCP server.
 - In [examples/acme](../examples/acme/) and the console's demo, the Platform uses agentgateway, but Acme has gateways of its own with the driver `akamai-ai-api-manager`. This program doesn't have that driver, so the example's `DriversFound` is `False`, and `GatewaysDeployed` waits. agentgateway's driver can enforce its limits and budgets with [a shared counter](decisions/0016-shared-counter-for-limits.md). Acme's move is [issue 118](https://github.com/sachiachar/loopstrata/issues/118).
 - The Platform's `status.providers[].deployedHash`.
-- A model service whose driver knows its own address, such as `anthropic` with no `url`. The Model gets no address, and agentgateway's driver leaves it out with `NotSupported`.
+- A Model of `anthropic` with no `url`, at a real gateway through this loop. The loop asks the service's driver for the address. This was tested with a stand-in for the gateway only.
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
 - **How fast a right is taken away** was measured with Models only, on kind and on LKE: with healthy copies, the last call allowed began 0.2 to 0.4 s after the change, in five rounds each. With one copy cut off and a deploy open, the healthy copy refused another right after 0.2 s. For Tools, only a stand-in was tried. Not tried: many Orgs, whose routes take longer to ask, and a copy that gives no answer at all.
 - [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node. [The run on LKE](../tests/two-customers/README.md) had no limits either. It had Tools, roles, and a copy on each of two nodes.

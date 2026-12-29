@@ -1689,6 +1689,16 @@ func (r *round) granted(orgs []drivers.Rules) ([]drivers.Model, error) {
 			return nil, err
 		}
 		about := r.platform.Spec.Providers[m.Spec.Provider]
+		// The service's driver knows its address: a Platform needs no url for one that's fixed. Without an address, the gateway's driver leaves
+		// the Model out.
+		address := ""
+		if service, ok := r.k.Drivers[about.Driver].(drivers.ModelService); ok {
+			open := p
+			open.Credential = drivers.Credential{}
+			if err := engine.Ask(r.ctx, askGateway, func(context.Context) error { address = service.Address(open); return nil }); err != nil {
+				return nil, err
+			}
+		}
 		version := ""
 		if about.Credential != nil {
 			s := &corev1.Secret{}
@@ -1700,7 +1710,7 @@ func (r *round) granted(orgs []drivers.Rules) ([]drivers.Model, error) {
 			version = s.ResourceVersion
 		}
 		out = append(out, drivers.Model{Name: m.Name, UID: m.UID, Upstream: cmp.Or(m.Spec.Upstream, m.Name), API: m.Spec.API, Service: drivers.Service{
-			Name: m.Spec.Provider, Driver: about.Driver, URL: about.URL, Auth: catalogue.Drivers().AuthOf(map[string]any{"driver": about.Driver, "config": p.Config}),
+			Name: m.Spec.Provider, Driver: about.Driver, URL: address, Auth: catalogue.Drivers().AuthOf(map[string]any{"driver": about.Driver, "config": p.Config}),
 			Credential: p.Credential, Version: version,
 		}})
 	}

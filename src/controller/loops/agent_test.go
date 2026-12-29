@@ -434,7 +434,7 @@ func TestAnAgentWhoseToolIsLeftOut(t *testing.T) {
 	w.gate.leaves = true
 	newPolicy(t, w.world, granting(getOnly))
 	cluster.Start(t, w.drivers(nil), agentLoops...)
-	w.says(t, "GatewaysReady", "False", "NotSupported", "Tool ag-left/orders")
+	w.says(t, "GatewaysReady", "False", "NotSupported", "Tool ag-left/orders (NotSupported). The controller's log says why")
 }
 
 // An operation that acts as the agent needs a role. The policy in force counts, and not one that was refused.
