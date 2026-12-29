@@ -68,7 +68,7 @@ Two more programs stand between a user and an agent: [`agent-proxy`](src/proxy/R
 
 **What it doesn't show:**
 - The agent was [a small test agent](tests/two-customers/agent/main.go), and the model and the tools were stand-ins.
-- The programs were built from the code for the test. The images of `agent-proxy` and the identity broker aren't published yet.
+- The programs were built from the code for the test. `agent-proxy` and the identity broker have [daily images](src/controller/README.md#the-images) since then, for tests only. No release has them yet, and this test didn't run with them.
 - A Hold refused new requests at once, but a connection that was open went on. [Nothing suspends a held sandbox yet](docs/CONTROLLER.md#what-is-built-of-an-agent).
 
 ## How it works
