@@ -29,5 +29,5 @@ DRIVER = describe(
             ("self.prompt != 'off' || self.answer != 'off' || self.toolResult != 'off'", "masking needs prompt, answer or toolResult: with all of them off, it does nothing"),
         ]),
     }, required=("project",)),
-    features=["rate-limits", "budgets", "cost-budgets", "usage", "fallback", "openapi", "approvals"], signs=["api-key", "oauth"],
+    features=["rate-limits", "budgets", "budget-switch", "cost-budgets", "usage", "fallback", "openapi", "approvals"], signs=["api-key", "oauth"],
     keys=[["deploy-key"]], keys_note="`tunnel-token` too, if it reaches backends through a tunnel")

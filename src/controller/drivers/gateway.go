@@ -70,8 +70,10 @@ type Rules struct {
 	Org   Org   `json:"org"`
 	Token Token `json:"token"`
 	// Needs is the features that the Org's AccessPolicy needs, such as rate-limits. A driver without one leaves the Org out.
-	Needs  []string `json:"needs,omitempty"`
-	Agents []Rights `json:"agents,omitempty"`
+	Needs []string `json:"needs,omitempty"`
+	// TokensPerDay is the most model tokens that all the Org's agents may use in a day, in UTC. None if 0. Only the part models has it.
+	TokensPerDay int      `json:"tokensPerDay,omitempty"`
+	Agents       []Rights `json:"agents,omitempty"`
 	// Roles is the AccessPolicy's `roles`: for each operation `<tool>.<operation>`, the roles that may use it.
 	Roles map[string][]string `json:"roles,omitempty"`
 	Tools []Tool              `json:"tools,omitempty"` // the part tools
@@ -107,6 +109,16 @@ type Rights struct {
 	Client     string    `json:"client"`               // the agent's identity client: what Token.Agent holds
 	Models     []string  `json:"models,omitempty"`     // Models, by name
 	Operations []string  `json:"operations,omitempty"` // `<tool>.<operation>`
+	// Limits is what the agent may use of its Models. Only the part models has it.
+	Limits Limits `json:"limits,omitzero"`
+}
+
+// Limits is an agent's limits on its model calls. A 0 is no limit. All copies of the gateway count together, and a call that can't be counted is
+// refused: a driver that can't do that doesn't have the features rate-limits and budgets.
+type Limits struct {
+	UserRequestsPerMinute int `json:"userRequestsPerMinute,omitempty"` // for each user of the agent
+	UserTokensPerDay      int `json:"userTokensPerDay,omitempty"`      // for each user of the agent. A day is in UTC
+	TokensPerDay          int `json:"tokensPerDay,omitempty"`          // all users of the agent together
 }
 
 // Tool is a Tool whose operations were found.

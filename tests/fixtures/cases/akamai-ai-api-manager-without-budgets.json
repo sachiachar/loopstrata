@@ -13,7 +13,7 @@
    "name": "default",
    "condition": "Enforceable",
    "reason": "NotSupported",
-   "message": "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce"
+   "message": "daily budgets, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce"
   }
  ]
 }

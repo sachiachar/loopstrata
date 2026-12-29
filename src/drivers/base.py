@@ -21,7 +21,8 @@ MODULES = {
 # weakened. Anything else in the contract is required of every driver.
 FEATURES = {
     "rate-limits": ("models", "`perUser` and `rate` limits"),
-    "budgets": ("models", "daily budgets with a fallback, and an Org's `limits.modelTokensPerDay`"),
+    "budgets": ("models", "daily budgets, and an Org's `limits.modelTokensPerDay`"),
+    "budget-switch": ("models", "a budget's `then`, another Model once it's spent"),
     "cost-budgets": ("models", "budgets in money, `costPerMonth`"),
     "usage": ("models", "reporting what was used, which `warnAt` needs"),
     "fallback": ("models", "an Agent's `fallback`"),
@@ -46,12 +47,21 @@ BUCKET = obj("Its settings.", {
 })
 
 
+def enforces(driver, feature, config):
+    """Whether a driver can do it with this provider's config, and the setting that's missing if that's all it lacks."""
+    if feature not in driver["features"]:
+        return False, None
+    setting = driver.get("feature_settings", {}).get(feature)
+    return (False, setting) if setting and setting not in (config or {}) else (True, None)
+
+
 def describe(title, about, parts=None, url=True, config=None, features=(), keys=(), keys_note=None, **more):
     """A driver's description, for one module.
 
     `title` and `about` are for people, `parts` those of the module it serves (all, if not given), `url` whether it needs
     one, `config` the schema of its settings, `features` what it can enforce, `keys` the sets of keys its Secret may hold.
-    `more` is what its module asks for besides: DRIVERS.md says what.
+    `more` is what its module asks for besides: DRIVERS.md says what. `feature_settings` is for the features that the driver
+    has only if its provider's config sets something: `{feature: setting}`.
     """
     return {"title": title, "about": about, "parts": parts, "url": url, "config": config or obj("None.", {}), "features": list(features),
             "keys": list(keys), **({"keys_note": keys_note} if keys_note else {}), **more}

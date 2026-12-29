@@ -280,7 +280,13 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 		what   string
 		reason string
 	}{
-		"a limit": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Needs = []string{"rate-limits"} }, "HTTPRoute/gateway.tools.acme", "Org acme", "NotSupported"},
+		"a limit":                   {"tools", func(in *drivers.Accepted) { in.Orgs[0].Needs = []string{"rate-limits"} }, "HTTPRoute/gateway.tools.acme", "Org acme", "NotSupported"},
+		"a switch to another Model": {"models", func(in *drivers.Accepted) { in.Orgs[0].Needs = []string{"budget-switch"} }, "HTTPRoute/gateway.models.acme", "Org acme", "NotSupported"},
+		"an Org's limit that the counter can't take": {"models", func(in *drivers.Accepted) { in.Orgs[0].TokensPerDay = mostCounted + 1 }, "HTTPRoute/gateway.models.acme", "Org acme", "NotSupported"},
+		"an agent's limit that the counter can't take": {"models", func(in *drivers.Accepted) { in.Orgs[0].Agents[0].Limits.UserTokensPerDay = mostCounted + 1 },
+			"HTTPRoute/gateway.models.acme.qwen3-14b-awq", "Agent acme/service-agent", "NotSupported"},
+		"an agent's uid with a quote": {"models", func(in *drivers.Accepted) { in.Orgs[0].Agents[0].UID = `x"}[1] || "` },
+			"HTTPRoute/gateway.models.acme.qwen3-14b-awq", "Agent acme/service-agent", "NotSupported"},
 		"an issuer with a quote": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Token.Issuer += `" || true || "` },
 			"HTTPRoute/gateway.tools.acme.all", "Org acme", "NotSupported"},
 		"keys with a query": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Token.Keys += "?x=1" }, "HTTPRoute/gateway.tools.acme.all", "Org acme", "NotSupported"},

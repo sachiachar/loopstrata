@@ -555,6 +555,7 @@ REFERENCES = [
     ("a set doesn't grant forgetting", lambda ds: spec(ds, "AccessPolicy", "default")["sets"].update(memory={"tools": ["memory-preferences.forget"]}),
      "sets.memory withholds memory-preferences.forget"),
     ("a stage has no schedule", lambda ds: spec(ds, "Loop", "example-loop")["stages"][0].update(agent="scheduled-agent"), "without a schedule"),
+    ("limits at agentgateway need its counter", lambda ds: agentgateway(ds), "`perUser` and `rate` limits, which the gateway's driver can't enforce without its setting `counter`"),
     ("a driver is installed", lambda ds: provider(ds, "tracing").update(driver="nothing"), "no driver named nothing"),
     ("a driver checks its settings", lambda ds: provider(ds, "ai-gateway")["config"].update(projet="x"), "projet: unknown field"),
     ("masking says what to look for", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask"}), "'types' is a required property"),
@@ -745,6 +746,9 @@ FEATURES = [     # a driver without this feature, what's then refused, and a cha
     ("akamai-ai-api-manager", "approvals", "not Enforceable: AccessPolicy `approvals`"),
     ("akamai-ai-api-manager", "rate-limits", "not Enforceable: `perUser`"),
     ("akamai-ai-api-manager", "budgets", "not Enforceable: daily budgets"),
+    ("akamai-ai-api-manager", "budget-switch", "not Enforceable: a budget's `then`"),
+    ("agentgateway", "rate-limits", "`perUser` and `rate` limits, which the gateway's driver can't enforce", lambda ds: agentgateway(ds, counter=True)),
+    ("agentgateway", "budgets", "daily budgets, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce", lambda ds: agentgateway(ds, counter=True)),
     ("akamai-ai-api-manager", "cost-budgets", "not Enforceable: budgets in money", in_money),
     ("akamai-ai-api-manager", "usage", "not Enforceable: reporting what was used", in_money),
     ("akamai-ai-api-manager", "fallback", "can't fall back"),
@@ -945,11 +949,14 @@ def test_a_model_service_may_need_no_credential():
     assert check_references(docs) == []
 
 
-def agentgateway(docs, issuer_per_org=False):
-    """The Platform's gateways are one agentgateway, for models and tools. With `issuer_per_org`, each Org's tokens have an issuer of their own."""
+def agentgateway(docs, issuer_per_org=False, counter=False):
+    """The Platform's gateways are one agentgateway, for models and tools. With `issuer_per_org`, each Org's tokens have an issuer of their own. With `counter`, its
+    copies count together."""
     one_issuer(docs)
     platform = spec(docs, "Platform", "default")
     platform["providers"]["gateway"] = {"driver": "agentgateway", "url": "http://gateway.loopstrata-gateways.svc.cluster.local"}
+    if counter:
+        platform["providers"]["gateway"]["config"] = {"counter": {"namespace": "loopstrata-counter"}}
     platform["use"].update(models="gateway", tools="gateway")
     if issuer_per_org:
         platform["providers"]["login"]["driver"] = "keycloak"
@@ -964,13 +971,27 @@ def test_orgs_with_issuers_of_their_own_may_share_agentgateway():
 
 
 def test_agentgateway_refuses_what_it_cannot_enforce():
-    """acme's policy has limits and budgets, and its in-house model service takes OAuth. agentgateway's driver can do none of these. It can serve acme's openapi Tools."""
+    """acme's policy has limits and budgets, and its in-house model service takes OAuth. agentgateway's driver can't do the last. It does the others only
+    with a counter. It can serve acme's openapi Tools."""
     docs = copy.deepcopy(EXAMPLES)
     agentgateway(docs)
     errors = "\n".join(check_references(docs))
-    for expected in ("not Enforceable: `perUser`", "not Enforceable: daily budgets", "can't sign in to in-house (oauth)"):
+    for expected in ("not Enforceable: `perUser` and `rate` limits, which the gateway's driver can't enforce without its setting `counter`", "can't sign in to in-house (oauth)",
+                     "not Enforceable: daily budgets, and an Org's `limits.modelTokensPerDay`, which the gateway's driver can't enforce without its setting `counter`"):
         assert expected in errors, errors
     assert "openapi backend" not in errors, errors
+
+
+def test_with_a_counter_agentgateway_enforces_limits_and_budgets():
+    docs = copy.deepcopy(EXAMPLES)
+    agentgateway(docs, counter=True)
+    policy(docs)["agents"]["service-agent"]["budget"].pop("then", None)
+    policy(docs).pop("approvals", None)
+    errors = [e for e in check_references(docs) if "Enforceable" in e]
+    assert errors == []
+    policy(docs)["agents"]["service-agent"]["budget"]["then"] = "qwen3-14b-awq"
+    errors = [e for e in check_references(docs) if "Enforceable" in e]
+    assert len(errors) == 1 and errors[0].endswith("a budget's `then`, another Model once it's spent, which the gateway's driver can't enforce"), errors
 
 
 IMAGE = "cr.example.net/agentgateway@sha256:" + "0" * 64
@@ -979,6 +1000,8 @@ IMAGE = "cr.example.net/agentgateway@sha256:" + "0" * 64
 @pytest.mark.parametrize("config,expected", [
     ({"port": 0}, "config: port: is less than 1"), ({"namespace": "Not-A-Name"}, "config: namespace:"), ({"gateway": "x" * 64}, "config: gateway:"),
     ({"region": "eu"}, "config.region: unknown field"),
+    ({"counter": {}}, "config: counter:"), ({"counter": {"namespace": "Not-A-Name"}}, "config: counter.namespace:"),
+    ({"counter": {"namespace": "loopstrata-counter", "port": 0}}, "config: counter.port:"), ({"counter": {"namespace": "loopstrata-counter", "url": "x"}}, "config.counter.url: unknown field"),
     ({"openapi": {"namespace": "small"}}, "config: openapi:"), ({"openapi": {"image": IMAGE}}, "config: openapi:"),
     ({"openapi": {"namespace": "Not-A-Name", "image": IMAGE}}, "config: openapi.namespace:"),
     ({"openapi": {"namespace": "small", "image": "agentgateway:v1.8.1"}}, "config: openapi.image:"),

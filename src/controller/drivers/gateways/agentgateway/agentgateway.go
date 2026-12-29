@@ -54,12 +54,16 @@ const (
 )
 
 // features is what the driver can enforce. A test compares it with the description in src/drivers/gateways/agentgateway.py.
-var features = []string{"openapi", "org-issuers"}
+var features = []string{"openapi", "org-issuers", "rate-limits", "budgets"}
+
+// needCounter is the features that need the shared counter: the setting `counter`. Each copy of agentgateway counts its own calls only.
+var needCounter = []string{"rate-limits", "budgets"}
 
 // Driver is the driver. New makes it.
 type Driver struct {
 	kube  client.Client // reads live, and not from a copy in memory
 	probe *http.Client  // asks each copy, at its own address
+	dial  func(ctx context.Context, network, address string) (net.Conn, error)
 	waits waits
 }
 
@@ -79,7 +83,7 @@ func newDriver(kube client.Client, dial func(ctx context.Context, network, addre
 	}
 	t.Protocols = new(http.Protocols)
 	t.Protocols.SetHTTP1(true)
-	return &Driver{kube: kube, waits: usualWaits, probe: &http.Client{Transport: t, Timeout: longestCall,
+	return &Driver{kube: kube, dial: dial, waits: usualWaits, probe: &http.Client{Transport: t, Timeout: longestCall,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -92,6 +96,7 @@ type settings struct {
 	namespace, gateway string
 	port               int
 	small              smallSettings // without a namespace, the driver serves no openapi Tools
+	counter            counter       // without a namespace, the driver enforces no limits
 	toolsPerOrg        int           // the most openapi Tools of one Org. It isn't in small: a small gateway's name is made of that
 }
 
@@ -99,6 +104,11 @@ func settingsOf(p drivers.Provider) (settings, error) {
 	s := settings{namespace: text(p.Config["namespace"]), gateway: text(p.Config["gateway"]), port: whole(p.Config["port"])}
 	if !plain(s.namespace) || !plain(s.gateway) || s.port < 1 || s.port > 65535 {
 		return s, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name + ": its namespace, gateway and port must be set"}
+	}
+	count, set := p.Config["counter"].(map[string]any)
+	s.counter = counter{namespace: text(count["namespace"]), service: text(count["service"]), port: whole(count["port"])}
+	if c := s.counter; set && (!plain(c.namespace) || !plain(c.service) || c.port < 1 || c.port > 65535 || c.namespace == s.namespace) {
+		return s, &drivers.Error{Reason: "ConfigInvalid", Message: "provider " + p.Name + ": its counter needs a namespace, which isn't the Gateway's, a service and a port"}
 	}
 	openapi, set := p.Config["openapi"].(map[string]any)
 	s.small = smallSettings{namespace: text(openapi["namespace"]), image: text(openapi["image"]),
@@ -131,7 +141,7 @@ func whole(v any) int {
 }
 
 // Check asks for the Gateway and the policy that refuses what no route allows, and whether the controller may list the gateway's copies. If the
-// provider serves openapi Tools, it also looks at the namespace of the small gateways.
+// provider has a counter, it asks that too. If it serves openapi Tools, it also looks at the namespace of the small gateways.
 func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -162,6 +172,9 @@ func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 	}
 	if err := asked(d.kube.List(ctx, &unstructured.UnstructuredList{Object: map[string]any{"apiVersion": "v1", "kind": "PodList"}},
 		client.InNamespace(s.namespace), client.MatchingLabels{copyLabel: s.gateway}, client.Limit(1)), "to list the copies of the gateway"); err != nil {
+		return err
+	}
+	if err := d.checkCounter(ctx, s.counter); err != nil {
 		return err
 	}
 	return d.checkSmall(ctx, s)

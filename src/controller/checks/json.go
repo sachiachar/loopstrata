@@ -53,6 +53,9 @@ func without(names, others []string) []string {
 }
 
 // integer is a whole number, and the largest int for one that's larger. otherwise, if it's none.
+// Whole is a whole number from JSON, or 0 if there's none.
+func Whole(v any) int { return integer(v, 0) }
+
 func integer(v any, otherwise int) int {
 	whole, _, err := number(v)
 	switch {

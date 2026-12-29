@@ -35,16 +35,18 @@ type Driver struct {
 	Config     *Schema               `json:"config"`
 
 	// What its module asks for besides.
-	IssuerPerOrg   bool     `json:"issuer_per_org"`  // identity: an Org's tokens have an issuer that no other Org's have
-	Hosts          []string `json:"hosts"`           // model services: the host of an address that's fixed in its code
-	Signs          []string `json:"signs"`           // gateways: how it can sign in to a model service
-	ResourceConfig *Schema  `json:"resource_config"` // knowledge: a Knowledge's config
-	Languages      []string `json:"languages"`       // code
-	Longest        string   `json:"longest"`         // code: the longest run, a Go duration
-	Most           int      `json:"most"`            // memory: entries for a user
-	ReadAPI        string   `json:"read_api"`        // traces
-	Reads          []string `json:"reads"`           // evals: the read_api it needs
-	ModelAPI       string   `json:"model_api"`       // evals
+	IssuerPerOrg bool `json:"issuer_per_org"` // identity: an Org's tokens have an issuer that no other Org's have
+	// FeatureSettings is the setting of a provider that a feature needs, for each feature that the driver has only with it.
+	FeatureSettings map[string]string `json:"feature_settings"`
+	Hosts           []string          `json:"hosts"`           // model services: the host of an address that's fixed in its code
+	Signs           []string          `json:"signs"`           // gateways: how it can sign in to a model service
+	ResourceConfig  *Schema           `json:"resource_config"` // knowledge: a Knowledge's config
+	Languages       []string          `json:"languages"`       // code
+	Longest         string            `json:"longest"`         // code: the longest run, a Go duration
+	Most            int               `json:"most"`            // memory: entries for a user
+	ReadAPI         string            `json:"read_api"`        // traces
+	Reads           []string          `json:"reads"`           // evals: the read_api it needs
+	ModelAPI        string            `json:"model_api"`       // evals
 }
 
 // Feature is what not every driver can do: the parts it's asked of, and the fields that ask for it.
@@ -91,6 +93,17 @@ func strict(b []byte, v any) error {
 		return fmt.Errorf("more than one value")
 	}
 	return nil
+}
+
+// Enforces says whether the driver has the feature with this provider's config. If it only lacks a setting for it, it names that.
+func (d Driver) Enforces(feature string, config map[string]any) (can bool, setting string) {
+	if !slices.Contains(d.Features, feature) {
+		return false, ""
+	}
+	if s := d.FeatureSettings[feature]; s != "" && config[s] == nil {
+		return false, s
+	}
+	return true, ""
 }
 
 // Without is the catalogue with one feature taken from one driver: for tests of what a product can't do.

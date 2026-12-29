@@ -11,7 +11,7 @@ two modules has a file in each, and is one driver: its descriptions are joined.
 import importlib
 import pathlib
 
-from .base import FEATURES, MODULES  # noqa: F401  (FEATURES is for those who import this)
+from .base import FEATURES, MODULES, enforces  # noqa: F401  (FEATURES and enforces are for those who import this)
 
 
 def joined(name, a, b):

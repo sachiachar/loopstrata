@@ -248,6 +248,24 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 
 **Not tried:** a real model service, TLS, calls at more than three copies, a node that's emptied or fails, the memory while many large prompts come at once, and the controller's loops with a copy that stops. The small gateways of OpenAPI Tools stop within 5 s, and nobody tried a long call there.
 
+## Limits over two copies
+
+**29 Dec 2026: passed.** [counter_run_test.go](../../src/controller/drivers/gateways/agentgateway/counter_run_test.go) ran two copies of agentgateway 1.8.1, Envoy's `ratelimit` at f69b44c and Valkey 9.2.2, as programs on one computer. The limits are those that the driver writes. `ratelimit` and Valkey have the settings of [counter.yaml](../../src/controller/drivers/gateways/agentgateway/counter.yaml). The issuer and the model service are stand-ins.
+
+| Tried | Result |
+|---|---|
+| 30 calls of one user over two copies, with a limit of 20 for each minute | 20 passed, and 10 got 429 |
+| Another user, another agent, and an agent of the same name in another Org | Each has a count of its own |
+| Calls without a user in the token | They count together, as one user |
+| Tokens for each user, with whole answers and with streams: 30 for each answer, and a limit of 100 | Four calls passed, and the fifth got 429 |
+| An agent's budget and an Org's budget are spent | 429 for all their users. The other agent and the other Org go on |
+| Valkey stops, or `ratelimit` stops | 500 from both copies. The driver's `Check` says which one doesn't answer |
+| Valkey is killed and starts again | It has the same count as before |
+| `ratelimit` has another domain | Every call passes. `Check` refuses this counter |
+| A stream that the caller stops early, or an answer without usage | **It counts as 0 tokens.** This is a gap, not a wish |
+
+**Not tried:** anything of Kubernetes. agentgateway read the limits from a file, which the test makes from the driver's objects.
+
 ## Run it
 
 You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 10 minutes. The longest part is the wait for the copy that was cut off:
@@ -279,3 +297,9 @@ tests/agentgateway/joint.sh        # STEPS="rights remove" tests/agentgateway/jo
 ```
 
 It makes the kind cluster `lt-171-joint`, and deletes it at the end. The controller asks Anthropic's address whether it answers, without a key. Keep the computer awake: a computer that sleeps makes the times wrong. [cluster.sh](cluster.sh) has what the scripts here share, [gateway.sh](gateway.sh) what [the run on a real cluster](../two-customers/README.md) uses too, and [joint_test.go](../../src/controller/drivers/gateways/agentgateway/try/joint_test.go) the steps.
+
+**[Limits over two copies](#limits-over-two-copies)** needs Go and three programs, and no cluster. It takes about 15 seconds. Put `agentgateway`, `ratelimit` and `valkey-server` in one folder: the first is in [agentgateway's releases](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.1), and the others are built from source. `COUNTER_PROGRAMS` is that folder:
+
+```sh
+(cd src/controller && COUNTER_PROGRAMS=<the folder> go test -count=1 -run TestTwoCopiesCountTogether ./drivers/gateways/agentgateway/)
+```

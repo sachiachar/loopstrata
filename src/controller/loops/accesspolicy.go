@@ -676,9 +676,11 @@ func unenforceable(platform *v1alpha1.Platform, o *v1alpha1.Org, spec map[string
 	for _, feature := range checks.Needs(spec, limitsOf(o)) {
 		f := cat.Features[feature]
 		for _, part := range f.Parts {
-			driver := platform.Spec.Providers[gatewayFor(platform, o, part)].Driver
-			if d, known := cat.Drivers[driver]; known && slices.Contains(d.Parts, part) && !slices.Contains(d.Features, feature) {
-				out = append(out, f.Asks+": "+driver)
+			provider := platform.Spec.Providers[gatewayFor(platform, o, part)]
+			if d, known := cat.Drivers[provider.Driver]; known && slices.Contains(d.Parts, part) {
+				if can, setting := d.Enforces(feature, provider.Config); !can {
+					out = append(out, f.Asks+": "+provider.Driver+checks.WithoutSetting(setting))
+				}
 			}
 		}
 	}

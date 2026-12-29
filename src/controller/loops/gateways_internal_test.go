@@ -136,6 +136,62 @@ func TestWhatStaysOfAToolsDescriptions(t *testing.T) {
 	}
 }
 
+// A lower limit takes away, so it goes in at once. A higher one, or none, gives something, so the live one stays until the change goes in.
+func TestALowerLimitTakesAway(t *testing.T) {
+	rules := func(org, requests, user, agent int) drivers.Rules {
+		return normal(drivers.Rules{Org: drivers.Org{Name: "acme"}, Token: drivers.Token{Issuer: "https://auth.example.net"}, TokensPerDay: org, Agents: []drivers.Rights{
+			{Name: "helper", UID: "a-1", Client: "c", Models: []string{"fast"}, Limits: drivers.Limits{UserRequestsPerMinute: requests, UserTokensPerDay: user, TokensPerDay: agent}}}})
+	}
+	live := rules(100, 10, 50, 80)
+	for name, c := range map[string]struct {
+		now, stays  drivers.Rules
+		takes, adds bool
+	}{
+		"the same":            {live, live, false, false},
+		"the Org's is lower":  {rules(90, 10, 50, 80), rules(90, 10, 50, 80), true, false},
+		"requests are fewer":  {rules(100, 9, 50, 80), rules(100, 9, 50, 80), true, false},
+		"a user's is lower":   {rules(100, 10, 49, 80), rules(100, 10, 49, 80), true, false},
+		"an agent's is lower": {rules(100, 10, 50, 79), rules(100, 10, 50, 79), true, false},
+		"all are higher":      {rules(101, 11, 51, 81), live, false, true},
+		"all are gone":        {rules(0, 0, 0, 0), live, false, true},
+		"one of each":         {rules(200, 5, 0, 80), rules(100, 5, 50, 80), true, true},
+	} {
+		had := &orgRules{Rules: live}
+		if got := removals(had, c.now); hashOf(got) != hashOf(c.stays) {
+			t.Errorf("%s: %+v stays", name, got)
+		}
+		if takes(had, c.now) != c.takes || adds(had, &orgRules{Rules: c.now, Full: true}) != c.adds {
+			t.Errorf("%s: it takes %v and adds %v", name, takes(had, c.now), adds(had, &orgRules{Rules: c.now, Full: true}))
+		}
+	}
+	none := rules(0, 0, 0, 0)
+	if got := removals(&orgRules{Rules: none}, live); hashOf(got) != hashOf(live) {
+		t.Errorf("a first limit waits: %+v", got)
+	}
+}
+
+func TestAnAgentsLimits(t *testing.T) {
+	org := &v1alpha1.Rate{RequestsPerMinute: 20, ModelTokensPerDay: 7}
+	for grant, want := range map[string]drivers.Limits{
+		`{}`: {UserRequestsPerMinute: 20, UserTokensPerDay: 7},
+		`{"budget": {"modelTokensPerDay": 5000}}`: {UserRequestsPerMinute: 20, UserTokensPerDay: 7, TokensPerDay: 5000},
+		// Its own replaces the Org's as a whole.
+		`{"perUser": {"requestsPerMinute": 3}}`:   {UserRequestsPerMinute: 3},
+		`{"perUser": {"modelTokensPerDay": 1e6}}`: {UserTokensPerDay: 1000000},
+	} {
+		var g any
+		if err := json.Unmarshal([]byte(grant), &g); err != nil {
+			t.Fatal(err)
+		}
+		if got := agentLimits(g, org); got != want {
+			t.Errorf("%s: %+v", grant, got)
+		}
+	}
+	if got := agentLimits(map[string]any{}, nil); got != (drivers.Limits{}) {
+		t.Errorf("without any: %+v", got)
+	}
+}
+
 // While an Org's change is left out, only what it takes away is deployed. A call that goes elsewhere now is taken away too, and the others keep the
 // document that's live.
 func TestWhatStaysOfAToolWithADocument(t *testing.T) {

@@ -351,7 +351,7 @@ func TestAPolicyThatTakesARightAwayIsWrittenFirst(t *testing.T) {
 			m.Name, m.UID = fmt.Sprintf("model-%03d", i), types.UID(fmt.Sprintf("uid-%03d", i))
 			in.Models, names = append(in.Models, m), append(names, m.Name)
 		}
-		in.Orgs[0].Agents = []drivers.Rights{{Name: "a", Client: "agent-a", Models: names}, {Name: "b", Client: "agent-b", Models: names}}
+		in.Orgs[0].Agents = []drivers.Rights{{Name: "a", UID: "uid-a", Client: "agent-a", Models: names}, {Name: "b", UID: "uid-b", Client: "agent-b", Models: names}}
 		return in
 	}
 	kube, log := writes(t, nil)
@@ -359,14 +359,26 @@ func TestAPolicyThatTakesARightAwayIsWrittenFirst(t *testing.T) {
 	if err := d.Deploy(t.Context(), gateway, render(t, many())); err != nil {
 		t.Fatal(err)
 	}
-	in := many()
-	in.Orgs[0].Agents[1].Models = in.Orgs[0].Agents[1].Models[:99]
-	*log = nil
-	if err := d.Deploy(t.Context(), gateway, render(t, in)); err != nil {
-		t.Fatal(err)
-	}
-	if at := slices.Index(*log, "update AgentgatewayPolicy/gateway.models.acme.model-099"); at < 0 || at >= atOnce || len(*log) != 101 {
-		t.Errorf("it's write %d of %d", at, len(*log))
+	for name, change := range map[string]func(*drivers.Rules){
+		"a grant that's gone": func(o *drivers.Rules) { o.Agents[1].Models = o.Agents[1].Models[:99] },
+		// Only an agent with one Model has the limit, so one policy changes its rules.
+		"a limit": func(o *drivers.Rules) {
+			o.Agents = append(o.Agents, drivers.Rights{Name: "c", UID: "uid-c", Client: "agent-c", Models: o.Agents[0].Models[99:], Limits: drivers.Limits{TokensPerDay: 5}})
+		},
+	} {
+		in := many()
+		change(&in.Orgs[0])
+		*log = nil
+		r, err := d.Render(counting, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Deploy(t.Context(), counting, r); err != nil {
+			t.Fatal(err)
+		}
+		if at := slices.Index(*log, "update AgentgatewayPolicy/gateway.models.acme.model-099"); at < 0 || at >= atOnce || len(*log) != 101 {
+			t.Errorf("%s: it's write %d of %d", name, at, len(*log))
+		}
 	}
 }
 

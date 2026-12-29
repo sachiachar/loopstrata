@@ -262,8 +262,8 @@ AccessPolicies. The Akamai driver:
   `GatewaysDeployed` turns true only when the live gateway reports it.
 
 The `agentgateway` driver runs the gateway in the cluster instead. It writes the rules as Kubernetes resources, and asks each copy
-of the gateway which hash it has. Unlike the Akamai driver, its gateway can be shared by Orgs with issuers of their own (`org-issuers`). It has no limits,
-budgets or approvals yet, so what needs them is refused. It serves Tools with an `openapi` backend only if its `config` has `openapi`. [Its skill](../.claude/skills/driver-agentgateway/SKILL.md) has the details.
+of the gateway which hash it has. Unlike the Akamai driver, its gateway can be shared by Orgs with issuers of their own (`org-issuers`). It
+enforces limits and daily budgets only if its `config` has `counter`, [a counter that all its copies share](decisions/0016-shared-counter-for-limits.md). It has no approvals, budgets in money or `then` yet, so what needs them is refused. It serves Tools with an `openapi` backend only if its `config` has `openapi`. [Its skill](../.claude/skills/driver-agentgateway/SKILL.md) has the details.
 
 Status: `DriversFound`, `ConfigValid`, `Reachable`, `GatewaysDeployed`, `Ready`, and each provider's own
 state in `status.providers`.
@@ -667,7 +667,8 @@ listing rights directly is clearer.
 - **An Org has the same limits for everything together,** in its `limits`. When one is spent, every call is refused: `then` doesn't help.
 - **After the switch to `then`, nothing limits the agent but its Org's limits.** So choose a cheap Model, or leave `then` out.
 - **An Eval has its own budget,** that of `eval-runner`: [why](ARCHITECTURE.md#an-eval-doesnt-spend-the-agents-budget).
-- **A budget can be passed by a little.** A gateway knows what a call costs only after the answer.
+- **A budget can be passed.** A gateway knows what a call costs only after the answer, so calls in progress go on.
+- **With `agentgateway`, some calls count as 0 tokens:** a streamed answer that the caller stops early, and an answer in which the model service reports no usage. [The driver's skill](../.claude/skills/driver-agentgateway/SKILL.md#limits-and-the-shared-counter) has the details. So also set `requestsPerMinute`, which counts these calls.
 - **If a gateway can't count, it refuses.** Some products let calls through when their counter is down. A driver must switch that off.
 
 [What it costs](ARCHITECTURE.md#what-it-costs-finops) has the whole picture: who decides, what's measured, and why there are no bills.
