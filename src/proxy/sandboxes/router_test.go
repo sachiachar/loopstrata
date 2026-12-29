@@ -113,7 +113,7 @@ type box struct {
 	to      []string                                            // the address in each CONNECT
 }
 
-const okay = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{\"says\":\"hi\"}"
+const okay = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 74\r\n\r\n{\"message\":{\"messageId\":\"m1\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"hi\"}]}}"
 
 func newRouter(t *testing.T) *router {
 	t.Helper()

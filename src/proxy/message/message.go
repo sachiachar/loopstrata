@@ -1,5 +1,6 @@
-// Package message reads what a user sends to an agent, and writes it again. The agent and the audit service get the new text, never the
-// client's: two programs can read one JSON text in two ways. docs/AGENT-PROXY.md#the-message has the design.
+// Package message reads what a user sends to an agent, and what the agent replies, and writes both again. Whoever gets one, and the audit
+// service, get the new text and never the sender's: two programs can read one JSON text in two ways. docs/AGENT-PROXY.md#the-message has the
+// design, and #the-reply too.
 package message
 
 import (
@@ -8,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"runtime"
 	"strings"
 )
 
@@ -16,6 +18,9 @@ const (
 	maxSize   = 1 << 20
 	maxValues = 10_000 // what's left out counts too
 	maxDepth  = 100
+
+	// Those of a reply. Its size is limited where it's read.
+	maxReplyValues = 40_000
 )
 
 // The answers to a message that isn't passed on.
@@ -51,7 +56,25 @@ func Read(r *http.Request) ([]byte, error) {
 	if err != nil {
 		return nil, bad("broken off")
 	}
-	return rewrite(text)
+	return rewrite(text, maxValues, request)
+}
+
+// turns is how many replies are written again at once. Meanwhile each needs twice its size, and the replica's memory has room for these only.
+// It's work for the processor, so more at once wouldn't be faster.
+var turns = make(chan struct{}, min(runtime.GOMAXPROCS(0), 8))
+
+// Reply gives an agent's reply written again, as Read does with a message. It's for a `service` agent: one of another archetype may need more.
+// The error is a *Refused. Its Answer is for a user's message, so only its Why counts here.
+func Reply(text []byte) ([]byte, error) {
+	turns <- struct{}{}
+	defer func() { <-turns }()
+	return rewrite(text, maxReplyValues, reply)
+}
+
+// Hidden says whether a text has characters of Unicode's block Tags, U+E0000 to U+E007F. People see nothing of them, and a model can read them
+// as letters. Other characters that nobody sees are needed: U+200C and U+200D by Persian, by scripts of India and by emoji.
+func Hidden(text string) bool {
+	return strings.Contains(text, "\xf3\xa0\x80") || strings.Contains(text, "\xf3\xa0\x81") // how UTF-8 begins each of them, and no other
 }
 
 // IsJSON says whether these are the Content-Type of A2A's JSON: one header, and no other text encoding than UTF-8.
@@ -67,12 +90,13 @@ func IsJSON(headers []string) bool {
 	return !named || strings.EqualFold(charset, "utf-8")
 }
 
-func rewrite(text []byte) ([]byte, error) {
+// rewrite goes through a text of this form.
+func rewrite(text []byte, most int, form func(*rewriter) error) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(len(text))
 	// The decoder refuses a key that's there twice in an object, also in what's left out. It also refuses what isn't UTF-8.
-	w := &rewriter{in: jsontext.NewDecoder(bytes.NewBuffer(text)), out: jsontext.NewEncoder(&out)}
-	if err := request(w); err != nil {
+	w := &rewriter{in: jsontext.NewDecoder(bytes.NewBuffer(text)), out: jsontext.NewEncoder(&out), most: most}
+	if err := form(w); err != nil {
 		return nil, err
 	}
 	if _, err := w.in.ReadToken(); err != io.EOF {
@@ -81,11 +105,12 @@ func rewrite(text []byte) ([]byte, error) {
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
-// rewriter goes through the message once, value by value, and keeps only the new text.
+// rewriter goes through the text once, value by value, and keeps only the new text.
 type rewriter struct {
 	in     *jsontext.Decoder
 	out    *jsontext.Encoder
 	values int
+	most   int // values
 }
 
 // next reads the start of a value. The token is valid until the next read.
@@ -94,7 +119,7 @@ func (w *rewriter) next() (jsontext.Token, error) {
 	if err != nil {
 		return t, bad("json") // the decoder's error can quote the message
 	}
-	if w.values++; w.values > maxValues {
+	if w.values++; w.values > w.most {
 		return t, large("values")
 	}
 	if w.in.StackDepth() > maxDepth {

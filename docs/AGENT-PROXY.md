@@ -64,7 +64,7 @@ sequenceDiagram
 9. **Seal.** It makes [the id](#the-requests-id), and then takes [the last look](#the-last-look).
 10. **Send.** It writes the request to the sandbox [once](#never-twice).
 11. **Record.** [The result](#the-audit-record) is recorded before the user gets the reply. If that fails, the user gets `NotRecorded` instead.
-12. **Answer.** It passes on the body of a good answer, with [its own headers](#headers).
+12. **Answer.** It [checks the reply, and writes it again](#the-reply). The user gets that, with [its own headers](#headers).
 
 An error at each step has [a name](#what-it-answers-when-it-refuses).
 
@@ -373,6 +373,7 @@ It does so value by value, and keeps only the new text. As Go objects, 1 MiB of 
 | One of A2A's names in another spelling, such as `Metadata` or `return_immediately` | Refused |
 | A wish for push notifications, or to return at once | Refused: nothing here could bring the result later |
 | A key that starts with `loopstrata.org/`, in any case, in a `metadata`: the request's, the message's or a part's | Refused: these names are ours |
+| A part's `text` with [hidden characters](#hidden-text) | Refused |
 | A key that A2A 1.0 doesn't have, and `tenant` | Left out. A2A says to ignore unknown keys. The Org comes from the address |
 | What's inside `metadata` and a part's `data` | Passed on with the same values. Numbers keep their text |
 
@@ -380,9 +381,41 @@ It does so value by value, and keeps only the new text. As Go objects, 1 MiB of 
 - **Another spelling** is one in another case, or with `_` or `-`. Letters that Unicode takes for a Latin one, such as `ſ` for `s`, count as that letter.
 - **A larger file doesn't fit.** Base64 makes a file a third longer, so about 750 KB is the most. A way for larger files isn't designed.
 - **`contextId`, `taskId` and `referenceTaskIds` pass as the client wrote them.** Nothing binds them to the user yet. [Issue 146](https://github.com/sachiachar/loopstrata/issues/146) proposes it.
-- **Hidden Unicode text passes too,** and the agent's reply isn't rewritten. [Issue 145](https://github.com/sachiachar/loopstrata/issues/145) proposes both.
 
 Go's `encoding/json/jsontext` refuses a key that's there twice, and keeps a number's text. We ran this with Go 1.27.5.
+
+### The reply
+
+An Org's team writes the agent, so a reply is as untrusted as a message. **The proxy never passes on the agent's own bytes.** It checks the reply value by value, and writes it again. The user gets that text. The audit record will hold the same text, once it's built.
+
+**This is built,** in [src/proxy/message/](../src/proxy/message/). The rows of [the message's table](#the-message) hold here too, except these:
+
+| In the reply | Then |
+|---|---|
+| Not exactly one of `message` and `task` | Refused |
+| A `message` with another `role` than `ROLE_AGENT`. In a task's `history`, `ROLE_USER` is good too | Refused |
+| A `task` without an `id` or a `status`. A `state` that A2A doesn't have. An artifact without an `artifactId` or `parts` | Refused |
+| A part's `url`, a file's address, also in an artifact or in the `history` | Refused: the user's app could open it, and the host would learn who asks. A `service` agent gives a file as `raw` |
+| `pushNotificationConfig` or `taskPushNotificationConfig` | Refused |
+| A key that starts with `loopstrata.org/`, in any `metadata`: also a task's and an artifact's | Refused |
+| A key that A2A 1.0 doesn't have | Left out |
+
+- **For each refusal the answer is `AgentFailed`,** also over a [limit](#limits). The log has the reason in a few fixed words, such as `reserved key`, and nothing of the reply.
+- **It checks the form, and not what the agent says.** Harmful or wrong text in good form passes. A firewall for AI judges that, at the model gateway or at the edge.
+- **`contextId` and a task's `id` pass as the agent wrote them.** [Issue 146](https://github.com/sachiachar/loopstrata/issues/146) is accepted and not built: it binds a `contextId` to the user.
+- **It doesn't check that a task has ended.** [The guide](AGENT-GUIDE.md#service-and-session-answering-messages) asks for that.
+- **A `session` agent needs one of our keys,** `loopstrata.org/last-turn`. The proxy doesn't serve such agents yet. When it does, it must read this key and take it out, so that the user never gets it.
+- **It rewrites 8 replies at once at most,** and no more than it has processors. The others wait. A reply of 4 MiB took 3 to 40 ms on a laptop, and up to 19 MiB of memory in all.
+
+### Hidden text
+
+Unicode's block Tags, U+E0000 to U+E007F, has a copy of each ASCII character. People see nothing of them, and a model can read them as letters. So a text could give a model an order that nobody sees.
+
+- **The proxy refuses them in the `text` of a part,** in a message and in a reply.
+- **An Agent's `card` can't have them.** The API server refuses such an Agent. If one is there from before, the proxy gives no card, and answers `NotReady`.
+- **Other places aren't checked:** `data`, `metadata`, a file, its name, and an artifact's name and description.
+- **Nothing else is refused.** U+200C and U+200D are hidden too, but Persian, scripts of India and many emoji need them.
+- **Three flags are lost:** the emoji of England, Scotland and Wales use these characters. A text with one of them is refused.
 
 ### The agent card
 
@@ -414,7 +447,7 @@ Errors have [A2A's form](https://a2a-protocol.org/latest/specification/#116-erro
 | `NotReady` | 503 | No revision serves, no sandbox answers, or the view is old. The audit service isn't ready, or doesn't take the request. The time ended before the message was sent | No |
 | `Interrupted` | 502 | The connection to the sandbox broke, or a Hold or a deletion ended the request. With a Hold, the answer has its `reason` | No |
 | `TooSlow` | 504 | The longest request is over | No |
-| `AgentFailed` | 502 | The agent, or the router, gave another answer than 200, or a reply that's too long or not JSON | No |
+| `AgentFailed` | 502 | The agent, or the router, gave another answer than 200, or a reply that isn't as [it must be](#the-reply) | No |
 | `NotRecorded` | 502 | The audit service didn't take the result. **Not built** | No |
 
 - **Those with "No" aren't decisions about a right,** so [metrics](#logs-and-metrics) count them.
@@ -580,12 +613,12 @@ The controller checks the certificate before it sends its token. A network polic
 | Limit, in each replica | Default **(guess)** |
 |---|---|
 | A message | 1 MiB, 10,000 values, 100 levels |
-| A reply | 4 MiB. A longer one is `AgentFailed` |
+| A reply | 4 MiB, 40,000 values, 100 levels. Over them, it's `AgentFailed` |
 | All headers of a request, or of a sandbox's answer | 32 KiB |
 | The body of an answer to `/healthz` | 1 KiB |
 | For each user and agent | 10 under way, 60 a minute |
 | For each sandbox | 50 under way |
-| For the replica | 200 under way. Each can need 5 MiB for its message and reply, so that's 1 GiB of memory |
+| For the replica | 200 under way. Each can need 5 MiB for its message and reply, so that's 1 GiB of memory. To [rewrite the replies](#the-reply) takes up to 150 MiB more |
 
 **Built,** except the edge's part.
 
@@ -713,6 +746,7 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 | **Evals' way in** | On the users' port, each of the two headers is refused. On the controller's port, so is a request without the controller's own token |
 | **Sandboxes that aren't started** | `replicas` goes from 1 to 3, and a sandbox crashes and is made again. No request and no health check names one before it's in `current.sandboxes`. The new one doesn't inherit the old one's failures |
 | **The message** | Each row of [the table](#the-message), at each level. The agent and the audit service get the same text, and it isn't the client's. With `application/grpc`, nothing is sent. 1 MiB of small values needs little more memory than its text |
+| **The reply** | Each row of [its table](#the-reply), in a message, a task's status, an artifact and the history. The user gets our text, and not the agent's. [Hidden characters](#hidden-text) are refused in both directions, and Persian, Hindi and emoji pass |
 | **The id** | Opened with another key, for another sandbox, Org or Agent, too late, changed, or signed by another or a removed key: refused. So is one from the future, and one that's valid for too long. The largest token fits |
 | **Headers** | A list of made-up headers, in both directions: none passes. The user's token is in no request to the sandbox. `traceparent` ends with `01`, also at an agent on a cluster |
 | **Addresses** | `..`, encoded slashes, double slashes, upper case and a query never reach another agent or address |

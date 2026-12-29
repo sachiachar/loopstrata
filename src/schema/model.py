@@ -3,6 +3,7 @@
 `python src/schema/generate.py` writes the CRDs (crds/) and the field reference (REFERENCE.md) from
 this file, and checks the examples against them. Edit here, never the generated files.
 """
+import re
 
 GROUP = "loopstrata.org"
 VERSION = "v1alpha1"
@@ -97,8 +98,14 @@ DURATION = r"^([0-9]+(s|m|h))+$"
 URL = r"^https?://[^\s]+$"
 TIME = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"   # RFC 3339, in UTC
 HTTPS_URL = r"^https://[^\s]+$"
+VISIBLE = r"^[^\x{E0000}-\x{E007F}]*$"                               # not Unicode's block Tags: nobody sees it, and a model can read it
 QUANTITY = r"^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti)?$"
 DIGEST_IMAGE = r"^[^\s@]+@sha256:[a-f0-9]{64}$"
+
+
+def for_python(pattern):
+    """A pattern as Python reads it. The API server's language writes a character as `\\x{E0000}`, and Python's doesn't know that."""
+    return re.sub(r"\\x\{([0-9A-Fa-f]+)\}", lambda m: chr(int(m[1], 16)), pattern)
 
 
 def name(desc, **kw):
@@ -611,10 +618,10 @@ kind("Agent", "agents", "Namespaced",
                             pattern=r"^(\S+\s+){4}\S+$"),
          }, required=("name",)), "`service` and `session`: the Evals that test it.", max_items=16),
          "card": obj("`service` and `session`: its A2A card, which tells clients what it does.", {
-             "description": string("What it does, for people.", max_length=1024),
+             "description": string("What it does, for people.", pattern=VISIBLE, max_length=1024),
              "skills": array(obj("A skill.", {
-                 "name": string("Its name."),
-                 "description": string("What it does."),
+                 "name": string("Its name.", pattern=VISIBLE),
+                 "description": string("What it does.", pattern=VISIBLE),
              }, required=("name",)), "Its skills."),
          }),
      }, required=("image",), rules=[

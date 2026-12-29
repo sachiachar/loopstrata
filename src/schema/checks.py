@@ -7,6 +7,7 @@ import copy
 import functools
 import hashlib
 import json
+import re
 
 import celpy
 import jsonschema
@@ -15,6 +16,14 @@ import model
 
 API_VERSION = f"{model.GROUP}/{model.VERSION}"
 KINDS = {k["kind"]: k for k in model.KINDS}
+
+
+def _pattern(validator, pattern, value, schema):
+    if validator.is_type(value, "string") and not re.search(model.for_python(pattern), value):
+        yield jsonschema.ValidationError(f"{value!r} does not match {pattern!r}")
+
+
+Validator = jsonschema.validators.extend(jsonschema.Draft7Validator, {"pattern": _pattern})
 
 
 def apply_defaults(s, v):
@@ -55,7 +64,7 @@ def check_status(doc):
     k, st, errors = KINDS[doc["kind"]], doc.get("status", {}), []
     label = f"{doc['kind']}/{doc['metadata']['name']}: status"
     check_unknown(k["status"], st, label, errors)
-    errors += [f"{label}.{'.'.join(str(p) for p in e.absolute_path)}: {e.message}" for e in jsonschema.Draft7Validator(k["status"]).iter_errors(st)]
+    errors += [f"{label}.{'.'.join(str(p) for p in e.absolute_path)}: {e.message}" for e in Validator(k["status"]).iter_errors(st)]
     errors += [f"{label}: {c['type']} isn't a condition of {doc['kind']}" for c in st.get("conditions", []) if c["type"] not in model.CONDITIONS[doc["kind"]]]
     return errors
 
@@ -119,7 +128,7 @@ def check_resource(doc, where):
              "properties": {"metadata": meta, "spec": k["spec"]}}
     apply_defaults(k["spec"], doc.get("spec", {}))
     label = f"{where} {k['kind']}/{doc.get('metadata', {}).get('name')}"
-    for e in jsonschema.Draft7Validator(whole).iter_errors(doc):
+    for e in Validator(whole).iter_errors(doc):
         errors.append(f"{label}: {'.'.join(str(p) for p in e.absolute_path)}: {e.message}")
     check_unknown(k["spec"], doc.get("spec", {}), f"{label}: spec", errors)
     errors += [f"{label}: {n}: unknown field" for n in doc if n not in ("apiVersion", "kind", "metadata", "spec", "status")]
@@ -156,7 +165,7 @@ def check_config(schema, config, where):
     config = copy.deepcopy(config)
     apply_defaults(schema, config)
     errors = [f"{where}: {'.'.join(str(p) for p in e.absolute_path) or 'config'}: {wrong_setting(e)}"
-              for e in jsonschema.Draft7Validator(schema).iter_errors(config)]
+              for e in Validator(schema).iter_errors(config)]
     check_unknown(schema, config, where, errors)
     if not errors:
         check_rules(schema, config, where, errors)

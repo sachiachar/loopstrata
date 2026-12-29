@@ -1,9 +1,12 @@
 package serve
 
 import (
+	"encoding/json"
+	"errors"
 	"strconv"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/proxy/message"
 )
 
 // These are A2A 1.0's, as far as the proxy needs them. docs/AGENT-PROXY.md#the-agent-card
@@ -24,6 +27,17 @@ type cardInterface struct {
 	URL      string `json:"url"`
 	Binding  string `json:"protocolBinding"`
 	Protocol string `json:"protocolVersion"`
+}
+
+var errHidden = errors.New("the card has hidden text")
+
+// cardText is the card as JSON. The schema refuses hidden text in a card, but one from before that rule can have it.
+func cardText(a *v1alpha1.Agent, endpoint, issuer string) ([]byte, error) {
+	b, err := json.Marshal(newCard(a, endpoint, issuer))
+	if err == nil && message.Hidden(string(b)) {
+		return nil, errHidden
+	}
+	return b, err
 }
 
 // newCard needs an Agent with a current revision.

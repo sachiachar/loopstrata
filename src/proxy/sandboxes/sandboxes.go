@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"log/slog"
 	"math/rand/v2"
@@ -331,10 +330,15 @@ func (b *Sandboxes) try(ctx context.Context, w *work, r *Request) ([]byte, error
 	}
 	var why *Refused
 	switch {
-	case err == nil && got.status == http.StatusOK && message.IsJSON(got.header.Values("Content-Type")) && jsontext.Value(got.body).IsValid():
-		return got.body, nil
+	case err == nil && got.status == http.StatusOK && !message.IsJSON(got.header.Values("Content-Type")):
+		return nil, &Refused{Answer: AgentFailed, Why: "type"}
 	case err == nil && got.status == http.StatusOK:
-		return nil, &Refused{Answer: AgentFailed, Why: "not JSON"}
+		// The user gets our text, and never the agent's.
+		text, err := message.Reply(got.body)
+		if no, bad := errors.AsType[*message.Refused](err); bad {
+			return nil, &Refused{Answer: AgentFailed, Why: no.Why}
+		}
+		return text, err
 	case err == nil:
 		return nil, &Refused{Answer: AgentFailed, Word: word(got.body), Why: "status"}
 	case errors.Is(err, errForm):

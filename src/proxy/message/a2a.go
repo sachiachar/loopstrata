@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -24,30 +25,76 @@ var (
 	)
 	configurationFields = byName(
 		field{name: "acceptedOutputModes", pass: texts},
-		field{name: "taskPushNotificationConfig", pass: func(*rewriter) error { return bad("push notifications") }},
+		field{name: "taskPushNotificationConfig", pass: push},
 		field{name: "historyLength", pass: length},
 		field{name: "returnImmediately", pass: atOnce},
 	)
-	messageFields = byName(
+	messageFields = messageOf(parts, "ROLE_USER") // the only role that a client may have. An agent could take ROLE_AGENT for its own words
+	partFields    = partOf(text)                  // a url is never opened here. The agent's egress profile says whether the agent can
+)
+
+// What A2A 1.0 has in a SendMessageResponse, from the same file.
+var (
+	replyFields = byName(
+		field{name: "message", pass: agents},
+		field{name: "task", pass: task},
+		// A2A 1.0 has neither here. An agent that tries it is refused, and not only ignored.
+		field{name: "taskPushNotificationConfig", pass: push},
+		field{name: "pushNotificationConfig", pass: push},
+	)
+	taskFields = byName(
+		field{name: "id", pass: filled},
+		field{name: "contextId", pass: text},
+		field{name: "status", pass: status},
+		field{name: "artifacts", pass: artifacts},
+		field{name: "history", pass: history},
+		field{name: "metadata", pass: metadata},
+		field{name: "taskPushNotificationConfig", pass: push},
+		field{name: "pushNotificationConfig", pass: push},
+	)
+	statusFields = byName(
+		field{name: "state", pass: oneOf("state", "TASK_STATE_SUBMITTED", "TASK_STATE_WORKING", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED",
+			"TASK_STATE_CANCELED", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_REJECTED", "TASK_STATE_AUTH_REQUIRED")},
+		field{name: "message", pass: agents},
+		field{name: "timestamp", pass: text},
+	)
+	artifactFields = byName(
+		field{name: "artifactId", pass: filled},
+		field{name: "name", pass: text},
+		field{name: "description", pass: text},
+		field{name: "parts", pass: replyParts},
+		field{name: "metadata", pass: metadata},
+		field{name: "extensions", pass: texts},
+	)
+	agentsFields    = messageOf(replyParts, "ROLE_AGENT")
+	historyFields   = messageOf(replyParts, "ROLE_AGENT", "ROLE_USER")
+	replyPartFields = partOf(func(*rewriter) error { return bad("a file's address") }) // the user's app could open it, and send its own address there
+)
+
+func messageOf(parts func(*rewriter) error, roles ...string) map[string]field {
+	return byName(
 		field{name: "messageId", pass: filled},
 		field{name: "contextId", pass: text},
 		field{name: "taskId", pass: text},
-		field{name: "role", pass: user},
+		field{name: "role", pass: oneOf("role", roles...)},
 		field{name: "parts", pass: parts},
 		field{name: "metadata", pass: metadata},
 		field{name: "extensions", pass: texts},
 		field{name: "referenceTaskIds", pass: texts},
 	)
-	partFields = byName(
-		field{name: "text", pass: text},
+}
+
+func partOf(url func(*rewriter) error) map[string]field {
+	return byName(
+		field{name: "text", pass: said},
 		field{name: "raw", pass: file},
-		field{name: "url", pass: text}, // never opened here. The agent's egress profile says whether the agent can
+		field{name: "url", pass: url},
 		field{name: "data", pass: (*rewriter).copy, null: true},
 		field{name: "metadata", pass: metadata},
 		field{name: "filename", pass: text},
 		field{name: "mediaType", pass: text},
 	)
-)
+}
 
 // byName gives the fields by their folded names. So another spelling of a name is found too.
 func byName(all ...field) map[string]field {
@@ -134,24 +181,60 @@ func configuration(w *rewriter) error {
 	return err
 }
 
-func message(w *rewriter) error {
-	had, err := w.object(messageFields)
-	if err == nil && !(had["messageId"] && had["role"] && had["parts"]) {
-		err = bad("missing field")
+// with passes on an object with only these fields, if it has each one that's needed.
+func (w *rewriter) with(of map[string]field, needed ...string) error {
+	had, err := w.object(of)
+	if err != nil {
+		return err
+	}
+	for _, name := range needed {
+		if !had[name] {
+			return bad("missing field")
+		}
+	}
+	return nil
+}
+
+func message(w *rewriter) error { return w.with(messageFields, "messageId", "role", "parts") }
+
+func reply(w *rewriter) error {
+	had, err := w.object(replyFields)
+	if err == nil && had["message"] == had["task"] {
+		err = bad("not one message or task")
 	}
 	return err
 }
 
-func parts(w *rewriter) error {
-	count, err := w.list(part)
+func agents(w *rewriter) error   { return w.with(agentsFields, "messageId", "role", "parts") }
+func task(w *rewriter) error     { return w.with(taskFields, "id", "status") }
+func status(w *rewriter) error   { return w.with(statusFields, "state") }
+func artifact(w *rewriter) error { return w.with(artifactFields, "artifactId", "parts") }
+
+func artifacts(w *rewriter) error {
+	_, err := w.list(artifact)
+	return err
+}
+
+func history(w *rewriter) error {
+	_, err := w.list(func(w *rewriter) error { return w.with(historyFields, "messageId", "role", "parts") })
+	return err
+}
+
+func push(*rewriter) error { return bad("push notifications") }
+
+func parts(w *rewriter) error      { return w.parts(partFields) }
+func replyParts(w *rewriter) error { return w.parts(replyPartFields) }
+
+func (w *rewriter) parts(of map[string]field) error {
+	count, err := w.list(func(w *rewriter) error { return w.part(of) })
 	if err == nil && count == 0 {
 		err = bad("missing field")
 	}
 	return err
 }
 
-func part(w *rewriter) error {
-	had, err := w.object(partFields)
+func (w *rewriter) part(of map[string]field) error {
+	had, err := w.object(of)
 	if err != nil {
 		return err
 	}
@@ -205,16 +288,30 @@ func filled(w *rewriter) error {
 	return w.write(t)
 }
 
-// user is the only role that a client may have. An agent could take ROLE_AGENT for its own words.
-func user(w *rewriter) error {
+// said is a part's text: what people and models read.
+func said(w *rewriter) error {
 	t, err := w.value('"')
 	if err != nil {
 		return err
 	}
-	if t.String() != "ROLE_USER" {
-		return bad("role")
+	if Hidden(t.String()) {
+		return bad("hidden text")
 	}
 	return w.write(t)
+}
+
+// oneOf is one of these words.
+func oneOf(why string, words ...string) func(w *rewriter) error {
+	return func(w *rewriter) error {
+		t, err := w.value('"')
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(words, t.String()) {
+			return bad(why)
+		}
+		return w.write(t)
+	}
 }
 
 // file passes on base64 in its standard form. A2A's readers must also take the form for URLs, and either without padding.

@@ -147,6 +147,14 @@ How you say it depends on the case, since the platform [passes on only one word]
 
 Answer [A2A](https://a2a-protocol.org/latest/specification/) 1.0's `POST /message:send`, as in the example. Answer with a `message`, or with a `task` that has ended. Nobody can ask for a task later.
 
+**The platform [checks your reply and writes it again](AGENT-PROXY.md#the-reply)** **(new)**. If it refuses the reply, the user gets `AgentFailed`. So:
+
+- Send plain JSON, not compressed, with the type `application/json`. It can have 4 MiB, 40,000 values and 100 levels.
+- Use only A2A 1.0's names, in its spelling. Other names are left out.
+- Send a file's content as `raw`. A `service` agent can't send its address as `url`.
+- Don't use names that start with `loopstrata.org/` in `metadata`. Only a `session` agent has one, below.
+- Don't send [hidden characters](AGENT-PROXY.md#hidden-text). A model can write them, for example in the flags of England, Scotland and Wales.
+
 **In version 1, [users get no stream](AGENT-PROXY.md#streaming-and-time).** Finish within the longest request, 5 minutes at most.
 
 **You don't serve an agent card.** `agent-proxy` does **(new)**, from your Agent's `card`. Only the platform knows your address and how people sign in, and a change of the card doesn't restart your agent.

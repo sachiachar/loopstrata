@@ -217,7 +217,7 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 
 	if q.operation == readCard {
-		b, err := json.Marshal(newCard(agent, "https://"+s.Host+"/"+q.org+"/"+q.agent, how.Issuer))
+		b, err := cardText(agent, "https://"+s.Host+"/"+q.org+"/"+q.agent, how.Issuer)
 		if err != nil {
 			return nil, &refusal{answer: view.NotReady, why: "card"}
 		}

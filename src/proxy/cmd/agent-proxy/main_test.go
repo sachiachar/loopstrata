@@ -365,7 +365,7 @@ func TestTheProgram(t *testing.T) {
 	// A message reaches the agent. It has no token, and an id that only the broker can open, for this sandbox.
 	eventually(t, "the agent's reply", func() bool {
 		status, body := sends(through(edge), "POST", "message:send")
-		return status == 200 && body == `{"says":"hi"}`
+		return status == 200 && body == `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`
 	})
 	eventually(t, "the metrics have the reply", func() bool {
 		return strings.Contains(counts(), `loopstrata_proxy_requests_total{agent="helper",answer="Answered",org="acme"} `)
@@ -460,7 +460,7 @@ func TestTheProgram(t *testing.T) {
 	close(router.answer)
 	select {
 	case a := <-late:
-		if a != `200 {"says":"hi"}` {
+		if a != `200 {"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
 			t.Error("the request that was under way got", a)
 		}
 	case <-time.After(5 * time.Second):
@@ -576,7 +576,7 @@ func (r *router) serve(c net.Conn) {
 			r.got = message{sandbox, string(body), q.Header}
 			r.mu.Unlock()
 		}
-		io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{\"says\":\"hi\"}")
+		io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 74\r\n\r\n{\"message\":{\"messageId\":\"m1\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"hi\"}]}}")
 	}
 }
 
