@@ -152,7 +152,7 @@ A stand-in for a product is for tests only. It never gets into the program.
 
 **A run by hand:** a maintainer can start the day's run early, with *Run workflow* on GitHub or `gh workflow run images.yaml --ref main`. It follows the same rules, so it builds nothing when nothing changed. The workflow refuses a run by hand on another branch or on a tag.
 
-**The wait for the checks:** after a merge, the checks take about 15 minutes. The workflow waits for their result for up to 40 minutes, also for a release. If they fail, or no result comes, it publishes nothing. A new merge to `main` doesn't cancel the checks of the commit before it.
+**The wait for the checks:** after a merge, the checks take about 8 minutes. The workflow waits for their result for up to 40 minutes, also for a release. If they fail, or no result comes, it publishes nothing. A new merge to `main` doesn't cancel the checks of the commit before it.
 
 The next release is the lowest open [milestone](https://github.com/sachiachar/loopstrata/milestones) that is newer than the newest release tag. So close a milestone when its release is done. Until then, the daily images name the milestone after it. If no open milestone is newer, the run fails.
 
