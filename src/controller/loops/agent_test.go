@@ -362,6 +362,7 @@ func TestWhatAnAgentIsGranted(t *testing.T) {
 	}
 	// A Tool that's made again isn't the one that was approved.
 	changePolicy(t, p, all)
+	becomes(t, p, "Enforceable", "True", "Enforceable") // GatewaysReady can still be true from before. A policy that's accepted after the Tool is gone has no uid of it
 	w.says(t, "GatewaysReady", "True", "GatewaysReady", "")
 	remove(t, w.tool)
 	w.says(t, "Granted", "False", "NotGranted", "orders.get_order")
