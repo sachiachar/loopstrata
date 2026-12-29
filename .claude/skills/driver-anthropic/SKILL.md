@@ -16,7 +16,7 @@ Module **model_services**: [anthropic.py](../../../src/drivers/model_services/an
 
 ## Watch out for
 
-- The key is only at the gateway. An agent never holds it, whatever its framework expects: the identity broker replaces a placeholder with an identity token. Not checked: the [contract](../../../docs/AGENT-GUIDE.md#what-every-agent-does) needs the header `Authorization`, and Anthropic's libraries may send `x-api-key` instead.
+- The key is only at the gateway. An agent never holds it, whatever its framework expects: the identity broker replaces a placeholder with an identity token. The [contract](../../../docs/AGENT-GUIDE.md#what-every-agent-does) needs the header `Authorization`. In Anthropic's Python SDK, `auth_token="none"` sends it, and that worked on 29 Dec 2026. `api_key` sends `x-api-key` instead, which the broker doesn't read. Other libraries weren't tried.
 - The address, `api.anthropic.com`, is fixed in the Go code. The Secret must name that host, and the model gateway's. The description has the host too, in `hosts`, for the command that the console shows. A test compares the two. The driver ignores a `url` on the provider, and the gateway gets the fixed address too, from `Address`. So a proxy in front of Anthropic needs another driver.
 - Put no model names here. A model is a [Model](../../../docs/API.md#model) resource, and the service retires them without this repository knowing.
 - Claude through another cloud signs in differently. That's another driver, and the gateway's `signs` must include its way.
@@ -25,4 +25,4 @@ Module **model_services**: [anthropic.py](../../../src/drivers/model_services/an
 
 - The model gateway signs in and calls the model, and not this driver.
 - On 18 Dec 2026, the driver sent one GET without a key to the real address, and took the answer: its status was below 500. The day before, an earlier version of the driver got a 404. To try it again: `TRY_MODEL_SERVICES=1 go test -count=1 -run TestRealServices -v ./drivers/modelservices`, in `src/controller/` and with `KUBEBUILDER_ASSETS` set.
-- Anthropic's own format went through agentgateway [on 18 Dec 2026](../../../tests/agentgateway/README.md#results), with a real key and the gateway's driver alone. Not tried: the same with the controller's loops and the identity broker, streaming, and Claude Code.
+- Anthropic's own format went through agentgateway [on 18 Dec 2026](../../../tests/agentgateway/README.md#results), with a real key and the gateway's driver alone. On 29 Dec 2026, it also went through the whole platform on LKE, with the controller's loops, `agent-proxy` and the identity broker: an agent with Anthropic's Python SDK asked one question, and `claude-haiku-5-5` answered. The provider had no `url`. Not tried: streaming, and Claude Code.

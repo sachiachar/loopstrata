@@ -370,7 +370,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>substrate</td><td>Makes each Org's space for sandboxes (an atespace). Lets it use the Org's labelled Secrets. Makes templates, starts and removes sandboxes, and limits what each may reach. The Agent's loop calls it</td><td>Yes: 1.1.0, on 27 December, on a test cluster, with test agents</td></tr>
 <tr><td>langfuse</td><td>Checks whose project it is, and that the key can't read. Makes neither</td><td>Yes: 4.101.0, on 22 December</td></tr>
 <tr><td>agentgateway</td><td>Render, deploy and live, for models, <code>mcp</code> Tools and <code>openapi</code> Tools</td><td>Yes: 1.8.1, on 18 December, on kind, without the loop. <code>openapi</code> Tools on 25 December, on a test cluster, without the loop. Both kinds on 26 December, with the loop, when each Tool still had an address of its own. One address for an Org's Tools on 26 December, on kind, without the loop</td></tr>
-<tr><td>anthropic, openai-compatible</td><td>Say where the service is, for the gateway, and whether that address answers</td><td>Unit and loop tests only, as far as the documents say</td></tr>
+<tr><td>anthropic, openai-compatible</td><td>Say where the service is, for the gateway, and whether that address answers</td><td>anthropic: yes, on 29 December, on a test cluster with Anthropic's API. One agent asked one question. openai-compatible: yes, the same day and at the same address</td></tr>
 </tbody></table></div>
 <p>The catalogue also describes products that have no code in the controller yet, such as RAGFlow, METIS, S3 and PostgreSQL. The checks and the console use those descriptions.</p>
 <h2>Features: refuse what can't be enforced</h2>

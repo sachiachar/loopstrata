@@ -236,5 +236,5 @@ The Org and the agent are counted by their uids. So a new one with an old name s
   - Not tried: many of them at once, a slow API, a long run, and a real agent.
 - The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
 - **With the gateways' loop.** The joint run showed the first. The others were read in the code on 19 Dec 2026, and not run:
-  - Before [issue 312](https://github.com/sachiachar/loopstrata/issues/312), the loop gave a Model of `anthropic` with no `url` an empty address, and this driver left it out with `NotSupported`. Now the loop asks the model service's driver for the address. No real gateway got it that way yet.
+  - Before [issue 312](https://github.com/sachiachar/loopstrata/issues/312), the loop gave a Model of `anthropic` with no `url` an empty address, and this driver left it out with `NotSupported`. Now the loop asks the model service's driver for the address. On 29 Dec 2026, a real gateway on LKE got it that way: the host `api.anthropic.com` and the path `/v1/messages`.
   - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.
