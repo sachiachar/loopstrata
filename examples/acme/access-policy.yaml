@@ -15,4 +15,4 @@ spec:
       tools: [orders.get_order_status, orders.create_return_label, knowledge-policies.search]
       models: [claude-haiku-4-5, qwen3-14b-awq]
       perUser: { requestsPerMinute: 20, modelTokensPerDay: 1000000 }
-      budget: { modelTokensPerDay: 10000000, then: qwen3-14b-awq }      # then the cheaper model, for the rest of the day
+      budget: { modelTokensPerDay: 10000000 }      # all its users together: then every call is refused until the next day
