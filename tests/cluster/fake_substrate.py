@@ -1,4 +1,4 @@
-"""A stand-in for `kubectl`, `kubectl-ate`, the test broker and `crane`, under whose names it's started: enough to run broker-tests.sh, questions.sh and proxy-questions.sh.
+"""A stand-in for `kubectl`, `kubectl-ate`, the test broker and `crane`, under whose names it's started: enough to run broker-tests.sh, questions.sh, proxy-questions.sh and sandboxes.sh.
 
 It shows that the scripts work, and nothing about Substrate. What FAKE says changes what it plays: words such as wakes, cuts, refuses.
 """
@@ -60,7 +60,7 @@ def ate(args):
             new = yaml.safe_load(sys.stdin)
             agent, = new["containers"]
             port = agent["wakeupProbe"]["httpGet"]["port"]
-            assert agent["args"] == (["agent"] if port == 80 else ["agent", "-listen", f":{port}"])
+            assert agent["args"] in ([["agent"]] if port == 80 else [["agent", "-listen", f":{port}"], ["agent", f"-listen=:{port}"]])
             d["templates"][new["metadata"]["name"]] = port
         case ["create" | "update", "egress-policy", n, "-a", _, "-f", path]:
             import yaml
@@ -153,7 +153,7 @@ def through(who, args):
     name, path = ask["-sandbox"].removeprefix("broker-test/"), urlparse(ask.get("-path", "/healthz"))
     query = {k: v[0] for k, v in parse_qs(path.query).items()}
     say = lambda at, status, failed="", body="": print(json.dumps({"at": at, "took": 0.1, "opening": 0, "status": status} | ({"failed": failed, "error": failed} if failed else {}) | ({"body": body} if body else {})))
-    allowed = OURS in flags["--ingress-allowed-spiffe-ids"].split(",") and who == "agent-proxy"
+    allowed = OURS in flags["--ingress-allowed-spiffe-ids"].split(",") and who == "test-client"
     if "never-lets-in" in PLAYS or not allowed and "lets-all-in" not in PLAYS:
         return say(0, 0, "connect")
     if "-for" in ask and ask["-for"] != "3s":
@@ -187,6 +187,21 @@ def kubectl(args):
     match args:
         case ["-n", "loopstrata-proxy", "exec", who, "--", "/broker", "through", *ask]:
             through(who.removeprefix("deployment/"), ask)
+        case ["-n", "loopstrata-proxy", "exec", "deployment/test-client", "--", "/test/sandboxes.test", *_]:
+            save(load() | {"arrived": {"m1": 1}})
+            print("KILL m1", "PASS", sep="\n")
+        case ["-n", "loopstrata-proxy", "get", "deployment", "agent-proxy", "--ignore-not-found", "-o", "name"]:
+            if "no-api" in PLAYS:
+                sys.exit("made to fail")
+            print("deployment.apps/agent-proxy" if "real-proxy" in PLAYS else "", end="")
+        case ["get", "namespace", "loopstrata-proxy"] | ["-n", "loopstrata-proxy", "get", "serviceaccount", "agent-proxy"]:
+            if "real-proxy" not in PLAYS:
+                sys.exit("not found")
+        case ["create", "namespace", "loopstrata-proxy"] | ["-n", "loopstrata-proxy", "create" | "patch" | "delete", *_]:
+            with open(KEPT.with_name("changed"), "a") as f:
+                f.write(" ".join(args) + "\n")
+        case ["-n", "ate-system", "port-forward", *_]:
+            pass
         case ["-n", "ate-system", "get", "deployment", "atenet-router", *_]:
             print(json.dumps(load().get("router", ROUTER)))
         case ["replace", "-f", path]:
@@ -255,7 +270,7 @@ if me == "kubectl":
 elif me == "kubectl-ate":
     ate(args)
 elif me == "crane":
-    print("sha256:" + "0" * 64)
+    print(("localhost:5001/sandboxes-test@" if args[0] == "append" else "") + "sha256:" + "0" * 64)
 elif me == "broker-test" and args[0] == "seal":
     if "no-seal" in PLAYS or not pathlib.Path(args[args.index("-public") + 1]).exists():
         sys.exit("no such key")

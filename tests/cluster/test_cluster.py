@@ -939,3 +939,75 @@ def test_a_client_that_says_nothing_stops_the_question(tests):
 def test_a_client_that_is_cut_off_is_no_answer(tests):
     got = tests.run("proxy-questions.sh", "longer", FAKE="cut-off", WAITS="0")
     assert got.returncode != 0 and "NO ANSWER  a long silence" in got.stdout and "\nANSWER" not in got.stdout, got.stdout + got.stderr
+
+
+# Beside a real agent-proxy
+
+def router(tests):
+    return json.loads(tests.ok_kubectl("-n", "ate-system", "get", "deployment", "atenet-router"))["spec"]
+
+
+def lets_in(tests):
+    """The router has agent-proxy's account on its list, as on a cluster with a real one."""
+    whole = json.loads(tests.ok_kubectl("-n", "ate-system", "get", "deployment", "atenet-router"))
+    whole["metadata"].pop("resourceVersion")
+    whole["spec"]["template"]["spec"]["containers"][0]["args"][1] += ",spiffe://cluster.local/ns/loopstrata-proxy/sa/agent-proxy"
+    (tests.dir / "router").write_text(json.dumps(whole))
+    tests.ok_kubectl("replace", "-f", str(tests.dir / "router"))
+
+
+def sandboxes(tests, **env):
+    """What sandboxes.sh needs, with a stand-in for Go."""
+    tests.put("go", 'for a; do [ "${last-}" != -o ] || echo made up >"$a"; last=$a; done')
+    assets = tests.dir.parent / "envtest"
+    assets.mkdir()
+    for name in ("kube-apiserver", "etcd"):
+        (assets / name).write_text("made up")
+        (assets / name).chmod(0o755)
+    return tests.run("sandboxes.sh", "Death", ENVTEST=str(assets), **env)
+
+
+def changed(tests):
+    path = tests.dir / "changed"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_the_proxys_own_code_runs_beside_a_real_proxy(tests):
+    lets_in(tests)
+    before = router(tests)
+    got = sandboxes(tests, FAKE="real-proxy")
+    assert got.returncode == 0 and "PASS  Death" in got.stdout and "arrived 1 time(s)" in got.stdout, got.stdout + got.stderr
+    patched, removed = changed(tests)                                           # neither the namespace nor the account is made again
+    assert " patch deployment test-client " in patched and " delete deployment/test-client " in removed
+    assert "agent-proxy" not in patched + removed and router(tests) == before
+    applied = [d for d in yaml.safe_load_all((tests.dir / "applied").read_text()) if d and "loopstrata-proxy" in (d["metadata"]["name"], d["metadata"].get("namespace"))]
+    assert {(d["kind"], d["metadata"]["name"]) for d in applied} == {("ServiceAccount", "stranger"), ("Deployment", "test-client"), ("Deployment", "stranger"), ("NetworkPolicy", "test-client")}
+    # The real Service has the label app=agent-proxy. A pod of the test with that label would get users' messages.
+    pods = {d["metadata"]["name"]: d["spec"]["template"] for d in applied if d["kind"] == "Deployment"}
+    assert {n: p["metadata"]["labels"] for n, p in pods.items()} == {n: {"app": n} for n in ("test-client", "stranger")}
+    assert pods["test-client"]["spec"]["serviceAccountName"] == "agent-proxy"
+
+
+def test_the_proxys_own_code_leaves_a_real_proxys_router_alone(tests):
+    before = router(tests)
+    got = sandboxes(tests, FAKE="real-proxy")
+    assert got.returncode != 0 and "STOP  a real agent-proxy is on this cluster" in got.stderr, got.stdout + got.stderr
+    assert router(tests) == before and any(" delete deployment/test-client " in c for c in changed(tests))
+
+
+def test_without_a_real_proxy_its_own_code_changes_the_router_and_sets_it_back(tests):
+    before = router(tests)
+    got = sandboxes(tests)
+    assert got.returncode == 0, got.stdout + got.stderr
+    made = changed(tests)
+    assert "create namespace loopstrata-proxy" in made and "-n loopstrata-proxy create serviceaccount agent-proxy" in made
+    assert router(tests) == before
+
+
+@pytest.mark.parametrize("plays,why", [("real-proxy", "STOP  a real agent-proxy is on this cluster"), ("no-api", "made to fail")])
+def test_the_proxys_questions_stop_beside_a_real_proxy(tests, plays, why):
+    lets_in(tests)
+    before = router(tests)
+    got = tests.run("proxy-questions.sh", FAKE=plays, WAITS="0")
+    assert got.returncode != 0 and why in got.stderr, got.stdout + got.stderr
+    assert router(tests) == before and not changed(tests) and not (tests.dir / "applied").exists()          # it stopped before it made anything
