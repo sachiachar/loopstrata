@@ -147,6 +147,10 @@ func (identity) SignIn(p drivers.Provider, o drivers.Org, place string) (drivers
 	return loginDriver{}.SignIn(p, o, place)
 }
 
+func (identity) Token(p drivers.Provider, o drivers.Org, place, audience string) (drivers.Token, error) {
+	return loginDriver{}.Token(p, o, place, audience)
+}
+
 func (i identity) KeepAgent(ctx context.Context, p drivers.Provider, o drivers.Org, place string, a drivers.Agent, audiences []string, renew bool) (drivers.AgentClient, error) {
 	if err := i.Check(ctx, p); err != nil {
 		return drivers.AgentClient{}, err
@@ -174,6 +178,13 @@ func (s store) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Or
 		return drivers.Project{}, err
 	}
 	return tracingDriver{tracing: s.tracing}.KeepProject(ctx, p, o)
+}
+
+// modelService is a caller that also says where its Models are, for a gateway that can deploy.
+type modelService struct{ caller }
+
+func (modelService) Address(p drivers.Provider) string {
+	return service{fixed: "https://api.models.example.net"}.Address(p)
 }
 
 // acmes is a network, and all the drivers that examples/acme needs, and acme below.
