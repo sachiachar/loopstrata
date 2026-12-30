@@ -183,7 +183,8 @@ Platform's `providers`. An operation is one entry of a Tool's
 
 **Scope.** Platform, Org, EgressProfile and Model are cluster-wide, shared by every
 Org. Tool, Knowledge, Memory, AccessPolicy, Agent, Eval, Loop and Hold are namespaced: their namespace is their
-Org, and they refer only to each other within it, or to cluster-wide kinds.
+Org, and they refer only to each other within it, or to cluster-wide kinds. [Decision 0018](decisions/0018-namespace-is-the-org.md)
+says why.
 
 ## Rights, approvals and pauses
 
