@@ -47,8 +47,10 @@ func (a *agent) handler() http.Handler {
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 	mux.HandleFunc("GET /healthz", ok)
 	mux.HandleFunc("GET /readyz", ok)
-	mux.HandleFunc("POST /message", a.message)
-	// The same, as agent-proxy sends it. The message is {"id": "...", "silence": "20s"}.
+	mux.HandleFunc("POST /message", func(w http.ResponseWriter, r *http.Request) {
+		a.message(w, r, func(id string) map[string]any { return map[string]any{"done": id} })
+	})
+	// The same, as agent-proxy sends it. The message is {"id": "...", "silence": "20s"}. The reply has A2A 1.0's form, since agent-proxy takes no other.
 	mux.HandleFunc("POST /message:send", func(w http.ResponseWriter, r *http.Request) {
 		var m struct{ ID, Silence string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&m); err != nil {
@@ -56,7 +58,9 @@ func (a *agent) handler() http.Handler {
 			return
 		}
 		r.URL.RawQuery = url.Values{"id": {m.ID}, "silence": {m.Silence}}.Encode()
-		a.message(w, r)
+		a.message(w, r, func(id string) map[string]any {
+			return map[string]any{"message": map[string]any{"messageId": "reply", "role": "ROLE_AGENT", "parts": []any{map[string]any{"text": id}}}}
+		})
 	})
 	mux.HandleFunc("POST /exit", func(http.ResponseWriter, *http.Request) { os.Exit(1) }) // an agent that crashes
 	// For through.go: the count, asked from outside.
@@ -80,7 +84,7 @@ func (a *agent) handler() http.Handler {
 }
 
 // message plays an agent's work: it counts the message outside the sandbox, is silent, and then replies.
-func (a *agent) message(w http.ResponseWriter, r *http.Request) {
+func (a *agent) message(w http.ResponseWriter, r *http.Request, reply func(id string) map[string]any) {
 	q := r.URL.Query()
 	if status, _, err := a.call("POST", a.direct+"/arrived?id="+url.QueryEscape(q.Get("id")), ""); err != nil || status != 200 {
 		http.Error(w, fmt.Sprintf("not counted: %d %v", status, err), http.StatusBadGateway)
@@ -88,7 +92,7 @@ func (a *agent) message(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case <-time.After(duration(q, "silence", 0)):
-		answer(w, 200, map[string]any{"done": q.Get("id")})
+		answer(w, 200, reply(q.Get("id")))
 	case <-r.Context().Done():
 	}
 }
