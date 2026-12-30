@@ -61,8 +61,8 @@ what each resource says. Then two providers go down and come back, and the leade
 
 ```
 AccessPolicy default      Enforceable       True
-                          Published         False    WrongPart
-                          Ready             False    WrongPart
+                          Published         True
+                          Ready             True
 Agent service-agent       IdentityReady     Unknown  Waiting
                           Granted           Unknown  Waiting
                           Recoverable       Unknown  Waiting
@@ -90,18 +90,18 @@ Platform default          DriversFound      True
                           GatewaysDeployed  Unknown  Waiting
                           Ready             False    NoAnswer
 Tool orders               OperationsFound   True
-                          Published         False    WrongPart
-                          Ready             False    WrongPart
+                          Published         True
+                          Ready             True
 Tool refunds              OperationsFound   True
                           Published         False    NotApproved
                           Ready             False    NotApproved
 ```
 
-When all is well, the Platform and the Org are still not `Ready`:
-- The Platform's `GatewaysDeployed` is `False`, with the reason `WrongPart`. The test's stand-in for the gateway provider of examples/acme can't deploy a gateway, so [the gateways' loop](../../docs/CONTROLLER.md#what-the-gateways-loop-does-now) deploys nothing. Its own tests use a stand-in that can. So the AccessPolicy and the Tool that it names are `Published` `False`, with the same reason.
-- The Org's `AuditReady` is `Unknown`, with `NotChecked`. A later step judges that.
+The gateway keeps what it has while the sign-in service is down. So the AccessPolicy and the Tool `orders` are still `Published`.
 
-The Agent isn't `Ready` either. Its `GatewaysReady` is `False`, with `WrongPart`, since no gateway is deployed. So it isn't started. Other tests start one, with stand-ins.
+When all is well, the Platform is `Ready`, and its `GatewaysDeployed` is `True`. The test's stand-in for agentgateway takes the configuration, and the test checks that it has the AccessPolicy's limits, Models and operations. These two are still not `Ready`:
+- **The Org.** Its `AuditReady` is `Unknown`, with `NotChecked`. A later step judges that.
+- **The Agent.** Its `GatewaysReady` is `Unknown`, with `Deploying`. It needs the search of a Knowledge, and the loop for that kind isn't built. So no gateway gets the search, and the Agent isn't started. Other tests start one, with stand-ins.
 
 The AccessPolicy is `Enforceable`: it was accepted, and is in force. It names no operation of the Tool `refunds`, so that one is `NotApproved`. The test applies the AccessPolicy last, as [Argo CD's waves](../../docs/CONTROLLER.md#with-argo-cd) do. A name that isn't there when the policy is accepted gets nothing until the policy changes.
 

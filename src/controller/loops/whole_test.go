@@ -164,26 +164,23 @@ func says(t *testing.T, want said) {
 	}
 }
 
-// tells waits until a Tool's Published has this in its message. `says` compares only the reason, and one reason can have several messages: the last one
-// can come later, and then something is still written. The loop isn't woken when a policy is accepted, and this test leaves its looks as they are:
-// every 30 s. So this waits longer than that.
-func tells(t *testing.T, tool, text string) {
+// tells waits until a condition of a resource of the Org acme has this in its message. `says` compares only the reason, and one reason can have
+// several messages: the last one can come later, and then something is still written. This test leaves the loops' looks and the gateways' wait for
+// more changes as they are: up to 30 s each. So this waits longer than both.
+func tells(t *testing.T, o v1alpha1.Object, name, condition, text string) {
 	t.Helper()
-	testcluster.Within(t, 45*time.Second, func() error {
-		l := &v1alpha1.ToolList{}
-		if err := cluster.Admin.List(t.Context(), l); err != nil {
+	testcluster.Within(t, 80*time.Second, func() error {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKey{Namespace: "acme", Name: name}, o); err != nil {
 			return err
 		}
 		said := "nothing"
-		for _, i := range l.Items {
-			for _, c := range i.Status.Conditions {
-				if i.Name == tool && c.Type == "Published" {
-					said = c.Message
-				}
+		for _, c := range o.Head().Conditions {
+			if c.Type == condition {
+				said = c.Message
 			}
 		}
 		if !strings.Contains(said, text) {
-			return fmt.Errorf("the Published of the Tool %s says %q, and not %q", tool, said, text)
+			return fmt.Errorf("the %s of %s says %q, and not %q", condition, name, said, text)
 		}
 		return nil
 	})
@@ -195,6 +192,9 @@ func tells(t *testing.T, tool, text string) {
 // `go test -run TheWhole -v ./loops` prints what each resource says at each point.
 func TestTheWhole(t *testing.T) {
 	n, set := acmes()
+	gate := newGate()
+	set["agentgateway"] = gateDriver{gate, nil}
+	set["anthropic"], set["openai-compatible"] = modelService{caller{network: n}}, modelService{caller{network: n}}
 	startReader(t).says(readerpkg.Answer{Found: []string{ // what Acme's orders API has
 		"get_order_status", "create_return_label", "issue_refund", "list_refunds", "count_exceptions", "flag_refund", "unflag_refund", "reverse_refund"}})
 	first := newReplica(t, set)
@@ -244,17 +244,24 @@ func TestTheWhole(t *testing.T) {
 	ready := []string{"Available True", "Ready True"}
 	org := []string{"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady True", "AuditReady Unknown NotChecked", "Ready Unknown NotChecked"}
 	well := said{
-		// The stand-in for the gateway of examples/acme isn't a drivers.Gateway, so nothing is deployed.
-		"Platform default":         {"DriversFound True", "ConfigValid True", "Reachable True", "GatewaysDeployed False WrongPart", "Ready False WrongPart"},
+		"Platform default":         {"DriversFound True", "ConfigValid True", "Reachable True", "GatewaysDeployed True", "Ready True"},
 		"Org acme":                 org,
 		"Model claude-haiku-4-5":   ready,
 		"Model claude-sonnet-5-5":  ready,
 		"Model qwen3-14b-awq":      ready,
 		"EgressProfile git-github": {"Valid True", "Ready True"},
-		// The policy is accepted, and approves the Tool that it names. No gateway takes either. It names no operation of refunds.
-		"AccessPolicy default": {"Enforceable True", "Published False WrongPart", "Ready False WrongPart"},
-		"Tool orders":          {"OperationsFound True", "Published False WrongPart", "Ready False WrongPart"},
+		// The policy is accepted, and approves the Tool that it names. The gateway has both. It names no operation of refunds.
+		"AccessPolicy default": {"Enforceable True", "Published True", "Ready True"},
+		"Tool orders":          {"OperationsFound True", "Published True", "Ready True"},
 		"Tool refunds":         {"OperationsFound True", "Published False NotApproved", "Ready False NotApproved"},
+		// It needs the search of a Knowledge too. That kind has no loop yet, so no gateway gets the search, and the Agent waits for it.
+		"Agent service-agent": {"IdentityReady True", "Granted True", "Recoverable True", "GatewaysReady Unknown Deploying", "RevisionReady Unknown Waiting",
+			"GatePassed Unknown Waiting", "Ready Unknown Deploying"},
+	}
+	// lacks waits until the search of the Knowledge is all that the Agent waits for.
+	lacks := func(t *testing.T) {
+		t.Helper()
+		tells(t, &v1alpha1.Agent{}, "service-agent", "Ready", "provider gateway, part tools: the live configuration doesn't have it yet: knowledge-policies.search")
 	}
 
 	// quiet checks that nobody writes while nothing changes, and gives what's there.
@@ -274,11 +281,21 @@ func TestTheWhole(t *testing.T) {
 	if !t.Run("everything is applied", func(t *testing.T) {
 		says(t, well)
 		// Before the policy is accepted, refunds is NotApproved too, for want of a policy.
-		tells(t, "refunds", "the AccessPolicy in force doesn't have this Tool")
+		tells(t, &v1alpha1.Tool{}, "refunds", "Published", "the AccessPolicy in force doesn't have this Tool")
+		lacks(t)
 		quiet(t)
 		acme := &v1alpha1.Org{}
 		if err := cluster.Admin.Get(t.Context(), client.ObjectKey{Name: "acme"}, acme); err != nil {
 			t.Fatal(err)
+		}
+		// What the AccessPolicy of examples/acme says is what the gateway's copies use.
+		limits := drivers.Limits{UserRequestsPerMinute: 20, UserTokensPerDay: 1_000_000, TokensPerDay: 10_000_000}
+		if got, _ := gate.rulesOf("models", "acme"); len(got.Agents) != 1 || got.Agents[0].Name != "service-agent" || got.Agents[0].Limits != limits ||
+			!slices.Equal(slices.Sorted(slices.Values(got.Agents[0].Models)), []string{"claude-haiku-4-5", "qwen3-14b-awq"}) {
+			t.Errorf("the gateway's part models has %+v", got.Agents)
+		}
+		if got := gate.live()["acme"]; !slices.Equal(got, []string{"service-agent:orders.create_return_label,orders.get_order_status"}) {
+			t.Errorf("the gateway's part tools allows %v", got)
 		}
 		if got := n.login.get("acme"); got.mark != acme.UID || !slices.Equal(got.roles, []string{"auditor", "customer", "support_staff"}) {
 			t.Errorf("its place: %+v", got)
@@ -304,16 +321,20 @@ func TestTheWhole(t *testing.T) {
 			"Org acme": {"NamespaceReady True", "IdentityReady False NoAnswer", "SandboxesReady Unknown Waiting", "TracesReady Unknown Waiting", "AuditReady Unknown Waiting",
 				"Ready False NoAnswer"},
 			"Model qwen3-14b-awq": {"Available False NoAnswer", "Ready False NoAnswer"}, // and the others' provider answers
+			// The Agent waits for its Org. What the gateway has stays there, so the AccessPolicy and the Tool are still Published.
+			"Agent service-agent": {"IdentityReady Unknown Waiting", "Granted Unknown Waiting", "Recoverable Unknown Waiting", "GatewaysReady Unknown Waiting",
+				"RevisionReady Unknown Waiting", "GatePassed Unknown Waiting", "Ready Unknown Waiting"},
 		}))
 		quiet(t)
 		n.set("auth.example.net", "")
 		n.set("models.internal.example.net", "")
 		says(t, well)
+		lacks(t)
 	})
 
 	t.Run("the leader is lost in the middle", func(t *testing.T) {
 		before := quiet(t)
-		restarts := n.ate.restartsNow()
+		restarts, models, tools := n.ate.restartsNow(), gate.deployed("models"), gate.deployed("tools")
 		// It makes the new Org's namespace, and never knows that it did.
 		first.cutAt.Store("/api/v1/namespaces")
 		birch := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "birch"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a", "b"}, Use: &v1alpha1.OrgUse{Traces: "tracing-birch"}}}
@@ -337,9 +358,12 @@ func TestTheWhole(t *testing.T) {
 			t.Error("the first lost its Lease, and goes on")
 		}
 
-		// The new leader looked at everything again, and left alone what was right.
+		// The new leader looked at everything again, and left alone what was right. The gateway's configuration has each Org, so the new one needs a
+		// deploy, and the Platform says so meanwhile.
 		after := quiet(t)
 		delete(after, "Org birch")
+		delete(before, "Platform default")
+		delete(after, "Platform default")
 		if !maps.Equal(before, after) {
 			t.Errorf("wrote what hadn't changed:\n%v\n%v", before, after)
 		}
@@ -351,6 +375,12 @@ func TestTheWhole(t *testing.T) {
 		}
 		if got := n.ate.restartsNow() - restarts; got != 1 {
 			t.Errorf("%d restarts for one new Org", got)
+		}
+		if m, tl := gate.deployed("models")-models, gate.deployed("tools")-tools; m != 1 || tl != 1 {
+			t.Errorf("%d deploys of the models and %d of the tools for one new Org", m, tl)
+		}
+		if got := gate.live(); len(got["acme"]) != 1 || len(got["birch"]) != 0 {
+			t.Errorf("the gateway's part tools allows %v", got)
 		}
 		namespaces := &corev1.NamespaceList{}
 		if err := cluster.Admin.List(t.Context(), namespaces, client.MatchingLabels{engine.OwnerLabel: string(birch.UID)}); err != nil || len(namespaces.Items) != 1 {
