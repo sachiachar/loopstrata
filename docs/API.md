@@ -139,15 +139,13 @@ spec:
       url: https://ai-gateway.example.net
       config: { namespace: loopstrata-gateways }   # the driver's own settings
     anthropic: { driver: anthropic, credential: { name: anthropic } }
-    tracing: { driver: langfuse, url: https://langfuse.example.net, credential: { name: tracing } }
   use:                                    # which one is used for what
     identity: login
     models: ai-gateway
-    traces: tracing
 ```
 
 **Every provider has the same shape:** `driver`, `url`, `credential` and `config`, with an `audience`
-for gateways ([how it names one in a token](CONTROLLER.md#the-audience-of-a-gateway)). Name a provider by its role (`tracing`, not `langfuse`): changing products then changes only
+for gateways ([how it names one in a token](CONTROLLER.md#the-audience-of-a-gateway)). Name a provider by its role (`login`, not `keycloak`): changing products then changes only
 its own entry. `driver` is an open name, so a new product needs a new driver, not a new version of this
 API. `config` belongs to the driver, which publishes a schema for it.
 
@@ -160,13 +158,14 @@ something needs it:
 | `models` | Everything: the gateway for model calls |
 | `tools` | Tools, Knowledge and Memories: the gateway for tool calls. It may be the same provider as `models` |
 | `knowledge` | Knowledge |
-| `traces` | Seeing what agents did, and Evals with `conversations` ([which stores](#traces)) |
 | `code` | Tools with a `codeSandbox` |
 | `history` | `session` and `task` Agents: what was said and done, kept outside the sandbox ([below](#history)) |
 | `audit` | An Org's [`audit`](#audit): a record of what agents did, made outside them. Not the provider in `history` |
 | `memory` | Memories: what agents remember about each user ([below](#memory)) |
 | `state` | Loops and approvals |
 | `sandboxes` | Nothing extra: Substrate, at its usual address, if none is named |
+
+Where agents send their traces isn't here: [each Org names a store of its own](#traces).
 
 A service that serves models, such as `anthropic` above, is a provider too. Models name it, and the
 gateway calls it with its key.
@@ -208,21 +207,6 @@ on `config.auth`:
 `tokenUrl` may be at any identity provider, the platform's own or another. The token is the gateway's, so the
 model service sees the platform, not the user: the gateway has already checked the user and the agent. The
 user's own token isn't passed on, since it was issued for the gateway and not for the model service.
-
-### Traces
-
-Agents send their traces as OpenTelemetry, with its GenAI conventions, so any store that takes those works:
-
-| What | Works with |
-|---|---|
-| **Sending traces** | Any store that takes OpenTelemetry over HTTP. The `otlp` driver needs only its address and headers |
-| **Several Orgs in one store** | A driver that keeps a project for each Org (`org-projects`). None does yet. With `langfuse` and `otlp`, give each Org a store of its own, in its `use.traces` |
-| **Evals with `cases`** | Any store, or none |
-| **Evals with `conversations`** | A store the eval framework can read. METIS reads only Langfuse v4 |
-
-A combination that can't work is reported in the Org's or the Eval's status before anything runs.
-
-**Traces hold an agent's steps, and not what was said** ([the guide](AGENT-GUIDE.md#traces)). [What else can be seen of a running agent](ARCHITECTURE.md#seeing-what-an-agent-does).
 
 ### History
 
@@ -279,6 +263,10 @@ spec:
   roles: [customer, support_staff]             # as the identity provider has them
   limits: { agents: 20, modelTokensPerDay: 50000000, perUser: { requestsPerMinute: 20 } }
   use: { tools: acme-gateway }                 # optional: providers of its own, from the Platform's list
+  traces:                                      # optional: where its agents send their traces
+    driver: langfuse
+    url: https://traces-acme.example.net
+    credential: { name: traces-acme }          # a Secret in the controller's namespace
 ```
 
 The controller keeps:
@@ -294,8 +282,26 @@ gateway to itself. With its own identity provider behind a shared gateway, the g
 issuers, and let each vouch only for its own Org's agents. That's the feature `org-issuers`. Some identity providers give
 [each Org an issuer of its own](DRIVERS.md#an-issuer-for-each-org): then every Org needs that feature, or gateways to itself.
 
-**The security owner approves `use`, `defaultEgress` and `audit`,** in a new Org and in each change. `use` decides where the Org's data goes. `defaultEgress` lets the Org's
+**The security owner approves `use`, `traces`, `defaultEgress` and `audit`,** in a new Org and in each change. `use` and `traces` decide where the Org's data goes. `defaultEgress` lets the Org's
 agents reach more hosts without a grant. `audit` decides what can be proved later.
+
+### Traces
+
+**Each Org names its own trace store,** in `traces`. It has the shape of a provider: `driver`, `url`, `credential` and `config`. The Platform has none, so two Orgs can't share one by mistake. Without `traces`, agents run, and
+their traces go nowhere.
+
+Agents send their traces as OpenTelemetry, with its GenAI conventions, so any store that takes those works:
+
+| What | Works with |
+|---|---|
+| **Sending traces** | Any store that takes OpenTelemetry over HTTP. The `otlp` driver needs only its address and headers |
+| **Several Orgs in one store** | A driver that keeps a project for each Org (`org-projects`). None does yet. With `langfuse` and `otlp`, two Orgs that name the same `credential` are refused. So are two with the same `url`, if one of them has no `credential` |
+| **Evals with `cases`** | Any store, or none |
+| **Evals with `conversations`** | A store the eval framework can read. METIS reads only Langfuse v4 |
+
+A combination that can't work is reported in the Org's or the Eval's status before anything runs.
+
+**Traces hold an agent's steps, and not what was said** ([the guide](AGENT-GUIDE.md#traces)). [What else can be seen of a running agent](ARCHITECTURE.md#seeing-what-an-agent-does).
 
 ### Audit
 
@@ -332,7 +338,7 @@ spec:
 ```
 
 Most agents need no profile. Every sandbox can reach the platform's own addresses (its Org's gateways,
-the identity provider, the traces' provider and `agent-proxy`), and nothing else. A profile adds hosts.
+the identity provider, the Org's trace store and `agent-proxy`), and nothing else. A profile adds hosts.
 How it becomes a sandbox's egress policy, and the checks on it, is in
 [ARCHITECTURE.md](ARCHITECTURE.md#from-egress-profile-to-egress-policy). Editing a profile updates
 the policy of every running sandbox that uses it. If it takes something away, the controller also [replaces those sandboxes](CONTROLLER.md#connections-that-stay-open).
@@ -1044,7 +1050,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | **[Audit records](#audit)** | Many, and personal data | The bucket in `use.audit`, written and read only through the audit service |
 | **Front ends** | An agent has an address and an audience, so any client can use it | Their own configuration, and their clients in the identity provider |
 | **Users and roles** | They belong to the identity provider | The identity provider |
-| **Eval runs** | Started by releases and schedules | Their conversations in the traces' provider, marked as evals; the report for `retain`; the newest result in the Agent's status |
+| **Eval runs** | Started by releases and schedules | Their conversations in the Org's trace store, marked as evals; the report for `retain`; the newest result in the Agent's status |
 | **Revisions** | Derived from the Agent; git holds the history | The Agent's status and Substrate templates |
 | **Gateway configuration** | Rendered from the kinds above; written by no one directly | The gateways, deployed by the controller |
 
@@ -1058,7 +1064,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | Agents' client credentials | Made by the controller, and used by [the identity broker](IDENTITY-BROKER.md) | One agent. In the broker's namespace |
 | The traces' keys | Made by a person, copied by the controller, and added outside the sandbox | One Org. In the Org's namespace |
 | Knowledge-base API key | Datasets and documents | The platform's tenant |
-| The traces' provider's key, one for each Org | Send traces. It can't read them | One project |
+| The trace store's key, one for each Org | Send traces. It can't read them | One project |
 | Its service account at `ateapi` | Atespaces, templates, actors, egress policies | Global atespace creation |
 | The `history` bucket's keys | Recording turns and runs, and deleting them in time | That bucket; `agent-proxy` holds them too |
 | How long each Org's audit records are kept | It tells the audit service. That service holds the `audit` bucket's keys, and the controller can't use them | – |

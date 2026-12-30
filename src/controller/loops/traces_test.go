@@ -34,22 +34,27 @@ func tracesSecretOf(t *testing.T, org string) *corev1.Secret {
 	return s
 }
 
-// stores is a Platform with two trace stores, `one` and `two`, each at a host of its own.
+// stores is a Platform, and the Secrets of two trace stores, `one` and `two`, each at a host of its own.
 func stores(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"one", "two"} {
 		putSecret(t, name, name+".example.net", "public-key", "secret-key")
 	}
-	orgPlatform(t, func(p *v1alpha1.Platform) {
-		for _, name := range []string{"one", "two"} {
-			p.Spec.Providers[name] = v1alpha1.Provider{Driver: "langfuse", URL: "https://" + name + ".example.net", Credential: &v1alpha1.Secret{Name: name}}
-		}
-	})
+	orgPlatform(t, nil)
 }
 
-func traced(t *testing.T, name, store string) *v1alpha1.Org {
+// storeAt is what an Org says of one of these stores.
+func storeAt(name string) *v1alpha1.TraceStore {
+	return &v1alpha1.TraceStore{Driver: "langfuse", URL: "https://" + name + ".example.net", Credential: &v1alpha1.Secret{Name: name}}
+}
+
+// traced is an Org that keeps its traces in one of these stores. Its only role is `a`, unless some are given.
+func traced(t *testing.T, name, store string, roles ...string) *v1alpha1.Org {
 	t.Helper()
-	o := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Traces: store}}}
+	if len(roles) == 0 {
+		roles = []string{"a"}
+	}
+	o := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: roles, Traces: storeAt(store)}}
 	put(t, cluster.Git, o)
 	return o
 }
@@ -64,7 +69,7 @@ func holds(t *testing.T, o *v1alpha1.Org, store string) *corev1.Secret {
 	if len(s.Data) != 1 || string(s.Data[loops.KeyFor("Authorization", store+".example.net")]) != store+" "+password {
 		t.Errorf("the Secret has the keys %v, or a wrong value", slices.Collect(maps.Keys(s.Data)))
 	}
-	if want := map[string]string{engine.OwnerLabel: string(o.UID), "loopstrata.org/credential": "true"}; !maps.Equal(s.Labels, want) || s.Annotations[drivers.HostsAnnotation] != store+".example.net" || s.Annotations["loopstrata.org/address"] != "https://"+store+".example.net/otel" || s.Annotations["loopstrata.org/source"] != store+"/"+store+"/"+store+".example.net" {
+	if want := map[string]string{engine.OwnerLabel: string(o.UID), "loopstrata.org/credential": "true"}; !maps.Equal(s.Labels, want) || s.Annotations[drivers.HostsAnnotation] != store+".example.net" || s.Annotations["loopstrata.org/address"] != "https://"+store+".example.net/otel" || s.Annotations["loopstrata.org/source"] != "langfuse/"+store+"/"+store+".example.net" {
 		t.Errorf("its marks: %v %v", s.Labels, s.Annotations)
 	}
 	return s
@@ -137,12 +142,12 @@ func TestAnOrgGetsTheKeyForItsTraces(t *testing.T) {
 	}
 
 	// Another store has another key, for another host.
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use.Traces = "two" })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("two") })
 	orgReady(t, o)
 	holds(t, o, "two")
 
 	// Without a store, neither the key nor the name stays.
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use = nil })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = nil })
 	orgReady(t, o)
 	if tracesSecretOf(t, o.Name) != nil || o.Status.Scopes["traces"] != "" {
 		t.Errorf("the key is still there, or the name: %v", o.Status.Scopes)
@@ -211,15 +216,15 @@ func TestAKeyThatIsTakenAwayWaitsForNothing(t *testing.T) {
 	orgReady(t, o)
 	holds(t, o, "one")
 	p.login.set(func() { p.login.down = true })
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use = nil })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = nil })
 	orgIs(t, o, "IdentityReady", "False", "NoAnswer")
 	gone(t, o)
 
 	p.login.set(func() { p.login.down = false })
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use = &v1alpha1.OrgUse{Traces: "one"} })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("one") })
 	orgReady(t, o)
 	holds(t, o, "one")
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use, s.Limits = nil, &v1alpha1.OrgLimits{CostPerMonth: 5} })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces, s.Limits = nil, &v1alpha1.OrgLimits{CostPerMonth: 5} })
 	orgIs(t, o, "NamespaceReady", "False", "NotInThisVersion")
 	gone(t, o)
 }
@@ -234,23 +239,65 @@ func TestAnotherStoreThatIsntRight(t *testing.T) {
 	o := traced(t, "org-change-store", "one")
 	orgReady(t, o)
 	holds(t, o, "one")
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use.Traces = "two" })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("two") })
 	orgIs(t, o, "TracesReady", "False", "SharedProvider")
 	gone(t, o)
 	// The other Org's key was found to be its own. An Org that comes later doesn't take it away.
 	orgIs(t, other, "TracesReady", "False", "SharedProvider")
 	holds(t, other, "two")
 
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use.Traces = "one" })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("one") })
 	orgReady(t, o)
 	holds(t, o, "one")
 	if err := cluster.Git.Delete(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
 	p.tracing.set(func() { p.tracing.down = true })
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use.Traces = "two" })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("two") })
 	orgIs(t, o, "TracesReady", "False", "NoAnswer")
 	gone(t, o)
+}
+
+// The Org comes first, and then its key. Nothing in the cluster wakes the loop for that, so it looks again by itself.
+func TestAKeyThatComesAfterTheOrg(t *testing.T) {
+	orgPlatform(t, nil)
+	loops.QuickTraces(t)
+	cluster.Start(t, newProducts().drivers(nil), loops.Org)
+	o := traced(t, "org-traces-later", "later")
+	orgIs(t, o, "TracesReady", "False", "CredentialMissing")
+	putSecret(t, "later", "later.example.net", "public-key", "secret-key")
+	orgReady(t, o)
+	holds(t, o, "later")
+}
+
+// The Platform knows nothing of an Org's trace store, so its settings are judged here. While they're wrong, the Org has no key.
+func TestATraceStoreWithWrongSettings(t *testing.T) {
+	stores(t)
+	cluster.Start(t, newProducts().drivers(nil), loops.Org)
+	o := traced(t, "org-traces-wrong", "one")
+	orgReady(t, o)
+	for reason, change := range map[string]func(*v1alpha1.TraceStore){
+		"DriverNotFound":    func(s *v1alpha1.TraceStore) { s.Driver = "nothing" },
+		"WrongPart":         func(s *v1alpha1.TraceStore) { s.Driver = "keycloak" },
+		"UrlMissing":        func(s *v1alpha1.TraceStore) { s.URL = "" },
+		"ConfigInvalid":     func(s *v1alpha1.TraceStore) { s.Config = map[string]any{"more": "x"} },
+		"CredentialMissing": func(s *v1alpha1.TraceStore) { s.Credential = nil },
+		"HostNotAllowed":    func(s *v1alpha1.TraceStore) { s.URL = "https://elsewhere.example.net" },
+	} {
+		changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("one"); change(s.Traces) })
+		if m := orgIs(t, o, "TracesReady", "False", reason); strings.Contains(m, password) {
+			t.Errorf("%s: it shows the key", reason)
+		}
+		testcluster.Eventually(t, func() error {
+			if tracesSecretOf(t, o.Name) != nil {
+				return fmt.Errorf("%s: the key is still there", reason)
+			}
+			return nil
+		})
+		changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("one") })
+		orgReady(t, o)
+		holds(t, o, "one")
+	}
 }
 
 // A Platform admin takes the key back: no Org keeps a copy.
@@ -300,7 +347,7 @@ func TestASecretOfTheTeamsOwn(t *testing.T) {
 	}
 	lookAgain(t, o)
 	orgReady(t, o)
-	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Use = &v1alpha1.OrgUse{Traces: "one"} })
+	changeOrg(t, o, func(s *v1alpha1.OrgSpec) { s.Traces = storeAt("one") })
 	if m := orgIs(t, o, "TracesReady", "False", "NotOurs"); !strings.Contains(m, "Secret traces") {
 		t.Error(m)
 	}

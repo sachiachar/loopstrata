@@ -66,6 +66,14 @@ func KeepsAtMost(t testing.TB, n int) {
 // KeyFor is keyFor.
 var KeyFor = keyFor
 
+// QuickTraces lets the Orgs' loop look sooner at an Org whose trace store isn't right.
+func QuickTraces(t testing.TB) {
+	t.Helper()
+	was := tracesLooks
+	tracesLooks = 300 * time.Millisecond
+	t.Cleanup(func() { tracesLooks = was })
+}
+
 // QuickAgents makes the loops for Agents and for the broker's routes look often, until the test ends. Call it before the test starts a controller.
 func QuickAgents(t testing.TB) {
 	t.Helper()

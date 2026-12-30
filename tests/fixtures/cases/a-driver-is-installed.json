@@ -71,17 +71,10 @@
       }
      },
      "knowledge-base": {
-      "driver": "ragflow",
+      "driver": "nothing",
       "url": "https://ragflow.example.net",
       "credential": {
        "name": "knowledge-base"
-      }
-     },
-     "tracing": {
-      "driver": "nothing",
-      "url": "https://langfuse.example.net",
-      "credential": {
-       "name": "tracing"
       }
      },
      "audit-records": {
@@ -133,7 +126,6 @@
      "models": "gateway",
      "tools": "gateway",
      "knowledge": "knowledge-base",
-     "traces": "tracing",
      "audit": "audit-records",
      "code": "code-runner",
      "history": "conversations",
@@ -152,7 +144,7 @@
    "name": "default",
    "condition": "DriversFound",
    "reason": "DriverNotFound",
-   "message": "provider tracing: no driver named nothing"
+   "message": "provider knowledge-base: no driver named nothing"
   }
  ]
 }

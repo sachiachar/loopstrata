@@ -378,12 +378,10 @@ spec:
     login: { driver: keycloak, url: "http://keycloak.lt-run.svc.cluster.local:8080", credential: { name: login } }
     agw: { driver: agentgateway, url: "http://$gateway", config: { openapi: { namespace: loopstrata-gateways-openapi, image: "$SMALL" } } }
     in-house: { driver: openai-compatible, url: "http://model.lt-run.svc.cluster.local:9000/v1", credential: { name: in-house } }
-    traces-acme: { driver: langfuse, url: "http://web.lt-langfuse.svc.cluster.local:3000", credential: { name: traces-acme } }
-    traces-globex: { driver: langfuse, url: "http://web.lt-langfuse.svc.cluster.local:3000", credential: { name: traces-globex } }
   use: { identity: login, models: agw, tools: agw }
 YAML
     for n in 1 2 3; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Model\nmetadata: { name: m%s }\nspec: { provider: in-house, upstream: made-up-%s }\n' $n $n; done
-    for org in $orgs; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Org\nmetadata: { name: %s }\nspec: { roles: [customer, support], use: { traces: traces-%s } }\n' $org $org; done
+    for org in $orgs; do printf -- '---\napiVersion: loopstrata.org/v1alpha1\nkind: Org\nmetadata: { name: %s }\nspec: { roles: [customer, support], traces: { driver: langfuse, url: "http://web.lt-langfuse.svc.cluster.local:3000", credential: { name: traces-%s } } }\n' $org $org; done
 } | argo
 for org in $orgs; do
     for i in {1..90}; do

@@ -165,7 +165,7 @@ def driver_catalogue():
     parts = ["", "## Drivers", "", "By module, then by provider, from [src/drivers/](../src/drivers/). Only parts of some are built. [DRIVERS.md](DRIVERS.md) says what each",
              "module asks of a driver and how to add one.", "",
              table(["Module", "`use`", "Driver", "Provider", "Features", "Its Secret holds"],
-                   [(m, ", ".join(f"`{p}`" for p in d["parts"] if p in model.PARTS) or "—", link(m, n), f"{d['title']}. {d['about']}", ", ".join(f"`{f}`" for f in d["features"]) or "—", keys_text(d))
+                   [(m, ", ".join(f"`{p}`" for p in d["parts"] if p in model.PARTS) or ("an Org's `traces`" if m == "traces" else "—"), link(m, n), f"{d['title']}. {d['about']}", ", ".join(f"`{f}`" for f in d["features"]) or "—", keys_text(d))
                     for m, found in drivers.CATALOGUE.items() for n, d in found.items()])]
     for m, found in drivers.CATALOGUE.items():
         for n, d in found.items():

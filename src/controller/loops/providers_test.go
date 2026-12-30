@@ -214,7 +214,8 @@ var acmeSecrets = map[string]struct {
 	"anthropic":      {"ai-gateway.example.net,gateway.example.net", []string{"api-key"}},
 	"in-house":       {"models.internal.example.net,login.internal.example.net,ai-gateway.example.net,gateway.example.net", []string{"api-key", "client-id", "client-secret"}},
 	"knowledge-base": {"ragflow.example.net", []string{"api-key"}},
-	"tracing":        {"langfuse.example.net", []string{"public-key", "secret-key"}},
+	"traces-acme":    {"traces-acme.example.net", []string{"public-key", "secret-key"}},
+	"traces-birch":   {"traces-birch.example.net", []string{"public-key", "secret-key"}},
 	"audit-records":  {"storage.example.net", []string{"accessKeyId", "secretAccessKey"}},
 }
 

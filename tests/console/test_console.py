@@ -491,11 +491,18 @@ def test_traces_follow_what_happens_to_the_platform(p):
     t = p.get(f"/traces/acme/{newest(p, 'session-agent', state='issue')['id']}")
     assert [(s["model"], s["state"]) for s in t["spans"] if s["kind"] == "model"][:2] == [("claude-sonnet-5-5", "failed"), ("qwen3-14b-awq", "ok")]
     p.sim.down.clear()
-    p.sim.down.add("tracing")                   # nothing is recorded, and the page says why
+    p.post("/simulation", {"fault": "provider", "target": "acme/traces", "on": True})                   # nothing is recorded, and the page says why
     count = sum(map(len, p.sim.traces.kept.values()))
     p.later(120)
     d = p.get("/traces")
     assert sum(map(len, p.sim.traces.kept.values())) == count and d["traces"] == [] and d["stores"][0]["why"] == "down"
+    assert conditions(p, *ORG)["TracesReady"] == conditions(p, *ORG)["Ready"] == ("False", "NoAnswer") and statuses_fit(p) == []
+    assert p.get("/map/acme")["traces"] == {"name": "Langfuse", "ready": False}
+    assert [i["resource"]["name"] for i in p.get("/home")["now"]] == ["acme"] and p.get("/home")["down"] == []
+    assert [i["kind"] for i in p.as_("priya").get("/home")["needs"]] == ["Trace store"]
+    assert p.get("/simulation")["stores"] == [{"name": "acme/traces", "org": "acme", "down": True}]
+    p.post("/simulation", {"fault": "provider", "target": "acme/traces", "on": False})
+    assert conditions(p, *ORG)["Ready"][0] == "True"
 
 
 def test_a_running_trace_ends_when_its_agent_is_stopped(p):
@@ -519,7 +526,7 @@ def test_without_a_trace_store_it_says_so(p):
     p.post("/simulation/start", {"start": "empty"})
     p.sim = p.console.cluster
     make_it(p.as_("priya"), [PLATFORM, {"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"]}}])
-    assert p.get("/traces") == {"stores": [{"org": "globex", "name": None, "why": "none"}], "traces": [], "more": 0}
+    assert p.get("/traces") == {"stores": [{"org": "globex", "driver": None, "why": "none"}], "traces": [], "more": 0}
 
 
 # --- traces in Langfuse: a stand-in that answers as server 4.97 did when asked ---
@@ -716,10 +723,8 @@ def test_a_persons_warnings_are_of_the_orgs_they_see(p):
     base = p.console.repo.tree()
     two = type(base)(base.files)
     agent = p.spec("service-agent")
-    platform = next(d for d in base.docs() if d["kind"] == "Platform")
-    platform["spec"]["providers"]["globex-tracing"] = platform["spec"]["providers"]["tracing"]     # Orgs can't share a Langfuse
-    two.put(platform)
-    two.put({"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], "use": {"traces": "globex-tracing"}}})
+    traces = {"driver": "langfuse", "url": "https://traces-globex.example.net", "credential": {"name": "traces-globex"}}     # Orgs can't share a Langfuse
+    two.put({"apiVersion": API, "kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], "traces": traces}})
     two.put({**agent, "metadata": {"name": "service-agent", "namespace": "globex"}})
     said = {who: p.console.warnings(p.console.people[who], base, two) for who in ("priya", "omar")}
     assert any(w.startswith("Agent/service-agent: not Granted: ") for w in said["priya"])
@@ -763,8 +768,9 @@ def test_the_first_condition_that_stops_stops_the_rest(p):
 
 
 @pytest.mark.parametrize("k,what,condition,reason", [
-    (("Platform", None, "default"), lambda s: s["providers"]["tracing"].update(driver="nothing"), "DriversFound", "DriverNotFound"),
+    (("Platform", None, "default"), lambda s: s["providers"]["knowledge-base"].update(driver="nothing"), "DriversFound", "DriverNotFound"),
     (("Platform", None, "default"), lambda s: s["providers"]["knowledge-base"].pop("url"), "ConfigValid", "UrlMissing"),
+    (ORG, lambda s: s["traces"].update(driver="nothing"), "TracesReady", "DriverNotFound"),
     (ORG, lambda s: s.update(use={"audit": "conversations"}), "AuditReady", "SharedProvider"),
     (ORG, lambda s: s.update(defaultEgress=["nothing"]), "Ready", "NotFound"),
     (("Model", None, "claude-haiku-4-5"), lambda s: s.update(provider="nothing"), "Available", "NotFound"),

@@ -1,5 +1,5 @@
 // The console's frame: signing in, finding your way, and keeping the page up to date. The pages are in pages.js and setup.js.
-import { action, api, ask, CLUSTER, ctx, go, h, to, toOrg } from "./ui.js";
+import { action, api, ask, CLUSTER, ctx, go, h, orgName, to, toOrg } from "./ui.js";
 import { activity, agent, agents, change, changes, guide, home, orgs, platform, resources, rights } from "./pages.js";
 import { agentForm } from "./form.js";
 import { trace, traces } from "./traces.js";
@@ -19,6 +19,7 @@ async function simulation() {
   box.append(h("div", { cls: "stack" }, h("h2", {}, "Make something go wrong"), h("p", {}, "The platform behind this console is simulated. Switch on a fault to see how the console explains it."),
     !d.providers.length && h("p", { cls: "quiet" }, "Nothing can go wrong yet: connect the platform first."),
     part("A provider stops answering", d.providers.map((p) => check(p.name, p.down, turn("provider", p.name)))),
+    part("An Org's trace store stops answering", d.stores.map((s) => check(orgName(s.org), s.down, turn("provider", s.name)))),
     part("The next release fails its Evals", d.agents.filter((a) => a.gate).map((a) => check(a.name, a.fails, turn("gate", `${a.org}/${a.name}`)))),
     part("Someone stops an agent with kubectl", d.agents.map((a) => check(a.name, a.held, turn("hold", `${a.org}/${a.name}`)))),
     h("div", { cls: "row" }, h("button", { cls: "button main", type: "button", onclick: () => box.close() }, "Done"), h("button", { cls: "button", type: "button", onclick: () => { box.close(); signIn(); } }, "Start over…"))));

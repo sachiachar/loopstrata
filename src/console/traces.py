@@ -153,7 +153,7 @@ class Traces:
         policy = sim.live.get(ns, {}).get("spec", {})
         about = references.operations([x["doc"] for k, x in sim.objects.items() if k[1] == ns])
         rights, grant = sim.rights(ns, n, policy), policy.get("agents", {}).get(n)
-        store, alone = sim.provider(ns, "traces"), self.unattended(ns, n, spec)
+        store, alone = sim.store(ns), self.unattended(ns, n, spec)
         roles = [] if grant is None else grant.get("roles", sim.objects.get(("Org", None, ns), {"doc": {"spec": {"roles": []}}})["doc"]["spec"]["roles"])
         if not store or store in sim.down or (not alone and (not roles or sim.provider(ns, "identity") in sim.down)):
             return None                     # nowhere to send it, or nobody can ask

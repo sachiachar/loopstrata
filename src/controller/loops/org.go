@@ -26,11 +26,15 @@ import (
 // sandboxes, and the key for its agents' traces.
 // docs/CONTROLLER.md#org.
 //
-// An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share every trace store.
+// An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share a trace store.
 var Org = engine.For("org", org, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
 
 // longestStep ends a step at a provider that hangs. It's short enough that all steps of a run, and the status, fit in the engine's limit.
 const longestStep = 15 * time.Second
+
+// orgLooks is how often the loop looks at an Org, and tracesLooks at one whose trace store isn't right. Its key often comes after the Org, since a
+// Langfuse project's id has the Org's uid. Nothing tells us of that Secret.
+var orgLooks, tracesLooks = 10 * time.Minute, time.Minute
 
 func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, error) {
 	judged, err := k.Check(ctx, o)
@@ -62,7 +66,11 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 	if e, ok := errors.AsType[*drivers.Error](again); ok && e.After > 0 { // it waits, and nothing failed
 		return e.After, k.WriteStatus(ctx, o, after, judged)
 	}
-	return 10 * time.Minute, errors.Join(k.WriteStatus(ctx, o, after, judged), again)
+	look := orgLooks
+	if judged["TracesReady"].Status == status.False {
+		look = tracesLooks
+	}
+	return look, errors.Join(k.WriteStatus(ctx, o, after, judged), again)
 }
 
 // afterVersion1 is the fields that an Org has and version 1 doesn't cover.
@@ -150,10 +158,14 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 			return space, d.LetRead(ctx, p, space, o.Name) // the space is the Org's, also if this fails
 		}},
 		{"TracesReady", "traces", func(ctx context.Context) (string, error) {
-			return traces(ctx, k, platform, storeOf(platform, o), whose)
+			return traces(ctx, k, o.Spec.Traces, whose)
 		}},
 	} {
-		if _, wrong := judged[step.condition]; wrong { // the checks found something
+		if found, wrong := judged[step.condition]; wrong { // the checks found something
+			// A trace store that's wrong by itself takes its key away. With SharedProvider, the first Org's key was found to be its own, and stays.
+			if step.part == "traces" && found.Reason != "SharedProvider" {
+				return removeTracesSecret(ctx, k, whose), nil
+			}
 			return nil, nil
 		}
 		var scope string

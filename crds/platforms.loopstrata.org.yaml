@@ -122,12 +122,6 @@ spec:
                     description: The knowledge base. Needed for Knowledge.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
-                  traces:
-                    type: string
-                    description: 'Where traces go: any store that takes OpenTelemetry. Evals with `conversations`
-                      need one their framework can read.'
-                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
-                    maxLength: 63
                   code:
                     type: string
                     description: What runs generated code. Needed for Tools with a `codeSandbox`.
@@ -180,8 +174,6 @@ spec:
               message: use.tools names one of the providers
             - rule: '!has(self.use.knowledge) || self.use.knowledge in self.providers'
               message: use.knowledge names one of the providers
-            - rule: '!has(self.use.traces) || self.use.traces in self.providers'
-              message: use.traces names one of the providers
             - rule: '!has(self.use.code) || self.use.code in self.providers'
               message: use.code names one of the providers
             - rule: '!has(self.use.sandboxes) || self.use.sandboxes in self.providers'

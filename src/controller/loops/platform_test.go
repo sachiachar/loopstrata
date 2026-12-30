@@ -80,7 +80,7 @@ func TestADriverMustDoThePartItIsUsedFor(t *testing.T) {
 func TestOneBadProviderStopsOnlyWhatUsesIt(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
-	for host, how := range map[string]string{"models.internal.example.net": "slow", "ragflow.example.net": "refuses", "langfuse.example.net": "raw",
+	for host, how := range map[string]string{"models.internal.example.net": "slow", "ragflow.example.net": "refuses", "ai-gateway.example.net": "raw",
 		"mcp-gateway.example.net": "crashes", "storage.example.net": "down"} {
 		n.set(host, how)
 	}
@@ -90,8 +90,8 @@ func TestOneBadProviderStopsOnlyWhatUsesIt(t *testing.T) {
 	cluster.Start(t, set, loops.Platform, loops.Model)
 
 	becomes(t, p, "Reachable", "False", "NoAnswer")
-	for name, says := range map[string]string{"login": "", "ai-gateway": "", "anthropic": "", "in-house": "no answer within 10s", "knowledge-base": "doesn't take the credential",
-		"tracing": "doesn't say why", "mcp-gateway": "crashed", "audit-records": "nothing answers"} {
+	for name, says := range map[string]string{"login": "", "anthropic": "", "in-house": "no answer within 10s", "knowledge-base": "doesn't take the credential",
+		"ai-gateway": "doesn't say why", "mcp-gateway": "crashed", "audit-records": "nothing answers"} {
 		s := p.Status.Providers[name]
 		if s.Ready == nil || *s.Ready != (says == "") || !strings.Contains(s.Message, says) || says != "" && !strings.HasPrefix(s.Message, "provider "+name+": ") {
 			t.Errorf("%s: %+v", name, s)
@@ -139,7 +139,7 @@ func TestAProviderThatComesBackIsSeenSoon(t *testing.T) {
 
 // Only a person can change a wrong setting. Until then, nobody is asked more often than usual.
 func TestAWrongSettingAndAProviderThatIsDown(t *testing.T) {
-	p := acme(t, func(p *v1alpha1.Platform) { onProvider("tracing", func(p *v1alpha1.Provider) { p.URL = "" })(p) })
+	p := acme(t, func(p *v1alpha1.Platform) { onProvider("audit-records", func(p *v1alpha1.Provider) { p.URL = "" })(p) })
 	n, set := acmes()
 	n.set("ragflow.example.net", "down")
 	cluster.Start(t, set, loops.Platform)
@@ -255,15 +255,15 @@ func TestAPlatformHasOnlyThePartsOfVersion1(t *testing.T) {
 func TestWhatTheChecksFindIsSaidOnce(t *testing.T) {
 	p := acme(t, func(p *v1alpha1.Platform) {
 		onProvider("login", func(p *v1alpha1.Provider) { p.Config = map[string]any{"pasword": password} })(p)
-		onProvider("tracing", func(p *v1alpha1.Provider) { p.URL = "" })(p)
+		onProvider("audit-records", func(p *v1alpha1.Provider) { p.URL = "" })(p)
 	})
 	n, set := acmes()
 	cluster.Start(t, set, loops.Platform)
-	m := becomes(t, p, "ConfigValid", "False", "ConfigInvalid")
+	m := becomes(t, p, "ConfigValid", "False", "UrlMissing")
 	if strings.Count(m, "pasword") != 1 || strings.Contains(m, password) || !strings.Contains(m, "needs a url") {
 		t.Error(m)
 	}
-	if s := p.Status.Providers["tracing"]; s.Ready == nil || *s.Ready || !strings.Contains(s.Message, "needs a url") {
+	if s := p.Status.Providers["audit-records"]; s.Ready == nil || *s.Ready || !strings.Contains(s.Message, "needs a url") {
 		t.Errorf("%+v", s)
 	}
 	if asked, _ := n.of("auth.example.net"); asked != 0 {

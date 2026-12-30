@@ -326,8 +326,6 @@ type PlatformUse struct {
 	Tools string `json:"tools,omitzero"`
 	// The knowledge base. Needed for Knowledge.
 	Knowledge string `json:"knowledge,omitzero"`
-	// Where traces go: any store that takes OpenTelemetry. Evals with `conversations` need one their framework can read.
-	Traces string `json:"traces,omitzero"`
 	// What runs generated code. Needed for Tools with a `codeSandbox`.
 	Code string `json:"code,omitzero"`
 	// What runs the agents; Substrate, at its usual address, if none.
@@ -380,8 +378,6 @@ type OrgUse struct {
 	// One of the Platform's `providers`.
 	Knowledge string `json:"knowledge,omitzero"`
 	// One of the Platform's `providers`.
-	Traces string `json:"traces,omitzero"`
-	// One of the Platform's `providers`.
 	Code string `json:"code,omitzero"`
 	// One of the Platform's `providers`.
 	History string `json:"history,omitzero"`
@@ -389,6 +385,17 @@ type OrgUse struct {
 	Audit string `json:"audit,omitzero"`
 	// One of the Platform's `providers`.
 	Memory string `json:"memory,omitzero"`
+}
+
+type TraceStore struct {
+	// The driver that speaks to it. An open name, not a list: `<name>`, or `<domain>/<name>` for one made elsewhere.
+	Driver string `json:"driver,omitzero"`
+	// Its address, if the driver can't know it: https, or http for a Service in the cluster.
+	URL string `json:"url,omitzero"`
+	// The Secret with the key that sends traces, in the controller's namespace. The driver says which keys it holds. No other Org may name the same Secret.
+	Credential *Secret `json:"credential,omitzero"`
+	// The driver's own settings, checked against the schema the driver publishes. Never a secret.
+	Config map[string]any `json:"config,omitzero"`
 }
 
 type Rate struct {
@@ -429,6 +436,8 @@ type OrgSpec struct {
 	DefaultEgress []string `json:"defaultEgress,omitzero"`
 	// Providers of its own, instead of the Platform's `use`: its own identity provider, or a gateway to itself.
 	Use *OrgUse `json:"use,omitzero"`
+	// Where the Org's traces go: a store of its own, which takes OpenTelemetry. None are kept if not given. Evals with `conversations` need one their framework can read.
+	Traces *TraceStore `json:"traces,omitzero"`
 	// Ceilings for the whole Org.
 	Limits *OrgLimits `json:"limits,omitzero"`
 	// What's recorded for an audit, outside every agent, so that no agent can change it or leave something out. Nothing if not given.

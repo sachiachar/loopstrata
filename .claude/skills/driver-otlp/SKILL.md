@@ -15,7 +15,7 @@ Module **traces**: [otlp.py](../../../src/drivers/traces/otlp.py). [Its settings
 ## Watch out for
 
 - It **only sends**. `read_api` is `None`, so the console can't show these traces and METIS can't grade from them. Evals with `cases` still work.
-- It has no `org-projects`: Orgs that share such a store would see each other's traces. Give each a provider of its own, in its `use.traces`.
+- It has no `org-projects`: Orgs that share such a store would see each other's traces. Give each a store of its own, in its `traces`.
 - A header that holds a key belongs in the Secret, never in `config.headers`.
 - A store that should also keep projects or be read back needs a driver of its own. Don't add one store's behaviour here.
 

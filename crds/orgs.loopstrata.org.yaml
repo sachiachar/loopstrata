@@ -93,11 +93,6 @@ spec:
                     description: One of the Platform's `providers`.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
-                  traces:
-                    type: string
-                    description: One of the Platform's `providers`.
-                    pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
-                    maxLength: 63
                   code:
                     type: string
                     description: One of the Platform's `providers`.
@@ -118,6 +113,46 @@ spec:
                     description: One of the Platform's `providers`.
                     pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                     maxLength: 63
+              traces:
+                type: object
+                description: 'Where the Org''s traces go: a store of its own, which takes OpenTelemetry. None are
+                  kept if not given. Evals with `conversations` need one their framework can read.'
+                properties:
+                  driver:
+                    type: string
+                    description: 'The driver that speaks to it. An open name, not a list: `<name>`, or `<domain>/<name>`
+                      for one made elsewhere.'
+                    pattern: ^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[a-z]([-a-z0-9]*[a-z0-9])?$
+                    maxLength: 128
+                  url:
+                    type: string
+                    description: 'Its address, if the driver can''t know it: https, or http for a Service in the
+                      cluster.'
+                    pattern: ^https?://[^\s]+$
+                    maxLength: 2048
+                  credential:
+                    type: object
+                    description: The Secret with the key that sends traces, in the controller's namespace. The driver
+                      says which keys it holds. No other Org may name the same Secret.
+                    properties:
+                      name:
+                        type: string
+                        description: The Secret's name.
+                        pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                        maxLength: 253
+                    required:
+                    - name
+                  config:
+                    type: object
+                    description: The driver's own settings, checked against the schema the driver publishes. Never
+                      a secret.
+                    x-kubernetes-preserve-unknown-fields: true
+                required:
+                - driver
+                x-kubernetes-validations:
+                - rule: '!has(self.url) || self.url.startsWith(''https://'') || self.url.matches(''^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$'')'
+                  message: 'http only for a Service in the cluster, `http://<service>.<namespace>.svc`: tokens travel
+                    over it'
               limits:
                 type: object
                 description: Ceilings for the whole Org.

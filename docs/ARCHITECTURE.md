@@ -191,7 +191,7 @@ A Platform admin works for all Orgs, but must not see the credentials or act as 
 | Change the controller's image or settings in git | **The security owner approves** |
 | Change a provider's `url`, so that a credential goes to another server | [Each Secret names its hosts](CONTROLLER.md#where-a-secret-may-be-sent) |
 | Change `config`, `credential` or `use`, so that a credential goes to another account at the same host | **The security owner approves** |
-| Change an Org's `use`, so that its data goes to another provider, or its `defaultEgress`, so that its agents reach more hosts | **The security owner approves** |
+| Change an Org's `use` or `traces`, so that its data goes to another provider or store, or its `defaultEgress`, so that its agents reach more hosts | **The security owner approves** |
 
 So in git, the Platform, the Orgs and the controller's installation need two people: the Platform admin who writes the change, and the security owner who approves it. CODEOWNERS works for a whole file, so this is for each change of the
 Platform or an Org, and for a new Org. A Model needs no such approval.
@@ -329,7 +329,7 @@ port (8444). Each actor gets an egress policy built from the platform's addresse
 
 The controller builds the policy when it creates an actor, and again when a profile or a grant changes. [A right that's taken away](CONTROLLER.md#when-a-right-is-taken-away) leaves running actors too:
 
-1. **Start** with the platform's own addresses, [the identity broker](IDENTITY-BROKER.md) (with proof of the sandbox added), the traces' provider (with the Org's key added)
+1. **Start** with the platform's own addresses, [the identity broker](IDENTITY-BROKER.md) (with proof of the sandbox added), the Org's trace store (with the Org's key added)
    and, for `session` and `task`, `agent-proxy`. An agent can't reach the gateways or the identity provider itself.
 2. **Collect** the profiles the agent names. Each must be in the Org's `defaultEgress` or granted to the
    agent in the AccessPolicy.

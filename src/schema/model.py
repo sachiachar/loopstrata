@@ -203,7 +203,6 @@ PARTS = {
     "models": "The gateway every model call goes through.",
     "tools": "The gateway every tool call goes through, except to a code sandbox with `route: direct`. Needed for Tools, Knowledge and Memories.",
     "knowledge": "The knowledge base. Needed for Knowledge.",
-    "traces": "Where traces go: any store that takes OpenTelemetry. Evals with `conversations` need one their framework can read.",
     "code": "What runs generated code. Needed for Tools with a `codeSandbox`.",
     "sandboxes": "What runs the agents; Substrate, at its usual address, if none.",
     "history": "Where conversations and runs are recorded, turn by turn, so that they outlive their sandbox. Needed for `session` and `task` Agents.",
@@ -211,21 +210,32 @@ PARTS = {
     "memory": "Where what agents remember about each user is kept. Needed for Memories.",
     "state": "The database of Loops' runs and people's decisions. Needed for Loops and approvals.",
 }
-ORG_PARTS = ["identity", "models", "tools", "knowledge", "traces", "code", "history", "audit", "memory"]   # what an Org may have of its own
+ORG_PARTS = ["identity", "models", "tools", "knowledge", "code", "history", "audit", "memory"]   # what an Org may have of its own
+
+DRIVER_OF_IT = driver("The driver that speaks to it.")
+ADDRESS = string("Its address, if the driver can't know it: https, or http for a Service in the cluster.", pattern=URL, max_length=2048)
+SETTINGS = free("The driver's own settings, checked against the schema the driver publishes. Never a secret.")
+SAFE_ADDRESS = ("!has(self.url) || self.url.startsWith('https://') || self.url.matches('^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$')",
+                "http only for a Service in the cluster, `http://<service>.<namespace>.svc`: tokens travel over it")
 
 PROVIDER = obj("A product or service the platform uses. Every one has this same shape.", {
-    "driver": driver("The driver that speaks to it."),
-    "url": string("Its address, if the driver can't know it: https, or http for a Service in the cluster.", pattern=URL, max_length=2048),
+    "driver": DRIVER_OF_IT,
+    "url": ADDRESS,
     "credential": secret("The Secret that signs in to it, in the controller's namespace. The driver says which keys it holds. "
                          "For a service that serves models, the model gateway uses it, and agents never see it."),
     "audience": string("For a gateway, or a code sandbox reached directly: the start of the audience of the tokens it accepts; the provider's name here if none. "
                        "A gateway adds `-models` or `-tools`; a code sandbox adds nothing. No two providers may get the same audience.",
                        min_length=1, max_length=253),
-    "config": free("The driver's own settings, checked against the schema the driver publishes. Never a secret."),
-}, required=("driver",), rules=[
-    ("!has(self.url) || self.url.startsWith('https://') || self.url.matches('^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$')",
-     "http only for a Service in the cluster, `http://<service>.<namespace>.svc`: tokens travel over it"),
-])
+    "config": SETTINGS,
+}, required=("driver",), rules=[SAFE_ADDRESS])
+
+# An Org's own: no Org may read another's traces, so none is shared by way of the Platform.
+TRACE_STORE = obj("Where the Org's traces go: a store of its own, which takes OpenTelemetry. None are kept if not given. Evals with `conversations` need one their framework can read.", {
+    "driver": DRIVER_OF_IT,
+    "url": ADDRESS,
+    "credential": secret("The Secret with the key that sends traces, in the controller's namespace. The driver says which keys it holds. No other Org may name the same Secret."),
+    "config": SETTINGS,
+}, required=("driver",), rules=[SAFE_ADDRESS])
 
 kind("Platform", "platforms", "Cluster",
      "The providers this platform uses, and which one it uses for what. One, named `default`.",
@@ -261,6 +271,7 @@ kind("Org", "orgs", "Cluster",
          "defaultEgress": names("EgressProfiles for Agents that name none. The platform's own addresses need no profile."),
          "use": obj("Providers of its own, instead of the Platform's `use`: its own identity provider, or a gateway to itself.",
                     {p: name("One of the Platform's `providers`.") for p in ORG_PARTS}),
+         "traces": TRACE_STORE,
          "limits": obj("Ceilings for the whole Org.", {
              "agents": integer("Agents.", minimum=0),
              "modelTokensPerDay": integer("Model tokens a day, all agents together.", minimum=1),

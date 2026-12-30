@@ -37,6 +37,8 @@ If port 13000 is taken, set another one, such as `PORT=13001`.
 | Langfuse stopped, then started | `NoAnswer`, and the Secret and the project's id stay. Then `TracesReady` |
 | The Org without a trace store | `TracesReady`, and the Secret and the project's id go |
 
+In that run, the trace store was a provider of the Platform. Since [#343](https://github.com/sachiachar/loopstrata/issues/343) it's in the Org's `traces`. The test is changed for that, and hasn't run again. A wrong key and a Secret for another host now show in the Org's `TracesReady`.
+
 Not tried in this run: Langfuse's Helm chart, and a real proxy in front of Langfuse. The test's own https server stands in for one.
 
 What Langfuse itself does was tried by hand on 21 Dec 2026, with the same version and without the controller. The driver's own tests use a stand-in that answers as Langfuse did then:

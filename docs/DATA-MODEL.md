@@ -45,6 +45,7 @@ erDiagram
         list roles
         list defaultEgress
         map use "providers of its own"
+        object traces "its own trace store"
         object limits
     }
 ```
@@ -329,7 +330,7 @@ It waits instead, with `Granted` false and the missing grants listed in `status.
 | `spec.evals[].name` | Agent | Eval, whose judge the Agent doesn't need and whose users' roles may use it | Agent not `GatePassed` if it blocks; otherwise its result is `Errored` |
 | `spec.cases.configMap`, `spec.conversations.specification` | Eval | A ConfigMap in the Org's namespace; a folder in git | Eval not `SourceReady` |
 | `spec.conversations.models` | Eval | Models in a format the framework speaks, granted to the service `eval-runner` | Eval not `Granted` |
-| `spec.conversations.driver` | Eval | An installed eval driver, that can read the `use.traces` of the Org or the Platform | Eval not `Ready` |
+| `spec.conversations.driver` | Eval | An installed eval driver, that can read the Org's `traces` | Eval not `Ready` |
 | `spec.users[].role` | Eval | The Org's `roles` | Eval not `Granted` |
 | `spec.agent`, `spec.loop` | Hold | An Agent or Loop of the Org | Nothing to stop yet: Hold not `Stopped`. It applies as soon as there is one |
 | `spec.backend.knowledge.name`, `spec.backend.memory.name` | Tool | Knowledge, Memory | Set by the controller only |
