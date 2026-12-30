@@ -7,27 +7,19 @@ metadata: { name: default }
 spec:
   providers:
     login: { driver: keycloak, url: "https://auth.example.net", credential: { name: login } }
-    gateway: { driver: agentgateway, url: "https://gateway.example.net" }      # for models and tools
-    # Acme's own gateways (org.yaml). agentgateway's driver enforces limits and budgets only with a `counter`.
-    ai-gateway:
-      driver: akamai-ai-api-manager
-      url: https://ai-gateway.example.net
-      credential: { name: ai-gateway }
+    gateway:                                    # for models and tools. It needs no credential
+      driver: agentgateway
+      url: https://gateway.example.net
       config:
-        project: demoagent-ai-gateway
-        firewall: { prompt: block, answer: block }
-        masking: { prompt: mask, answer: mask, types: [finance-credit-card, id, secret] }   # not emails: orders are found by them
-    mcp-gateway:
-      driver: akamai-ai-api-manager
-      url: https://mcp-gateway.example.net
-      credential: { name: mcp-gateway }
-      config: { project: demoagent-mcp-gateway }
+        counter: { namespace: loopstrata-counter }      # where all its copies count limits and budgets together
+        openapi:                                        # a small gateway for each Tool from an OpenAPI document
+          namespace: loopstrata-gateways-openapi
+          image: "registry.example.com/agentgateway@sha256:0000000000000000000000000000000000000000000000000000000000000000"
     anthropic: { driver: anthropic, credential: { name: anthropic } }
     in-house:
       driver: openai-compatible
       url: https://models.internal.example.net/v1
-      credential: { name: in-house }            # client-id and client-secret, exchanged at tokenUrl for a token
-      config: { auth: oauth, tokenUrl: "https://login.internal.example.net/oauth/token" }
+      credential: { name: in-house }            # an api-key. agentgateway's driver can't sign in with OAuth yet
     knowledge-base: { driver: ragflow, url: "https://ragflow.example.net", credential: { name: knowledge-base } }
     tracing: { driver: langfuse, url: "https://langfuse.example.net", credential: { name: tracing } }
     audit-records: { driver: s3, url: "https://storage.example.net/demoagent-audit", credential: { name: audit-records }, config: { region: us-ord-1 } }

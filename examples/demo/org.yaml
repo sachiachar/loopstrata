@@ -1,0 +1,10 @@
+# Acme Retail with gateways of its own. They can do what agentgateway's driver can't yet, and what the rest of the demo needs.
+apiVersion: loopstrata.org/v1alpha1
+kind: Org
+metadata: { name: acme }
+spec:
+  displayName: Acme Retail
+  use: { models: ai-gateway, tools: mcp-gateway }      # its own gateways, and not the Platform's
+  roles: [customer, support_staff, auditor]
+  limits: { agents: 20, modelTokensPerDay: 50000000, perUser: { requestsPerMinute: 20 } }
+  audit: { record: calls, retain: 8760h, readers: [auditor] }      # who did what, and not what was said

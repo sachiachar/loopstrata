@@ -173,7 +173,7 @@ def test_a_new_org_with_a_tool_and_an_agent(acme):
     org = resource("Org", "birch", {"displayName": "Birch", "roles": ["support", "customer"], "use": {"traces": "birch-tracing"}})
     d = Assistant(acme).draft([org + "---\n" + TOOL, AGENT], used_by=["support"], opens={"parcels.find": ["support"]})
     assert (d["valid"], d["errors"], d["wrongBefore"], d["saved"]) == (True, [], [], False)
-    assert [w.split(":")[0] for w in d["warnings"]] == ["Model/qwen3-14b-awq"]        # the shared gateway can't sign in to it, and Birch doesn't use it
+    assert d["warnings"] == []
     assert "No release can run an agent" in d["today"]        # in each draft: a host's model left it out when only describe() said so
     assert d["rightsAdded"] == ["parcels.find", "claude-haiku-4-5"]
     assert {c["owner"]: [f["path"] for f in c["files"]] for c in d["changes"]} == {
@@ -185,8 +185,8 @@ def test_a_new_org_with_a_tool_and_an_agent(acme):
 def test_what_a_second_org_can_not_share_is_a_warning(acme):
     """Each resource is right by itself, so the draft is valid. But neither Org would get its traces."""
     d = Assistant(acme).draft([ORG])
-    assert d["valid"] and [w.split(":")[0] for w in d["warnings"]] == ["Model/qwen3-14b-awq", "Org/acme", "Org/birch"]
-    assert "can't sign in to in-house" in d["warnings"][0] and all("can't keep their traces apart" in w for w in d["warnings"][1:])
+    assert d["valid"] and [w.split(":")[0] for w in d["warnings"]] == ["Org/acme", "Org/birch"]
+    assert all("can't keep their traces apart" in w for w in d["warnings"])
 
 
 def test_each_tool_of_a_draft_is_opened(acme):
