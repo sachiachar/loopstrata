@@ -166,11 +166,8 @@ def test_a_hold_in_git_and_a_folder_that_is_too_large_are_refused(acme, monkeypa
 # --- draft ---
 
 def test_a_new_org_with_a_tool_and_an_agent(acme):
-    platform = (acme / "acme" / "platform.yaml").read_text()
-    own = platform.replace("    audit-records:", '    birch-tracing: { driver: langfuse, url: "https://langfuse.example.net", credential: { name: birch-tracing } }\n    audit-records:', 1)
-    (acme / "acme" / "platform.yaml").write_text(own)
     before = everything(acme)
-    org = resource("Org", "birch", {"displayName": "Birch", "roles": ["support", "customer"], "use": {"traces": "birch-tracing"}})
+    org = resource("Org", "birch", {"displayName": "Birch", "roles": ["support", "customer"], "traces": {"driver": "langfuse", "url": "https://traces-birch.example.net", "credential": {"name": "traces-birch"}}})
     d = Assistant(acme).draft([org + "---\n" + TOOL, AGENT], used_by=["support"], opens={"parcels.find": ["support"]})
     assert (d["valid"], d["errors"], d["wrongBefore"], d["saved"]) == (True, [], [], False)
     assert d["warnings"] == []
@@ -184,7 +181,8 @@ def test_a_new_org_with_a_tool_and_an_agent(acme):
 
 def test_what_a_second_org_can_not_share_is_a_warning(acme):
     """Each resource is right by itself, so the draft is valid. But neither Org would get its traces."""
-    d = Assistant(acme).draft([ORG])
+    same = resource("Org", "birch", {"displayName": "Birch", "roles": ["support", "customer"], "traces": {"driver": "langfuse", "url": "https://traces-acme.example.net", "credential": {"name": "traces-acme"}}})
+    d = Assistant(acme).draft([same])
     assert d["valid"] and [w.split(":")[0] for w in d["warnings"]] == ["Org/acme", "Org/birch"]
     assert all("can't keep their traces apart" in w for w in d["warnings"])
 

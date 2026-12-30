@@ -153,6 +153,10 @@ class Simulator:
         org = self.objects.get(("Org", None, ns), {"doc": {"spec": {}}})["doc"]["spec"]
         return {**self.platform()["doc"]["spec"]["use"], **org.get("use", {})}.get(part)
 
+    def store(self, ns):
+        """What an Org's trace store is called in `down`, or None if it has none. No provider's name has a `/`."""
+        return f"{ns}/traces" if "traces" in self.objects.get(("Org", None, ns), {"doc": {"spec": {}}})["doc"]["spec"] else None
+
     def _platform(self):
         o = self.platform()
         if "generation" not in o:
@@ -170,7 +174,9 @@ class Simulator:
         for (_, _, n), o in self.of("Org"):
             login = self.provider(n, "identity")
             up = login not in self.down
-            self.write(o, {"IdentityReady": (up, "Done" if up else "Failed", "" if up else f"{login} not answering.")}, self.found(None, "Org", n),
+            traced = self.store(n) not in self.down
+            self.write(o, {"IdentityReady": (up, "Done" if up else "Failed", "" if up else f"{login} not answering."),
+                           "TracesReady": (traced, "Done" if traced else "NoAnswer", "" if traced else "The trace store isn't answering.")}, self.found(None, "Org", n),
                        namespace=n, scopes={"identity": n, "sandboxes": n, "traces": n})
 
     def _model(self):

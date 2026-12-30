@@ -197,13 +197,23 @@ func kindOf(o v1alpha1.Object) (string, error) {
 // It's an *Error if the settings are wrong, a url is missing, the Secret isn't there or lacks a key, or the Secret doesn't name a host that the
 // driver sends it to. What's here holds for every use, so each loop gets its provider from here, and not only the Platform's.
 func (k *Kit) Provider(ctx context.Context, platform *v1alpha1.Platform, name string) (drivers.Provider, error) {
-	none := drivers.Provider{}
-	wrong := func(reason, format string, args ...any) error {
-		return &drivers.Error{Reason: reason, Message: "provider " + name + ": " + fmt.Sprintf(format, args...)}
-	}
 	p, ok := platform.Spec.Providers[name]
 	if !ok {
-		return none, wrong("NotFound", "isn't one of the Platform's providers")
+		return drivers.Provider{}, &drivers.Error{Reason: "NotFound", Message: "provider " + name + ": isn't one of the Platform's providers"}
+	}
+	return k.provider(ctx, name, "provider "+name, p)
+}
+
+// TraceStore is the same for an Org's own trace store.
+func (k *Kit) TraceStore(ctx context.Context, store v1alpha1.TraceStore) (drivers.Provider, error) {
+	return k.provider(ctx, "traces", "traces", v1alpha1.Provider{Driver: store.Driver, URL: store.URL, Credential: store.Credential, Config: store.Config})
+}
+
+// provider is what both share. what is how a message names it.
+func (k *Kit) provider(ctx context.Context, name, what string, p v1alpha1.Provider) (drivers.Provider, error) {
+	none := drivers.Provider{}
+	wrong := func(reason, format string, args ...any) error {
+		return &drivers.Error{Reason: reason, Message: what + ": " + fmt.Sprintf(format, args...)}
 	}
 	driver, about := k.Drivers[p.Driver], catalogue.Drivers().Drivers[p.Driver]
 	if driver == nil || about.Config == nil {

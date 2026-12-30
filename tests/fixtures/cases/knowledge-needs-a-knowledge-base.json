@@ -77,13 +77,6 @@
        "name": "knowledge-base"
       }
      },
-     "tracing": {
-      "driver": "langfuse",
-      "url": "https://langfuse.example.net",
-      "credential": {
-       "name": "tracing"
-      }
-     },
      "audit-records": {
       "driver": "s3",
       "url": "https://storage.example.net/demoagent-audit",
@@ -132,7 +125,6 @@
      "identity": "login",
      "models": "gateway",
      "tools": "gateway",
-     "traces": "tracing",
      "audit": "audit-records",
      "code": "code-runner",
      "history": "conversations",

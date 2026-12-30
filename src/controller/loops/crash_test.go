@@ -63,11 +63,7 @@ func (f *fuse) through(r *http.Request, next http.RoundTripper) (*http.Response,
 // The controller is killed after each single write, at the API server and at the products. The next one goes on, and the end is the same as
 // for a controller that nobody killed.
 func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
-	putSecret(t, "tracing", "traces.example.net", "public-key", "secret-key")
-	orgPlatform(t, func(p *v1alpha1.Platform) {
-		p.Spec.Providers["tracing"] = v1alpha1.Provider{Driver: "langfuse", URL: "https://traces.example.net", Credential: &v1alpha1.Secret{Name: "tracing"}}
-		p.Spec.Use.Traces = "tracing"
-	})
+	stores(t)
 	for what, c := range map[string]struct {
 		least   int // writes, so that the test notices if it kills nothing
 		prepare func(products, *v1alpha1.Org)
@@ -103,7 +99,7 @@ func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					p, f := newProducts(), newFuse(writes)
 					p.ate.share = 300 * time.Millisecond // there's one Org, and many runs
-					o := newOrg(t, "crash-"+what+"-"+name, "a", "b")
+					o := traced(t, "crash-"+what+"-"+name, "one", "a", "b")
 					c.prepare(p, o)
 					t.Run("first", func(t *testing.T) {
 						via(f.through).Start(t, p.drivers(f), loops.Org)

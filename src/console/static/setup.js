@@ -143,7 +143,7 @@ function wrongModels(text) {
 
 // --- the platform ---
 
-const EXTRAS = [["knowledge", "Knowledge base", "Lets agents search your documents.", "knowledge-base"], ["traces", "Traces", "Keeps a record of every request, to look into later.", "tracing"],
+const EXTRAS = [["knowledge", "Knowledge base", "Lets agents search your documents.", "knowledge-base"],
   ["code", "Code sandbox", "Runs code that agents write, isolated.", "code-runner"], ["history", "History", "Keeps conversations and runs, so a crash doesn't lose them. Agents that keep a conversation or do a job need it.", "conversations"],
   ["audit", "Audit record", "Keeps what agents did, for an auditor. Not in the same place as the history.", "audit-records"],
   ["memory", "Memory", "Keeps what agents remember about each user, from one conversation to the next.", "memories"], ["state", "Database", "Keeps the runs of Loops and people's approvals.", "database"]];
@@ -200,7 +200,7 @@ export async function platformWizard(at) {
 // --- an Org ---
 
 export async function orgWizard(at) {
-  const taken = ctx.me.orgs.map((o) => o.name);
+  const o = await api("/setup/options"), taken = ctx.me.orgs.map((x) => x.name);
   const roles = (s) => s.roles.map((r) => r.trim()).filter(Boolean), name = (s) => s.named ? s.name : slug(s.displayName);
   const number = (v) => v === "" || (Number.isInteger(+v) && +v > 0), limits = (s) => {
     const l = { ...(s.agents && { agents: +s.agents }), ...(s.tokens && { modelTokensPerDay: +s.tokens }), ...(s.rate && { perUser: { requestsPerMinute: +s.rate } }) };
@@ -208,7 +208,7 @@ export async function orgWizard(at) {
   };
   const LIMITS = [["agents", "Agents", "20", "How many it may have."], ["tokens", "Model tokens a day", "50000000", "For all its agents together. This is what caps the cost."], ["rate", "Requests a minute, per person", "20", "So one person can't use it all up."]];
   return wizard("org", at, {
-    title: "Add an Org", text: "A customer, department or product whose agents and data are kept apart.", fresh: { displayName: "", name: "", named: false, roles: ["", ""], agents: "", tokens: "", rate: "" },
+    title: "Add an Org", text: "A customer, department or product whose agents and data are kept apart.", fresh: { displayName: "", name: "", named: false, roles: ["", ""], agents: "", tokens: "", rate: "", traces: null },
     steps: [
       { title: "Name", check: (s) => ({ ...(!s.displayName.trim() && { displayName: "Give it a name." }), ...(s.displayName.trim() && (!/^[a-z]([-a-z0-9]*[a-z0-9])?$/.test(name(s)) || name(s).length > 25 || name(s).includes("--")) && { name: "Start with a letter. Use lower case letters, digits and single hyphens, at most 25." }),
           ...(taken.includes(name(s)) && { name: "There's already an Org with this name." }), ...((["default", "loopstrata-system"].includes(name(s)) || name(s).startsWith("kube-")) && { name: "Kubernetes keeps this name for itself." }) }),
@@ -220,13 +220,18 @@ export async function orgWizard(at) {
             s.roles.length > 1 && h("button", { cls: "button", type: "button", "aria-label": `Remove role ${i + 1}`, onclick: t.again(() => { s.roles.splice(i, 1); }) }, "Remove"))), h("div", {}, h("button", { cls: "button", type: "button", onclick: t.again(() => { s.roles.push(""); }) }, "Add a role"))] },
       { title: "Limits", check: (s) => Object.fromEntries(LIMITS.filter(([f]) => !number(s[f])).map(([f]) => [f, "A whole number above 0, or nothing."])),
         view: (s, e, t) => [h("p", {}, "Ceilings for the whole Org. Leave one empty for no limit."), LIMITS.map(([f, label, eg, hint]) => field(label, (a) => h("input", { ...a, type: "text", inputmode: "numeric", value: s[f], placeholder: `Such as ${(+eg).toLocaleString("en")}`, oninput: t.save((b) => { s[f] = b.value.replace(/[\s,]/g, ""); }) }), { hint, error: e[f], optional: true }))] },
+      { title: "Traces", check: (s) => s.traces ? checkProvider(o, s.traces) : {},
+        view: (s, e, t) => [h("p", {}, "Where its agents record what they do. Each Org has a store of its own, so no Org can see another's."),
+          card("checkbox", "traces", "traces", !!s.traces, t.again((b) => { const c = o.drivers.filter((d) => d.parts.includes("traces")); s.traces = b.checked ? provider(c.length === 1 ? c[0].name : "", `traces-${name(s)}`) : null; }), "Keep a record of every request", "Optional. It can be added later."),
+          s.traces && h("div", { cls: "inset" }, providerForm(o, "traces", s.traces, e, t))] },
     ],
     final: (s, here) => {
       const n = name(s), l = limits(s), edit = (i) => h("a", { href: here(i), cls: "small" }, "Change");
-      const side = review(() => [{ doc: doc("Org", n, { displayName: s.displayName.trim(), roles: roles(s), ...(l && { limits: l }) }), new: true }], { title: `Add ${s.displayName.trim()}`.slice(0, 120), reason: "A new Org.", apply: "Add the Org",
+      const side = review(() => [{ doc: doc("Org", n, { displayName: s.displayName.trim(), roles: roles(s), ...(l && { limits: l }), ...(s.traces && { traces: providerSpec(o, s.traces) }) }), new: true }], { title: `Add ${s.displayName.trim()}`.slice(0, 120), reason: "A new Org.", apply: "Add the Org",
         done: (made) => { if (made.every((c) => c.merged)) ctx.want = n; finish("org", to("setup"))(made); } });
       side.changed(true);
-      return h("div", { cls: "stack" }, summary([["Name", [s.displayName, h("span", { cls: "quiet" }, ` (${n}) `), edit(0)]], ["Roles", [roles(s).join(", "), " ", edit(1)]], ["Limits", [LIMITS.filter(([f]) => s[f]).map(([f, label]) => h("div", {}, `${label}: ${(+s[f]).toLocaleString("en")}`)), !l && "None ", edit(2)]]]), side.el);
+      return h("div", { cls: "stack" }, summary([["Name", [s.displayName, h("span", { cls: "quiet" }, ` (${n}) `), edit(0)]], ["Roles", [roles(s).join(", "), " ", edit(1)]], ["Limits", [LIMITS.filter(([f]) => s[f]).map(([f, label]) => h("div", {}, `${label}: ${(+s[f]).toLocaleString("en")}`)), !l && "None ", edit(2)]],
+        ["Traces", [s.traces ? driverOf(o, s.traces).label : "Not recorded", " ", edit(3)]]]), s.traces && secrets(o, [s.traces]), side.el);
     },
   });
 }

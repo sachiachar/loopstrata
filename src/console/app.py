@@ -248,13 +248,14 @@ def build(console, begin):
     def simulation(p, _):
         sim = console.cluster
         return {"providers": [{"name": n, "down": n in sim.down} for n in sim.platform()["doc"]["spec"]["providers"]],
+                "stores": [{"name": s, "org": o["name"], "down": s in sim.down} for o in console.orgs(p) if (s := sim.store(o["name"]))],
                 "agents": [{"org": k[1], "name": k[2], "fails": k[1:] in sim.failing, "held": bool(sim.holds(k[1], "agent", k[2])), "gate": any(e["blocks"] for e in o["doc"]["spec"].get("evals", []))}
                            for k, o in sorted(console.objects(p, "Agent").items())]}
 
     @route("POST", "/api/simulation", Fault)
     def fault(p, _, data):
         sim = console.cluster
-        if data.fault == "provider" and data.target in sim.platform()["doc"]["spec"]["providers"]:
+        if data.fault == "provider" and data.target in [*sim.platform()["doc"]["spec"]["providers"], *(sim.store(o["name"]) for o in console.orgs(p))]:
             (sim.down.add if data.on else sim.down.discard)(data.target)
         else:
             org, _, name = data.target.partition("/")

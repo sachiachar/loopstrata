@@ -1,5 +1,5 @@
 // What agents did: the list of requests and runs, and one of them step by step. Read from the trace store, never copied.
-import { ago, api, ctx, effectTag, h, head, orgName, plural, said, state, table, to, toAgent, toOrg } from "./ui.js";
+import { ago, api, ctx, effectTag, h, head, orgName, plural, said, state, table, to, toAgent, toOrg, toResource } from "./ui.js";
 
 const STATES = { ok: ["live", "Done"], issue: ["degraded", "Done, with a hitch"], failed: ["failing", "Failed"], stopped: ["stopped", "Stopped midway"], running: ["releasing", "Running now"] };
 const STEP = { ok: "live", running: "releasing", refused: "degraded", failed: "failing", stopped: "stopped" };
@@ -18,8 +18,8 @@ const list = (traces, one, empty) => table(["Request", ...(one ? [] : ["Agent"])
   h("div", {}, state(...STATES[t.state]), h("div", { cls: "small quiet" }, t.why || calls(t))), long(t.took)]), empty);
 
 // Why an Org's traces can't be shown, if they can't.
-const missing = (stores, many) => stores.filter((s) => s.why).map((s) => h("div", { cls: `note ${s.why === "down" ? "bad" : "warn"}` }, h("div", {}, h("strong", {}, { none: "Nothing records what agents do", unreadable: `${s.driver} can't be read from here`, down: `${s.name} isn't answering`, denied: `${s.name} doesn't accept the console's key`, old: `${s.name} is too old to be read` }[s.why] + (many ? ` (${orgName(s.org)}).` : ".")),
-  h("p", {}, { none: "Connect a trace store, and every request from then on is shown here.", unreadable: "Agents send their traces there. Open it to see them.", down: "Agents keep working, but what they do meanwhile may not be recorded.", denied: "Check its credential with a Platform admin. Agents send with a key of their own, so what they do may still be recorded.", old: "The console reads Langfuse 4 and newer." }[s.why])), h("a", { cls: "button", href: s.why === "none" ? to("setup", "connect") : to("platform") }, s.why === "none" ? "Connect one" : "See the platform")));
+const missing = (stores, many) => stores.filter((s) => s.why).map((s) => h("div", { cls: `note ${s.why === "down" ? "bad" : "warn"}` }, h("div", {}, h("strong", {}, { none: "Nothing records what agents do", unreadable: `${s.driver} can't be read from here`, down: `${s.driver} isn't answering`, denied: `${s.driver} doesn't accept the console's key`, old: `${s.driver} is too old to be read` }[s.why] + (many ? ` (${orgName(s.org)}).` : ".")),
+  h("p", {}, { none: "Give the Org a trace store, in its field traces, and every request from then on is shown here.", unreadable: "Agents send their traces there. Open it to see them.", down: "Agents keep working, but what they do meanwhile may not be recorded.", denied: "Check its credential with a Platform admin. Agents send with a key of their own, so what they do may still be recorded.", old: "The console reads Langfuse 4 and newer." }[s.why])), h("a", { cls: "button", href: toResource({ kind: "Org", org: null, name: s.org }) }, "See the Org")));
 const hidden = (d) => d.traces.some((t) => t.question === null) && h("p", { cls: "small quiet" }, "What people asked is hidden: only the agent's team and the security owner may read it.");
 
 let query = "";

@@ -28,9 +28,9 @@ Everything is gone when you stop it, or start over.
 
 *Set up* lists the steps, says who does each, and works out from the platform itself which are done:
 
-1. **Connect the platform** (Priya): sign-in, gateways, models, and extras such as traces. It asks for the names of
+1. **Connect the platform** (Priya): sign-in, gateways, models, and extras such as a knowledge base. It asks for the names of
    Secrets, never for a password or key.
-2. **Add an Org** (Priya): its name, its users' roles and its limits.
+2. **Add an Org** (Priya): its name, its users' roles, its limits and its trace store.
 3. **Connect a tool** (Noor). Optional.
 4. **Define the first agent** (Ana).
 5. **Approve the rights** (Sam): what the agent may use, and which roles may use its tools.
@@ -50,8 +50,8 @@ Nothing is installed: the result is the same files in git that you'd write by ha
 
 ## Add a second Org
 
-*Add an Org* doesn't ask for a trace store yet. The demo's Platform has one Langfuse for all Orgs, and Orgs can't share it. So with a second Org, both say
-`SharedProvider`, and neither is `Ready`. Add a provider to the Platform for the new Org, and name it in the Org's `use.traces`.
+*Add an Org* asks for a trace store as its last step. It's optional. Two Orgs can't share one: with the same address and Secret, both say
+`SharedProvider`, and neither is `Ready`. To add a store later, change `traces` in the Org's YAML.
 
 ## Read traces from Langfuse
 
@@ -86,7 +86,7 @@ over https, or to this machine.
 | Changes | Branches and merges in a temporary git repository | Pull requests at a git host. **Not built** |
 | Conditions and revisions | `simulator.py` moves them through the steps in [API.md](../../docs/API.md), on a timer | The controller reports them. **Not built** |
 | Sign-in | You pick a person from `people.yaml`. **No password** | The identity provider, and roles from its groups. **Not built** |
-| Traces | **Made up**, by `traces.py`: no agent runs. Refusals, fallbacks, failures and stops follow the simulated platform; questions, data and times are invented. Or **real**, read [from Langfuse](#read-traces-from-langfuse) | The same reader, with each Org's address and key from its provider and Secret. **Not connected yet** |
+| Traces | **Made up**, by `traces.py`: no agent runs. Refusals, fallbacks, failures and stops follow the simulated platform; questions, data and times are invented. Or **real**, read [from Langfuse](#read-traces-from-langfuse) | The same reader, with each Org's address from its `traces`, and a key that can read. **Not connected yet** |
 | Use and cost | Shown as "not reported" | Needs a driver that reports it |
 
 So don't make it reachable from other machines: anyone who reaches it can be anyone. It listens only on this machine

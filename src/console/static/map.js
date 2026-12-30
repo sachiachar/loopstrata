@@ -3,7 +3,7 @@ import { ctx, effectTag, h, plural, said, state, to, toAgent, toOrg, toResource 
 
 const MOST = 14;      // agents drawn; the rest are a link away
 const WORK = { service: "Answers questions", session: "Keeps a conversation", task: "Does a job" };
-const PARTS = { history: "History", audit: "Audit record", identity: "Sign-in", knowledge: "Knowledge base", memory: "Memory", traces: "Traces", code: "Code sandbox", sandboxes: "Sandboxes", state: "Database" };
+const PARTS = { history: "History", audit: "Audit record", identity: "Sign-in", knowledge: "Knowledge base", memory: "Memory", code: "Code sandbox", sandboxes: "Sandboxes", state: "Database" };
 const RANK = ["failing", "stopped", "waiting", "degraded", "releasing", "live"];
 const SVG = "http://www.w3.org/2000/svg";
 let picked = null;      // what's selected, kept while the page refreshes itself
@@ -81,7 +81,8 @@ export function orgMap(m) {
   tell(); light();
   const trouble = agents.filter((a) => !["live", "releasing"].includes(a.state)).length;
   return h("section", { cls: "panel map", "aria-label": "Map" }, h("div", { cls: "row between" }, h("h2", {}, ctx.me.orgs.find((o) => o.name === m.org)?.displayName || m.org), h("span", { cls: "small quiet" }, `${plural(agents.length, "agent")}, ${trouble || "none"} in trouble. Choose anything to see what it's connected to.`)),
-    picture, detail, h("div", { cls: "base" }, h("h3", {}, h("a", { href: to("platform") }, "Platform")), m.platform.map((p) => h("span", { cls: "part" }, state(p.ready ? "live" : "failing", PARTS[p.part] || p.part), h("span", { cls: "small quiet" }, p.ready ? p.name : `${p.name}: not answering`)))),
+    picture, detail, h("div", { cls: "base" }, h("h3", {}, h("a", { href: to("platform") }, "Platform")), m.platform.map((p) => h("span", { cls: "part" }, state(p.ready ? "live" : "failing", PARTS[p.part] || p.part), h("span", { cls: "small quiet" }, p.ready ? p.name : `${p.name}: not answering`))),
+      m.traces && h("span", { cls: "part" }, state(m.traces.ready ? "live" : "failing", "Traces"), h("span", { cls: "small quiet" }, `${m.traces.name}, the Org's own${m.traces.ready ? "" : ": not answering"}`))),
     links.some(([, , ok]) => !ok) && h("p", { cls: "small key" }, h("span", { cls: "dash" }), "Needed, but not granted yet"));
 }
 

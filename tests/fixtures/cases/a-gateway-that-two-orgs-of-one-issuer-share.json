@@ -17,6 +17,13 @@
      "support_staff",
      "auditor"
     ],
+    "traces": {
+     "driver": "langfuse",
+     "url": "https://traces-acme.example.net",
+     "credential": {
+      "name": "traces-acme"
+     }
+    },
     "limits": {
      "agents": 20,
      "modelTokensPerDay": 50000000,
@@ -109,13 +116,6 @@
        "name": "knowledge-base"
       }
      },
-     "tracing": {
-      "driver": "langfuse",
-      "url": "https://langfuse.example.net",
-      "credential": {
-       "name": "tracing"
-      }
-     },
      "audit-records": {
       "driver": "s3",
       "url": "https://storage.example.net/demoagent-audit",
@@ -168,13 +168,6 @@
       "config": {
        "project": "demoagent-mcp-gateway"
       }
-     },
-     "globex-tracing": {
-      "driver": "langfuse",
-      "url": "https://langfuse.example.net",
-      "credential": {
-       "name": "tracing"
-      }
      }
     },
     "use": {
@@ -182,7 +175,6 @@
      "models": "gateway",
      "tools": "gateway",
      "knowledge": "knowledge-base",
-     "traces": "tracing",
      "audit": "audit-records",
      "code": "code-runner",
      "history": "conversations",
@@ -202,8 +194,14 @@
      "user"
     ],
     "use": {
-     "traces": "globex-tracing",
      "tools": "second"
+    },
+    "traces": {
+     "driver": "langfuse",
+     "url": "https://traces-globex.example.net",
+     "credential": {
+      "name": "traces-globex"
+     }
     }
    },
    "apiVersion": "loopstrata.org/v1alpha1"

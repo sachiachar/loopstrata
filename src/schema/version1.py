@@ -1,7 +1,7 @@
 """What the checks accept and the controller doesn't do: what comes after version 1 (docs/CONTROLLER.md, "What version 1 covers"), and what isn't built yet."""
 import re
 
-USE = {"identity", "models", "tools", "knowledge", "traces", "sandboxes", "audit"}
+USE = {"identity", "models", "tools", "knowledge", "sandboxes", "audit"}
 DRIVERS = {"keycloak", "agentgateway", "akamai-ai-api-manager", "anthropic", "openai-compatible", "ragflow", "langfuse", "otlp", "substrate", "s3"}
 
 # What the controller has code for today. tests/assistant/ compares both with that code.
@@ -19,6 +19,7 @@ def comes_later(doc):
         out += [f"use.{p}" for p in sorted(set(s["use"]) - USE)] + [f"the driver {d}" for d in sorted({p["driver"] for p in s["providers"].values()} - DRIVERS)]
     if kind == "Org":
         out += [f"use.{p}" for p in sorted(set(s.get("use", {})) - USE)] + [f"limits.{f}" for f in ("costPerMonth", "warnAt") if f in s.get("limits", {})]
+        out += [f"the driver {d}" for d in sorted({s["traces"]["driver"]} - DRIVERS)] if "traces" in s else []
     if kind == "Agent" and s.get("archetype", "service") != "service":
         out.append(f"the archetype {s['archetype']}")
     if kind == "Tool":
@@ -43,6 +44,8 @@ def not_built(doc):
         return [f"the kind {kind}"]
     if kind == "Platform":
         return [f"the driver {d}" for d in sorted({p["driver"] for p in s["providers"].values()} & DRIVERS - BEGUN)]
+    if kind == "Org" and s.get("traces", {}).get("driver") in DRIVERS - BEGUN:
+        return [f"the driver {s['traces']['driver']}"]
     if kind == "Agent" and any(e.get("blocks") for e in s.get("evals", [])):
         return ["Evals that block a revision, so it never starts"]
     return []

@@ -66,6 +66,13 @@
      "support_staff",
      "auditor"
     ],
+    "traces": {
+     "driver": "langfuse",
+     "url": "https://traces-acme.example.net",
+     "credential": {
+      "name": "traces-acme"
+     }
+    },
     "limits": {
      "agents": 0,
      "modelTokensPerDay": 50000000,

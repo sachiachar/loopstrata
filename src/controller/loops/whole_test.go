@@ -230,13 +230,6 @@ func TestTheWhole(t *testing.T) {
 	}
 	slices.SortStableFunc(all, func(a, b *unstructured.Unstructured) int { return wave(a) - wave(b) })
 	for _, o := range all {
-		if o.GetKind() == "Platform" { // a second Org needs a trace store of its own
-			providers, _, _ := unstructured.NestedMap(o.Object, "spec", "providers")
-			providers["tracing-birch"] = providers["tracing"]
-			if err := unstructured.SetNestedMap(o.Object, providers, "spec", "providers"); err != nil {
-				t.Fatal(err)
-			}
-		}
 		testcluster.Eventually(t, func() error { return cluster.Git.Create(t.Context(), o) })
 		t.Cleanup(func() { _ = cluster.Git.Delete(context.Background(), o) })
 	}
@@ -337,7 +330,7 @@ func TestTheWhole(t *testing.T) {
 		restarts, models, tools := n.ate.restartsNow(), gate.deployed("models"), gate.deployed("tools")
 		// It makes the new Org's namespace, and never knows that it did.
 		first.cutAt.Store("/api/v1/namespaces")
-		birch := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "birch"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a", "b"}, Use: &v1alpha1.OrgUse{Traces: "tracing-birch"}}}
+		birch := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "birch"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a", "b"}, Traces: &v1alpha1.TraceStore{Driver: "langfuse", URL: "https://traces-birch.example.net", Credential: &v1alpha1.Secret{Name: "traces-birch"}}}}
 		put(t, cluster.Git, birch)
 		testcluster.Eventually(t, func() error {
 			if !first.cut.Load() {

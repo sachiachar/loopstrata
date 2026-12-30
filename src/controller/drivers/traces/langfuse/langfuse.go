@@ -64,8 +64,8 @@ func (d *Driver) KeepProject(ctx context.Context, p drivers.Provider, o drivers.
 		return drivers.Project{}, err
 	}
 	if o.UID == "" || id != ProjectID(o) {
-		return drivers.Project{}, &drivers.Error{Reason: "NotOurs", Message: fmt.Sprintf("the key of provider %s is for a Langfuse project that isn't this Org's. It was left as it is. "+
-			"The Org's project must have the id %s. Langfuse takes an id only when it makes the project, from LANGFUSE_INIT_PROJECT_ID", p.Name, ProjectID(o))}
+		return drivers.Project{}, &drivers.Error{Reason: "NotOurs", Message: fmt.Sprintf("the key is for a Langfuse project that isn't this Org's. It was left as it is. "+
+			"The Org's project must have the id %s. Langfuse takes an id only when it makes the project, from LANGFUSE_INIT_PROJECT_ID", ProjectID(o))}
 	}
 	to, authorization, err := sign(p, "api", "public", "otel")
 	if err != nil {

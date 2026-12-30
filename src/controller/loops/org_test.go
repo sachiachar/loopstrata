@@ -470,15 +470,11 @@ func TestAnAuditIsNotJudgedYet(t *testing.T) {
 }
 
 func TestOrgsThatCantShareATraceStore(t *testing.T) {
-	putSecret(t, "tracing", "traces.example.net", "public-key", "secret-key")
-	orgPlatform(t, func(p *v1alpha1.Platform) {
-		p.Spec.Providers["tracing"] = v1alpha1.Provider{Driver: "langfuse", URL: "https://traces.example.net", Credential: &v1alpha1.Secret{Name: "tracing"}}
-		p.Spec.Use.Traces = "tracing"
-	})
+	stores(t)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
-	first := newOrg(t, "org-share-first", "a")
+	first := traced(t, "org-share-first", "one")
 	orgIs(t, first, "TracesReady", "True", "TracesReady")
-	second := newOrg(t, "org-share-second", "a")
+	second := traced(t, "org-share-second", "one")
 	orgIs(t, second, "TracesReady", "False", "SharedProvider")
 	orgIs(t, first, "TracesReady", "False", "SharedProvider") // the second wakes it
 	if tracesSecretOf(t, second.Name) != nil {

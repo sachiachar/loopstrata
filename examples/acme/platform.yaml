@@ -21,12 +21,10 @@ spec:
       url: https://models.internal.example.net/v1
       credential: { name: in-house }            # an api-key. agentgateway's driver can't sign in with OAuth yet
     knowledge-base: { driver: ragflow, url: "https://ragflow.example.net", credential: { name: knowledge-base } }
-    tracing: { driver: langfuse, url: "https://langfuse.example.net", credential: { name: tracing } }
     audit-records: { driver: s3, url: "https://storage.example.net/demoagent-audit", credential: { name: audit-records }, config: { region: us-ord-1 } }
   use:
     identity: login
     models: gateway
     tools: gateway
     knowledge: knowledge-base
-    traces: tracing
     audit: audit-records                        # what agents did, for an audit

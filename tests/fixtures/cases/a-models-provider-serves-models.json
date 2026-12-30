@@ -8,7 +8,7 @@
     "name": "qwen3-14b-awq"
    },
    "spec": {
-    "provider": "tracing",
+    "provider": "knowledge-base",
     "api": "openai-chat"
    }
   }
@@ -21,7 +21,7 @@
    "name": "qwen3-14b-awq",
    "condition": "Available",
    "reason": "WrongPart",
-   "message": "provider tracing doesn't serve models"
+   "message": "provider knowledge-base doesn't serve models"
   }
  ]
 }

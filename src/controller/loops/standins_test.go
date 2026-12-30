@@ -552,8 +552,8 @@ func (d ateDriver) Remove(ctx context.Context, _ drivers.Provider, space, name s
 
 // --- traces ---
 
-// tracing is a trace store without an API for projects: a person makes them. By the provider's name, it has whose each project is, and which
-// keys can read. A provider that isn't there has a project for whoever asks, and a key that only writes.
+// tracing is a trace store without an API for projects: a person makes them. By the store's name, it has whose each project is, and which
+// keys can read. A store that isn't there has a project for whoever asks, and a key that only writes.
 type tracing struct {
 	product
 	owners map[string]types.UID
@@ -579,18 +579,19 @@ func (d tracingDriver) KeepProject(ctx context.Context, p drivers.Provider, o dr
 	if err := d.ask(ctx, d.fuse); err != nil {
 		return drivers.Project{}, err
 	}
-	if owner, ok := d.owners[p.Name]; ok && owner != o.UID {
-		return drivers.Project{}, drivers.NotOurs("the project of "+p.Name, o.UID)
-	}
 	to, err := url.Parse(p.URL)
 	if err != nil {
 		return drivers.Project{}, drivers.Refused("its url can't be read")
+	}
+	name, _, _ := strings.Cut(to.Hostname(), ".")
+	if owner, ok := d.owners[name]; ok && owner != o.UID {
+		return drivers.Project{}, drivers.NotOurs("the project of "+name, o.UID)
 	}
 	key, err := p.Credential.Value("secret-key", to)
 	if err != nil {
 		return drivers.Project{}, err
 	}
-	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Address: to.JoinPath("otel").String(), Headers: drivers.SecretHeaders{"Authorization": p.Name + " " + key}, WriteOnly: !d.reads[p.Name]}, nil
+	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Address: to.JoinPath("otel").String(), Headers: drivers.SecretHeaders{"Authorization": name + " " + key}, WriteOnly: !d.reads[name]}, nil
 }
 
 // products is one of each. They outlive a controller.

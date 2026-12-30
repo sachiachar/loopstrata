@@ -220,7 +220,7 @@ func change[T v1alpha1.Object](t *testing.T, o T, how func(T)) {
 	}
 }
 
-// is waits until a condition is so for the newest spec, and prints it. A provider that comes back is seen after a minute at most.
+// is waits until a condition is so for the newest spec, and prints it. A trace store that comes back or gets its key is seen after a minute, or a little more.
 func is(t *testing.T, o v1alpha1.Object, condition, is, reason string) string {
 	t.Helper()
 	last := ""
@@ -286,18 +286,17 @@ func TestWithARealLangfuse(t *testing.T) {
 	x509.SetFallbackRoots(trusted)
 
 	putCredential(t, "any", "stand-in.example.net", key{"x", "x"})
-	tracing := func(credential string) v1alpha1.Provider {
-		return v1alpha1.Provider{Driver: "langfuse", URL: front.URL, Credential: &v1alpha1.Secret{Name: credential}}
+	tracing := func(credential string) *v1alpha1.TraceStore {
+		return &v1alpha1.TraceStore{Driver: "langfuse", URL: front.URL, Credential: &v1alpha1.Secret{Name: credential}}
 	}
 	platform := &v1alpha1.Platform{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.PlatformSpec{
 		Use: v1alpha1.PlatformUse{Identity: "login", Models: "gateway"},
 		Providers: map[string]v1alpha1.Provider{
 			"login":   {Driver: "keycloak", URL: "https://stand-in.example.net", Credential: &v1alpha1.Secret{Name: "any"}},
 			"gateway": {Driver: "agentgateway", URL: "https://stand-in.example.net"},
-			"tracing": tracing("application"),
 		}}}
 	create(t, cluster.Git, platform)
-	acme := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Traces: "tracing"}}}
+	acme := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Traces: tracing("application")}}
 	create(t, cluster.Git, acme)
 
 	// What a person does: Langfuse with the Org's uid in the project's id, and a key made in its pages.
@@ -350,7 +349,7 @@ func TestWithARealLangfuse(t *testing.T) {
 
 	use := func(credential string) {
 		t.Helper()
-		change(t, platform, func(p *v1alpha1.Platform) { p.Spec.Providers["tracing"] = tracing(credential) })
+		change(t, acme, func(o *v1alpha1.Org) { o.Spec.Traces = tracing(credential) })
 	}
 	for _, c := range []struct{ credential, reason string }{
 		{"all", "KeyCanRead"},
@@ -360,7 +359,6 @@ func TestWithARealLangfuse(t *testing.T) {
 		t.Run("the key "+c.credential, func(t *testing.T) {
 			// From a good key each time, so that nothing of the case before is taken for this one's.
 			use(c.credential)
-			is(t, platform, "Reachable", "True", "Reachable")
 			m := is(t, acme, "TracesReady", "False", c.reason)
 			if c.reason == "NotOurs" && !strings.Contains(m, project) {
 				t.Error("it doesn't say which id the project must have")
@@ -372,13 +370,13 @@ func TestWithARealLangfuse(t *testing.T) {
 			is(t, acme, "TracesReady", "True", "TracesReady")
 		})
 	}
-	for _, c := range []struct{ credential, condition, reason string }{
-		{"wrong", "Reachable", "Refused"},
-		{"elsewhere", "ConfigValid", "HostNotAllowed"},
+	for _, c := range []struct{ credential, reason string }{
+		{"wrong", "Refused"},
+		{"elsewhere", "HostNotAllowed"},
 	} {
 		t.Run("the key "+c.credential, func(t *testing.T) {
 			use(c.credential)
-			is(t, platform, c.condition, "False", c.reason)
+			is(t, acme, "TracesReady", "False", c.reason)
 		})
 	}
 
@@ -390,13 +388,12 @@ func TestWithARealLangfuse(t *testing.T) {
 
 	// Langfuse makes the project of its settings at each start, if it isn't there. So it can have one for each Org.
 	t.Run("another Org in the same Langfuse", func(t *testing.T) {
-		globex := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "globex"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Use: &v1alpha1.OrgUse{Traces: "tracing-globex"}}}
+		globex := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "globex"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}, Traces: tracing("globex")}}
 		create(t, cluster.Git, globex)
 		second := langfuse.ProjectID(drivers.Org{Name: globex.Name, UID: globex.UID})
 		langfuseDoes(t, "up", second)
 		started(t)
 		putCredential(t, "globex", host, newKey(t, admin(t), second, "APPLICATION"))
-		change(t, platform, func(p *v1alpha1.Platform) { p.Spec.Providers["tracing-globex"] = tracing("globex") })
 		is(t, globex, "TracesReady", "True", "TracesReady")
 		is(t, acme, "TracesReady", "True", "TracesReady")
 		mine, theirs := secretOf(t, acme.Name), secretOf(t, globex.Name)
@@ -404,24 +401,24 @@ func TestWithARealLangfuse(t *testing.T) {
 			t.Error("the two Orgs don't have a project and a key each")
 		}
 		// Each with the other's key.
-		change(t, platform, func(p *v1alpha1.Platform) {
-			p.Spec.Providers["tracing"], p.Spec.Providers["tracing-globex"] = tracing("globex"), tracing("application")
-		})
+		keys := func(ofAcme, ofGlobex string) {
+			change(t, acme, func(o *v1alpha1.Org) { o.Spec.Traces = tracing(ofAcme) })
+			change(t, globex, func(o *v1alpha1.Org) { o.Spec.Traces = tracing(ofGlobex) })
+		}
+		keys("globex", "application")
 		is(t, globex, "TracesReady", "False", "NotOurs")
 		is(t, acme, "TracesReady", "False", "NotOurs")
 		if secretOf(t, acme.Name) != nil || secretOf(t, globex.Name) != nil {
 			t.Error("an Org has the other's key")
 		}
-		change(t, platform, func(p *v1alpha1.Platform) {
-			p.Spec.Providers["tracing"], p.Spec.Providers["tracing-globex"] = tracing("application"), tracing("globex")
-		})
+		keys("application", "globex")
 		is(t, globex, "Ready", "True", "Ready")
 		is(t, acme, "Ready", "True", "Ready")
 	})
 
 	t.Run("Langfuse stops, and comes back", func(t *testing.T) {
 		langfuseDoes(t, "stop", project)
-		is(t, platform, "Reachable", "False", "NoAnswer")
+		change(t, acme, func(o *v1alpha1.Org) { o.Spec.DisplayName = "Look again now, and not in 10 minutes" })
 		is(t, acme, "TracesReady", "False", "NoAnswer")
 		if secretOf(t, acme.Name) == nil || acme.Status.Scopes["traces"] != project {
 			t.Error("the key or the project's name is gone")
@@ -431,7 +428,7 @@ func TestWithARealLangfuse(t *testing.T) {
 	})
 
 	t.Run("an Org without a trace store", func(t *testing.T) {
-		change(t, acme, func(o *v1alpha1.Org) { o.Spec.Use = nil })
+		change(t, acme, func(o *v1alpha1.Org) { o.Spec.Traces = nil })
 		is(t, acme, "TracesReady", "True", "TracesReady")
 		if secretOf(t, acme.Name) != nil || acme.Status.Scopes["traces"] != "" {
 			t.Error("the key or the project's name is still there")

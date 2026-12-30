@@ -18,21 +18,27 @@ def audiences(name, p):
     return [f"{start}-{part}" for part in ("models", "tools") if part in d["parts"]] + [start] * ("direct" in d["features"]) if d else []
 
 
+def check_provider(say, conditions, what, p):
+    """Whether there's a driver for a provider, and whether its settings are complete: a condition for each of the two."""
+    d, (exists, right) = drivers.DRIVERS.get(p["driver"]), conditions
+    if not d:
+        return [say(exists, "DriverNotFound", f"{what}: no driver named {p['driver']}")]
+    errors = []
+    if d["url"] and "url" not in p:
+        errors.append(say(right, "UrlMissing", f"{what}: driver {p['driver']} needs a url"))
+    wrong = check_config(d["config"], p.get("config", {}), f"{what}: config")
+    errors += [say(right, "ConfigInvalid", w) for w in wrong]
+    if not wrong and "credential" not in p and drivers.keys_of(p):
+        sets = " or ".join(" + ".join(s) for s in drivers.keys_of(p))
+        errors.append(say(right, "CredentialMissing", f"{what}: needs a credential, a Secret with {sets}"))
+    return errors
+
+
 def check_platform(platform):
     """The Platform's `DriversFound` and `ConfigValid`."""
     errors, ps, say = [], platform["spec"], about(platform)
     for n, p in ps["providers"].items():
-        d = drivers.DRIVERS.get(p["driver"])
-        if not d:
-            errors.append(say("DriversFound", "DriverNotFound", f"provider {n}: no driver named {p['driver']}"))
-            continue
-        if d["url"] and "url" not in p:
-            errors.append(say("ConfigValid", "UrlMissing", f"provider {n}: driver {p['driver']} needs a url"))
-        wrong = check_config(d["config"], p.get("config", {}), f"provider {n}: config")
-        errors += [say("ConfigValid", "ConfigInvalid", w) for w in wrong]
-        if not wrong and "credential" not in p and drivers.keys_of(p):
-            sets = " or ".join(" + ".join(s) for s in drivers.keys_of(p))
-            errors.append(say("ConfigValid", "CredentialMissing", f"provider {n}: needs a credential, a Secret with {sets}"))
+        errors += check_provider(say, ("DriversFound", "ConfigValid"), f"provider {n}", p)
     first = {}
     for n, p in sorted(ps["providers"].items()):
         for audience in audiences(n, p):
@@ -169,13 +175,20 @@ class Given:
     def provider_for(self, part, ns):
         return self.used(ns).get(part)
 
+    def traces(self, ns):
+        """An Org's own trace store; empty if it has none."""
+        return self.orgs.get(ns, {}).get("spec", {}).get("traces", {})
+
+    def settings_for(self, part, ns):
+        """What the Platform says of the provider that an Org uses for a part. For traces, the Org says it."""
+        return self.traces(ns) if part == "traces" else self.platform["providers"].get(self.provider_for(part, ns), {})
+
     def driver_for(self, part, ns):
         """The description of the driver an Org uses for a part; None if it uses none, or one we don't know."""
-        name = self.provider_for(part, ns)
-        if part == "sandboxes" and not name:
+        if part == "sandboxes" and not self.provider_for(part, ns):
             return drivers.DRIVERS["substrate"]
-        d = drivers.DRIVERS.get(self.platform["providers"].get(name, {}).get("driver"))
-        return d if d and part in d["parts"] else None   # check_use reports one that doesn't fit
+        d = drivers.DRIVERS.get(self.settings_for(part, ns).get("driver"))
+        return d if d and part in d["parts"] else None   # check_use and check_orgs report one that doesn't fit
 
     def uses(self, part, ns):
         return part == "sandboxes" or part in self.used(ns)
@@ -192,7 +205,7 @@ class Given:
     def asked(self, feature, ns):
         """The driver that an Org uses for each part of a feature, and what drivers.enforces says of it."""
         parts = [part.strip() for part in drivers.FEATURES[feature][0].split(",")]
-        found = [(self.driver_for(p, ns), self.platform["providers"].get(self.provider_for(p, ns), {}).get("config")) for p in parts]
+        found = [(self.driver_for(p, ns), self.settings_for(p, ns).get("config")) for p in parts]
         return [(d, drivers.enforces(d, feature, config) if d else (False, None)) for d, config in found]
 
     def issuer(self, ns):
@@ -220,6 +233,28 @@ class Given:
         return errors
 
 
+def same_store(a, b):
+    """Whether two Orgs' trace stores are one: they have the same key, or the same address if one of them has none."""
+    if "credential" in a and "credential" in b:
+        return a["credential"]["name"] == b["credential"]["name"]
+    return a.get("url", "").rstrip("/") == b.get("url", "").rstrip("/")
+
+
+def check_traces(given, say, n):
+    """An Org's own trace store. The Platform's status says nothing of it, so all that's wrong is under the Org's `TracesReady`."""
+    store = given.traces(n)
+    if not store:
+        return []
+    errors = check_provider(say, ("TracesReady", "TracesReady"), "traces", store)
+    d = drivers.DRIVERS.get(store["driver"])
+    if d and "traces" not in d["parts"]:
+        errors.append(say("TracesReady", "WrongPart", f"traces: its driver, {store['driver']}, can't be used for traces"))
+    # The others aren't named: who looks after one Org may not know of them.
+    if given.lacks("org-projects", n) and any(x != n and given.traces(x) and same_store(store, given.traces(x)) for x in given.orgs):
+        errors.append(say("TracesReady", "SharedProvider", "shares its trace store with another Org, and its driver can't keep their traces apart: give each Org a key of its own"))
+    return errors
+
+
 def check_orgs(given):
     """What an Org uses, its egress, and what sharing a provider with another needs."""
     errors = []
@@ -229,10 +264,7 @@ def check_orgs(given):
         for e in o["spec"].get("defaultEgress", []):
             if not given.has("EgressProfile", e):
                 errors.append(say("Ready", "NotFound", f"defaultEgress {e} is not an EgressProfile"))
-        # The others aren't named: who looks after one Org may not know of them.
-        others = any(x != n and given.provider_for("traces", x) == given.provider_for("traces", n) for x in given.orgs)
-        if others and given.provider_for("traces", n) and given.lacks("org-projects", n):
-            errors.append(say("TracesReady", "SharedProvider", f"shares {given.provider_for('traces', n)} with another Org, and its driver can't keep their traces apart"))
+        errors += check_traces(given, say, n)
         if "audit" in o["spec"]:
             if not given.uses("audit", n):
                 errors.append(say("AuditReady", "NoProvider", "the Platform uses no provider for audit, to keep its record in"))
@@ -517,11 +549,11 @@ def check_evals(given):
         speaks = framework.get("model_api")             # None if there's no such driver, which is reported
         if talk and "evals" not in framework["parts"]:
             errors.append(say("Ready", "DriverNotFound", f"no eval driver named {talk['driver']}"))
-        if talk and not given.uses("traces", ns):
-            errors.append(say("Ready", "NoProvider", "the Platform uses no provider for traces, which conversations are graded from"))
+        if talk and not given.traces(ns):
+            errors.append(say("Ready", "NoProvider", "the Org has no `traces`, which conversations are graded from"))
         store = given.driver_for("traces", ns)
         if talk and store and framework.get("reads") and store["read_api"] not in framework["reads"]:
-            errors.append(say("Ready", "NotSupported", f"its driver, {talk['driver']}, can't read traces from {given.provider_for('traces', ns)}: it reads {', '.join(framework['reads'])}"))
+            errors.append(say("Ready", "NotSupported", f"its driver, {talk['driver']}, can't read traces from {given.traces(ns)['driver']}: it reads {', '.join(framework['reads'])}"))
         for part, mo in talk.get("models", {}).items():
             if not given.has("Model", mo):
                 errors.append(say("Granted", "NotFound", f"{part} model {mo} isn't a Model"))

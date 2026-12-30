@@ -48,7 +48,6 @@ The providers this platform uses, and which one it uses for what. One, named `de
 | spec.use.models | name | yes |  | The gateway every model call goes through. |
 | spec.use.tools | name |  |  | The gateway every tool call goes through, except to a code sandbox with `route: direct`. Needed for Tools, Knowledge and Memories. |
 | spec.use.knowledge | name |  |  | The knowledge base. Needed for Knowledge. |
-| spec.use.traces | name |  |  | Where traces go: any store that takes OpenTelemetry. Evals with `conversations` need one their framework can read. |
 | spec.use.code | name |  |  | What runs generated code. Needed for Tools with a `codeSandbox`. |
 | spec.use.sandboxes | name |  |  | What runs the agents; Substrate, at its usual address, if none. |
 | spec.use.history | name |  |  | Where conversations and runs are recorded, turn by turn, so that they outlive their sandbox. Needed for `session` and `task` Agents. |
@@ -68,7 +67,6 @@ Checked by the API server when the resource is applied (CEL).
 | spec | `!has(self.use.models) \|\| self.use.models in self.providers` | use.models names one of the providers |
 | spec | `!has(self.use.tools) \|\| self.use.tools in self.providers` | use.tools names one of the providers |
 | spec | `!has(self.use.knowledge) \|\| self.use.knowledge in self.providers` | use.knowledge names one of the providers |
-| spec | `!has(self.use.traces) \|\| self.use.traces in self.providers` | use.traces names one of the providers |
 | spec | `!has(self.use.code) \|\| self.use.code in self.providers` | use.code names one of the providers |
 | spec | `!has(self.use.sandboxes) \|\| self.use.sandboxes in self.providers` | use.sandboxes names one of the providers |
 | spec | `!has(self.use.history) \|\| self.use.history in self.providers` | use.history names one of the providers |
@@ -109,11 +107,16 @@ A customer. Its name is its namespace, and the name of what each provider keeps 
 | spec.use.models | name |  |  | One of the Platform's `providers`. |
 | spec.use.tools | name |  |  | One of the Platform's `providers`. |
 | spec.use.knowledge | name |  |  | One of the Platform's `providers`. |
-| spec.use.traces | name |  |  | One of the Platform's `providers`. |
 | spec.use.code | name |  |  | One of the Platform's `providers`. |
 | spec.use.history | name |  |  | One of the Platform's `providers`. |
 | spec.use.audit | name |  |  | One of the Platform's `providers`. |
 | spec.use.memory | name |  |  | One of the Platform's `providers`. |
+| spec.traces | object |  |  | Where the Org's traces go: a store of its own, which takes OpenTelemetry. None are kept if not given. Evals with `conversations` need one their framework can read. |
+| spec.traces.driver | driver | yes |  | The driver that speaks to it. An open name, not a list: `<name>`, or `<domain>/<name>` for one made elsewhere. (≤ 128 characters) |
+| spec.traces.url | URL |  |  | Its address, if the driver can't know it: https, or http for a Service in the cluster. (≤ 2048 characters) |
+| spec.traces.credential | object |  |  | The Secret with the key that sends traces, in the controller's namespace. The driver says which keys it holds. No other Org may name the same Secret. |
+| spec.traces.credential.name | string | yes |  | The Secret's name. (≤ 253 characters; `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`) |
+| spec.traces.config | object (free-form) |  |  | The driver's own settings, checked against the schema the driver publishes. Never a secret. |
 | spec.limits | object |  |  | Ceilings for the whole Org. |
 | spec.limits.agents | integer |  |  | Agents. (0–) |
 | spec.limits.modelTokensPerDay | integer |  |  | Model tokens a day, all agents together. (1–) |
@@ -136,6 +139,7 @@ Checked by the API server when the resource is applied (CEL).
 | metadata | `self.metadata.name != 'default' && !self.metadata.name.startsWith('kube-') && !self.metadata.name.startsWith('loopstrata-')` | an Org's name becomes a namespace: not a reserved one |
 | metadata | `self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 25 && !self.metadata.name.contains('--')` | an Org's name is a DNS label of at most 25 characters, without '--' |
 | spec | `!has(self.audit) \|\| self.audit.readers.all(r, r in self.roles)` | the audit's readers are roles of this Org |
+| spec.traces | `!has(self.url) \|\| self.url.startsWith('https://') \|\| self.url.matches('^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$')` | http only for a Service in the cluster, `http://<service>.<namespace>.svc`: tokens travel over it |
 
 ### Status
 
@@ -766,8 +770,8 @@ module asks of a driver and how to add one.
 | sandboxes | `sandboxes` | [substrate](../src/drivers/sandboxes/substrate.py) | Substrate. Agents in gVisor sandboxes that can be suspended and woken. | `suspend` | none |
 | history | `history`, `audit` | [s3](../src/drivers/history/s3.py) | Any S3-compatible bucket. Each turn, run and audit record is an object in a bucket. | — | `accessKeyId` and `secretAccessKey` |
 | state | `state` | [postgresql](../src/drivers/state/postgresql.py) | PostgreSQL. A database of your own. | — | `url`, the connection string |
-| traces | `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store. Each Org needs one of its own. | — | `public-key` and `secret-key`, a key of the Org's project with the permissions `Application`, which can't read traces |
-| traces | `traces` | [otlp](../src/drivers/traces/otlp.py) | Any OpenTelemetry store. Traces are sent over HTTP, and not read back. | — | any: each key is a header, and its value that header's |
+| traces | an Org's `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store. Each Org needs one of its own. | — | `public-key` and `secret-key`, a key of the Org's project with the permissions `Application`, which can't read traces |
+| traces | an Org's `traces` | [otlp](../src/drivers/traces/otlp.py) | Any OpenTelemetry store. Traces are sent over HTTP, and not read back. | — | any: each key is a header, and its value that header's |
 | evals | — | [metis](../src/drivers/evals/metis.py) | METIS. Plays customers and grades the conversations from their traces. | — | none |
 
 ### gateways: agentgateway

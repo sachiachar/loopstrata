@@ -155,7 +155,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>The nine loops</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>Loop</th><th>Makes or judges</th><th>Looks again after</th></tr></thead><tbody>
 <tr><td><a href="#platform">Platform</a></td><td>Whether drivers, settings and providers are right</td><td>1 minute</td></tr>
-<tr><td><a href="#platform">Org</a></td><td>Namespace, sign-in, sandbox space, trace key</td><td>10 minutes</td></tr>
+<tr><td><a href="#platform">Org</a></td><td>Namespace, sign-in, sandbox space, trace key</td><td>10 minutes; 1 minute while its trace store isn't right</td></tr>
 <tr><td><a href="#platform">Model</a></td><td>Whether its service answers</td><td>10 minutes</td></tr>
 <tr><td><a href="#platform">EgressProfile</a></td><td>Its hosts, and how many agents use it</td><td>10 minutes</td></tr>
 <tr><td><a href="#tools">Tool</a></td><td>Its operations, and whether the gateway has it</td><td>10 minutes; 30 seconds for <code>Published</code></td></tr>
@@ -223,7 +223,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h3>A record says how to check a user's token</h3>
 <p>The sign-in driver gives the issuer, its keys, and where the user and the roles are. The controller writes this to <code>signin-&lt;org&gt;</code>. It is for agent-proxy. Its checks of a token use the record. If the Org gets another sign-in provider, the old record goes first.</p>
 <h3>The trace key must only write</h3>
-<p>A person makes the Langfuse project and its key. The driver tries to read with that key. A key that can read goes to no Org, because an agent could then read other users' conversations. The condition says <code>KeyCanRead</code>.</p>
+<p>Each Org names its own trace store, in <code>traces</code>. Two Orgs can't share one. A person makes the Langfuse project and its key. The driver tries to read with that key. A key that can read goes to no Org, because an agent could then read other users' conversations. The condition says <code>KeyCanRead</code>.</p>
 <h2>Model and EgressProfile</h2>
 <ul><li><strong>Model:</strong> <code>Available</code> means that the service's address answers. The controller sends one GET without a key. So it can't know that the key works, or that the model exists. The key's Secret must also name each model gateway that uses it.</li><li><strong>EgressProfile:</strong> <code>Valid</code> means that its hosts pass the checks. <code>usedBy</code> counts the agents that name it.</li></ul>
 <p class="src">Source: docs/CONTROLLER.md (Platform, Org, Model, EgressProfile), loops/platform.go, org.go, traces.go, model.go, egressprofile.go.</p>
@@ -511,7 +511,7 @@ overview:()=>graph('People write resources in git. Argo CD applies them. The con
  ['kc',0,3,'Keycloak','sign-in'],['ag',1,3,'agentgateway','models and tools'],['lf',2,3,'Langfuse','traces'],['sub',3,3,'Substrate','sandboxes'],['px',0,2,'agent-proxy, broker','ran with a test agent','ours'],['ms',3,2,'Model services','do they answer?']],
  [['who','git','writes'],['git','k8s','applies'],['pol','k8s','guards'],['k8s','ctl','reads, writes status'],['ctl','rd','asks'],['ctl','drv','calls'],['drv','ms','GET'],['drv','kc','',{v:1}],['drv','ag','',{v:1}],['drv','lf','sets up and checks'],['drv','sub','',{v:1}]]),
 kinds:()=>graph('Platform lists providers used by Org and Model. AccessPolicy grants Models, Tools and egress to an Agent.',[
- ['p',0,0,'Platform','providers and their use'],['m',1,0,'Model','served by a provider'],['e',2,0,'EgressProfile','hosts to reach'],['o',0,1,'Org','roles and limits'],['a',1,1,'AccessPolicy','grants and roles','ours'],['t',2,1,'Tool','operations'],['g',1,2,'Agent','image and needs'],['api',3,1,'Business API','the Tool\'s backend']],
+ ['p',0,0,'Platform','providers and their use'],['m',1,0,'Model','served by a provider'],['e',2,0,'EgressProfile','hosts to reach'],['o',0,1,'Org','roles, limits, traces'],['a',1,1,'AccessPolicy','grants and roles','ours'],['t',2,1,'Tool','operations'],['g',1,2,'Agent','image and needs'],['api',3,1,'Business API','the Tool\'s backend']],
  [['p','m','serves'],['p','o','is used by'],['o','a','has one'],['a','m','grants'],['a','t','grants'],['a','e','grants',{}],['a','g','gives rights to'],['t','api','calls']]),
 generate:()=>graph('model.py and driver descriptions feed generate.py, which writes CRDs, reference, Go types and catalogue.',[
  ['m',0,0,'model.py','kinds and rules','ours'],['d',0,2,'src/drivers/','driver descriptions','ours'],['g',1,1,'generate.py','writes, then checks','ours'],['c',2,0,'crds/','for the API server'],['r',2,1,'REFERENCE.md','for people'],['t',2,2,'Go types, catalogue','for the controller'],['x',1,2,'Examples and docs','their YAML']],

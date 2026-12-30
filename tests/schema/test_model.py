@@ -252,7 +252,12 @@ CASES = [
     ("Loop", "example-loop", lambda d: d["spec"]["targets"][0].pop("max"), "a target sets min, max or both"),
     ("Loop", "example-loop", lambda d: d["spec"].pop("escalate"), "'escalate' is a required property"),
     *(("Platform", "default", lambda d, part=part: d["spec"]["use"].update({part: "nothing"}), f"use.{part} names one of the providers")
-      for part in ("models", "tools", "knowledge", "traces", "code", "sandboxes", "audit")),
+      for part in ("models", "tools", "knowledge", "code", "sandboxes", "audit")),
+    ("Platform", "default", lambda d: d["spec"]["use"].update(traces="ai-gateway"), "traces: unknown field"),
+    ("Org", "acme", lambda d: d["spec"]["use"].update(traces="ai-gateway"), "traces: unknown field"),
+    ("Org", "acme", lambda d: d["spec"]["traces"].update(url="http://traces.example.net"), "http only for a Service in the cluster"),
+    ("Org", "acme", lambda d: d["spec"]["traces"].update(audience="x"), "audience: unknown field"),
+    ("Org", "acme", lambda d: d["spec"]["traces"].pop("driver"), "'driver' is a required property"),
     ("Platform", "default", lambda d: d["spec"]["providers"].update(Login={"driver": "keycloak"}), "provider names are DNS labels"),
     ("Model", "claude-haiku-4-5", lambda d: d["metadata"].update(name="claude.haiku"), "a Model's name is a DNS label"),
     ("Eval", "cases-eval", lambda d: d["metadata"].update(name="cases.eval"), "an Eval's name is a DNS label"),
@@ -432,14 +437,24 @@ def embeddings(docs):
 
 
 def otlp(docs):
-    provider(docs, "tracing")["driver"] = "otlp"
+    spec(docs, "Org", "acme")["traces"]["driver"] = "otlp"
 
 
-def second_org(docs, **use):
-    """Another Org, with a trace store of its own unless `use` names one."""
-    if "traces" not in use:
-        spec(docs, "Platform", "default")["providers"]["globex-tracing"] = copy.deepcopy(provider(docs, "tracing"))
-    docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], "use": {"traces": "globex-tracing", **use}}})
+def second_org(docs, traces=None, **use):
+    """Another Org, with a trace store of its own. `traces` changes what it says of that."""
+    store = {**copy.deepcopy(spec(docs, "Org", "acme")["traces"]), "url": "https://traces-globex.example.net", "credential": {"name": "traces-globex"}, **(traces or {})}
+    docs.append({"kind": "Org", "metadata": {"name": "globex"}, "spec": {"roles": ["user"], "use": use, "traces": store}})
+
+
+SAME_KEY = {"credential": {"name": "traces-acme"}}
+
+
+def no_key(docs):
+    """Two Orgs whose trace stores take no key, at one address."""
+    otlp(docs)
+    second_org(docs, traces={"url": "https://traces-acme.example.net/"})
+    for o in ("acme", "globex"):
+        spec(docs, "Org", o)["traces"].pop("credential")
 
 
 def internal_egress(docs, host, scheme="http"):
@@ -579,7 +594,7 @@ REFERENCES = [
      "sets.memory withholds memory-preferences.forget"),
     ("a stage has no schedule", lambda ds: spec(ds, "Loop", "example-loop")["stages"][0].update(agent="scheduled-agent"), "without a schedule"),
     ("limits at agentgateway need its counter", lambda ds: agentgateway(ds), "`perUser` and `rate` limits, which the gateway's driver can't enforce without its setting `counter`"),
-    ("a driver is installed", lambda ds: provider(ds, "tracing").update(driver="nothing"), "no driver named nothing"),
+    ("a driver is installed", lambda ds: provider(ds, "knowledge-base").update(driver="nothing"), "no driver named nothing"),
     ("a driver checks its settings", lambda ds: provider(ds, "ai-gateway")["config"].update(projet="x"), "projet: unknown field"),
     ("masking says what to look for", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask"}), "'types' is a required property"),
     ("masking looks for something", lambda ds: provider(ds, "ai-gateway")["config"].update(masking={"prompt": "mask", "types": []}), "needs at least 1 items"),
@@ -601,7 +616,7 @@ REFERENCES = [
      "both get the audience shop-"),
     ("nor a gateway and a code sandbox that's reached directly", lambda ds: provider(ds, spec(ds, "Platform", "default")["use"]["code"]).update(audience="ai-gateway-models"),
      "both get the audience ai-gateway-models"),
-    ("a provider fits its use", lambda ds: spec(ds, "Platform", "default")["use"].update(traces="knowledge-base"), "can't be used for traces"),
+    ("a provider fits its use", lambda ds: spec(ds, "Platform", "default")["use"].update(audit="knowledge-base"), "can't be used for audit"),
     ("an Org uses the Platform's providers", lambda ds: spec(ds, "Org", "acme").update(use={"tools": "own"}), "Org/acme: use.tools: own is not one"),
     ("a shared gateway and an Org's own identity provider", own_identity, "the shared models gateway accepts only one"),
     ("a shared gateway that the Org names itself", lambda ds: (own_identity(ds), spec(ds, "Org", "acme")["use"].update(tools="mcp-gateway")), "the shared tools gateway accepts only one"),
@@ -612,7 +627,7 @@ REFERENCES = [
     ("an embedding model has no fallback", embeddings, "vectors can't be compared"),
     ("a fallback needs a grant", lambda ds: spec(ds, "AccessPolicy", "default")["agents"]["session-agent"].update(models=["claude-sonnet-5-5"]),
      "Agent/session-agent: not Granted: qwen3-14b-awq"),
-    ("a Model's provider serves models", lambda ds: spec(ds, "Model", "qwen3-14b-awq").update(provider="tracing"), "doesn't serve models"),
+    ("a Model's provider serves models", lambda ds: spec(ds, "Model", "qwen3-14b-awq").update(provider="knowledge-base"), "doesn't serve models"),
     ("Tools need a gateway", no_tool_gateway, "Tool/orders: the Platform uses no provider for tools"),
     ("Knowledge needs a knowledge base", lambda ds: spec(ds, "Platform", "default")["use"].pop("knowledge"), "no provider for knowledge"),
     ("a code sandbox needs a provider", lambda ds: spec(ds, "Platform", "default")["use"].pop("code"), "no provider for code"),
@@ -624,10 +639,16 @@ REFERENCES = [
      "Tool/code: the tokens of Org acme have an issuer of their own, and the shared code sandbox"),
     ("code reached directly needs a grant", lambda ds: (direct(spec(ds, "Tool", "code")), spec(ds, "AccessPolicy", "default")["agents"]["session-agent"]["tools"].remove("code.run")),
      "Agent/session-agent: not Granted: code.run"),
-    ("METIS reads only some trace stores", otlp, "Eval/metis-eval: its driver, metis, can't read traces from tracing"),
-    ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds, traces="tracing")), "Org/globex: shares tracing with another Org"),
-    ("Orgs don't share a Langfuse", lambda ds: (one_issuer(ds), second_org(ds, traces="tracing")), "Org/globex: shares tracing with another Org, and its driver can't keep their traces apart"),
-    ("conversations need traces", lambda ds: spec(ds, "Platform", "default")["use"].pop("traces"), "no provider for traces"),
+    ("METIS reads only some trace stores", otlp, "Eval/metis-eval: its driver, metis, can't read traces from otlp"),
+    ("Orgs don't share a trace store that can't keep them apart", lambda ds: (otlp(ds), second_org(ds, traces=SAME_KEY)), "Org/globex: shares its trace store with another Org"),
+    ("Orgs don't share a trace store that takes no key", no_key, "Org/globex: shares its trace store with another Org"),
+    ("an Org's trace store has a driver", lambda ds: spec(ds, "Org", "acme")["traces"].update(driver="nothing"), "Org/acme: traces: no driver named nothing"),
+    ("an Org's trace store has a driver for traces", lambda ds: spec(ds, "Org", "acme")["traces"].update(driver="s3"), "Org/acme: traces: its driver, s3, can't be used for traces"),
+    ("an Org's trace store has an address", lambda ds: spec(ds, "Org", "acme")["traces"].pop("url"), "Org/acme: traces: driver langfuse needs a url"),
+    ("an Org's trace store has a key", lambda ds: spec(ds, "Org", "acme")["traces"].pop("credential"), "Org/acme: traces: needs a credential, a Secret with public-key + secret-key"),
+    ("an Org's trace store has only its driver's settings", lambda ds: spec(ds, "Org", "acme")["traces"].update(config={"projet": "x"}), "Org/acme: traces: config.projet: unknown field"),
+    ("Orgs don't share a Langfuse", lambda ds: (one_issuer(ds), second_org(ds, traces=SAME_KEY)), "Org/globex: shares its trace store with another Org, and its driver can't keep their traces apart"),
+    ("conversations need traces", lambda ds: spec(ds, "Org", "acme").pop("traces"), "the Org has no `traces`"),
     ("a code driver has a longest run", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="60s"), "stops a run at 30s"),
     ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "needs one of"),
     ("RAGFlow's name for a method, not the one from before 1.0", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="naive"), "needs one of"),
@@ -1076,10 +1097,8 @@ def test_a_gateway_may_mask_personal_data(gateway, masking):
 
 def test_any_opentelemetry_store_takes_traces():
     docs = load("tests", "fixtures", "smallest")
-    platform = docs[0]["spec"]
-    platform["providers"]["tracing"] = {"driver": "otlp", "url": "https://traces.example.com/v1/traces", "credential": {"name": "tracing"},
-                                        "config": {"headers": {"x-project": "acme"}}}
-    platform["use"]["traces"] = "tracing"
+    spec(docs, "Org", "acme")["traces"] = {"driver": "otlp", "url": "https://traces.example.com/v1/traces", "credential": {"name": "tracing"},
+                                           "config": {"headers": {"x-project": "acme"}}}
     assert [e for d in docs for e in check_resource(d, "test")] + check_references(docs) == []
 
 
@@ -1150,14 +1169,14 @@ def test_orgs_can_share_a_trace_store_that_keeps_them_apart(monkeypatch):
     """No driver has org-projects yet. One issuer, so that the second Org can use the Platform's gateways."""
     docs = copy.deepcopy(EXAMPLES)
     one_issuer(docs)
-    second_org(docs, traces="tracing")
+    second_org(docs, traces=SAME_KEY)
     monkeypatch.setitem(drivers.DRIVERS, "langfuse", {**drivers.DRIVERS["langfuse"], "features": ["org-projects"]})
     assert check_references(docs) == []
 
 
 def test_every_part_has_a_driver_and_every_driver_a_place(catalogue_only):
     parts = [p for ps, _ in drivers.MODULES.values() for p in ps]
-    assert sorted(parts) == sorted([*model.PARTS, "model-api", "evals"])            # each part belongs to one module
+    assert sorted(parts) == sorted([*model.PARTS, "traces", "model-api", "evals"])            # each part belongs to one module
     assert all(drivers.CATALOGUE[m] for m in drivers.MODULES)
     assert set(drivers.DRIVERS) == {n for found in drivers.CATALOGUE.values() for n in found}
 
@@ -1189,7 +1208,7 @@ def test_the_smallest_setup():
     assert len(docs) == 5
 
 
-@pytest.mark.parametrize("part", ["identity", "models", "tools", "knowledge", "traces", "code", "history", "audit", "memory", "state"])
+@pytest.mark.parametrize("part", ["identity", "models", "tools", "knowledge", "code", "history", "audit", "memory", "state"])
 def test_a_provider_used_for_the_wrong_part_is_reported(part):
     docs = copy.deepcopy(EXAMPLES)
     for d in docs:

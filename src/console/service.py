@@ -320,8 +320,10 @@ class Console(Drafts):
         if any("schedule" in a["from"] for a in agents):
             sources.append({"id": "schedule", "name": "On a schedule", "what": "nobody asks"})
         use = {**platform["use"], **o[("Org", None, ns)]["doc"]["spec"].get("use", {})}
+        store = self.trace_store(ns)
         return {"org": ns, "sources": sources, "agents": agents, "tools": tools, "models": list(models.values()), "gateways": {"models": gateway("models"), "tools": gateway("tools")},
-                "platform": [{"part": p, "name": n, "ready": n not in down} for p, n in use.items() if p not in ("models", "tools")]}
+                "platform": [{"part": p, "name": n, "ready": n not in down} for p, n in use.items() if p not in ("models", "tools")],
+                "traces": store["driver"] and {"name": store["driver"], "ready": store["why"] != "down"}}
 
     def activity(self, me, org=None, limit=60):
         """What happened, newest first: changes to git, releases, failed Evals and stops."""
@@ -354,12 +356,12 @@ class Console(Drafts):
 
     def trace_store(self, ns):
         """Where an Org's traces are, and why they can't be shown if they can't."""
-        name = self.cluster.provider(ns, "traces")
-        if not name:
-            return {"org": ns, "name": None, "why": "none"}
-        driver = self.cluster.platform()["doc"]["spec"]["providers"].get(name, {}).get("driver")
-        why = "unreadable" if not drivers.DRIVERS.get(driver, {}).get("read_api") else "down" if name in self.down() else None
-        return {"org": ns, "name": name, "driver": setup.LABELS.get(driver, driver), "why": why}
+        store = self.cluster.objects[("Org", None, ns)]["doc"]["spec"].get("traces")
+        if not store:
+            return {"org": ns, "driver": None, "why": "none"}
+        driver = store["driver"]
+        why = "unreadable" if not drivers.DRIVERS.get(driver, {}).get("read_api") else "down" if self.cluster.store(ns) in self.cluster.down else None
+        return {"org": ns, "driver": setup.LABELS.get(driver, driver), "why": why}
 
     def may_read(self, me, ns):
         return any(me.has(r, ns) for r in READERS)
@@ -420,7 +422,7 @@ class Console(Drafts):
                 t = next((t for t in all_of if t["id"] == id), None)
                 found = t and (t, [x for x in all_of if t["session"] and x["session"] == t["session"] and x["agent"] == t["agent"]])
             if not found:
-                raise Refused(f"{store['name']} can't be read right now." if store["why"] and store["name"] else "That trace isn't there. The store may have dropped it.", 503 if store["why"] and store["name"] else 404)
+                raise Refused(f"{store['driver']} can't be read right now." if store["why"] and store["driver"] else "That trace isn't there. The store may have dropped it.", 503 if store["why"] and store["driver"] else 404)
             t, conversation = found
             return {**self._line(t, reads), "spans": [s if reads else {**s, "input": None, "output": None} for s in t["spans"]], "length": t["length"], "reads": reads, "answer": t["answer"] if reads else None, "store": store,
                     "link": t.get("link") if reads else None, "others": t.get("others", 0), "cut": t.get("cut", False), "conversation": [self._line(x, reads) for x in conversation]}
@@ -646,6 +648,10 @@ class Console(Drafts):
             if p["name"] in down:
                 item = {"kind": "Provider", "title": f"{p['name']} isn't answering", "detail": "1 agent depends on it." if len(p["agents"]) == 1 else f"{len(p['agents'])} agents depend on it.", "page": "platform"}
                 (needs if me.has("platform-admin", "*") else now).append(item)
+        for o in self.orgs(me):
+            if org in (None, o["name"]) and self.trace_store(o["name"])["why"] == "down":
+                (needs if me.has("platform-admin", "*") else now).append({"kind": "Trace store", "title": f"The trace store of {o['displayName']} isn't answering",
+                    "detail": "Its agents keep working, but what they do meanwhile may not be recorded.", "resource": {"kind": "Org", "org": None, "name": o["name"]}})
         for a in agents:
             e, link = a["explain"], {"agent": {"org": a["org"], "name": a["name"]}}
             at = (e["action"] or {}).get("resource")       # what someone else must repair

@@ -77,13 +77,6 @@
        "name": "knowledge-base"
       }
      },
-     "tracing": {
-      "driver": "langfuse",
-      "url": "https://langfuse.example.net",
-      "credential": {
-       "name": "tracing"
-      }
-     },
      "audit-records": {
       "driver": "s3",
       "url": "https://storage.example.net/demoagent-audit",
@@ -133,8 +126,7 @@
      "models": "gateway",
      "tools": "gateway",
      "knowledge": "knowledge-base",
-     "traces": "knowledge-base",
-     "audit": "audit-records",
+     "audit": "knowledge-base",
      "code": "code-runner",
      "history": "conversations",
      "memory": "memories",
@@ -152,7 +144,7 @@
    "name": "default",
    "condition": "DriversFound",
    "reason": "WrongPart",
-   "message": "use.traces: knowledge-base's driver, ragflow, can't be used for traces"
+   "message": "use.audit: knowledge-base's driver, ragflow, can't be used for audit"
   }
  ]
 }

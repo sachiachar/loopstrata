@@ -50,31 +50,7 @@ func Platform(platform Resource, cat *catalogue.Catalogue) []Finding {
 	var f findings
 	ps, say := platform.Spec(), f.about(platform)
 	for n, p := range inOrder(dict(ps["providers"])) {
-		p, driver := dict(p), text(at(p, "driver"))
-		d, ok := cat.Drivers[driver]
-		if !ok {
-			say("DriversFound", "DriverNotFound", "provider %s: no driver named %s", n, driver)
-			continue
-		}
-		if d.URL && !has(p, "url") {
-			say("ConfigValid", "UrlMissing", "provider %s: driver %s needs a url", n, driver)
-		}
-		wrong := Config(d.Config, config(p), "provider "+n+": config")
-		for _, w := range wrong {
-			say("ConfigValid", "ConfigInvalid", "%s", w)
-		}
-		if len(wrong) > 0 || has(p, "credential") {
-			continue
-		}
-		if keys, err := cat.KeysOf(p); err != nil {
-			say("ConfigValid", "ConfigInvalid", "provider %s: %v", n, err)
-		} else if len(keys) > 0 {
-			var sets []string
-			for _, s := range keys {
-				sets = append(sets, strings.Join(s, " + "))
-			}
-			say("ConfigValid", "CredentialMissing", "provider %s: needs a credential, a Secret with %s", n, strings.Join(sets, " or "))
-		}
+		checkProvider(say, "DriversFound", "ConfigValid", "provider "+n, dict(p), cat)
 	}
 	first := map[string]string{}
 	for n, p := range inOrder(dict(ps["providers"])) {
@@ -88,6 +64,35 @@ func Platform(platform Resource, cat *catalogue.Catalogue) []Finding {
 	}
 	checkUse(say, "DriversFound", ps["use"], dict(ps["providers"]), cat)
 	return f
+}
+
+// checkProvider says whether there's a driver for a provider, under the condition `exists`, and whether its settings are complete, under `right`.
+func checkProvider(say say, exists, right, what string, p map[string]any, cat *catalogue.Catalogue) {
+	driver := text(p["driver"])
+	d, ok := cat.Drivers[driver]
+	if !ok {
+		say(exists, "DriverNotFound", "%s: no driver named %s", what, driver)
+		return
+	}
+	if d.URL && !has(p, "url") {
+		say(right, "UrlMissing", "%s: driver %s needs a url", what, driver)
+	}
+	wrong := Config(d.Config, config(p), what+": config")
+	for _, w := range wrong {
+		say(right, "ConfigInvalid", "%s", w)
+	}
+	if len(wrong) > 0 || has(p, "credential") {
+		return
+	}
+	if keys, err := cat.KeysOf(p); err != nil {
+		say(right, "ConfigInvalid", "%s: %v", what, err)
+	} else if len(keys) > 0 {
+		var sets []string
+		for _, s := range keys {
+			sets = append(sets, strings.Join(s, " + "))
+		}
+		say(right, "CredentialMissing", "%s: needs a credential, a Secret with %s", what, strings.Join(sets, " or "))
+	}
 }
 
 func checkUse(say say, condition string, use any, providers map[string]any, cat *catalogue.Catalogue) {
@@ -306,17 +311,27 @@ func (g *given) providerFor(part, org string) string {
 	return text(at(g.platform, "use", part))
 }
 
+// traces is an Org's own trace store; nil if it has none.
+func (g *given) traces(org string) map[string]any { return dict(at(g.orgs[org].Spec(), "traces")) }
+
+// settingsFor is what the Platform says of the provider that an Org uses for a part. For traces, the Org says it.
+func (g *given) settingsFor(part, org string) map[string]any {
+	if part == "traces" {
+		return g.traces(org)
+	}
+	return dict(at(g.platform, "providers", g.providerFor(part, org)))
+}
+
 // driverFor is the description of the driver an Org uses for a part; nil if it uses none, or one we don't know.
 func (g *given) driverFor(part, org string) *catalogue.Driver {
-	name := g.providerFor(part, org)
-	driver := text(at(g.platform, "providers", name, "driver"))
-	if part == "sandboxes" && name == "" {
+	driver := text(g.settingsFor(part, org)["driver"])
+	if part == "sandboxes" && g.providerFor(part, org) == "" {
 		driver = "substrate"
 	}
 	if d, ok := g.cat.Drivers[driver]; ok && slices.Contains(d.Parts, part) {
 		return &d
 	}
-	return nil // checkUse reports one that doesn't fit
+	return nil // checkUse and checkOrgs report one that doesn't fit
 }
 
 func (g *given) uses(part, org string) bool {
@@ -340,7 +355,7 @@ func (g *given) lacking(feature, org string) (lacks bool, setting string) {
 		if d == nil {
 			continue
 		}
-		can, missing := d.Enforces(feature, dict(at(g.platform, "providers", g.providerFor(part, org), "config")))
+		can, missing := d.Enforces(feature, dict(g.settingsFor(part, org)["config"]))
 		lacks = lacks || !can
 		if setting == "" {
 			setting = missing
@@ -385,6 +400,34 @@ func (g *given) unattended(say say, org string, needed []string, who string) {
 	}
 }
 
+// checkTraces checks an Org's own trace store. The Platform's status says nothing of it, so all that's wrong is under the Org's `TracesReady`.
+func checkTraces(g *given, say say, org string) {
+	store := g.traces(org)
+	if len(store) == 0 {
+		return
+	}
+	checkProvider(say, "TracesReady", "TracesReady", "traces", store, g.cat)
+	driver := text(store["driver"])
+	if d, ok := g.cat.Drivers[driver]; ok && !slices.Contains(d.Parts, "traces") {
+		say("TracesReady", "WrongPart", "traces: its driver, %s, can't be used for traces", driver)
+	}
+	// The others aren't named: who looks after one Org may not know of them.
+	if g.lacks("org-projects", org) && slices.ContainsFunc(g.by["Org"], func(x Resource) bool {
+		other := g.traces(x.Name())
+		return x.Name() != org && len(other) > 0 && sameStore(store, other)
+	}) {
+		say("TracesReady", "SharedProvider", "shares its trace store with another Org, and its driver can't keep their traces apart: give each Org a key of its own")
+	}
+}
+
+// sameStore says whether two Orgs' trace stores are one: they have the same key, or the same address if one of them has none.
+func sameStore(a, b map[string]any) bool {
+	if has(a, "credential") && has(b, "credential") {
+		return text(at(a, "credential", "name")) == text(at(b, "credential", "name"))
+	}
+	return strings.TrimRight(text(a["url"]), "/") == strings.TrimRight(text(b["url"]), "/")
+}
+
 // checkOrgs checks what an Org uses, its egress, and what sharing a provider with another needs.
 func checkOrgs(g *given) {
 	for _, o := range g.by["Org"] {
@@ -395,12 +438,7 @@ func checkOrgs(g *given) {
 				say("Ready", "NotFound", "defaultEgress %s is not an EgressProfile", e)
 			}
 		}
-		if traces := g.providerFor("traces", n); traces != "" && g.lacks("org-projects", n) {
-			// The others aren't named: who looks after one Org may not know of them.
-			if slices.ContainsFunc(g.by["Org"], func(x Resource) bool { return x.Name() != n && g.providerFor("traces", x.Name()) == traces }) {
-				say("TracesReady", "SharedProvider", "shares %s with another Org, and its driver can't keep their traces apart", traces)
-			}
-		}
+		checkTraces(g, say, n)
 		if has(o.Spec(), "audit") {
 			if audit := g.providerFor("audit", n); audit == "" {
 				say("AuditReady", "NoProvider", "the Platform uses no provider for audit, to keep its record in")
@@ -856,11 +894,11 @@ func checkEvals(g *given) {
 		if !slices.Contains(framework.Parts, "evals") {
 			say("Ready", "DriverNotFound", "no eval driver named %s", driver)
 		}
-		if !g.uses("traces", org) {
-			say("Ready", "NoProvider", "the Platform uses no provider for traces, which conversations are graded from")
+		if len(g.traces(org)) == 0 {
+			say("Ready", "NoProvider", "the Org has no `traces`, which conversations are graded from")
 		}
 		if store := g.driverFor("traces", org); store != nil && len(framework.Reads) > 0 && !slices.Contains(framework.Reads, store.ReadAPI) {
-			say("Ready", "NotSupported", "its driver, %s, can't read traces from %s: it reads %s", driver, g.providerFor("traces", org), strings.Join(framework.Reads, ", "))
+			say("Ready", "NotSupported", "its driver, %s, can't read traces from %s: it reads %s", driver, text(g.traces(org)["driver"]), strings.Join(framework.Reads, ", "))
 		}
 		granted, speaks := texts(at(g.policies[org].Spec(), "services", "eval-runner", "models")), framework.ModelAPI // empty if there's no such driver, which is reported
 		for part, m := range inOrder(dict(talk["models"])) {

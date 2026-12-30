@@ -191,7 +191,7 @@ flowchart LR
 | Loop for | Its own change, and a change to | Looks again after |
 |---|---|---|
 | Platform | Secrets its providers name (seen by looking, not by watching) | 1 min: are providers answering? While one gives no answer and nothing else is wrong, sooner: after 1 s, then later each time, up to 1 min |
-| Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share every trace store) | 10 min |
+| Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share a trace store) | 10 min. 1 min while `TracesReady` is `False`: the store's key often comes after the Org |
 | EgressProfile | Platform, Agents, Orgs | 10 min |
 | Model | Platform and its status, Orgs | 10 min |
 | Tool | Platform, Orgs. For `Published` also the Platform's status and the AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
@@ -346,7 +346,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `OverLimit` | The Org has more Agents than [its limit](#the-limit-of-agents) | Both |
 | `SameAudience` | Two providers get [the same audience](#the-audience-of-a-gateway), so a token for one would work at the other | Both |
 | `SameModel` | An Eval is judged by a Model that the agent uses itself | Both |
-| `SharedProvider` | Two things that must be apart share a provider: Orgs' traces, or the audit record and the history | Both |
+| `SharedProvider` | Two things that must be apart share a provider or a store: Orgs' traces, or the audit record and the history | Both |
 | `TokensNotAccepted` | The Org's tokens have an issuer of their own, and a shared gateway or sandbox accepts only one | Both |
 | `UrlMissing` | A provider has no `url`, and its driver needs one | Both |
 | `UserNotAllowed` | The role of an Eval's user may not use the agent | Both |
@@ -589,7 +589,7 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 | `TracesReady` | The trace store has [the Org's project](#the-key-for-traces), its key only writes, and that key is in the Secret `traces`. True at once without a trace store |
 | `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. True at once without an `audit`. While it's `False`, `agent-proxy` refuses the Org's requests |
 
-- **The security owner approves each change to an Org's `use`, `defaultEgress` and `audit`,** as for the Platform. `use` decides where the Org's data goes.
+- **The security owner approves each change to an Org's `use`, `traces`, `defaultEgress` and `audit`,** as for the Platform. `use` and `traces` decide where the Org's data goes.
   `defaultEgress` gives profiles to all its agents without a grant in the AccessPolicy. A new Org needs this approval too.
 - **A namespace that's already there without the label and the Org's mark is refused,** so nobody takes over another's by naming an Org after it.
 - **Names that begin with `loopstrata-` or `kube-` are reserved,** and so is `default`. Otherwise an Org could take one of the platform's own namespaces before it's made.
@@ -629,20 +629,22 @@ The last row also holds for an Org that's deleted and made again under its name.
 ```mermaid
 flowchart LR
     person(["Platform admin"]) -- "makes the project<br/>and its key" --> store["trace store"]
-    person -- "puts the key in place" --> provider["the provider's Secret"]
+    person -- "puts the key in place" --> provider["the Secret that the Org's<br/>traces.credential names"]
     provider --> ctl["controller"]
     ctl -- "whose project? can the key read?" --> store
     ctl -- "only if all is right" --> traces["Secret traces,<br/>in the Org's namespace"]
 ```
 
+- **The store is in the Org's `traces`,** and never on the Platform. Its Secret is in the controller's namespace. What's wrong with either is in the Org's `TracesReady`.
 - **The driver says whose project it is, and whether the key can read.** It tries to read, as [issue 37](https://github.com/sachiachar/loopstrata/issues/37) agreed. If it can't tell, the key counts as one that can.
 - **A key that can read goes to no Org.** `TracesReady` is `False` with the reason `KeyCanRead`. Issue 37 sends such traces through a collector of ours, which isn't built.
-- **The Secret has a key for each header,** with the header's whole value. The key's name is `<header>.<hash of the store's host>`. It has the Org's mark, and the label that lets the Org's sandboxes use it. The annotation `loopstrata.org/hosts` has the store's host. `loopstrata.org/source` has the provider, its Secret and its host. `loopstrata.org/address` says where the agents send traces.
+- **The Secret has a key for each header,** with the header's whole value. The key's name is `<header>.<hash of the store's host>`. It has the Org's mark, and the label that lets the Org's sandboxes use it. The annotation `loopstrata.org/hosts` has the store's host. `loopstrata.org/source` has the driver, the store's Secret and its host. `loopstrata.org/address` says where the agents send traces.
 - **A key that's taken away goes first.** An Org's loop removes the Secret before its other steps, if the Org uses no store, or another one than `source` says. So this waits for no other provider.
 - **The Secret stays only while its store gives no answer.** With any other fault, such as a credential that's gone, `KeyCanRead` or `NotOurs`, the controller removes it.
-- **If another Org names the same provider,** both are `SharedProvider`. The first keeps its key, since its project was found to be its own. The other gets none.
+- **If another Org names the same store,** both are `SharedProvider`. [What counts as the same](API.md#traces). The first keeps its key, since its project was found to be its own. The other gets none.
 - **A Secret `traces` that an Org's team made stays as it is.** `TracesReady` is then `False` with the reason `NotOurs`, if the Org uses a trace store.
-- **To replace the key,** make a Secret with a new name, and change the provider's `credential`. The controller writes the new key in the Secret `traces` at its next run.
+- **To replace the key,** make a Secret with a new name, and change `credential` in the Org's `traces`. The controller writes the new key in the Secret `traces` at its next run.
+- **A store that's down shows late.** The controller asks a store only when it looks at the Org: every 10 minutes if all is well. It then tries again after 1 second, and later each time, up to 5 minutes. Agents keep running, and the key stays.
 - **The controller can't delete the project,** with the driver `langfuse`. Once the Org is gone, a person deletes its project.
 
 **A new store's key never goes to the earlier store.** A running sandbox can still have the rule for the earlier store's host for a moment. The rule names a key in the Secret, and that name has the host's hash. The Secret has no such key any more, so nothing is added.
@@ -1384,7 +1386,7 @@ turns these snapshots off (`GOLDEN_SNAPSHOT_MODE_DISABLED`). `/readyz` itself ne
 | The wake-up probe, `/readyz` | The [contract](AGENT-GUIDE.md#the-contract) |
 | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT` | Fixed, so that traces [leave out what was said](AGENT-GUIDE.md#traces) |
 | `MODEL_URL`, `MCP_URL` | The identity broker's address, with a path for each |
-| The traces' address | The Org's provider |
+| The traces' address | The Org's `traces` |
 | The certificates of Substrate's egress gateway | Without them the agent can't make an https connection |
 | `LOOPSTRATA_REVISION` | The revision's hash, to find it again if the status is lost |
 
@@ -1594,7 +1596,7 @@ The annotation is a list of host names with commas between them, and no wildcard
 
 | A credential for | Names |
 |---|---|
-| A provider | The host of its `url`, and of `tokenUrl` if it has one |
+| A provider, or an Org's trace store | The host of its `url`, and of `tokenUrl` if it has one |
 | A service that serves models | The same, and each model gateway that signs in to it. The controller copies the value there. For `anthropic`, which has no `url`: `api.anthropic.com` |
 | A Tool's backend, a git repository or a bucket | Its host. For a Tool, also the tool gateway's |
 | An EgressProfile | Each host of the rule that adds it |
@@ -1779,7 +1781,7 @@ A new version accepts resources that this one refuses. An AccessPolicy that was 
 | `ateapi` | Sandboxes that run, with the egress policy that they have | Agents' `RevisionReady` unchanged, with a message. If something was taken away: `EgressNotApplied`. **A Hold refuses, but isn't `Stopped`** |
 | Knowledge base | Agents, without its answers | Knowledge not `DatasetReady` |
 | A source of documents | The documents ingested before | Knowledge not `Ingested` |
-| Trace store | Agents | Platform not `Reachable` |
+| Trace store | Agents | That Org not `TracesReady`, [up to 10 minutes later](#the-key-for-traces) |
 | The audit service, or its bucket | Agents of Orgs without an `audit`. The others are refused | Those Orgs not `AuditReady` |
 
 Every retry waits longer than the last, from 1 second up to 5 minutes, with some chance in it so they don't all come at once. The Platform's loop waits 1 minute at most. Otherwise, one provider that's down would hide for longer what happens to the others.
@@ -1968,7 +1970,7 @@ Two rules keep installations apart. **Nothing checks the first,** so whoever run
 
 | Shared between clusters | With each Org in one cluster |
 |---|---|
-| Identity provider, trace store, knowledge base | May be shared |
+| Identity provider, knowledge base | May be shared |
 | A gateway product | May be shared, with a configuration for each cluster |
 | A gateway configuration | Never |
 | Holds | Not shared, and not in git: create one in the Org's own cluster |
@@ -2003,7 +2005,7 @@ A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only n
 | 9 | Grants, fallback models, new documents and going back reached users without Evals | Evals [after a grant](#agent), [on fallback models](#running-cases), [after ingestion](#knowledge); [going back](#releasing) says more |
 | 10 | Nothing checked that an Eval's user is a test user | [A mark](#eval), or the Eval isn't `Granted` |
 | 11 | One Org's change could stop every Org's deploy, removed rights too | [Deploy without it](#gateways), and never leave removals out |
-| 12 | A Platform admin could give egress, or move an Org's data, alone | [The security owner approves](#org) `use` and `defaultEgress` |
+| 12 | A Platform admin could give egress, or move an Org's data, alone | [The security owner approves](#org) `use`, `traces` and `defaultEgress` |
 | 13 | An `internal` profile could reach another Org's Services | [Checked](#egressprofile) against the agent's Org |
 | 14 | A refused AccessPolicy kept removed rights, with no alert | [An alert](#what-to-watch) |
 | 15 | Tokens: one Org's user, or an agent itself, could reach another agent | [The proxy checks the Org](#what-it-needs-from-agent-proxy), and [exchanges are limited](#agent) |
@@ -2113,7 +2115,7 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 |---|---|---|
 | Can a Langfuse project key read traces, or only write them? | It can read, unless it's made with the permissions `Application` | The driver tries it, and [refuses one that reads](#the-key-for-traces) |
 | Where can Langfuse keep an owner mark? | In the project's id, which is chosen when the project is made. In the code of 4.101.0, nothing changes it: read, not tried | The id must have the Org's uid |
-| Can Langfuse make projects by API? | Only with a licence | A person makes the project, and [each Org has a provider of its own](../.claude/skills/driver-langfuse/SKILL.md) |
+| Can Langfuse make projects by API? | Only with a licence | A person makes the project, and [each Org has a store of its own](API.md#traces) |
 
 #### Still open
 

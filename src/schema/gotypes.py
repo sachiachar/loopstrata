@@ -10,7 +10,7 @@ import model
 
 # What several kinds share, by the name of its Go type. The other types are named after the fields that lead to them.
 SHARED = {"SecretKey": model.secret_ref(""), "Secret": model.secret(""), "Rate": model.rate(""), "Input": model.inputs("")["additionalProperties"],
-          "Provider": model.PROVIDER, "Destination": model.DESTINATION, "BackendCredential": model.BACKEND_CREDENTIAL, "Git": model.GIT,
+          "Provider": model.PROVIDER, "TraceStore": model.TRACE_STORE, "Destination": model.DESTINATION, "BackendCredential": model.BACKEND_CREDENTIAL, "Git": model.GIT,
           "Budget": model.BUDGET, "RightsSet": model.SET, "AgentGrant": model.AGENT_GRANT, "ServiceGrant": model.SERVICE_GRANT}
 INITIALS = {"url": "URL", "id": "ID", "api": "API", "cpu": "CPU", "mcp": "MCP", "http": "HTTP", "https": "HTTPS", "openapi": "OpenAPI"}
 

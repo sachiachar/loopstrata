@@ -1,7 +1,6 @@
 package loops
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -44,11 +43,7 @@ func takeTracesAway(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) error {
 	if o.Status.Scopes["traces"] == "" {
 		return nil
 	}
-	platform := &v1alpha1.Platform{}
-	if err := k.Get(ctx, types.NamespacedName{Name: "default"}, platform); err != nil {
-		return client.IgnoreNotFound(err) // without a Platform, nobody knows what the Org uses
-	}
-	whose, store := drivers.Org{Name: o.Name, UID: o.UID}, storeOf(platform, o)
+	whose, store := drivers.Org{Name: o.Name, UID: o.UID}, o.Spec.Traces
 	there, err := findTracesSecret(ctx, k, whose)
 	if e, ok := errors.AsType[*drivers.Error](err); ok && e.Reason == "NotOurs" {
 		there, err = nil, nil // a team's own
@@ -56,42 +51,36 @@ func takeTracesAway(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) error {
 	if err != nil {
 		return err
 	}
-	if there != nil && (store == "" || there.Annotations[sourceAnnotation] != sourceOf(platform, store)) {
+	if there != nil && (store == nil || there.Annotations[sourceAnnotation] != sourceOf(*store)) {
 		if err := removeTracesSecret(ctx, k, whose); err != nil {
 			return err
 		}
 		delete(o.Status.Scopes, "traces")
 	}
-	if store == "" {
+	if store == nil {
 		delete(o.Status.Scopes, "traces")
 	}
 	return nil
 }
 
-// storeOf is the provider that keeps an Org's traces. Empty for none.
-func storeOf(platform *v1alpha1.Platform, o *v1alpha1.Org) string {
-	return cmp.Or(or(o.Spec.Use).Traces, platform.Spec.Use.Traces)
-}
-
-// sourceOf is where a key in the Secret comes from: the provider, its Secret and its host. If one of them changes, it's another key, or it's
-// for another place.
-func sourceOf(platform *v1alpha1.Platform, store string) string {
-	p := platform.Spec.Providers[store]
+// sourceOf is where a key in the Secret comes from: the store's driver, its Secret and its host. If one of them changes, it's another key, or
+// it's for another place.
+func sourceOf(store v1alpha1.TraceStore) string {
 	host := ""
-	if u, err := url.Parse(p.URL); err == nil {
+	if u, err := url.Parse(store.URL); err == nil {
 		host = u.Hostname()
 	}
-	return store + "/" + or(p.Credential).Name + "/" + host
+	return store.Driver + "/" + or(store.Credential).Name + "/" + host
 }
 
 // traces gives an Org the key for its agents' traces, and gives the name of its place in the trace store.
-func traces(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, store string, o drivers.Org) (string, error) {
-	if store == "" {
+func traces(ctx context.Context, k *engine.Kit, store *v1alpha1.TraceStore, o drivers.Org) (string, error) {
+	if store == nil {
 		return "", removeTracesSecret(ctx, k, o)
 	}
-	project, err := checkedProject(ctx, k, platform, store, o)
+	project, err := checkedProject(ctx, k, *store, o)
 	if err == nil {
-		return project.ID, putTracesSecret(ctx, k, o, project, sourceOf(platform, store))
+		return project.ID, putTracesSecret(ctx, k, o, project, sourceOf(*store))
 	}
 	// While the store is down, the key stays: the agents that run go on once it's back. In all other cases, nobody knows any more that the key
 	// is right, or it's known to be wrong.
@@ -104,17 +93,24 @@ func traces(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, sto
 }
 
 // checkedProject is the Org's project, if its key can't read.
-func checkedProject(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, store string, o drivers.Org) (drivers.Project, error) {
-	d, p, err := reach[drivers.Traces](ctx, k, platform, store, "traces")
+func checkedProject(ctx context.Context, k *engine.Kit, store v1alpha1.TraceStore, o drivers.Org) (drivers.Project, error) {
+	p, err := k.TraceStore(ctx, store)
+	if _, known := errors.AsType[*drivers.Error](err); err != nil && !known {
+		err = drivers.TryAgain("traces: the API server didn't give its Secret")
+	}
 	if err != nil {
 		return drivers.Project{}, err
+	}
+	d, ok := k.Drivers[store.Driver].(drivers.Traces)
+	if !ok {
+		return drivers.Project{}, &drivers.Error{Reason: "WrongPart", Message: "traces: this program's driver " + store.Driver + " can't be used for traces"}
 	}
 	project, err := d.KeepProject(ctx, p, o)
 	if err == nil && !project.WriteOnly {
 		// The egress gateway adds the key to every call to that host. So an agent could read the traces of all the Org's users. A collector in
 		// front of the store would hold such a key instead, and isn't built.
-		err = &drivers.Error{Reason: "KeyCanRead", Message: "the key of provider " + store + " can read traces, or the trace store doesn't show that it can't. No agent may use it. " +
-			"Give the provider a key that can only send traces"}
+		err = &drivers.Error{Reason: "KeyCanRead", Message: "the key of the Org's trace store can read traces, or the store doesn't show that it can't. No agent may use it. " +
+			"Give the Org's `traces` a key that can only send them"}
 	}
 	return project, err
 }
