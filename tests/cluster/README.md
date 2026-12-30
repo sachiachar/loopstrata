@@ -177,7 +177,7 @@ A question has an answer, and neither answer is an error. `NO ANSWER` means that
 | `usage` | Counts the usage records that a worker writes, and those that reach the collector. The changes of state must arrive too. The installer's `--kind` profile sends both, and its base settings send neither | None arrive: ARCHITECTURE.md says what can't be seen |
 | `port` | An agent listens on 8080 only. One `/healthz` goes to 8080 and one to 80, through the router. Then one goes to 8080 while the sandbox is suspended | No: every agent must listen on port 80 |
 
-`proxy-questions.sh` has the questions of [`agent-proxy`](../../docs/AGENT-PROXY.md#to-try-first). It changes the flags of Substrate's router, and sets them back at its end:
+`proxy-questions.sh` has the questions of [`agent-proxy`](../../docs/AGENT-PROXY.md#to-try-first). It changes the flags of Substrate's router, and sets them back at its end. So it stops at once on a cluster with a real `agent-proxy`:
 
 | Question | How it's tried |
 |---|---|
@@ -330,6 +330,10 @@ The first runs were started from a Mac that went to sleep. What they measured th
 
 `sandboxes.sh` runs [the proxy's way to a sandbox](../../src/proxy/sandboxes/) with the real router and real sandboxes, with the proxy's usual times. Its test runs in a pod that has an API server of its own, so a controller on the cluster doesn't see the test's Orgs.
 Set `ENVTEST` to a folder with `kube-apiserver` and `etcd` for linux/amd64, from [`envtest-v1.37.0-linux-amd64.tar.gz`](https://github.com/kubernetes-sigs/controller-tools/releases/tag/envtest-v1.37.0). `NODE` chooses the pod's node.
+
+**It's written to run beside a real `agent-proxy`.** Its pod has the same service account, but the name and the label `test-client`, and a NetworkPolicy of its own. The script removes these at its end. If Substrate's router doesn't let that account in yet, the script must restart the router. Beside a real `agent-proxy` it stops instead. **It hasn't run beside one:** only [a test with a stand-in for the cluster](test_cluster.py) did.
+
+What `setup` makes stays, as with the other scripts: the namespaces `broker-test` and `broker-test-workers`, with two workers.
 
 **It passed on 25 Dec 2026,** on the cluster above. Another session's tests used the other node at the same time.
 

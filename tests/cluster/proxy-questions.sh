@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The questions in docs/AGENT-PROXY.md, "To try first", that need Substrate. Each ends with an ANSWER, and neither answer is an error.
 # If what it saw proves nothing, it ends with NO ANSWER, and the script fails. It changes the router's flags, and sets them back at its end.
+# It doesn't run on a cluster with a real agent-proxy.
 #   proxy-questions.sh [identity|silence|once|dead|late|replaced|longer]...        without a name: all of them
 export -n LINODE_TOKEN
 . "$(dirname "$0")/actors.sh"
@@ -10,7 +11,7 @@ WAITS=${WAITS:-1}                           # 0 only for the test of this script
 nap() { [ "$WAITS" = 0 ] || sleep "$1"; }
 unanswered() { note "NO ANSWER  $*"; failed=1; }
 
-ask() { through agent-proxy "$@"; }
+ask() { through test-client "$@"; }
 arrived() { ask two -path "/arrived?id=$1" -limit 60s | jq -r '.body | fromjson | .arrived' 2>/dev/null || echo unknown; }  # how often a message got to an agent. Sandbox two asks, since one can be dead
 short() { jq -r '"at \(.at * 10 | round / 10) s: " + (if .failed then "\(.failed) failed after \(.took * 10 | round / 10) s: \(.error)" else "\(.status) after \(.took * 10 | round / 10) s" end)'; }
 
@@ -154,7 +155,7 @@ replaced() {
     for how in default longer; do
         if [ $how = longer ]; then
             router | jq '.spec.template.spec.terminationGracePeriodSeconds = 420 | .spec.replicas = 2' >"$WORK/router"
-            k replace -f "$WORK/router" >/dev/null
+            change
             flags --drain-timeout=360s
         fi
         sandbox one
@@ -236,5 +237,6 @@ late() {
 
 [ $# -gt 0 ] || set -- identity once dead late replaced silence longer
 for q in "$@"; do case $q in identity | silence | once | dead | late | replaced | longer) ;; *) stop "no question called $q" ;; esac; done
+alone "the questions restart the router, and stop parts of Substrate"
 for q in "$@"; do $q; done
 exit $failed
