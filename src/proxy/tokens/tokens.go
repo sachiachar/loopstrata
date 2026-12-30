@@ -46,6 +46,8 @@ type Checker struct {
 
 	mu       sync.Mutex
 	issuers  map[string]*issuer // by the address of their keys
+	known    bool               // the records were read once
+	started  bool               // see Started
 	programs map[string]cel.Program
 }
 

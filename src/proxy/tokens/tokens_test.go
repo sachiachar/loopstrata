@@ -500,3 +500,48 @@ func TestUnreadIssuers(t *testing.T) {
 	now.add(readAgain)
 	eventually(t, "no issuer is unread", func() bool { return c.Unread() == 0 })
 }
+
+// Until each issuer was asked once, a good token can be refused. So the program waits for that before it's ready, and not for one that's down.
+func TestStarted(t *testing.T) {
+	one := public(rsaKey(t, 2048), "one")
+	slow, down, later := newMaker(t, one), newMaker(t, one), newMaker(t, one)
+	answers, never := make(chan struct{}), make(chan struct{})
+	slow.set(func() {
+		slow.answer = func(w http.ResponseWriter, _ *http.Request) { <-answers; w.WriteHeader(500) }
+	})
+	down.set(func() { down.answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) } })
+	later.set(func() { later.answer = func(http.ResponseWriter, *http.Request) { <-never } })
+	answer := sync.OnceFunc(func() { close(answers) })
+	t.Cleanup(func() { answer(); close(never) })
+
+	var mu sync.Mutex
+	var records []*view.SignIn // nil while the view is old
+	c, _ := checker(t, silent, []*maker{slow, down, later}, func() ([]*view.SignIn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if records == nil {
+			return nil, view.ErrOld
+		}
+		return slices.Clone(records), nil
+	})
+	time.Sleep(50 * time.Millisecond)
+	if c.Started() {
+		t.Error("it has started, and knows no records")
+	}
+	set := func(r ...*view.SignIn) { mu.Lock(); defer mu.Unlock(); records = r }
+	set(slow.record(), down.record())
+	eventually(t, "the issuers are asked", func() bool { return slow.times() > 0 && c.Unread() == 1 })
+	if c.Started() {
+		t.Error("it has started, and one issuer hasn't answered yet")
+	}
+	answer()
+	eventually(t, "it starts, though both issuers are down", c.Started)
+	set(slow.record(), down.record(), later.record())
+	eventually(t, "the new Org's issuer is asked", func() bool { return later.times() > 0 })
+	if !c.Started() {
+		t.Error("a new Org's issuer stops everybody")
+	}
+
+	none, _ := checker(t, silent, []*maker{slow}, always())
+	eventually(t, "it starts without an Org", none.Started)
+}

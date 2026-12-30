@@ -142,6 +142,7 @@ The checks run in this order. Each failure is `NotSignedIn`, and the answer does
 ### Keys, and their rotation
 
 - **It reads each issuer's keys at the start and every 10 minutes.** A key that the issuer removed is then refused.
+- **A new replica isn't ready until it has asked each issuer once.** Before that, it would refuse good tokens. An issuer that doesn't answer counts as asked, after 10 seconds at most. So it stops no other Org. An Org that comes later never makes a replica unready.
 - **A token with a key that it doesn't know is refused.** The proxy then reads the keys again in the background, at most once in 10 seconds for each issuer. So just after a rotation, a user may have to try again. With a real Keycloak, the new key counted after 10 seconds.
 - **If the issuer doesn't answer, it keeps the keys for an hour at most.** After that, or if it never had any, nobody of that Org can sign in, and [a metric](#logs-and-metrics) shows why. Other Orgs aren't affected.
 - **It follows no redirect,** and trusts public certificate authorities and those in [its settings](#settings). It takes only public keys for signatures, with a name. An RSA key needs at least 2048 bits. The address comes from the Platform, which [the security owner approves](ARCHITECTURE.md#what-a-platform-admin-cant-do-alone).
@@ -663,7 +664,7 @@ The controller checks the certificate before it sends its token. A network polic
 
 ## Replacing it
 
-**Built.** A test stops the program during a request, and the user still gets the reply.
+**Built.** A test stops the program during a request, and the user still gets the reply. Another test replaces two replicas one by one under load, and no request fails.
 
 When a replica gets `SIGTERM`:
 1. `/readyz` fails. It serves for 15 more seconds, until no load balancer sends it new connections.
@@ -768,7 +769,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *The conversation's id*, *The id*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *The conversation's id*, *The id*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *A release* and *Replaced* are built: a program plays the controller and the load balancer. *Limits* is built too. *Holds* is built without Evals, and *The controller's address* without the network policy.
 
 | Test | Passes if |
 |---|---|

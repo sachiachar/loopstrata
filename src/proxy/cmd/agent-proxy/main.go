@@ -184,7 +184,7 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 		return err
 	}
 	counts := metrics.New(metrics.Now{Age: cluster.Age, Unread: checker.Unread, Limit: s.serve.PerReplica})
-	if err := listen(s.healthAddress, short(health(func() bool { return !stopping.Load() && !cluster.Old() }, counts.Handler())), nil); err != nil {
+	if err := listen(s.healthAddress, short(health(func() bool { return !stopping.Load() && !cluster.Old() && checker.Started() }, counts.Handler())), nil); err != nil {
 		return err
 	}
 	// The handler sets the times for the message and the reply. HTTP/2 isn't offered.
