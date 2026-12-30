@@ -191,7 +191,7 @@ flowchart LR
 | Loop for | Its own change, and a change to | Looks again after |
 |---|---|---|
 | Platform | Secrets its providers name (seen by looking, not by watching) | 1 min: are providers answering? While one gives no answer and nothing else is wrong, sooner: after 1 s, then later each time, up to 1 min |
-| Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share a trace store) | 10 min. 1 min while `TracesReady` is `False`: the store's key often comes after the Org |
+| Org | Platform and its status, EgressProfiles (`defaultEgress` names them), other Orgs (two can't share a trace store) | 10 min. 1 min while `TracesReady` is `False`: the store's key often comes after the Org. Also 1 min if [only the store's address](#the-key-for-traces) keeps agents from reading |
 | EgressProfile | Platform, Agents, Orgs | 10 min |
 | Model | Platform and its status, Orgs | 10 min |
 | Tool | Platform, Orgs. For `Published` also the Platform's status and the AccessPolicy | 10 min: has the OpenAPI document changed? For `Published`: 30 s, and 10 s during a deploy |
@@ -363,7 +363,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `EgressNotApplied` | A running sandbox has an [older egress policy](#when-a-right-is-taken-away) | Controller |
 | `GateFailed` | A blocking Eval failed on the revision that serves, after [a new right](#agent) | Controller |
 | `Held` | [A Hold](#hold) stops it. Only `Ready` has this reason | Controller |
-| `KeyCanRead` | The trace store's key [can read traces](#the-key-for-traces), or the store doesn't show that it can't | Controller |
+| `KeyCanRead` | The trace store's key [can read traces](#the-key-for-traces), or the store doesn't show that it can't. And its address doesn't refuse all but new traces | Controller |
 | `KeysMissing` | A gateway doesn't have the keys of the Org's issuer yet, so it [refuses each of the Org's tokens](#a-tool-that-doesnt-go-live). If it lasts, look if the gateway can reach the issuer | Controller |
 | `NamespaceInUse` | The Org is being deleted, and [its namespace](#deleting-and-cleaning-up) has a customer's own objects | Controller |
 | `NoAnswer` | A provider is down, slow or busy. The controller tries again | Controller |
@@ -586,7 +586,7 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 | `NamespaceReady` | The namespace exists, is labelled `loopstrata.org/org: <org>`, has the Org's [mark](#the-owner-mark) and has the controller's RoleBinding |
 | `IdentityReady` | The identity provider has its organization, with its mark, and its roles. The record [`signin-<org>`](#how-a-users-token-is-checked) is written |
 | `SandboxesReady` | It has an atespace, and that may read the namespace's labelled Secrets |
-| `TracesReady` | The trace store has [the Org's project](#the-key-for-traces), its key only writes, and that key is in the Secret `traces`. True at once without a trace store |
+| `TracesReady` | The trace store has [the Org's project](#the-key-for-traces), agents can only send traces with its key, and that key is in the Secret `traces`. True at once without a trace store |
 | `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. True at once without an `audit`. While it's `False`, `agent-proxy` refuses the Org's requests |
 
 - **The security owner approves each change to an Org's `use`, `traces`, `defaultEgress` and `audit`,** as for the Platform. `use` and `traces` decide where the Org's data goes.
@@ -628,16 +628,22 @@ The last row also holds for an Org that's deleted and made again under its name.
 
 ```mermaid
 flowchart LR
-    person(["Platform admin"]) -- "makes the project<br/>and its key" --> store["trace store"]
-    person -- "puts the key in place" --> provider["the Secret that the Org's<br/>traces.credential names"]
+    person(["Platform admin"]) -- "makes the project<br/>and its key,<br/>or runs a script" --> store["trace store"]
+    person -- "puts the key in place,<br/>or the script does" --> provider["the Secret that the Org's<br/>traces.credential names"]
     provider --> ctl["controller"]
     ctl -- "whose project? can the key read?" --> store
+    ctl -- "if it can: is all but<br/>new traces refused?" --> address["the address<br/>that agents use"]
+    address -- "new traces only" --> store
     ctl -- "only if all is right" --> traces["Secret traces,<br/>in the Org's namespace"]
 ```
 
 - **The store is in the Org's `traces`,** and never on the Platform. Its Secret is in the controller's namespace. What's wrong with either is in the Org's `TracesReady`.
 - **The driver says whose project it is, and whether the key can read.** It tries to read, as [issue 37](https://github.com/sachiachar/loopstrata/issues/37) agreed. If it can't tell, the key counts as one that can.
-- **A key that can read goes to no Org.** `TracesReady` is `False` with the reason `KeyCanRead`. Issue 37 sends such traces through a collector of ours, which isn't built.
+- **A key that can read needs an address that accepts new traces and nothing else.** The driver must prove that ([issue 344](https://github.com/sachiachar/loopstrata/issues/344)). Without the proof, the key goes to no Org: `TracesReady` is `False` with the reason `KeyCanRead`.
+- **`langfuse` proves it with `checkUrl`,** Langfuse's own address, which has another host than `url`. There it asks whose project it is, and tries to read. At `url`, it sends an empty trace, which must be accepted. It then tries [other calls](../src/controller/drivers/traces/langfuse/langfuse.go), such as reads, writes in an older way, and paths with dots. Each must get 403, 404, 405 or 421. Any other answer counts as open, and so does a refusal that Langfuse's MCP address gave itself. No answer is `NoAnswer`.
+- **The proof is a sample.** It can't try each path. So let only the one call through, and don't list what to refuse.
+- **Somebody can open that address later.** So the controller tries again each minute, and not each 10 minutes. If a call gets through, it removes the Secret. Until then, agents could read for about a minute.
+- **[A script](../src/controller/drivers/traces/langfuse/new-key.sh) makes such a key for Langfuse,** and puts it in both Secrets. Nobody sees or copies it. [How to use it](../.claude/skills/driver-langfuse/SKILL.md#set-it-up-for-an-org).
 - **The Secret has a key for each header,** with the header's whole value. The key's name is `<header>.<hash of the store's host>`. It has the Org's mark, and the label that lets the Org's sandboxes use it. The annotation `loopstrata.org/hosts` has the store's host. `loopstrata.org/source` has the driver, the store's Secret and its host. `loopstrata.org/address` says where the agents send traces.
 - **A key that's taken away goes first.** An Org's loop removes the Secret before its other steps, if the Org uses no store, or another one than `source` says. So this waits for no other provider.
 - **The Secret stays only while its store gives no answer.** With any other fault, such as a credential that's gone, `KeyCanRead` or `NotOurs`, the controller removes it.
@@ -1580,8 +1586,7 @@ A cluster admin can change these policies. Nothing here protects against that pe
 
 **Substrate adds a credential for a whole host.** Its rules match a name and a port, never a path. It adds the credential to each request that carries the header. Thus an agent can use the trace store's key at
 each endpoint of that store. So the key must
-only write. **If it can read,** an agent can read every trace of its Org, with other users' conversations. So [the driver tries to read with it](#the-key-for-traces), and such a key goes to no Org.
-Later, those traces can go through a collector of ours, which accepts only new traces and holds the key. It isn't built.
+only write, or the store's address must accept new traces only. **Otherwise,** an agent can read every trace of its Org, with other users' conversations. So [the driver tries both](#the-key-for-traces), and a key that agents could read with goes to no Org.
 
 #### Where a Secret may be sent
 
@@ -1996,7 +2001,7 @@ A review on 15 Dec 2026 found these. Each fix is in the section linked. **Only n
 |---|---|---|
 | 1 | A `service` agent could be granted what no role may use, and call it with its own token | [Refused](#agent), with `NoRole` |
 | 2 | A knowledge search could reach another Org's datasets | [A search service](#knowledge) that fixes the dataset, needed in version 1 |
-| 3 | A trace key that can read shows an agent every trace of its Org | [A collector](#secrets) that holds the key, if the key can read |
+| 3 | A trace key that can read shows an agent every trace of its Org | [The key only writes, or the address accepts new traces only](#the-key-for-traces). The driver tries both |
 | 4 | A grant followed a name, so a new object with that name got it | [The accepted policy records uids](#accesspolicy) |
 | 5 | A Tool's owner could send users' calls to a new host | [The security owner approves](#tool) the host |
 | 6 | Nothing made sure that only Argo CD writes our kinds | [An admission policy](#what-the-admission-policies-refuse), written and tested |
@@ -2113,9 +2118,9 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 
 | Question | Answer | So |
 |---|---|---|
-| Can a Langfuse project key read traces, or only write them? | It can read, unless it's made with the permissions `Application` | The driver tries it, and [refuses one that reads](#the-key-for-traces) |
+| Can a Langfuse project key read traces, or only write them? | It can read, unless it's made with the permissions `Application` | The driver tries it. It [refuses one that reads](#the-key-for-traces), unless the address accepts new traces only |
 | Where can Langfuse keep an owner mark? | In the project's id, which is chosen when the project is made. In the code of 4.101.0, nothing changes it: read, not tried | The id must have the Org's uid |
-| Can Langfuse make projects by API? | Only with a licence | A person makes the project, and [each Org has a store of its own](API.md#traces) |
+| Can Langfuse make projects by API? | Only with a licence | Langfuse makes the project and a key at its start, from its settings. [Each Org has a store of its own](API.md#traces) |
 
 #### Still open
 

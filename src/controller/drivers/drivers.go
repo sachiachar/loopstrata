@@ -333,6 +333,9 @@ type Project struct {
 	// WriteOnly says that the driver tried to read with the headers, and the store refused. If it can't tell, it's false: an agent that can
 	// read could see the traces of all the Org's users.
 	WriteOnly bool
+	// ByAddress says that the key can read, and only what's at Address keeps agents from it: it accepts new traces and nothing else. Somebody can
+	// change that at any time, so the loop asks often.
+	ByAddress bool
 }
 
 // SecretHeaders is headers with a key in them, by their names. Printed, logged or in JSON, it shows no value.

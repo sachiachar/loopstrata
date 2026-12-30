@@ -33,7 +33,8 @@ var Org = engine.For("org", org, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}
 const longestStep = 15 * time.Second
 
 // orgLooks is how often the loop looks at an Org, and tracesLooks at one whose trace store isn't right. Its key often comes after the Org, since a
-// Langfuse project's id has the Org's uid. Nothing tells us of that Secret.
+// Langfuse project's id has the Org's uid. Nothing tells us of that Secret. tracesLooks is also for a store whose key can read, behind an address
+// that accepts new traces only: if somebody opens the address, the key must go soon.
 var orgLooks, tracesLooks = 10 * time.Minute, time.Minute
 
 func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, error) {
@@ -59,7 +60,7 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 	if err := takeSignInAway(ctx, k, live); err != nil {
 		return 0, err
 	}
-	again, err := setUp(ctx, k, after, judged)
+	again, often, err := setUp(ctx, k, after, judged)
 	if err != nil {
 		return 0, err
 	}
@@ -67,7 +68,7 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 		return e.After, k.WriteStatus(ctx, o, after, judged)
 	}
 	look := orgLooks
-	if judged["TracesReady"].Status == status.False {
+	if often || judged["TracesReady"].Status == status.False {
 		look = tracesLooks
 	}
 	return look, errors.Join(k.WriteStatus(ctx, o, after, judged), again)
@@ -103,27 +104,28 @@ func or[T any](p *T) T {
 }
 
 // setUp takes the steps in the order of the conditions, and stops at the first that fails. Each looks first at what's there, so a controller
-// that was stopped anywhere goes on from there. `again` says that trying again soon helps, and `err` that nothing was found out.
-func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Judged) (again, err error) {
+// that was stopped anywhere goes on from there. `again` says that trying again soon helps, `often` that the trace store must be looked at often, and
+// `err` that nothing was found out.
+func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Judged) (again error, often bool, err error) {
 	if err := takeTracesAway(ctx, k, o); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if _, wrong := judged["NamespaceReady"]; wrong { // no Platform, or refused: nothing is made
-		return nil, nil
+		return nil, false, nil
 	}
 	err = namespace(ctx, k, o)
 	if _, known := errors.AsType[*drivers.Error](err); err != nil && !known {
-		return nil, err
+		return nil, false, err
 	}
 	again = judged.Judge("NamespaceReady", err)
 	if err != nil {
-		return again, nil
+		return again, false, nil
 	}
 	o.Status.Namespace = o.Name
 
 	platform := &v1alpha1.Platform{}
 	if err := k.Get(ctx, types.NamespacedName{Name: "default"}, platform); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	own := or(o.Spec.Use)
 	whose := drivers.Org{Name: o.Name, UID: o.UID}
@@ -157,16 +159,17 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 			}
 			return space, d.LetRead(ctx, p, space, o.Name) // the space is the Org's, also if this fails
 		}},
-		{"TracesReady", "traces", func(ctx context.Context) (string, error) {
-			return traces(ctx, k, o.Spec.Traces, whose)
+		{"TracesReady", "traces", func(ctx context.Context) (place string, err error) {
+			place, often, err = traces(ctx, k, o.Spec.Traces, whose)
+			return place, err
 		}},
 	} {
 		if found, wrong := judged[step.condition]; wrong { // the checks found something
 			// A trace store that's wrong by itself takes its key away. With SharedProvider, the first Org's key was found to be its own, and stays.
 			if step.part == "traces" && found.Reason != "SharedProvider" {
-				return removeTracesSecret(ctx, k, whose), nil
+				return removeTracesSecret(ctx, k, whose), false, nil
 			}
-			return nil, nil
+			return nil, false, nil
 		}
 		var scope string
 		err := engine.Ask(ctx, longestStep, func(ctx context.Context) (err error) { scope, err = step.keep(ctx); return err })
@@ -182,7 +185,7 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 			delete(o.Status.Scopes, step.part)
 		}
 		if err != nil {
-			return again, nil
+			return again, false, nil
 		}
 	}
 
@@ -191,7 +194,7 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 		judged.True("AuditReady")
 	}
 	judged.True(status.Ready)
-	return nil, nil
+	return nil, often, nil
 }
 
 // namespace keeps the Org's namespace, and the controller's own rights in it. One that's there with another mark, or none, stays as it is.

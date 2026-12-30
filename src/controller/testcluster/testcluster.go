@@ -64,6 +64,8 @@ type Cluster struct {
 	Status client.Client
 	// Config is how the controller reaches the API server.
 	Config *rest.Config
+	// AdminConfig is how Admin reaches it, for a test that runs a program such as kubectl.
+	AdminConfig *rest.Config
 	// Reader is the address of the reader that Start gives the controller. Empty for none. A test that sets it sets it back.
 	Reader string
 	// Proxies answers for agent-proxy's replicas. Without it, they're asked as the program does it, and there are none.
@@ -120,7 +122,7 @@ func prepare(admin *rest.Config) (*Cluster, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	scheme := engine.Scheme()
-	c := &Cluster{}
+	c := &Cluster{AdminConfig: admin}
 	var err error
 	if c.Admin, err = client.New(admin, client.Options{Scheme: scheme}); err != nil {
 		return nil, err

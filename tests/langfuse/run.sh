@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-export PORT=${PORT:-13000}
+export PORT=${PORT:-13000} # and the next one, for the gateway
 export LANGFUSE_CONTROL=$PWD/tests/langfuse/control.sh LANGFUSE_WHERE=compose
 case ${1-} in --cluster) LANGFUSE_WHERE=cluster ;; '') ;; *) echo "run.sh [--cluster]" >&2; exit 2 ;; esac
 # Made up for this run, and never printed.
@@ -27,14 +27,15 @@ else
     # The file of tests/cluster/lib.sh, and no other.
     export KUBECONFIG=${LOOPSTRATA_CLUSTER_DIR:-$HOME/.loopstrata-test-cluster}/kubeconfig
     [ -f "$KUBECONFIG" ] || { echo "no test cluster: $KUBECONFIG is missing. tests/cluster/README.md says how to make one" >&2; exit 1; }
-    export LANGFUSE_NAMESPACE=loopstrata-langfuse-$$ LANGFUSE_FORWARD
+    export LANGFUSE_NAMESPACE=trial-langfuse-$$ LANGFUSE_FORWARD
     LANGFUSE_FORWARD=$(mktemp)
     k() { "${KUBECTL:-kubectl}" --request-timeout=60s "$@"; }
     k get namespace default >/dev/null || { echo "the test cluster doesn't answer" >&2; exit 1; }
     clean_up() { # nothing here may stop it: the namespace must go
         set +e
         if [ -s "$LANGFUSE_FORWARD" ]; then kill "$(cat "$LANGFUSE_FORWARD")" 2>/dev/null; fi
-        rm -f "$LANGFUSE_FORWARD"
+        if [ -s "$LANGFUSE_FORWARD.gateway" ]; then kill "$(cat "$LANGFUSE_FORWARD.gateway")" 2>/dev/null; fi
+        rm -f "$LANGFUSE_FORWARD" "$LANGFUSE_FORWARD.gateway"
         k delete namespace "$LANGFUSE_NAMESPACE" --wait=false >/dev/null 2>&1 || echo "DELETE THE NAMESPACE $LANGFUSE_NAMESPACE in the test cluster" >&2
     }
     trap clean_up EXIT

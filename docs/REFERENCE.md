@@ -770,7 +770,7 @@ module asks of a driver and how to add one.
 | sandboxes | `sandboxes` | [substrate](../src/drivers/sandboxes/substrate.py) | Substrate. Agents in gVisor sandboxes that can be suspended and woken. | `suspend` | none |
 | history | `history`, `audit` | [s3](../src/drivers/history/s3.py) | Any S3-compatible bucket. Each turn, run and audit record is an object in a bucket. | — | `accessKeyId` and `secretAccessKey` |
 | state | `state` | [postgresql](../src/drivers/state/postgresql.py) | PostgreSQL. A database of your own. | — | `url`, the connection string |
-| traces | an Org's `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store. Each Org needs one of its own. | — | `public-key` and `secret-key`, a key of the Org's project with the permissions `Application`, which can't read traces |
+| traces | an Org's `traces` | [langfuse](../src/drivers/traces/langfuse.py) | Langfuse. An open-source trace store. Each Org needs one of its own. | — | `public-key` and `secret-key`, a key of the Org's project. Either it has the permissions `Application`, which can't read traces, or `url` accepts new traces only, and `checkUrl` is set |
 | traces | an Org's `traces` | [otlp](../src/drivers/traces/otlp.py) | Any OpenTelemetry store. Traces are sent over HTTP, and not read back. | — | any: each key is a header, and its value that header's |
 | evals | — | [metis](../src/drivers/evals/metis.py) | METIS. Plays customers and grades the conversations from their traces. | — | none |
 
@@ -878,6 +878,16 @@ Settings, in its provider's `config`:
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | config.retain | duration |  | `8760h` | How long finished runs and decisions are kept. A Go duration: `30s`, `15m`, `168h`. |
+
+### traces: langfuse
+
+Settings, in its provider's `config`:
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| config.checkUrl | URL |  |  | Langfuse's own address, for the controller's checks, if the key can read traces. Then `url` is a gateway's, which accepts new traces and refuses all else. It has another host than `url`, and agents can't reach it. (≤ 2048 characters) |
+
+- checkUrl is https, or http for a Service in the cluster: the key is sent to it
 
 ### traces: otlp
 
