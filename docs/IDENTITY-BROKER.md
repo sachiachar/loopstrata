@@ -144,7 +144,7 @@ An agent calls `MODEL_URL`, which is `https://<broker>/model`, or `MCP_URL`, whi
 |---|---|
 | **To the gateway, from the agent** | `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Last-Event-ID` |
 | **To the gateway, from the broker** | `Authorization` with the new token, and `traceparent`. `Loopstrata-Tool-Call: true` if the call uses a tool, so that the gateway gives it more time than a list. agentgateway's driver [does](../.claude/skills/driver-agentgateway/SKILL.md#one-address-for-an-orgs-tools) |
-| **To the agent** | `Content-Type`, `Mcp-Session-Id`, and `Cache-Control: no-store` |
+| **To the agent** | `Content-Type`, `Mcp-Session-Id` and `Retry-After` from the gateway, and `Cache-Control: no-store`. The broker's own `LimitReached` has a `Retry-After` too |
 | **Refused** | Two values for a header above. `Upgrade`. Another header that begins with `Loopstrata-`. A `traceparent` of another trace than the id's |
 
 All other headers are ignored, and reach nobody. Substrate's egress gateway is an Envoy, and adds some of its own, such as `X-Forwarded-Proto`. So the broker can't refuse a call for those.
