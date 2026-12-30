@@ -76,7 +76,7 @@ They take about a minute. One waits for the real 30 seconds after which the prox
 
 The test `TestTokensOfARealKeycloak` is skipped here. [tests/keycloak/run.sh](../../tests/keycloak/README.md) runs it.
 
-Here, a program plays Substrate's router and the agents. [tests/cluster/sandboxes.sh](../../tests/cluster/README.md#agent-proxys-own-code) runs [substrate_test.go](sandboxes/substrate_test.go) with the real ones, and it's skipped otherwise.
+Here, a program plays Substrate's router and the agents. [tests/cluster/sandboxes.sh](../../tests/cluster/README.md#agent-proxys-own-code) runs [substrate_test.go](sandboxes/substrate_test.go) with the real ones. It's skipped otherwise, but for one test: that the proxy takes the reply of the agent in [tests/broker/](../../tests/broker/README.md).
 
 **Not tested:**
 - The id with a real broker: the test opens it. [The run on a cluster](../../tests/two-customers/README.md) has the real one.

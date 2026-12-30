@@ -1,10 +1,17 @@
 package sandboxes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -12,10 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"loopstrata.org/proxy/message"
 	"loopstrata.org/proxy/view"
 )
 
-// These run in a pod on a cluster with Substrate: tests/cluster/sandboxes.sh starts them. Elsewhere they're skipped. The agents are those of
+// These run in a pod on a cluster with Substrate: tests/cluster/sandboxes.sh starts them. Elsewhere they're skipped, but for the reply's own. The agents are those of
 // tests/broker. The API server is the pod's own, so no controller on the cluster sees these Orgs.
 const (
 	realOne, realTwo = "proxy-one", "proxy-two"
@@ -35,7 +43,7 @@ func realPlace(t *testing.T, names ...string) *place {
 func (p *place) asks(ctx context.Context, id string, silence time.Duration) (string, *Refused) {
 	p.t.Helper()
 	r := p.request()
-	r.Message = fmt.Appendf(nil, `{"id": %q, "silence": %q}`, id, silence)
+	r.Message = toAgent(id, silence)
 	reply, err := p.proxy.Send(ctx, r)
 	if err == nil {
 		return string(reply), nil
@@ -43,9 +51,64 @@ func (p *place) asks(ctx context.Context, id string, silence time.Duration) (str
 	return "", err.(*Refused)
 }
 
+// toAgent is what the agent of tests/broker reads.
+func toAgent(id string, silence time.Duration) []byte {
+	return fmt.Appendf(nil, `{"id": %q, "silence": %q}`, id, silence)
+}
+
 func is(reply, id string) bool {
-	var got struct{ Done string }
-	return json.Unmarshal([]byte(reply), &got) == nil && got.Done == id
+	var got struct {
+		Message struct{ Parts []struct{ Text string } }
+	}
+	return json.Unmarshal([]byte(reply), &got) == nil && len(got.Message.Parts) == 1 && got.Message.Parts[0].Text == id
+}
+
+// This one needs no cluster: the proxy takes the reply of the agent that the others here use. Without it, only a run on a cluster would show that it doesn't.
+func TestTheReplyOfTheTestAgent(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "agent")
+	build := exec.Command("go", "build", "-o", program, ".")
+	build.Dir = filepath.Join("..", "..", "..", "tests", "broker")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	counts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})) // where it counts its messages
+	defer counts.Close()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := l.Addr().String()
+	l.Close()
+	agent := exec.Command(program, "agent", "-listen", address, "-direct", counts.URL)
+	if err := agent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Wait()
+	defer agent.Process.Kill()
+	eventually(t, "the agent answers", func() bool {
+		a, err := http.Get("http://" + address + "/healthz")
+		if err != nil {
+			return false
+		}
+		a.Body.Close()
+		return a.StatusCode == 200
+	})
+	a, err := http.Post("http://"+address+"/message:send", "application/json", bytes.NewReader(toAgent("one", 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Body.Close()
+	body, err := io.ReadAll(a.Body)
+	if err != nil || a.StatusCode != 200 || !message.IsJSON(a.Header.Values("Content-Type")) {
+		t.Fatal(a.Status, a.Header, err)
+	}
+	reply, err := message.Reply(body, "c1")
+	if err != nil {
+		t.Fatalf("the proxy refuses %s: %#v", body, err)
+	}
+	if !is(string(reply), "one") || is(string(reply), "two") {
+		t.Errorf("the tests here don't read %s", reply)
+	}
 }
 
 // realTunnels is how many connections this pod has to the router's port 8444.

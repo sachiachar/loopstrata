@@ -342,6 +342,8 @@ Set `ENVTEST` to a folder with `kube-apiserver` and `etcd` for linux/amd64, from
 
 **It passed again on 27 Dec 2026 with Substrate 1.1.0,** once for each test. Half of the tunnels with `/healthz` took 12 ms or less, and half of the whole requests 22 ms. The Hold took a second. After a worker died, the request ended with `Interrupted` after 46 seconds. That's 3 seconds longer than the longest try before. The message arrived once.
 
+**It hasn't run since the proxy checks an agent's reply,** on 29 Dec 2026. The test agent's reply then had a form that the proxy refuses. Since 30 Dec it has the right one, and [a test without a cluster](../../src/proxy/sandboxes/substrate_test.go) checks that.
+
 ### Long headers
 
 On 25 Dec 2026, each web server ran in a container with its default settings, and got one header of each size. This needs no cluster, and there's no script for it.
