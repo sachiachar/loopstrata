@@ -437,7 +437,9 @@ openssl rand -hex 32 > context.key      # the proxy's: --context-key
 
 The proxy reads it only when it starts. **Don't replace it without need:** with another key, each agent loses its users' conversations. It's not derived from the signing key, since that one [can be replaced](#the-requests-id). Who has the key can't get in: they could only work out which `contextId` an agent has for a user.
 
-**Built,** in [contexts.go](../src/proxy/message/contexts.go), and tested on a computer only. For a `session` agent, how its `contextId` is set isn't designed.
+**Built,** in [contexts.go](../src/proxy/message/contexts.go). For a `session` agent, how its `contextId` is set isn't designed.
+
+**On a cluster, on 30 Dec 2026,** two users asked an agent with a real model, each with the `contextId` `order-42`. Each got `order-42` back. By its size, each message had an id in the form of a UUID when it went to the agent. That the two ids differ was seen only in the tests on a computer. So was a message without a `contextId`. No agent that keeps something for a conversation has run.
 
 ### Hidden text
 
