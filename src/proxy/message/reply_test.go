@@ -15,7 +15,11 @@ import (
 )
 
 func reads(body string) (string, error) {
-	out, err := Reply([]byte(body))
+	out, err := Reply([]byte(body), "c1")
+	// A contextId that wasn't there is contexts_test.go's.
+	if s, added := strings.CutSuffix(string(out), `,"contextId":"c1"}}`); added {
+		return s + "}}", err
+	}
 	return string(out), err
 }
 
@@ -192,7 +196,7 @@ func TestTheCostOfAReply(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		began := time.Now()
-		_, err := Reply(given)
+		_, err := Reply(given, "c1")
 		took := time.Since(began)
 		runtime.ReadMemStats(&after)
 		used := float64(after.TotalAlloc-before.TotalAlloc) / (1 << 20)
@@ -237,7 +241,7 @@ func BenchmarkReply(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.SetBytes(int64(len(body)))
 			for b.Loop() {
-				if _, err := Reply([]byte(body)); err != nil {
+				if _, err := Reply([]byte(body), "c1"); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -245,7 +249,7 @@ func BenchmarkReply(b *testing.B) {
 	}
 	b.Run("a short one", func(b *testing.B) {
 		for b.Loop() {
-			Reply([]byte(goodReply))
+			Reply([]byte(goodReply), "c1")
 		}
 	})
 }

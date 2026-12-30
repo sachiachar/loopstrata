@@ -72,8 +72,10 @@ type Server struct {
 	Check func(*http.Request, *view.SignIn, string) (*tokens.User, error)
 	Send  func(context.Context, sandboxes.Request) ([]byte, error)
 	// ID makes the request's id: docs/AGENT-PROXY.md#the-requests-id. If it can't, no message is sent, since the agent couldn't act for the user.
-	ID  func(Asks) (string, error)
-	Log *slog.Logger
+	ID func(Asks) (string, error)
+	// Context gives the contextId that the agent gets for the user's own: that of message.Contexts. org and agent are the uids.
+	Context func(org, agent, user, context string) string
+	Log     *slog.Logger
 	// Decisions gets the decision log: docs/AGENT-PROXY.md#the-decision-log.
 	Decisions io.Writer
 	Metrics   *metrics.Metrics // nil in some tests
@@ -228,7 +230,7 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 
 	// 6. The message.
-	text, err := message.Read(r)
+	text, conversation, err := message.Read(r, func(own string) string { return s.Context(string(org), string(agent.UID), user.ID, own) })
 	if err != nil {
 		no := &refusal{answer: message.BadMessage}
 		if e, ok := errors.AsType[*message.Refused](err); ok {
@@ -240,7 +242,7 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 
 	// 8. to 10. are in Send, and so is the last look.
 	expires := q.began.Add(s.Longest)
-	reply, err := s.Send(ctx, sandboxes.Request{Org: q.org, Agent: q.agent, UID: agent.UID, SignIn: how, Roles: user.Roles, Message: text,
+	reply, err := s.Send(ctx, sandboxes.Request{Org: q.org, Agent: q.agent, UID: agent.UID, SignIn: how, Roles: user.Roles, Message: text, Context: conversation,
 		Headers: func(atespace, sandbox string) (http.Header, error) {
 			q.sandbox, q.added = sandbox, time.Since(q.began)
 			id, err := s.ID(Asks{Sandbox: atespace + "/" + sandbox, Token: user.Token, Trace: q.trace, Expires: expires, Org: string(org), Agent: string(agent.UID), Policy: q.policy})

@@ -23,9 +23,12 @@ func readAs(body string, types ...string) (string, error) {
 		return "", err
 	}
 	r.Header["Content-Type"] = types
-	out, err := Read(r)
-	return string(out), err
+	out, context, err := Read(r, same)
+	// A contextId that wasn't there is contexts_test.go's.
+	return strings.Replace(string(out), `,"contextId":"`+context+`"}`, "}", 1), err
 }
+
+func same(context string) string { return context }
 
 // refused checks the answer, and that nothing of the message comes with it.
 func refused(t *testing.T, body string, err error, answer, why string) {
@@ -65,16 +68,18 @@ func onePart(part string) string {
 }
 
 func TestAMessageWithEverythingPasses(t *testing.T) {
-	want := `{"message":{"messageId":"m1","contextId":"c1","taskId":"t1","role":"ROLE_USER","parts":[` +
+	const tasks = `,"taskId":"t1","referenceTaskIds":["t0"]`
+	want := `{"message":{"messageId":"m1","contextId":"c1"` + tasks + `,"role":"ROLE_USER","parts":[` +
 		`{"text":"hello","metadata":{"a":1},"mediaType":"text/plain"},` +
 		`{"raw":"/+8=","filename":"a.bin","mediaType":"application/octet-stream"},` +
 		`{"url":"https://files.example.net/a.pdf"},{"data":{"n":[1.0,1e400,-0,12345678901234567890123]}},{"data":null}],` +
-		`"metadata":{"b":{"c":null}},"extensions":["https://example.net/x"],"referenceTaskIds":["t0"]},` +
+		`"metadata":{"b":{"c":null}},"extensions":["https://example.net/x"]},` +
 		`"configuration":{"acceptedOutputModes":["text/plain"],"historyLength":0,"returnImmediately":false},"metadata":{"d":"e"}}`
 	var spaced bytes.Buffer
 	if err := jsonv1.Indent(&spaced, []byte(want), "", "  "); err != nil {
 		t.Fatal(err)
 	}
+	want = strings.Replace(want, tasks, "", 1) // a service has no tasks
 	got, err := read(spaced.String())
 	if err != nil || got != want {
 		t.Errorf("%v\n got %s\nwant %s", err, got, want)
@@ -256,7 +261,7 @@ func TestTheFormOfEachField(t *testing.T) {
 	forms := map[string]map[string]string{
 		"request":       {"configuration": "object", "metadata": "object"},
 		"configuration": {"acceptedOutputModes": "texts", "historyLength": "length", "returnImmediately": "bool"},
-		"message":       {"contextId": "text", "taskId": "text", "metadata": "object", "extensions": "texts", "referenceTaskIds": "texts"},
+		"message":       {"contextId": "text", "metadata": "object", "extensions": "texts"},
 		"part":          {"metadata": "object", "filename": "text", "mediaType": "text"},
 	}
 	values := map[string][]string{
@@ -315,7 +320,7 @@ func TestTheLimits(t *testing.T) {
 	unread := strings.NewReader(text(maxSize + 1))
 	early, _ := http.NewRequest("POST", "/", unread)
 	early.Header.Set("Content-Type", "application/json")
-	_, err = Read(early)
+	_, _, err = Read(early, same)
 	refused(t, "a Content-Length of 1 MiB and a byte", err, TooLarge, "size")
 	if unread.Len() != maxSize+1 {
 		t.Error("the message was read")
@@ -325,7 +330,7 @@ func TestTheLimits(t *testing.T) {
 	r, _ := http.NewRequest("POST", "/", io.MultiReader(strings.NewReader(text(maxSize)), strings.NewReader(strings.Repeat(" ", maxSize))))
 	r.Header.Set("Content-Type", "application/json")
 	r.ContentLength = -1
-	_, err = Read(r)
+	_, _, err = Read(r, same)
 	refused(t, "2 MiB without a length", err, TooLarge, "size")
 	if rest, _ := io.ReadAll(r.Body); len(rest) != maxSize-1 {
 		t.Errorf("%d bytes are left", len(rest))
@@ -365,7 +370,7 @@ func TestTheLimits(t *testing.T) {
 func TestAMessageThatBreaksOff(t *testing.T) {
 	r, _ := http.NewRequest("POST", "/", io.MultiReader(strings.NewReader(good), iotest.ErrReader(errors.New("secret"))))
 	r.Header.Set("Content-Type", "application/json")
-	out, err := Read(r)
+	out, _, err := Read(r, same)
 	refused(t, "broken off", err, BadMessage, "broken off")
 	if out != nil {
 		t.Error("something would be sent")
@@ -389,7 +394,7 @@ func TestTheMemory(t *testing.T) {
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		_, err := rewrite([]byte(body), maxValues, request)
+		_, err := (&rewriter{most: maxValues, bind: same}).rewrite([]byte(body), request)
 		runtime.ReadMemStats(&after)
 		used := float64(after.TotalAlloc-before.TotalAlloc)/(1<<20) - 1 // rewrite's argument is a copy that the test makes
 		t.Logf("%s: %.1f MiB, %v", name, used, err)

@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/klog/v2"
 
+	"loopstrata.org/proxy/message"
 	"loopstrata.org/proxy/metrics"
 	"loopstrata.org/proxy/sandboxes"
 	"loopstrata.org/proxy/serve"
@@ -43,6 +44,7 @@ type settings struct {
 	hostCertificate, hostKey         string
 	issuerAuthorities                string
 	brokerKey, signingKey            string
+	contextKey                       string
 	tokenLife                        time.Duration
 	serve                            serve.Settings
 }
@@ -72,6 +74,7 @@ func main() {
 	flag.StringVar(&s.issuerAuthorities, "issuer-authorities", "", "a file with more certificate authorities for identity providers")
 	flag.StringVar(&s.brokerKey, "broker-key", "", "required: a file with the identity broker's public key, X25519 in PEM")
 	flag.StringVar(&s.signingKey, "signing-key", "", "required: a file with this proxy's own private key, Ed25519 in PEM. The broker has the public one")
+	flag.StringVar(&s.contextKey, "context-key", "", "required: a file with 32 random bytes in hexadecimal, the same for all replicas. With another key, each agent loses its users' conversations")
 	flag.DurationVar(&s.tokenLife, "token-life", time.Hour, "the longest life of a user's token")
 	flag.DurationVar(&s.serve.Longest, "longest-request", serve.MaxLongest, "the longest request. The controller has the same one")
 	flag.IntVar(&s.serve.PerUser, "per-user", 10, "the most requests under way, for each user and agent")
@@ -105,6 +108,14 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	ids := &sealer{broker: s.brokerKey, own: s.signingKey, log: log}
 	if _, err := ids.get(); err != nil {
 		return fmt.Errorf("--broker-key and --signing-key: %w", err)
+	}
+	key, err := os.ReadFile(s.contextKey)
+	if err != nil {
+		return fmt.Errorf("--context-key: %w", err)
+	}
+	contexts, err := message.NewContexts(key)
+	if err != nil {
+		return fmt.Errorf("--context-key: %w", err)
 	}
 	var authorities []byte
 	if s.issuerAuthorities != "" {
@@ -178,7 +189,7 @@ func run(stop context.Context, s settings, log *slog.Logger) error {
 	}
 	// The handler sets the times for the message and the reply. HTTP/2 isn't offered.
 	users := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: &serve.Server{Settings: s.serve, Look: cluster.Look, Check: checker.Check, Send: agents.Send,
-		ID:  ids.seal,
+		ID: ids.seal, Context: contexts.For,
 		Log: log, Decisions: os.Stdout, Metrics: counts}}
 	if err := listen(s.userAddress, users, forUsers); err != nil {
 		return err

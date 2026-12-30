@@ -32,6 +32,7 @@ It's a Go module of its own. It uses [src/requestid/](../requestid/). From the c
 | `edge-authority.crt` | The authority that signs the edge's client certificate |
 | `broker.pub` | The identity broker's public key |
 | `signing.key` | The proxy's own signing key. [How to make both](../../docs/AGENT-PROXY.md#the-requests-id) |
+| `context.key` | The key for [conversations' ids](../../docs/AGENT-PROXY.md#the-conversations-id), with how to make it. Keep it: with another one, each agent loses its users' conversations |
 
 Substrate must be there first, since its signer gives the pod a certificate. Its router must also let in the proxy's account: the first lines of the manifest say how. [tests/two-customers/run.sh](../../tests/two-customers/run.sh) does all this for a test.
 
@@ -42,13 +43,14 @@ It needs a kubeconfig, and these files:
 - the authorities that sign the router's certificate;
 - the certificate and the key for the users' host;
 - the authority that signs the edge's client certificate. With `private` instead, the network must let only the edge in;
-- the identity broker's public key, and the proxy's own signing key ([how to make them](../../docs/AGENT-PROXY.md#the-requests-id)).
+- the identity broker's public key, and the proxy's own signing key ([how to make them](../../docs/AGENT-PROXY.md#the-requests-id));
+- the key for [conversations' ids](../../docs/AGENT-PROXY.md#the-conversations-id).
 
 ```sh
 cd src/proxy
 go run ./cmd/agent-proxy --kubeconfig <file> --certificate <file> --router-authorities <file> \
   --host <name> --host-certificate <file> --host-key <file> --edge-authority <file> \
-  --broker-key <file> --signing-key <file>
+  --broker-key <file> --signing-key <file> --context-key <file>
 go run ./cmd/agent-proxy --help     # every flag
 ```
 

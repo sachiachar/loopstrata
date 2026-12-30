@@ -155,6 +155,12 @@ Answer [A2A](https://a2a-protocol.org/latest/specification/) 1.0's `POST /messag
 - Don't use names that start with `loopstrata.org/` in `metadata`. Only a `session` agent has one, below.
 - Don't send [hidden characters](AGENT-PROXY.md#hidden-text). A model can write them, for example in the flags of England, Scotland and Wales.
 
+**A message's `contextId` names the conversation (new).** Each message has one. [The platform gives each user ids of their own](AGENT-PROXY.md#the-conversations-id), so no two users share one.
+
+- If you keep something for a conversation, keep it under this id. Don't take an id from `metadata`, or from what the user wrote.
+- Don't refuse it, and don't make one of your own. In your reply you can leave it out: the user gets the right one.
+- A `service` agent gets no `taskId` and no `referenceTaskIds`.
+
 **In version 1, [users get no stream](AGENT-PROXY.md#streaming-and-time).** Finish within the longest request, 5 minutes at most.
 
 **You don't serve an agent card.** `agent-proxy` does **(new)**, from your Agent's `card`. Only the platform knows your address and how people sign in, and a change of the card doesn't restart your agent.

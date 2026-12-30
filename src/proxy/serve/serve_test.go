@@ -42,6 +42,7 @@ import (
 
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/status"
+	"loopstrata.org/proxy/message"
 	"loopstrata.org/proxy/metrics"
 	"loopstrata.org/proxy/sandboxes"
 	"loopstrata.org/proxy/tokens"
@@ -154,9 +155,12 @@ type place struct {
 	old            atomic.Bool
 	sent           atomic.Int64
 	asked          chan Asks // for each id that's made
+	last           atomic.Pointer[sandboxes.Request]
 }
 
 var places atomic.Int64
+
+var contexts, _ = message.NewContexts([]byte(strings.Repeat("0a", 32)))
 
 // newPlace has a Send that gives a reply at once.
 func newPlace(t *testing.T, change func(*v1alpha1.Org, *v1alpha1.Agent)) *place {
@@ -198,12 +202,13 @@ func newPlace(t *testing.T, change func(*v1alpha1.Org, *v1alpha1.Agent)) *place 
 		Check: checker.Check, Log: slog.New(slog.NewTextHandler(p.log, nil)), Decisions: p.decisions,
 		Send: func(ctx context.Context, r sandboxes.Request) ([]byte, error) {
 			p.sent.Add(1)
+			p.last.Store(&r)
 			if _, err := r.Headers("space", "one"); err != nil {
 				return nil, &sandboxes.Refused{Answer: view.NotReady, Why: "headers"}
 			}
 			return []byte(`{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`), nil
 		},
-		ID: func(a Asks) (string, error) { p.asked <- a; return "the-id", nil }}
+		ID: func(a Asks) (string, error) { p.asked <- a; return "the-id", nil }, Context: contexts.For}
 	p.http = httptest.NewServer(p.server)
 	t.Cleanup(p.http.Close)
 	eventually(t, "the records and the issuer's key", func() bool {
@@ -397,11 +402,12 @@ func TestAMessageGoesThrough(t *testing.T) {
 	token := p.token(nil)
 	bad := []string{"Cookie", "a=b", "X-Forwarded-For", "10.0.0.1", "X-Envoy-Retry-On", "5xx", "Traceparent", "00-1-1-00", "Loopstrata-Request", "mine", "Loopstrata-Eval-Revision", "candidate", "X-New", "x"}
 	before := time.Now()
-	a := p.ask("POST", "/"+p.name+"/helper/message:send?x=y", token, strings.Replace(said, `{"message"`, `{"tenant":"other","message"`, 1), append(bad, "Accept-Language", "de")...)
-	if a.status != 200 || a.body != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
+	a := p.ask("POST", "/"+p.name+"/helper/message:send?x=y", token, strings.Replace(said, `{"message":{`, `{"tenant":"other","message":{"contextId":"c1",`, 1), append(bad, "Accept-Language", "de")...)
+	if a.status != 200 || a.body != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}],"contextId":"c1"}}` {
 		t.Fatal(a, p.log)
 	}
-	if len(r.requests) != 1 || r.bodies[0] != said || r.requests[0].URL.String() != "/message:send" {
+	conversation := contexts.For(string(p.org.UID), string(p.agent.UID), "ada-id", "c1")
+	if len(r.requests) != 1 || r.bodies[0] != strings.Replace(said, `{"message":{`, `{"message":{"contextId":"`+conversation+`",`, 1) || r.requests[0].URL.String() != "/message:send" {
 		t.Fatal("the agent got", r.requests, r.bodies)
 	}
 	got, trace := r.requests[0].Header, a.header.Get("Loopstrata-Trace")
@@ -440,6 +446,45 @@ func TestAMessageGoesThrough(t *testing.T) {
 	}
 	if l := p.log.String(); !strings.Contains(l, "sandbox=one") || !strings.Contains(l, "status=200") || p.decisions.String() != "" {
 		t.Error("the logs are", l, p.decisions)
+	}
+}
+
+// Ben can't get into Ada's conversation with its id: his agent gets another one.
+func TestTwoUsersWithOneContextId(t *testing.T) {
+	p := newPlace(t, nil)
+	ask := func(user, context string) string {
+		body := strings.Replace(said, `{"messageId"`, `{"contextId":"`+context+`","taskId":"adas-task","messageId"`, 1)
+		if a := p.ask("POST", "/"+p.name+"/helper/message:send", p.token(map[string]any{"sub": user}), body); a.status != 200 {
+			t.Fatal(a)
+		}
+		r := p.last.Load()
+		if r.Context != context {
+			t.Errorf("%s gets %q back", user, r.Context)
+		}
+		var m struct {
+			Message struct{ ContextID, TaskID string }
+		}
+		must(t, json.Unmarshal(r.Message, &m))
+		if m.Message.TaskID != "" {
+			t.Error("the agent gets a task's id")
+		}
+		return m.Message.ContextID
+	}
+	ada, ben := ask("ada-id", "order-42"), ask("ben-id", "order-42")
+	if ada == "" || ada == "order-42" || ada == ben {
+		t.Errorf("the agent gets %q for Ada and %q for Ben", ada, ben)
+	}
+	if again := ask("ada-id", "order-42"); again != ada {
+		t.Errorf("Ada's conversation isn't the same one: %q", again)
+	}
+	if stolen := ask("ben-id", ada); stolen == ada {
+		t.Error("Ben gets into it with the id that the agent has")
+	}
+	if want := contexts.For(string(p.org.UID), string(p.agent.UID), "ada-id", "order-42"); ada != want {
+		t.Errorf("%q isn't made of the uids: %q", ada, want)
+	}
+	if all := p.log.String() + p.decisions.String(); strings.Contains(all, "order-42") || strings.Contains(all, ada) {
+		t.Error("a log has the conversation's id")
 	}
 }
 

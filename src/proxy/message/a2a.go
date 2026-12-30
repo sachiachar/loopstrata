@@ -13,6 +13,7 @@ type field struct {
 	name string
 	pass func(w *rewriter) error // passes on the value, or refuses it. Without it, the field is left out
 	null bool                    // whether null is a value. Otherwise it means the same as no field
+	none func(w *rewriter) error // writes a value if the object has none
 }
 
 // What A2A 1.0 has in a SendMessageRequest. Checked in its specification/a2a.proto at v1.0.0.
@@ -29,14 +30,16 @@ var (
 		field{name: "historyLength", pass: length},
 		field{name: "returnImmediately", pass: atOnce},
 	)
-	messageFields = messageOf(parts, "ROLE_USER") // the only role that a client may have. An agent could take ROLE_AGENT for its own words
-	partFields    = partOf(text)                  // a url is never opened here. The agent's egress profile says whether the agent can
+	messageFields = messageOf(parts, field{name: "contextId", pass: given, none: started},
+		field{name: "taskId"}, field{name: "referenceTaskIds"}, // a `service` keeps no tasks, and nothing says whose they are
+		"ROLE_USER") // the only role that a client may have. An agent could take ROLE_AGENT for its own words
+	partFields = partOf(text) // a url is never opened here. The agent's egress profile says whether the agent can
 )
 
 // What A2A 1.0 has in a SendMessageResponse, from the same file.
 var (
 	replyFields = byName(
-		field{name: "message", pass: agents},
+		field{name: "message", pass: answer},
 		field{name: "task", pass: task},
 		// A2A 1.0 has neither here. An agent that tries it is refused, and not only ignored.
 		field{name: "taskPushNotificationConfig", pass: push},
@@ -44,7 +47,7 @@ var (
 	)
 	taskFields = byName(
 		field{name: "id", pass: filled},
-		field{name: "contextId", pass: text},
+		field{name: "contextId", pass: back, none: users},
 		field{name: "status", pass: status},
 		field{name: "artifacts", pass: artifacts},
 		field{name: "history", pass: history},
@@ -66,21 +69,25 @@ var (
 		field{name: "metadata", pass: metadata},
 		field{name: "extensions", pass: texts},
 	)
-	agentsFields    = messageOf(replyParts, "ROLE_AGENT")
-	historyFields   = messageOf(replyParts, "ROLE_AGENT", "ROLE_USER")
+	answerFields    = replied(field{name: "contextId", pass: back, none: users}, "ROLE_AGENT") // A2A asks for one here
+	agentsFields    = replied(field{name: "contextId", pass: back}, "ROLE_AGENT")
+	historyFields   = replied(field{name: "contextId", pass: back}, "ROLE_AGENT", "ROLE_USER")
 	replyPartFields = partOf(func(*rewriter) error { return bad("a file's address") }) // the user's app could open it, and send its own address there
 )
 
-func messageOf(parts func(*rewriter) error, roles ...string) map[string]field {
+// replied is a message in a reply. Its task's names are the agent's own.
+func replied(context field, roles ...string) map[string]field {
+	return messageOf(replyParts, context, field{name: "taskId", pass: text}, field{name: "referenceTaskIds", pass: texts}, roles...)
+}
+
+func messageOf(parts func(*rewriter) error, context, task, tasks field, roles ...string) map[string]field {
 	return byName(
 		field{name: "messageId", pass: filled},
-		field{name: "contextId", pass: text},
-		field{name: "taskId", pass: text},
+		context, task, tasks,
 		field{name: "role", pass: oneOf("role", roles...)},
 		field{name: "parts", pass: parts},
 		field{name: "metadata", pass: metadata},
 		field{name: "extensions", pass: texts},
-		field{name: "referenceTaskIds", pass: texts},
 	)
 }
 
@@ -135,6 +142,17 @@ func (w *rewriter) object(of map[string]field) (had map[string]bool, err error) 
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, f := range of {
+		if f.none == nil || had[f.name] {
+			continue
+		}
+		if err := w.write(jsontext.String(f.name)); err != nil {
+			return nil, err
+		}
+		if err := f.none(w); err != nil {
+			return nil, err
+		}
 	}
 	return had, w.write(jsontext.EndObject)
 }
@@ -205,6 +223,7 @@ func reply(w *rewriter) error {
 	return err
 }
 
+func answer(w *rewriter) error   { return w.with(answerFields, "messageId", "role", "parts") }
 func agents(w *rewriter) error   { return w.with(agentsFields, "messageId", "role", "parts") }
 func task(w *rewriter) error     { return w.with(taskFields, "id", "status") }
 func status(w *rewriter) error   { return w.with(statusFields, "state") }

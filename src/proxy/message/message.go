@@ -42,21 +42,26 @@ func bad(why string) error   { return &Refused{BadMessage, why} }
 func large(why string) error { return &Refused{TooLarge, why} }
 
 // Read gives the message of a POST to /message:send, written again: only A2A 1.0's names, and each value once. The error is a *Refused.
-func Read(r *http.Request) ([]byte, error) {
+// bind gives the agent's contextId for the user's. context is the user's, for Reply.
+func Read(r *http.Request, bind func(context string) string) (text []byte, context string, err error) {
 	if !IsJSON(r.Header.Values("Content-Type")) {
-		return nil, bad("type")
+		return nil, "", bad("type")
 	}
 	if r.ContentLength > maxSize {
-		return nil, large("size")
+		return nil, "", large("size")
 	}
-	text, err := io.ReadAll(io.LimitReader(r.Body, maxSize+1))
-	if len(text) > maxSize {
-		return nil, large("size")
+	given, err := io.ReadAll(io.LimitReader(r.Body, maxSize+1))
+	if len(given) > maxSize {
+		return nil, "", large("size")
 	}
 	if err != nil {
-		return nil, bad("broken off")
+		return nil, "", bad("broken off")
 	}
-	return rewrite(text, maxValues, request)
+	w := &rewriter{most: maxValues, bind: bind}
+	if text, err = w.rewrite(given, request); err != nil {
+		return nil, "", err
+	}
+	return text, w.context, nil
 }
 
 // turns is how many replies are written again at once. Meanwhile each needs twice its size, and the replica's memory has room for these only.
@@ -64,11 +69,12 @@ func Read(r *http.Request) ([]byte, error) {
 var turns = make(chan struct{}, min(runtime.GOMAXPROCS(0), 8))
 
 // Reply gives an agent's reply written again, as Read does with a message. It's for a `service` agent: one of another archetype may need more.
-// The error is a *Refused. Its Answer is for a user's message, so only its Why counts here.
-func Reply(text []byte) ([]byte, error) {
+// context is what Read gave: the user gets it in the place of the agent's. The error is a *Refused. Its Answer is for a user's message, so only
+// its Why counts here.
+func Reply(text []byte, context string) ([]byte, error) {
 	turns <- struct{}{}
 	defer func() { <-turns }()
-	return rewrite(text, maxReplyValues, reply)
+	return (&rewriter{most: maxReplyValues, context: context}).rewrite(text, reply)
 }
 
 // Hidden says whether a text has characters of Unicode's block Tags, U+E0000 to U+E007F. People see nothing of them, and a model can read them
@@ -91,11 +97,11 @@ func IsJSON(headers []string) bool {
 }
 
 // rewrite goes through a text of this form.
-func rewrite(text []byte, most int, form func(*rewriter) error) ([]byte, error) {
+func (w *rewriter) rewrite(text []byte, form func(*rewriter) error) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(len(text))
 	// The decoder refuses a key that's there twice in an object, also in what's left out. It also refuses what isn't UTF-8.
-	w := &rewriter{in: jsontext.NewDecoder(bytes.NewBuffer(text)), out: jsontext.NewEncoder(&out), most: most}
+	w.in, w.out = jsontext.NewDecoder(bytes.NewBuffer(text)), jsontext.NewEncoder(&out)
 	if err := form(w); err != nil {
 		return nil, err
 	}
@@ -107,10 +113,12 @@ func rewrite(text []byte, most int, form func(*rewriter) error) ([]byte, error) 
 
 // rewriter goes through the text once, value by value, and keeps only the new text.
 type rewriter struct {
-	in     *jsontext.Decoder
-	out    *jsontext.Encoder
-	values int
-	most   int // values
+	in      *jsontext.Decoder
+	out     *jsontext.Encoder
+	values  int
+	most    int                         // values
+	context string                      // the user's contextId
+	bind    func(context string) string // gives the agent's. Only for a message
 }
 
 // next reads the start of a value. The token is valid until the next read.

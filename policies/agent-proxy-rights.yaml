@@ -1,7 +1,7 @@
 # The rights of agent-proxy, the only way in to an agent. docs/AGENT-PROXY.md#rights. It reads, and writes nothing.
 # A cluster admin installs it, after controller-rights.yaml: that one makes the namespace that holds the records.
 # Never add these:
-#   secrets                  its own signing key is a file in its pod
+#   secrets                  its own keys are files in its pod
 #   create, update, delete   it decides no rights, and says nothing in a status
 apiVersion: v1
 kind: Namespace
