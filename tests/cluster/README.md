@@ -331,7 +331,7 @@ The first runs were started from a Mac that went to sleep. What they measured th
 `sandboxes.sh` runs [the proxy's way to a sandbox](../../src/proxy/sandboxes/) with the real router and real sandboxes, with the proxy's usual times. Its test runs in a pod that has an API server of its own, so a controller on the cluster doesn't see the test's Orgs.
 Set `ENVTEST` to a folder with `kube-apiserver` and `etcd` for linux/amd64, from [`envtest-v1.37.0-linux-amd64.tar.gz`](https://github.com/kubernetes-sigs/controller-tools/releases/tag/envtest-v1.37.0). `NODE` chooses the pod's node.
 
-**It's written to run beside a real `agent-proxy`.** Its pod has the same service account, but the name and the label `test-client`, and a NetworkPolicy of its own. The script removes these at its end. If Substrate's router doesn't let that account in yet, the script must restart the router. Beside a real `agent-proxy` it stops instead. **It hasn't run beside one:** only [a test with a stand-in for the cluster](test_cluster.py) did.
+**It can run beside a real `agent-proxy`.** Its pod has the same service account, but the name and the label `test-client`, and a NetworkPolicy of its own. The script removes these at its end. If Substrate's router doesn't let that account in yet, the script must restart the router. Beside a real `agent-proxy` it stops instead. It ran beside one on 30 Dec 2026, where the router let the account in already. That it stops otherwise was tested only with [a stand-in for the cluster](test_cluster.py).
 
 What `setup` makes stays, as with the other scripts: the namespaces `broker-test` and `broker-test-workers`, with two workers.
 
@@ -346,7 +346,7 @@ What `setup` makes stays, as with the other scripts: the namespaces `broker-test
 
 **It passed again on 27 Dec 2026 with Substrate 1.1.0,** once for each test. Half of the tunnels with `/healthz` took 12 ms or less, and half of the whole requests 22 ms. The Hold took a second. After a worker died, the request ended with `Interrupted` after 46 seconds. That's 3 seconds longer than the longest try before. The message arrived once.
 
-**It hasn't run since the proxy checks an agent's reply,** on 29 Dec 2026. The test agent's reply then had a form that the proxy refuses. Since 30 Dec it has the right one, and [a test without a cluster](../../src/proxy/sandboxes/substrate_test.go) checks that.
+**It passed again on 30 Dec 2026, beside a real `agent-proxy`,** once for each test, with Substrate 1.1.0. It was the first run since the proxy [checks an agent's reply](../../docs/AGENT-PROXY.md). The test agent now replies in the form that the proxy accepts. Half of the tunnels with `/healthz` took 12 ms or less, and half of the whole requests 29 ms. For 99 of 100 whole requests it was 159 ms or less. That's longer than before, and we didn't look for the cause: other work ran on the cluster at the same time. The Hold took a second. After a worker died, the request ended with `Interrupted` after 35 seconds, and the message arrived once. The real `agent-proxy`, its namespace and the router's settings were the same after the run, and no pod of it restarted.
 
 ### Long headers
 
