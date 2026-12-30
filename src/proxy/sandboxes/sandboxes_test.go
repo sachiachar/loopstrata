@@ -39,6 +39,7 @@ const controllers = "loopstrata-system"
 
 var (
 	admin   client.Client
+	server  *rest.Config
 	cluster *view.View // one for all tests: each has an Org of its own
 )
 
@@ -75,6 +76,7 @@ func prepare(ctx context.Context, config *rest.Config) (err error) {
 		return err
 	}
 	config.QPS = -1
+	server = config
 	if admin, err = client.New(config, client.Options{Scheme: clientscheme.Scheme}); err != nil {
 		return err
 	}

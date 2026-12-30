@@ -58,7 +58,7 @@ go run ./cmd/agent-proxy --help     # every flag
 |---|---|
 | 8443 | Users, through the edge: the card, and messages |
 | 8444 | `GET /state`, over TLS, for the controller's service account only |
-| 9090 | `/healthz`, `/readyz` and [`/metrics`](../../docs/AGENT-PROXY.md#logs-and-metrics). `/readyz` fails while the view is old, and after `SIGTERM`. The metrics need no token, so [the NetworkPolicy](deployment.yaml) lets in only the node, and namespaces with the label `loopstrata.org/collects-metrics: "true"` |
+| 9090 | `/healthz`, `/readyz` and [`/metrics`](../../docs/AGENT-PROXY.md#logs-and-metrics). `/readyz` fails while the view is old, until [each issuer was asked once](../../docs/AGENT-PROXY.md#keys-and-their-rotation), and after `SIGTERM`. The metrics need no token, so [the NetworkPolicy](deployment.yaml) lets in only the node, and namespaces with the label `loopstrata.org/collects-metrics: "true"` |
 
 ## Run the tests
 
@@ -84,6 +84,7 @@ Here, a program plays Substrate's router and the agents. [tests/cluster/sandboxe
 - An identity provider other than Keycloak.
 - A message from a real A2A client.
 - Many issuers at once.
+- An edge that still uses an open connection to a replica, more than 15 seconds after that was told to stop. The proxy closes idle connections then, and a request sent at that moment could fail.
 - A real network that breaks. The tests cut, delay and silence the connection inside the program. After a real break, Go's HTTP/2 can need some time to notice that a connection is dead. If that takes longer than 30 seconds, the proxy refuses until then.
 - Many Orgs and Agents. The largest test has a few.
 - An API server that was restored from a backup.

@@ -69,7 +69,21 @@ func (c *Checker) follow(records []*view.SignIn) {
 			next[r.Keys] = &issuer{}
 		}
 	}
-	c.issuers = next
+	c.issuers, c.known = next, true
+}
+
+// Started says whether each issuer was asked once since the start. Before that, a good token could be refused only because nobody has read its
+// key yet. An issuer that doesn't answer counts too: it stops nobody else's users. Once it's true, it stays true.
+func (c *Checker) Started() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.started && c.known {
+		c.started = true
+		for _, i := range c.issuers {
+			c.started = c.started && !i.tried.IsZero() && (!i.reading || i.wrong != "" || !i.read.IsZero())
+		}
+	}
+	return c.started
 }
 
 // due is the issuers to read now. It marks them as being read.
