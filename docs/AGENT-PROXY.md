@@ -406,6 +406,7 @@ An Org's team writes the agent, so a reply is as untrusted as a message. **The p
 - **It doesn't check that a task has ended.** [The guide](AGENT-GUIDE.md#service-and-session-answering-messages) asks for that.
 - **A `session` agent needs one of our keys,** `loopstrata.org/last-turn`. The proxy doesn't serve such agents yet. When it does, it must read this key and take it out, so that the user never gets it.
 - **It rewrites 8 replies at once at most,** and no more than it has processors. The others wait. A reply of 4 MiB took 3 to 40 ms on a laptop, and up to 19 MiB of memory in all.
+- **On a cluster, on 30 Dec 2026,** the reply of an agent with a real model passed: one short `message`. A user's message with [hidden text](#hidden-text) got `BadMessage`. A bad reply, a `task` and a large reply were tried only in the tests on a computer.
 
 ### Hidden text
 
