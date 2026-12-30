@@ -176,7 +176,7 @@ func (s store) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Or
 	return tracingDriver{tracing: s.tracing}.KeepProject(ctx, p, o)
 }
 
-// acmes is a network, and all the drivers that examples/acme needs.
+// acmes is a network, and all the drivers that examples/acme needs, and acme below.
 func acmes() (*network, drivers.Set) {
 	n := &network{products: newProducts(), how: map[string]string{}, asked: map[string]int{}, got: map[string][]string{}}
 	return n, drivers.Set{
@@ -201,7 +201,7 @@ var acmeSecrets = map[string]struct {
 	"ai-gateway":     {"ai-gateway.example.net", []string{"deploy-key"}},
 	"mcp-gateway":    {"mcp-gateway.example.net", []string{"deploy-key"}},
 	"anthropic":      {"ai-gateway.example.net,gateway.example.net", []string{"api-key"}},
-	"in-house":       {"models.internal.example.net,login.internal.example.net,ai-gateway.example.net,gateway.example.net", []string{"client-id", "client-secret"}},
+	"in-house":       {"models.internal.example.net,login.internal.example.net,ai-gateway.example.net,gateway.example.net", []string{"api-key", "client-id", "client-secret"}},
 	"knowledge-base": {"ragflow.example.net", []string{"api-key"}},
 	"tracing":        {"langfuse.example.net", []string{"public-key", "secret-key"}},
 	"audit-records":  {"storage.example.net", []string{"accessKeyId", "secretAccessKey"}},
@@ -233,7 +233,8 @@ func put(t *testing.T, by client.Client, o client.Object) {
 	})
 }
 
-// acme puts the Platform of examples/acme in the cluster, after a change, and all its Secrets.
+// acme puts the Platform of examples/acme in the cluster, after a change, and all its Secrets. It also has two gateways that can do what agentgateway's
+// driver can't yet, and a model service that takes OAuth.
 func acme(t *testing.T, change func(*v1alpha1.Platform)) *v1alpha1.Platform {
 	t.Helper()
 	for name, s := range acmeSecrets {
@@ -247,6 +248,12 @@ func acme(t *testing.T, change func(*v1alpha1.Platform)) *v1alpha1.Platform {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(docs[0].Object, p); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"ai-gateway", "mcp-gateway"} {
+		p.Spec.Providers[name] = v1alpha1.Provider{Driver: "akamai-ai-api-manager", URL: "https://" + name + ".example.net", Credential: &v1alpha1.Secret{Name: name}, Config: map[string]any{"project": name}}
+	}
+	service := p.Spec.Providers["in-house"]
+	service.Config = map[string]any{"auth": "oauth", "tokenUrl": "https://login.internal.example.net/oauth/token"}
+	p.Spec.Providers["in-house"] = service
 	if change != nil {
 		change(p)
 	}
@@ -254,7 +261,7 @@ func acme(t *testing.T, change func(*v1alpha1.Platform)) *v1alpha1.Platform {
 	return p
 }
 
-// hosted makes the Platform use the gateways that Acme has for itself in examples/acme. They can do what agentgateway's driver can't yet, such as OAuth.
+// hosted makes the Platform use the other two gateways, which can sign in with OAuth.
 func hosted(p *v1alpha1.Platform) { p.Spec.Use.Models, p.Spec.Use.Tools = "ai-gateway", "mcp-gateway" }
 
 // edit changes a resource's spec, as Argo CD does.

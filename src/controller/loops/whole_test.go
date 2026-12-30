@@ -244,7 +244,7 @@ func TestTheWhole(t *testing.T) {
 	ready := []string{"Available True", "Ready True"}
 	org := []string{"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady True", "AuditReady Unknown NotChecked", "Ready Unknown NotChecked"}
 	well := said{
-		// The stand-in for the gateways of examples/acme isn't a drivers.Gateway, so nothing is deployed.
+		// The stand-in for the gateway of examples/acme isn't a drivers.Gateway, so nothing is deployed.
 		"Platform default":         {"DriversFound True", "ConfigValid True", "Reachable True", "GatewaysDeployed False WrongPart", "Ready False WrongPart"},
 		"Org acme":                 org,
 		"Model claude-haiku-4-5":   ready,
@@ -325,9 +325,8 @@ func TestTheWhole(t *testing.T) {
 			return nil
 		})
 		second.leads(t)
-		// It has no audit, so nothing is left to judge. Its Model uses the Platform's gateway, whose driver can't sign in with OAuth yet. Acme has its own.
-		says(t, well.with(said{"Org birch": {"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady True", "AuditReady True", "Ready True"},
-			"Model qwen3-14b-awq": {"Available False CannotSignIn", "Ready False CannotSignIn"}}))
+		// It has no audit, so nothing is left to judge.
+		says(t, well.with(said{"Org birch": {"NamespaceReady True", "IdentityReady True", "SandboxesReady True", "TracesReady True", "AuditReady True", "Ready True"}}))
 		select {
 		case err := <-first.ended:
 			first.ended <- err
@@ -341,8 +340,6 @@ func TestTheWhole(t *testing.T) {
 		// The new leader looked at everything again, and left alone what was right.
 		after := quiet(t)
 		delete(after, "Org birch")
-		delete(before, "Model qwen3-14b-awq") // the new Org changed it
-		delete(after, "Model qwen3-14b-awq")
 		if !maps.Equal(before, after) {
 			t.Errorf("wrote what hadn't changed:\n%v\n%v", before, after)
 		}

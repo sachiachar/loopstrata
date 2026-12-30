@@ -16,7 +16,7 @@ import references
 from checks import KINDS, check_config, check_resource, check_status, revision_hash
 from generate import ROOT, resources_in_docs, rules_of
 from references import address_error
-from version1 import comes_later, not_built
+from version1 import BEGUN, comes_later, not_built
 
 
 # Keycloak, the only identity driver, gives each Org an issuer of its own. A driver made elsewhere may give all Orgs one issuer, as a
@@ -91,6 +91,24 @@ def test_examples_are_valid():
 def test_acme_is_for_version_1():
     """examples/acme has nothing that docs/CONTROLLER.md, "What version 1 covers", says is refused."""
     assert {key(d): later for d in load("examples", "acme") if (later := comes_later(d))} == {}
+
+
+def test_acme_uses_gateways_that_the_controller_has():
+    docs = list(load("examples", "acme"))
+    platform = spec(docs, "Platform", "default")
+    used = {s.get("use", {}).get(part) for s in [platform, *(d["spec"] for d in docs if d["kind"] == "Org")] for part in ("models", "tools")} - {None}
+    assert {platform["providers"][n]["driver"] for n in used} <= BEGUN
+
+
+@pytest.mark.parametrize("change, expected", [
+    (lambda p: p["gateway"]["config"].pop("counter"), "can't enforce without its setting `counter`"),
+    (lambda p: p["in-house"].update(config={"auth": "oauth", "tokenUrl": "https://login.example.net/token"}), "can't sign in to in-house (oauth)"),
+])
+def test_acme_needs_its_gateways_settings(change, expected):
+    docs = [d for d in load("examples", "acme") if check_resource(d, "test") == []]
+    assert check_references(copy.deepcopy(docs)) == []
+    change(spec(docs, "Platform", "default")["providers"])
+    assert any(expected in e for e in check_references(docs))
 
 
 @pytest.mark.parametrize("kind, spec, later", [

@@ -375,7 +375,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <p>The catalogue also describes products that have no code in the controller yet, such as RAGFlow, METIS, S3 and PostgreSQL. The checks and the console use those descriptions.</p>
 <h2>Features: refuse what can't be enforced</h2>
 <p>A driver lists what it can do beyond the basic contract, such as <code>rate-limits</code>, <code>budgets</code> or <code>openapi</code>. If a resource needs a feature that its driver lacks, the resource is refused.</p>
-<p>agentgateway's driver has <code>org-issuers</code>: one gateway can serve Orgs that each have their own issuer. It has <code>rate-limits</code> and <code>budgets</code> only if its settings name a counter that all its copies share. It doesn't have OAuth or the switch to a cheaper Model yet (issue 119).</p>
+<p>agentgateway's driver has <code>org-issuers</code>: one gateway can serve Orgs that each have their own issuer. It has <code>rate-limits</code> and <code>budgets</code> only if its settings name a counter that all its copies share. It doesn't have OAuth, another Model after a failure, or the switch to a cheaper Model yet (issue 339).</p>
 <h2>What every driver must do</h2>
 <ul><li>Check that its product answers. Except for a model service, also check that the credential works.</li><li>Put the owner's mark on each object, and leave all others alone.</li><li>Send a credential only to the hosts that its Secret names.</li><li>Make each step safe to do twice.</li></ul>
 <p>The contract isn't final. It's fixed only when two different products work behind each part.</p>
@@ -472,7 +472,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
-<ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds OAuth in agentgateway's driver (issue 119). The driver has limits and daily budgets already. They ran on a cluster with the driver alone. The example customer can then move to agentgateway (issue 118).</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
+<ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits and daily budgets in agentgateway's driver. They ran on a cluster with the driver alone.</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
 <p class="src">Source: ROADMAP.md, the README files in tests/, and the open GitHub issues on 27 December 2026.</p>
 </section>
 </main>

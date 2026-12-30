@@ -74,4 +74,7 @@ func TestEachOrgsModelGatewayMustBeNamed(t *testing.T) {
 	}
 	edit(t, birch, func(o *v1alpha1.Org) { o.Spec.Use = nil })
 	becomes(t, m, "Ready", "True", "Ready")
+	// agentgateway's driver can't sign in with OAuth, which this model service takes.
+	edit(t, birch, func(o *v1alpha1.Org) { o.Spec.Use = &v1alpha1.OrgUse{Models: "gateway"} })
+	becomes(t, m, "Available", "False", "CannotSignIn")
 }
