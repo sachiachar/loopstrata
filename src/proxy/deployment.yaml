@@ -20,7 +20,8 @@ spec:
         - name: agent-proxy
           image: ghcr.io/sachiachar/loopstrata/agent-proxy@sha256:0000000000000000000000000000000000000000000000000000000000000000
           args: [--host=SET-AT-INSTALLATION, --host-certificate=/run/agent-proxy/host.crt, --host-key=/run/agent-proxy/host.key,
-                 --edge-authority=/run/agent-proxy/edge-authority.crt, --broker-key=/run/agent-proxy/broker.pub, --signing-key=/run/agent-proxy/signing.key]
+                 --edge-authority=/run/agent-proxy/edge-authority.crt, --broker-key=/run/agent-proxy/broker.pub, --signing-key=/run/agent-proxy/signing.key,
+                 --context-key=/run/agent-proxy/context.key]
           ports: [{ name: users, containerPort: 8443 }, { name: controller, containerPort: 8444 }, { name: health, containerPort: 9090 }]
           livenessProbe: { httpGet: { path: /healthz, port: health } }
           readinessProbe: { httpGet: { path: /readyz, port: health }, periodSeconds: 2 }

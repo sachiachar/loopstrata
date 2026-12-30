@@ -374,13 +374,14 @@ It does so value by value, and keeps only the new text. As Go objects, 1 MiB of 
 | A wish for push notifications, or to return at once | Refused: nothing here could bring the result later |
 | A key that starts with `loopstrata.org/`, in any case, in a `metadata`: the request's, the message's or a part's | Refused: these names are ours |
 | A part's `text` with [hidden characters](#hidden-text) | Refused |
+| `contextId`, the conversation's id | The agent gets [another one](#the-conversations-id), of this user only. Over 256 bytes, it's refused |
+| `taskId` and `referenceTaskIds` | Left out: a `service` agent keeps no tasks, and nothing here knows whose a task is |
 | A key that A2A 1.0 doesn't have, and `tenant` | Left out. A2A says to ignore unknown keys. The Org comes from the address |
 | What's inside `metadata` and a part's `data` | Passed on with the same values. Numbers keep their text |
 
-- **Over a [limit](#limits) of size, values or levels,** the answer is `TooLarge`. What's left out counts too. For each other refusal here it's `BadMessage`.
+- **Over a [limit](#limits) of size, values, levels or the `contextId`'s length,** the answer is `TooLarge`. What's left out counts too. For each other refusal here it's `BadMessage`.
 - **Another spelling** is one in another case, or with `_` or `-`. Letters that Unicode takes for a Latin one, such as `ſ` for `s`, count as that letter.
 - **A larger file doesn't fit.** Base64 makes a file a third longer, so about 750 KB is the most. A way for larger files isn't designed.
-- **`contextId`, `taskId` and `referenceTaskIds` pass as the client wrote them.** Nothing binds them to the user yet. [Issue 146](https://github.com/sachiachar/loopstrata/issues/146) proposes it.
 
 Go's `encoding/json/jsontext` refuses a key that's there twice, and keeps a number's text. We ran this with Go 1.27.5.
 
@@ -402,11 +403,41 @@ An Org's team writes the agent, so a reply is as untrusted as a message. **The p
 
 - **For each refusal the answer is `AgentFailed`,** also over a [limit](#limits). The log has the reason in a few fixed words, such as `reserved key`, and nothing of the reply.
 - **It checks the form, and not what the agent says.** Harmful or wrong text in good form passes. A firewall for AI judges that, at the model gateway or at the edge.
-- **`contextId` and a task's `id` pass as the agent wrote them.** [Issue 146](https://github.com/sachiachar/loopstrata/issues/146) is accepted and not built: it binds a `contextId` to the user.
+- **Each `contextId` becomes [the user's own](#the-conversations-id),** whatever the agent wrote there. A `message` or a `task` without one gets it.
+- **A task's `id` passes as the agent wrote it.**
 - **It doesn't check that a task has ended.** [The guide](AGENT-GUIDE.md#service-and-session-answering-messages) asks for that.
 - **A `session` agent needs one of our keys,** `loopstrata.org/last-turn`. The proxy doesn't serve such agents yet. When it does, it must read this key and take it out, so that the user never gets it.
 - **It rewrites 8 replies at once at most,** and no more than it has processors. The others wait. A reply of 4 MiB took 3 to 40 ms on a laptop, and up to 19 MiB of memory in all.
 - **On a cluster, on 30 Dec 2026,** the reply of an agent with a real model passed: one short `message`. A user's message with [hidden text](#hidden-text) got `BadMessage`. A bad reply, a `task` and a large reply were tried only in the tests on a computer.
+
+### The conversation's id
+
+A2A's `contextId` names a conversation. The client chooses it, so Ben can send Ada's. An agent that keeps something for each `contextId` would then show Ada's conversation to Ben. So for a `service` agent, the proxy gives each user ids of their own:
+
+```mermaid
+flowchart LR
+    ada["Ada: order-42"] --> proxy["agent-proxy"]
+    ben["Ben: order-42"] --> proxy
+    proxy --> a["agent: e97872d1-…"]
+    proxy --> b["agent: 5b0c4e19-…"]
+```
+
+- **The agent gets an HMAC-SHA256** of the Org's uid, the Agent's uid, the user's id and the client's `contextId`. The user's id comes from the checked token. The result has the form of a UUID.
+- **It's always the same one** for the same user, Agent and `contextId`, at each replica. The proxy keeps no list.
+- **In the reply, the user gets their own `contextId` back.** They never see the agent's.
+- **If the client sends none, the proxy makes a new one.** The user gets it with the reply, and sends it with the next message. If the agent made one, the user would send that back, and the agent would get another.
+- **So the agent must take the `contextId` that it gets.** A2A lets an agent refuse a client's. Such an agent can't work here.
+- **What's in `metadata` isn't checked.** A conversation's id there passes as it is.
+
+**The key is a file with 32 random bytes in hexadecimal,** the same for all replicas:
+
+```sh
+openssl rand -hex 32 > context.key      # the proxy's: --context-key
+```
+
+The proxy reads it only when it starts. **Don't replace it without need:** with another key, each agent loses its users' conversations. It's not derived from the signing key, since that one [can be replaced](#the-requests-id). Who has the key can't get in: they could only work out which `contextId` an agent has for a user.
+
+**Built,** in [contexts.go](../src/proxy/message/contexts.go), and tested on a computer only. For a `session` agent, how its `contextId` is set isn't designed.
 
 ### Hidden text
 
@@ -598,7 +629,7 @@ The controller checks the certificate before it sends its token. A network polic
 | Orgs, Agents, Holds, everywhere | Get, list, watch |
 | ConfigMaps in the controller's namespace | Get, list, watch. RBAC can't limit a list to some names, so it can read `live-…` and `openapi-…` too. No secret is in any of them. The [copies of OpenAPI documents](CONTROLLER.md#keeping-the-copy) can have 960 KiB each. So its watch must leave out those with the label `loopstrata.org/document` |
 | The API server's public keys for service accounts | Read. Kubernetes allows that to every service account by default |
-| Secrets | None through the API. Its own signing key is a file in its pod |
+| Secrets | None through the API. Its own signing key and the key for conversations' ids are files in its pod |
 
 **At Substrate.** It has no rights at `ateapi`. The router lets in the SPIFFE ids in `--ingress-allowed-spiffe-ids`.
 
@@ -615,6 +646,7 @@ The controller checks the certificate before it sends its token. A network polic
 |---|---|
 | A message | 1 MiB, 10,000 values, 100 levels |
 | A reply | 4 MiB, 40,000 values, 100 levels. Over them, it's `AgentFailed` |
+| A `contextId` | 256 bytes. A reply can have it once for each message in its history |
 | All headers of a request, or of a sandbox's answer | 32 KiB |
 | The body of an answer to `/healthz` | 1 KiB |
 | For each user and agent | 10 under way, 60 a minute |
@@ -701,6 +733,7 @@ Metrics and `/readyz` have a port of their own, without a token. A network polic
 | The longest request. The controller has the same one | 5 min. It doesn't start [with more](#streaming-and-time) |
 | The broker's public key | None: required |
 | Its own signing key | None: required |
+| The key for [conversations' ids](#the-conversations-id) | None: required |
 | The router's address | `atenet-router.ate-system.svc:8444` |
 | Its certificate for the router and the controller, and the router's trust bundle | Mounted from [Substrate's signers](#the-address-for-the-controller) |
 | The audit service's address | None: an Org with an `audit` is refused |
@@ -708,9 +741,9 @@ Metrics and `/readyz` have a port of their own, without a token. A network polic
 | The service account that may use [the controller's port](#the-address-for-the-controller) | `controller` in `loopstrata-system` |
 | Every [limit](#limits) | Above |
 
-**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, `--host`, `--host-certificate` and `--host-key`, `--broker-key` and `--signing-key`, `--user-address`, `--edge-authority`, `--token-life`, `--longest-request`, `--issuer-authorities`, and of the limits `--per-sandbox`, `--per-user`, `--per-user-minute` and `--per-replica`. `--kubeconfig` is for a run outside a cluster.
+**Built so far, each as a flag:** `--controller-address`, `--health-address`, `--router`, `--certificate`, `--router-authorities`, `--controller-namespace`, `--controller-account`, `--host`, `--host-certificate` and `--host-key`, `--broker-key` and `--signing-key`, `--context-key`, `--user-address`, `--edge-authority`, `--token-life`, `--longest-request`, `--issuer-authorities`, and of the limits `--per-sandbox`, `--per-user`, `--per-user-minute` and `--per-replica`. `--kubeconfig` is for a run outside a cluster.
 
-It reads keys, certificates and trust bundles again when their files change: Substrate's certificates live for 24 hours at most. It reads the other settings only when it starts. The controller checks nothing here, so install both from the same values.
+It reads keys, certificates and trust bundles again when their files change: Substrate's certificates live for 24 hours at most. It reads the other settings, and the key for conversations' ids, only when it starts. The controller checks nothing here, so install both from the same values.
 
 ## Where the code goes
 
@@ -733,7 +766,7 @@ src/requestid/             seals and opens the id. The broker uses it too
 
 ## Testing it
 
-Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *The id*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy.
+Only the last row needs a cluster. The others use a real API server (envtest), a made-up issuer, and a program that plays the router. **Built so far:** *Tokens*, *Who may use it*, *The message*, *The conversation's id*, *The id*, *Headers* and *Addresses*. Also *Freshness*, for the view alone. *Framing* is built. So are *Once* and *The last look*, from the choice of a sandbox on, and of *Certificates* those for the router. *Holds* is built without Evals, and *The controller's address* without the network policy.
 
 | Test | Passes if |
 |---|---|
@@ -748,6 +781,7 @@ Only the last row needs a cluster. The others use a real API server (envtest), a
 | **Sandboxes that aren't started** | `replicas` goes from 1 to 3, and a sandbox crashes and is made again. No request and no health check names one before it's in `current.sandboxes`. The new one doesn't inherit the old one's failures |
 | **The message** | Each row of [the table](#the-message), at each level. The agent and the audit service get the same text, and it isn't the client's. With `application/grpc`, nothing is sent. 1 MiB of small values needs little more memory than its text |
 | **The reply** | Each row of [its table](#the-reply), in a message, a task's status, an artifact and the history. The user gets our text, and not the agent's. [Hidden characters](#hidden-text) are refused in both directions, and Persian, Hindi and emoji pass |
+| **The conversation's id** | Two users with the same `contextId`: the agent gets two. One user gets the same one again. Ben sends the one that the agent has for Ada: the agent gets a third one. The user gets their own back, in each place of a reply |
 | **The id** | Opened with another key, for another sandbox, Org or Agent, too late, changed, or signed by another or a removed key: refused. So is one from the future, and one that's valid for too long. The largest token fits |
 | **Headers** | A list of made-up headers, in both directions: none passes. The user's token is in no request to the sandbox. `traceparent` ends with `01`, also at an agent on a cluster |
 | **Addresses** | `..`, encoded slashes, double slashes, upper case and a query never reach another agent or address |

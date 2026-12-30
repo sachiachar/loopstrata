@@ -286,12 +286,13 @@ BROKER=identity-broker.loopstrata-broker.svc.cluster.local EDGE=agents.example.n
     openssl pkey -in broker.key -pubout -out broker.pub
     openssl genpkey -algorithm ed25519 -out signing.key 2>/dev/null
     openssl pkey -in signing.key -pubout -out signing.pub
+    openssl rand -hex 32 >context.key
 )
 from() { local f; for f in "$@"; do printf -- '--from-file=%s\n' "$WORK/$f"; done; }
 # shellcheck disable=SC2046
 {
     k -n loopstrata-broker create secret generic identity-broker $(from tls.crt tls.key broker.key signing.pub)
-    k -n loopstrata-proxy create secret generic agent-proxy $(from host.crt host.key edge-authority.crt broker.pub signing.key)
+    k -n loopstrata-proxy create secret generic agent-proxy $(from host.crt host.key edge-authority.crt broker.pub signing.key context.key)
     k -n lt-run create secret generic edge $(from ca.crt edge.crt edge.key)
 } >/dev/null
 # With the longest request at a minute, a sandbox that must go goes sooner. One user asks more than a person would.

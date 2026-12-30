@@ -69,6 +69,7 @@ type Request struct {
 	SignIn     *view.SignIn // by which the token was checked
 	Roles      []string     // the user's
 	Message    []byte       // from message.Read
+	Context    string       // the user's contextId, from there too. The agent has another
 	// Headers gives those for the agent. The request's id in them is for this sandbox only.
 	Headers func(atespace, sandbox string) (http.Header, error)
 }
@@ -334,7 +335,7 @@ func (b *Sandboxes) try(ctx context.Context, w *work, r *Request) ([]byte, error
 		return nil, &Refused{Answer: AgentFailed, Why: "type"}
 	case err == nil && got.status == http.StatusOK:
 		// The user gets our text, and never the agent's.
-		text, err := message.Reply(got.body)
+		text, err := message.Reply(got.body, r.Context)
 		if no, bad := errors.AsType[*message.Refused](err); bad {
 			return nil, &Refused{Answer: AgentFailed, Why: no.Why}
 		}

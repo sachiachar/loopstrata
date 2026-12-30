@@ -230,7 +230,7 @@ func (p *place) checks(name string) int   { return p.router.checks(p.name + "-sp
 const text = `{"message":{}}`
 
 func (p *place) request() Request {
-	r := Request{Org: p.name, Agent: "helper", UID: p.uid, Roles: []string{"support"}, Message: []byte(text),
+	r := Request{Org: p.name, Agent: "helper", UID: p.uid, Roles: []string{"support"}, Message: []byte(text), Context: "c1",
 		Headers: func(atespace, sandbox string) (http.Header, error) {
 			return http.Header{"Loopstrata-Request": {"for " + atespace + "/" + sandbox}}, nil
 		}}
@@ -330,7 +330,7 @@ func (p *place) waits(name string) (release chan struct{}) {
 func TestAMessageReachesTheAgent(t *testing.T) {
 	p := newPlace(t, calm, "a")
 	for range 2 {
-		if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
+		if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}],"contextId":"c1"}}` {
 			t.Fatal(reply, no)
 		}
 	}
@@ -553,14 +553,16 @@ func redirect(status int) func(net.Conn, *bufio.Reader, *http.Request) {
 
 func TestTheReply(t *testing.T) {
 	p := newPlace(t, calm, "a")
-	const good = `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`
+	const good = `{"message":{"messageId":"m1","contextId":"c1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}`
 	spaced, sized := " "+strings.Replace(good, `"hi"`, `"\u0068i"`, 1), fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(good), good)
+	other := strings.Replace(good, "c1", "the-agents-own", 1)
 	long := strings.Replace(good, "hi", strings.Repeat("a", maxReply-len(good)+2), 1)
 	const kind = "Content-Type: application/json\r\n"
 	for what, c := range map[string]struct{ says, reply, why, word string }{
 		"A2A's type":            {"HTTP/1.1 200 OK\r\nContent-Type: application/a2a+json; charset=utf-8\r\n" + sized, good, "", ""},
 		"in chunks":             {"HTTP/1.1 200 OK\r\n" + kind + "Transfer-Encoding: chunked\r\n\r\n" + fmt.Sprintf("%x", len(good)) + "\r\n" + good + "\r\n0\r\n\r\n", good, "", ""},
 		"written another way":   {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s", kind, len(spaced), spaced), good, "", ""},
+		"another contextId":     {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s", kind, len(other), other), good, "", ""},
 		"no message":            {"HTTP/1.1 200 OK\r\n" + kind + "Content-Length: 2\r\n\r\n{}", "", "not one message or task", ""},
 		"4 MiB":                 {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s", kind, len(long), long), long, "", ""},
 		"4 MiB and a byte":      {fmt.Sprintf("HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%s ", kind, len(long)+1, long), "", "form", ""},
@@ -610,7 +612,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 	evil := strings.Replace(okay, "hi", "no", 1)
 	p.set("a", func(b *box) { b.after = func(c net.Conn) { io.WriteString(c, evil) } })
 	for range 3 {
-		if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
+		if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}],"contextId":"c1"}}` {
 			t.Fatal(reply, no)
 		}
 	}
@@ -620,7 +622,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"+evil)
 		}
 	})
-	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
+	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}],"contextId":"c1"}}` {
 		t.Fatal("after /healthz:", reply, no)
 	}
 	p.set("a", func(b *box) {
@@ -628,7 +630,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 			io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"+strings.Repeat(evil, 100)) // more than one buffer
 		}
 	})
-	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
+	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}],"contextId":"c1"}}` {
 		t.Fatal("after the body of /healthz:", reply, no)
 	}
 	// An agent that ends the connection after each answer can be used too.
@@ -638,7 +640,7 @@ func TestWhatIsLeftInATunnel(t *testing.T) {
 			c.Close()
 		}
 	})
-	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}]}}` {
+	if reply, no := p.send(); no != nil || reply != `{"message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"hi"}],"contextId":"c1"}}` {
 		t.Fatal("with HTTP/1.0:", reply, no)
 	}
 }
