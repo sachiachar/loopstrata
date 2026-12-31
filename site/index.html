@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Loopstrata: any agent, any vendor, one platform on Kubernetes</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Every vendor has an agent now. Loopstrata is an open-source design for running them all on Kubernetes, with your people in charge. It’s early: it can’t run agents yet.">
+<meta name="description" content="Every vendor has an agent now. Loopstrata is an open-source design for running them all on Kubernetes, with your people in charge. It’s early: agents have run in tests only.">
 <link rel="canonical" href="https://loopstrata.org/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
@@ -12,7 +12,7 @@
 <meta property="og:locale" content="en_GB">
 <meta property="og:url" content="https://loopstrata.org/">
 <meta property="og:title" content="Loopstrata: any agent. Any vendor. One platform.">
-<meta property="og:description" content="Every vendor has an agent now. Loopstrata is an open-source design for running them all on Kubernetes, with your people in charge. It’s early: it can’t run agents yet.">
+<meta property="og:description" content="Every vendor has an agent now. Loopstrata is an open-source design for running them all on Kubernetes, with your people in charge. It’s early: agents have run in tests only.">
 <meta property="og:image" content="https://loopstrata.org/card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -36,8 +36,10 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://loopstrata.org/#project",
       "name": "Loopstrata",
-      "description": "An open-source Kubernetes API for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: its first parts work in tests, and only a test agent has run on it.",
+      "description": "An open-source Kubernetes API for running AI agents from any vendor, framework or language on one platform, for several customers. It's at the design stage: its first parts work in tests, and agents have run in tests only.",
       "url": "https://loopstrata.org/",
+      "codeRepository": "https://github.com/sachiachar/loopstrata",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "image": "https://loopstrata.org/card.png",
       "creativeWorkStatus": "Design stage",
       "keywords": ["AI agents", "Kubernetes", "vendor-neutral", "business processes", "multi-tenant", "agent security"]
@@ -159,7 +161,7 @@ footer.band{padding-block:24px;font-size:15px}footer .in{display:flex;flex-wrap:
       <h1><span>Any agent.</span> <span>Any vendor.</span> <span>One platform.</span></h1>
       <p>Every vendor has an agent now, and your teams will pick different ones. Loopstrata is an open-source project to run them all on Kubernetes, whatever the framework or language, with your people in charge.</p>
       <div class="go"><a href="#console">See the console</a><a href="https://youtu.be/sL0r6LuGa94">Watch the intro (3:25)</a></div>
-      <p class="stage">It’s early: Loopstrata can’t run agents yet. The code is private while it’s reviewed for open source. <a href="#contact">Ask to see it</a>.</p>
+      <p class="stage">It’s early: agents have run in tests only, and no release can run one yet. The code is open source. <a href="https://github.com/sachiachar/loopstrata">See it on GitHub</a>.</p>
     </div>
 <svg class="flow" viewBox="0 0 480 788" role="img" aria-label="The design, in two steps. First, your teams write Kubernetes resources, such as Agent, Tool and AccessPolicy. Loopstrata’s controller sets up each part of the platform from them: sign-in, sandboxes, gateways, knowledge and traces. Then the agents run inside it. A signed-in user reaches agent-proxy, which checks the user’s token and starts the sandbox. The agent, of any kind, runs in the sandbox and holds no key. The identity broker adds the user’s token to each call, outside the sandbox, and the gateways check every call before it reaches a model, a tool or knowledge. Reading the scanner’s report is allowed. Changing the code is refused by the gateways. Sending a file to an unknown site is refused at the sandbox’s edge."><defs><linearGradient id="h-rib" x1="10" y1="45" x2="88" y2="8" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset=".5" stop-color="#1BA6C9"/><stop offset="1" stop-color="#4ADE9E"/></linearGradient>
 <linearGradient id="h-ribb" x1="19" y1="0" x2="73" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#2082DB"/><stop offset=".35" stop-color="#125E86"/><stop offset=".65" stop-color="#12705F"/><stop offset="1" stop-color="#2CBBB9"/></linearGradient></defs>
@@ -209,7 +211,7 @@ footer.band{padding-block:24px;font-size:15px}footer .in{display:flex;flex-wrap:
   <figure class="win" id="shot-1"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8700</span></div><a href="console-agent.jpg"><img src="console-agent.jpg" width="1920" height="1140" loading="lazy" alt="The page of one agent: the steps of its release, its models, tools, limits and budget, and a button to stop it"></a><figcaption>Follow a release from its rights to its tests, and stop the agent from the same page.</figcaption></figure>
   <figure class="win" id="shot-2"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8700</span></div><a href="console-rights.jpg"><img src="console-rights.jpg" width="1920" height="1140" loading="lazy" alt="The rights: may a role use an operation through an agent? The answer is yes, with the three rules that say so"></a><figcaption>Ask who may do what, and see which rule decides it.</figcaption></figure>
   <figure class="win" id="shot-3"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8700</span></div><a href="console-traces.jpg"><img src="console-traces.jpg" width="1920" height="1140" loading="lazy" alt="The traces: a list of requests, with the agent, what happened and how long it took"></a><figcaption>Open a request to see what the agent did, step by step.</figcaption></figure>
-  <div class="under"><p>Everything runs on your own machine, and is gone when you stop it.</p><div class="go"><a href="#contact">Ask for a demo</a></div></div>
+  <div class="under"><p>Everything runs on your own machine, and is gone when you stop it.</p><div class="go"><a href="https://github.com/sachiachar/loopstrata#run-the-console">Run the console</a><a href="#contact">Ask for a demo</a></div></div>
 </div></section>
 
 <section class="band night" id="how"><div class="in">
@@ -439,7 +441,7 @@ spec:
   <ol class="road">
     <li class=done><b>0.1.0</b>Read the design and try it<br><em>Released</em></li>
     <li class=done><b>0.2.0</b>A customer is set up fully<br><em>Released</em><br>Tested on a real cluster</li>
-    <li class=now><b>0.3.0</b>The first agent runs<br><em>Open now</em></li>
+    <li class=now><b>0.3.0</b>The first agent runs<br><em>Open now</em><br>Agents answered in tests</li>
     <li><b>0.4.0</b>Tests, an audit record and a stop<br><em>Planned</em></li>
     <li><b>0.5.0</b>Agents search a customer’s documents<br><em>Planned</em></li>
     <li><b>1.0.0</b>Install, run and upgrade without help<br><em>Planned</em></li>
@@ -453,10 +455,10 @@ spec:
 
 <section class="band" id="design"><div class="in">
   <h2>Read the design</h2>
-  <p class="lead">Short extracts from the design documents. It’s a design: a part marked “not built” doesn’t exist yet.</p>
+  <p class="lead">Short extracts from <a href="https://github.com/sachiachar/loopstrata#documents">the design documents</a>. It’s a design: a part marked “not built” doesn’t exist yet.</p>
   <div class="doc">
     <details id="agent"><summary>Build an agent<small>The contract for an agent’s container</small></summary>
-      <p>An agent is a web server in a container image, in any language and with any framework. <b>Nothing here runs yet.</b> Version 1 runs agents that answer messages only.</p>
+      <p>An agent is a web server in a container image, in any language and with any framework. <b>No release can run it yet.</b> Agents have run this way on a test cluster only. Version 1 runs agents that answer messages only.</p>
       <div class="scroll"><table>
         <tr><th>You</th><th>Loopstrata</th></tr>
         <tr><td>Answer messages</td><td>Signs people in, and checks who may use your agent</td></tr>
@@ -569,12 +571,21 @@ spec:
       </ul>
       <p>What was built, in tests: the drivers for Keycloak, agentgateway and Langfuse are begun, and the loops for tools, access policies and the gateways are built. They ran together on a real cluster, with two customers. Neither customer reached the other’s models, tools or traces.</p>
       <h3>0.3.0: the first agent runs</h3>
-      <p>Open now. Built so far, in tests: agent-proxy, the identity broker, and the loop that starts and replaces an agent. A small test agent ran with them on a real cluster. No agent for real work has run yet.</p>
+      <p>Open now. Built so far, in tests: agent-proxy, the identity broker, and the loop that starts and replaces an agent. A small test agent ran with them on a real cluster, on 27 December 2026. During the change to a new version, all 556 requests got their reply. On 30 December, an agent with a real model answered users in a short test. No agent for real work has run yet.</p>
+      <p>These must hold before the release:</p>
       <ul>
         <li>An image with no Loopstrata code in it answers a signed-in user.</li>
         <li>A test shows that the sandbox holds no key and no token.</li>
         <li>A user of another customer is refused.</li>
         <li>After a right is taken away, no running sandbox keeps it.</li>
+      </ul>
+      <p>New since 0.2.0, and not in a release yet:</p>
+      <ul>
+        <li><b>Checked replies:</b> agent-proxy checks the form of each reply and writes it again. It refuses hidden text, in a message and in a reply.</li>
+        <li><b>Conversations kept apart:</b> each user gets conversation ids of their own, so nobody enters another user’s conversation by its id.</li>
+        <li><b>Limits and daily budgets:</b> agentgateway’s driver limits calls for each user, and tokens for each agent and customer. All copies of the gateway count together. The driver ran alone on a cluster, with a stand-in for the model.</li>
+        <li><b>A trace store for each customer:</b> each customer names its own. Agents can only send traces there, and can’t read them.</li>
+        <li><b>A view of the controller:</b> it has metrics, and writes an Event when an agent’s version starts or serves.</li>
       </ul>
       <h3>0.4.0: tests, an audit record and a stop</h3>
       <ul>
@@ -640,7 +651,7 @@ spec:
 
 <section class="band soft" id="contact"><div class="in">
   <h2>Get in touch</h2>
-  <p class="lead">The code is private while it’s reviewed for open source. Write to us to see the console, to bring a process for agents, or to connect your product.</p>
+  <p class="lead"><a href="https://github.com/sachiachar/loopstrata">The code is on GitHub</a>, and <a href="https://github.com/sachiachar/loopstrata/blob/main/CONTRIBUTING.md">everyone can take part</a>. Or write to us to see the console, to bring a process for agents, or to connect your product.</p>
   <form class="ask" action="/api/contact" method="post">
     <label>What it’s about
       <select name="topic" required>
@@ -660,7 +671,8 @@ spec:
 </div></section>
 </main>
 <footer class="band night"><div class="in">
-  <p>Planned licence: Apache 2.0. The code is private while it’s reviewed for open source.</p>
+  <p>Open source, under the <a href="https://github.com/sachiachar/loopstrata/blob/main/LICENSE">Apache License 2.0</a>.</p>
+  <a href="https://github.com/sachiachar/loopstrata">GitHub</a>
   <a href="#design">Design</a>
   <a href="#releases">Roadmap</a>
   <a href="#landscape">Similar projects</a>

@@ -32,9 +32,20 @@ def test_the_page_the_sitemap_and_robots_agree_on_the_address():
 
 
 @pytest.mark.parametrize("name", ["index.html", "llms.txt"])
-def test_nothing_links_to_the_repository(name):
-    """The repository is private while it's reviewed for open source, so the site carries its own extracts."""
-    assert REPOSITORY not in site(name)
+def test_links_to_the_repository_lead_to_files_and_headings_that_exist(name):
+    """The repository is public. A link to a file on main breaks when the file moves, and one to the README when a heading changes."""
+    text = site(name)
+    assert REPOSITORY in text
+    paths = re.findall(re.escape(REPOSITORY) + r"/(?:blob|tree)/main/([^\s\"#)]+)", text)
+    assert [p for p in paths if not os.path.exists(os.path.join(ROOT, p))] == []
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        headings = {h.lower().replace(" ", "-") for h in re.findall(r"^#+ ([\w ]+)$", f.read(), re.M)}
+    assert [a for a in re.findall(re.escape(REPOSITORY) + r"#([\w-]+)", text) if a not in headings] == []
+
+
+@pytest.mark.parametrize("name", ["index.html", "llms.txt"])
+def test_nothing_says_that_the_code_is_private(name):
+    assert "code is private" not in site(name)
 
 
 def test_links_within_the_site_lead_to_a_section():
