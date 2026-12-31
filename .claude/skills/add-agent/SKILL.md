@@ -17,7 +17,7 @@ Ask what the agent must do. Take the first row that fits.
 | The agent | Type | Archetype | State |
 |---|---|---|---|
 | Answers a question with one call to a model | [agent-answer](../agent-answer/SKILL.md) | `service` | Ran on a test cluster, with made-up users |
-| Looks things up or acts with tools, and can remember a conversation for a while | [agent-tools](../agent-tools/SKILL.md) | `service` | Starts on a test cluster. No question with a tool call has been answered there yet |
+| Looks things up or acts with tools, and can remember a conversation for a while | [agent-tools](../agent-tools/SKILL.md) | `service` | Ran on a test cluster, with made-up users and a search that gives made-up results |
 | Keeps files or a long memory for each conversation | None yet | `session` | **Not built.** The controller refuses it |
 | Does one job and leaves a result, such as a harness | None yet | `task` | **Not built.** The controller refuses it |
 | Works on a schedule, with nobody asking | None yet | `task` with a `schedule` | **Not built** |
