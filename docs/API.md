@@ -287,7 +287,7 @@ agents reach more hosts without a grant. `audit` decides what can be proved late
 
 ### Traces
 
-**Each Org names its own trace store,** in `traces`. It has the shape of a provider: `driver`, `url`, `credential` and `config`. The Platform has none, so two Orgs can't share one by mistake. Without `traces`, agents run, and
+**Each Org names its own trace store,** in `traces`. It has the shape of a provider: `driver`, `url`, `credential` and `config`. The Platform has none, so two Orgs can't share one by mistake ([decision 0020](decisions/0020-each-org-names-its-trace-store.md)). Without `traces`, agents run, and
 their traces go nowhere.
 
 Agents send their traces as OpenTelemetry, with its GenAI conventions, so any store that takes those works:
