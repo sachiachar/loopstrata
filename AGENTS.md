@@ -36,7 +36,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller and the proxy's token checks with a real Keycloak, and [tests/langfuse/](tests/langfuse/README.md) with a real Langfuse. [tests/two-customers/](tests/two-customers/README.md) runs the whole controller with all of these products on a real cluster. [tests/reader/](tests/reader/README.md) tries the reader and its NetworkPolicy on a kind cluster | Yes |
 | [changes/](changes/README.md) | The changelog entries for the next release: a file for each pull request. [src/release/changelog.py](src/release/changelog.py) checks them, and moves them into [CHANGELOG.md](CHANGELOG.md) for a release | Yes: add your own file. In CHANGELOG.md, only correct an entry |
 | [src/release/images.py](src/release/images.py) | Lists the published images, and says which daily ones may go. [images.yaml](.github/workflows/images.yaml) runs it. [The rules](src/controller/README.md#the-images) | Yes |
-| [.claude/skills/](.claude/skills/) | A skill for each driver, and how to add one | Yes |
+| [.claude/skills/](.claude/skills/) | A skill for each driver and for each type of agent, and how to add one of either | Yes |
 
 ## Skills
 
@@ -44,8 +44,9 @@ Each is a markdown file, `.claude/skills/<name>/SKILL.md`. If your tool doesn't 
 
 - **Working on a driver, or on what uses its product?** Read `driver-<name>` first. It has what goes wrong, and what isn't checked.
 - **Supporting another product?** Follow [add-driver](.claude/skills/add-driver/SKILL.md) from its first step.
+- **Building an agent that runs on Loopstrata?** Start with [add-agent](.claude/skills/add-agent/SKILL.md). It helps to choose the type, and `agent-<type>` has the rest.
 
-When you learn something about a product, put it in its skill in the same change.
+When you learn something about a product or a type of agent, put it in its skill in the same change.
 
 ## Commands
 

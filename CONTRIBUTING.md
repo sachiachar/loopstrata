@@ -90,6 +90,7 @@ The tests against a real Kubernetes API server are skipped unless you give them 
   run `src/schema/generate.py` and commit the result too.
 - **A driver is one file,** `src/drivers/<module>/<provider>.py` ([DRIVERS.md](docs/DRIVERS.md#adding-one)). Nothing about a product belongs in
   the API. Its [skill](.claude/skills/) holds what goes wrong with it; [add-driver](.claude/skills/add-driver/SKILL.md) has the steps.
+- **For an agent that runs on Loopstrata,** [add-agent](.claude/skills/add-agent/SKILL.md) has the steps. Its code goes in a repository of its own.
 - **Add a test** for each rule you add, including what it must refuse.
 - **Update the [docs](docs/README.md)** in the same pull request. The check also validates the complete resources shown in them.
 - **Leave [docs/decisions/](docs/decisions/README.md#who-may-change-these-files) to the maintainers.** They add a file for each [decision that's hard to undo](docs/decisions/README.md#when-a-change-needs-a-file). To propose one, open an issue.
