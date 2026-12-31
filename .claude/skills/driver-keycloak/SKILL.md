@@ -95,6 +95,20 @@ The realm gets three settings when it's made. The driver never changes them late
 - Keycloak's guide says not to show `/admin` to the internet. The controller needs it: give a `url` that reaches it.
 - The program trusts the system's certificate authorities only. There's no setting for another one yet.
 
+## A test user's sign-in
+
+**Not built.** An [Eval](../../../docs/CONTROLLER.md#eval) needs it, as [issue 39](https://github.com/sachiachar/loopstrata/issues/39) decided. We tried the sign-in by hand on 30 Dec 2026, with Keycloak 26.8.4 on a test cluster.
+
+| Part | What we know |
+|---|---|
+| The client | It needs one of its own, with `directAccessGrantsEnabled`. An agent's client has only the service account and the token exchange |
+| The audience | A mapper `oidc-audience-mapper` on that client, with the agent's `status.audience` as `included.client.audience`. `agent-proxy`'s checks took the token |
+| The mark | A group, such as `loopstrata-test`. **Not tried:** to give it, or to read it with the controller's client |
+| Who can give it | Anyone with `manage-users`, for all groups of the realm. Read in Keycloak's guide for 26.8.4, not tried. So give this role to Org admins only, never to a test user or an agent's team |
+
+- **Whoever has that client's secret and a user's password gets a token for the agent.** So the secret must stay outside sandboxes. Where the controller keeps it isn't designed.
+- Not known: a way for a realm that forbids passwords, or asks for a second factor.
+
 ## Not built or checked
 
 - **An agent's audience, tried on 25 Dec 2026:** a mapper `oidc-audience-mapper` on the front end's client puts the agent's client in `aud`. `agent-proxy`'s checks took such a token. An ID token has the front end's own client there, so they refuse it.
