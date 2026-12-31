@@ -1147,9 +1147,7 @@ func limitsOf(o *v1alpha1.Org) map[string]any {
 // asRendered is a Tool with an openapi or mcp backend as a gateway's configuration has it, with those of its operations that were found, and where their
 // calls go. `api` is what its present copy says: an mcp backend has none.
 func asRendered(t *v1alpha1.Tool, operations []string, api drivers.API) drivers.Tool {
-	b := t.Spec.Backend
-	key := b.OpenAPI != nil && b.OpenAPI.Credential != nil || b.MCP != nil && b.MCP.Credential != nil
-	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: backendOf(t), URL: addressOf(t), ActsAs: actsAsOf(t), Credential: key, Operations: map[string]string{},
+	out := drivers.Tool{Name: t.Name, UID: t.UID, Backend: backendOf(t), URL: addressOf(t), ActsAs: actsAsOf(t), Credential: keyNamedBy(t) != nil, Operations: map[string]string{},
 		Description: t.Spec.Description}
 	for _, op := range operations {
 		if spec, there := t.Spec.Operations[op]; there {
@@ -1654,9 +1652,61 @@ func (r *round) accepted() (drivers.Accepted, error) {
 			in.Orgs = append(in.Orgs, m.chosen.Rules)
 		}
 	}
+	if in.ToolKeys, err = r.toolKeys(in.Orgs); err != nil {
+		return drivers.Accepted{}, err
+	}
 	in.Models, err = r.granted(in.Orgs)
 	r.input, r.models = hashOf(in), hashesOf(in.Models)
 	return in, err
+}
+
+// toolKeys is the key of each Tool that names one, from the Secret in its Org's namespace. The controller has no right of its own to read that: a
+// cluster admin gives it for each Secret, by its name. Without the right, or without the Secret, the driver leaves out this Tool and no other.
+func (r *round) toolKeys(orgs []drivers.Rules) ([]drivers.ToolKey, error) {
+	var out []drivers.ToolKey
+	for _, o := range orgs {
+		for _, given := range o.Tools {
+			if !given.Credential {
+				continue
+			}
+			t := &v1alpha1.Tool{}
+			if err := r.k.Get(r.ctx, types.NamespacedName{Namespace: o.Org.Name, Name: given.Name}, t); apierrors.IsNotFound(err) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			c := keyNamedBy(t)
+			// The rules can be those of an earlier Tool, or of the address before. The driver asks the Secret about the address in the rules.
+			if c == nil || t.UID != given.UID {
+				continue
+			}
+			key := drivers.ToolKey{Tool: t.UID, Header: cmp.Or(c.Header, "Authorization"), Prefix: "Bearer ", Key: c.Secret.Key}
+			if c.Prefix != nil {
+				key.Prefix = *c.Prefix
+			}
+			s := &corev1.Secret{}
+			err := r.k.Live.Get(r.ctx, types.NamespacedName{Namespace: o.Org.Name, Name: c.Secret.Name}, s)
+			if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
+				return nil, err
+			}
+			if err == nil {
+				key.Credential, key.Version = drivers.NewCredential(s), string(s.UID)+"/"+s.ResourceVersion
+			}
+			out = append(out, key)
+		}
+	}
+	return out, nil
+}
+
+// keyNamedBy is the key that a Tool names for its backend, or nil.
+func keyNamedBy(t *v1alpha1.Tool) *v1alpha1.BackendCredential {
+	switch b := t.Spec.Backend; {
+	case b.OpenAPI != nil:
+		return b.OpenAPI.Credential
+	case b.MCP != nil:
+		return b.MCP.Credential
+	}
+	return nil
 }
 
 // granted is each Model that an agent is granted, if it's Available, with the service that serves it. The version of the service's Secret is

@@ -417,6 +417,17 @@ too ([why](#how-a-call-is-checked)):
   actsAs: agent
 ```
 
+Each Tool says how its own backend wants the key:
+
+| The backend wants | `header` | `prefix` | The key in the Secret |
+|---|---|---|---|
+| `Authorization: Bearer <key>` | Leave it out | Leave it out | The key |
+| `x-api-key: <key>`, or another header | `x-api-key` | `""` | The key |
+| `Authorization: Basic <text>` | Leave it out | `"Basic "` | `<user>:<password>`, in base64 |
+
+There's no field for a key in the address or in a cookie, for two keys, or for a backend where each user signs in. **A cluster admin must allow the controller to read the
+Secret** ([how](CONTROLLER.md#the-key-of-a-tool)). The gateway's driver must be able to add the key: [agentgateway's](../.claude/skills/driver-agentgateway/SKILL.md#a-key-for-a-tools-backend) does it for `mcp` only.
+
 Backends: `openapi` (a business API), `mcp` (an existing MCP server), `knowledge` and `memory` (created by a
 Knowledge or a Memory, never written by hand) and `codeSandbox`:
 

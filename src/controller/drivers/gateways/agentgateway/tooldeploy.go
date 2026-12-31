@@ -208,11 +208,11 @@ func (d *Driver) callsStay(ctx context.Context, s settings, old string, next *un
 	return !slices.ContainsFunc(strings.Split(was, ","), func(c string) bool { return !slices.Contains(is, c) })
 }
 
-// withoutTools takes the Tools with one of these small gateways out of an Org's backend. It's false if no Tool is left.
+// withoutTools takes the Tools with one of these small gateways, or one of these keys, out of an Org's backend. It's false if no Tool is left.
 func (s settings) withoutTools(backend *unstructured.Unstructured, broken map[string]bool) bool {
 	gone := map[string]bool{}
 	for tool, server := range serversOf(backend) {
-		if broken[s.smallOf(server)] {
+		if broken[s.smallOf(server)] || broken[keyAt(server)] {
 			gone[tool] = true
 		}
 	}

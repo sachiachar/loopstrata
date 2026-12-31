@@ -8,7 +8,7 @@ from ..base import describe
 # config has `openapi`. Without it, the driver leaves the Tool out and says why. `rate-limits` and `budgets`: the driver has them only if the config has `counter`,
 # since each copy of the gateway counts its own calls: docs/decisions/0016-shared-counter-for-limits.md. The other features aren't rendered, so resources that need
 # them are refused.
-# `signs`: an api-key only.
+# `signs`: an api-key only. An `mcp` Tool can have a key too, but an `openapi` Tool can't yet: the driver leaves it out and says why.
 # The controller needs no Secret: it writes the gateway's configuration in Kubernetes, with the rights in policies/controller-agentgateway.yaml,
 # and for `openapi` Tools in policies/controller-openapi.yaml.
 DRIVER = describe(

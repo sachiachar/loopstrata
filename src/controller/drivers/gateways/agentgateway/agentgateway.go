@@ -38,6 +38,7 @@ const (
 	gatewayLabel = "loopstrata.org/gateway" // the provider's name
 	partLabel    = "loopstrata.org/part"    // models or tools
 	probeLabel   = "loopstrata.org/probe"   // on the routes that only Live asks
+	keyLabel     = "loopstrata.org/key"     // on the backend that stands for a Tool's key: toolkeys.go
 	managedBy    = "app.kubernetes.io/managed-by"
 	// noOrg is the owner mark of the route that answers with the hash of a configuration without any Org. No uid is like it.
 	noOrg = "none"

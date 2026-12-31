@@ -536,6 +536,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 	var servers []any
 	var conditions, rules, clients []string
 	var said []spoken
+	keys := map[string]toolKey{} // by the Tool's name
 	words, _ := guardrails(nil)
 	for i, t := range given {
 		what := "Tool " + o.Org.Name + "/" + t.Name
@@ -543,7 +544,7 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			r.leave(what, "NotSupported", "the Tool is given twice, so neither is rendered")
 			continue
 		}
-		target, small, ok := r.toolTarget(o.Org, t, what, in.Documents)
+		target, small, ok := r.toolTarget(o.Org, t, what, in)
 		if !ok {
 			continue
 		}
@@ -579,8 +580,13 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			r.smallProbe(o.Org, r.named(o.Org.Name, t.Name, "live"), small)
 		}
 		static := map[string]any{"host": target.host, "port": int64(target.port), "path": target.path, "protocol": "StreamableHTTP"}
+		policies := map[string]any{"auth": target.auth()}
 		if target.tls {
-			static["policies"] = map[string]any{"tls": map[string]any{}}
+			policies["tls"] = map[string]any{} // the certificate must be of a public authority, and for this host
+		}
+		static["policies"] = policies
+		if target.key != nil {
+			keys[t.Name] = *target.key
 		}
 		servers = append(servers, map[string]any{"name": t.Name, "static": static})
 		conditions, rules, clients = append(conditions, condition), append(rules, its...), append(clients, grantees...)
@@ -588,6 +594,9 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 	}
 	if len(servers) == 0 {
 		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(keys)) {
+		r.toolKey(keys[name])
 	}
 	// The gateway asks only the servers of Tools that the agent was granted. agentgateway refuses a condition where there's only one server.
 	if len(servers) > 1 {
@@ -604,10 +613,9 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			"targets":        servers,
 		},
 		"policies": map[string]any{
+			// No `auth` here: each target says for itself what it gets. One here would hold for each target whose own agentgateway can't use, so a
+			// user's token could go to a server outside.
 			"mcp": map[string]any{"authorization": allow(rules...), "guardrails": words},
-			// The backend sees the user's token: it acts as the user. That token is valid at this gateway, so the backend could use it here
-			// too. backendOf takes only a Service in the Org's own namespace for that reason.
-			"auth": map[string]any{"passthrough": map[string]any{}},
 		},
 	})
 	r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
@@ -759,13 +767,16 @@ func literal(v any) string {
 }
 
 // toolTarget is where the first gateway sends a Tool's calls: to an mcp backend itself, and to the small gateway of an openapi one.
-func (r *renderer) toolTarget(org drivers.Org, t drivers.Tool, what string, documents map[string][]byte) (target, small, bool) {
+func (r *renderer) toolTarget(org drivers.Org, t drivers.Tool, what string, in drivers.Accepted) (target, small, bool) {
 	if t.Backend == "openapi" && r.s.small.namespace == "" {
 		r.leave(what, "NotSupported", "the provider has no setting openapi, which agentgateway's driver needs to serve a Tool with an openapi backend")
 		return target{}, small{}, false
 	}
 	if t.Backend != "openapi" {
 		to, ok := r.backendOf(org.Name, t, what)
+		if ok && t.Credential {
+			to.key, ok = r.keyOf(org.Name, t, what, to, in.ToolKeys)
+		}
 		return to, small{}, ok
 	}
 	if !r.usable(t, what) {
@@ -773,7 +784,7 @@ func (r *renderer) toolTarget(org drivers.Org, t drivers.Tool, what string, docu
 	}
 	var document []byte
 	if t.API != nil {
-		document = documents[t.API.Hash]
+		document = in.Documents[t.API.Hash]
 	}
 	g, err := smallGateway(r.s.small, r.provider, org, t, document)
 	if err != nil {
@@ -792,10 +803,12 @@ func (r *renderer) usable(t drivers.Tool, what string) bool {
 	switch {
 	case !plain(t.Name) || t.UID == "":
 		r.leave(what, "NotSupported", "the Tool has no name or uid that the driver can use")
-	case t.ActsAs != "user":
-		r.leave(what, "NotSupported", "the Tool acts as the agent, and agentgateway's driver can't give the backend the agent's own identity yet")
-	case t.Credential:
-		r.leave(what, "NotSupported", "agentgateway's driver can't add a key for the backend yet")
+	case t.Credential && t.Backend == "openapi":
+		r.leave(what, "NotSupported", "agentgateway's driver can't add a key for an openapi backend yet")
+	case t.Credential && t.ActsAs != "agent":
+		r.leave(what, "NotSupported", "a backend that gets a key can't tell users apart, so the Tool must act as the agent")
+	case t.ActsAs != "user" && !t.Credential:
+		r.leave(what, "NotSupported", "the Tool acts as the agent and has no key, and agentgateway's driver can't give the backend the agent's own identity yet")
 	default:
 		return true
 	}
@@ -806,15 +819,18 @@ type target struct {
 	host, path string
 	port       int
 	tls        bool
+	key        *toolKey // what the backend gets in place of the user's token
 }
 
 // backendOf is where a Tool's calls go. An Org's team wrote the address, so it's checked as the reader checks it, and the gateway gets it only
 // as a host, a port and a path.
 //
-// It must also be a Service in the Org's own namespace. The gateway resolves the name itself, and the driver can't check what it resolves
-// to: a public name could resolve to an address in the cluster, or a name of two labels be completed by the search list. And the backend
-// gets the user's token for this gateway, which it could use at the gateway as that user. Until the token is exchanged for one of the
-// backend's own, it may go only to the Org's own Services.
+// A Tool that acts as the user must also be a Service in the Org's own namespace. The backend gets the user's token for this gateway, which it could
+// use at the gateway as that user. Until the token is exchanged for one of the backend's own, it may go only to the Org's own Services.
+//
+// A Tool with a key can be outside, over https only. The gateway resolves the name itself, and the driver can't check what it resolves to: a public name
+// could resolve to an address in the cluster, or a name of two labels be completed by the search list. What answers there needs a certificate of a
+// public authority for that name. Without one, the gateway ends the connection before it sends the key or the call.
 func (r *renderer) backendOf(org string, t drivers.Tool, what string) (target, bool) {
 	switch {
 	case t.Backend != "mcp":
@@ -824,7 +840,7 @@ func (r *renderer) backendOf(org string, t drivers.Tool, what string) (target, b
 		r.leave(what, "HostNotAllowed", "%s", checks.AddressError(t.URL, org))
 	default:
 		u, err := url.Parse(t.URL)
-		if err == nil && !inCluster(u.Hostname()) {
+		if err == nil && !inCluster(u.Hostname()) && !t.Credential {
 			// AddressError takes a Service only in the Org's own namespace, so a Service here is one of the Org's.
 			r.leave(what, "HostNotAllowed", "agentgateway's driver sends a Tool's calls, with the user's token, only to a Service in the Org's own namespace, %s", org)
 			return target{}, false
