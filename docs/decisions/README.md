@@ -30,6 +30,7 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0016](0016-shared-counter-for-limits.md) | The gateways count limits together, in a shared counter | Accepted | 29 Dec 2026 |
 | [0017](0017-rewrite-what-passes-the-proxy.md) | `agent-proxy` rewrites each message and each reply, and refuses hidden text | Accepted | 29 Dec 2026 |
 | [0018](0018-namespace-is-the-org.md) | An Org's namespace is the Org | Accepted | 11 Dec 2026 |
+| [0019](0019-prove-that-agents-only-send-traces.md) | The driver proves that agents can only send traces | Accepted | 31 Dec 2026 |
 
 **0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time". 0015 was written on 27 Dec, in the same way. 0018 was written on 30 Dec, and its reasons are of that day.
 
@@ -44,6 +45,7 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | Budgets in money | [#43](https://github.com/sachiachar/loopstrata/issues/43), merged before its issue |
 | One installation for each cluster, and each Org in one cluster | [Several clusters](../CONTROLLER.md#several-clusters) |
 | The Evals that block must pass before a new revision serves | [Releasing](../CONTROLLER.md#releasing) |
+| Each Org has a trace store of its own, named on the Org and not on the Platform | [#343](https://github.com/sachiachar/loopstrata/issues/343) |
 | Only Argo CD changes our kinds, apart from Holds | [git.yaml](../../policies/git.yaml) |
 
 ## Who may change these files
