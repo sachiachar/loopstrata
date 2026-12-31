@@ -39,7 +39,7 @@ These are in `main`, and not in a release yet. [changes/](changes/) has every ch
 |---|---|---|
 | [Checked replies](docs/AGENT-PROXY.md#the-reply) | `agent-proxy` checks the form of each reply and writes it again. It refuses [hidden text](docs/AGENT-PROXY.md#hidden-text), in a message and in a reply | On a cluster: a good reply, and a message with hidden text. Bad replies: only in tests on a computer |
 | [Conversation ids for each user](docs/AGENT-PROXY.md#the-conversations-id) | Nobody enters another user's conversation by its id | On a cluster, with two users. That their ids differ was seen only in tests on a computer |
-| [Limits and daily budgets](docs/decisions/0016-shared-counter-for-limits.md) | agentgateway's driver limits calls and tokens. All copies of the gateway count together | [On a cluster](tests/agentgateway/README.md#limits-on-a-cluster), with the driver alone and a stand-in for the model |
+| [Limits and daily budgets](docs/decisions/0016-shared-counter-for-limits.md) | agentgateway's driver limits calls and tokens. All copies of the gateway count together | [On a cluster](tests/agentgateway/README.md#limits-from-orgs-and-accesspolicies), with the controller's loops, and stand-ins for the model and the sign-in |
 | [A trace store for each Org](docs/decisions/0020-each-org-names-its-trace-store.md) | Each Org names its own. Agents [can only send traces](docs/decisions/0019-prove-that-agents-only-send-traces.md) there | The proof for Langfuse: [on a cluster](tests/langfuse/README.md#results) |
 | [Metrics](docs/CONTROLLER.md#who-may-read-the-metrics) and [Events](docs/CONTROLLER.md#events) | The controller shows what isn't ready, and says when a version of an Agent starts or serves | In the controller's tests |
 

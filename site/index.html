@@ -583,7 +583,7 @@ spec:
       <ul>
         <li><b>Checked replies:</b> agent-proxy checks the form of each reply and writes it again. It refuses hidden text, in a message and in a reply.</li>
         <li><b>Conversations kept apart:</b> each user gets conversation ids of their own, so nobody enters another user’s conversation by its id.</li>
-        <li><b>Limits and daily budgets:</b> agentgateway’s driver limits calls for each user, and tokens for each agent and customer. All copies of the gateway count together. The driver ran alone on a cluster, with a stand-in for the model.</li>
+        <li><b>Limits and daily budgets:</b> agentgateway’s driver limits calls for each user, and tokens for each agent and customer. All copies of the gateway count together. This ran on a cluster with the controller’s loops, and with stand-ins for the model and the sign-in.</li>
         <li><b>A trace store for each customer:</b> each customer names its own. Agents can only send traces there, and can’t read them.</li>
         <li><b>A view of the controller:</b> it has metrics, and writes an Event when an agent’s version starts or serves.</li>
       </ul>
