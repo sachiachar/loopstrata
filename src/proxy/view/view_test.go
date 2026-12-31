@@ -480,8 +480,17 @@ func TestALateEventUndoesNothing(t *testing.T) {
 	p.rewrite(t, policyPrefix, "two")
 	p.rewrite(t, policyPrefix, "three")
 	remove(t, p.agent)
+	changed := time.Now()
 	const want = "signin one, policy three, NotReady"
 	p.is(t, v, want)
+	// Each list must be newer than all of these changes. In one round, the list of Holds can be from before the Hold, and the others from after
+	// the rest. Then the Hold's events are news, and not late.
+	eventually(t, func() error {
+		if !v.Began().After(changed) {
+			return errors.New("no round of lists began after the changes")
+		}
+		return nil
+	})
 	w.set(func() {
 		w.down = map[string]bool{"orgs": true, "agents": true, "holds": true, "configmaps": true}
 		w.watch = nil

@@ -19,6 +19,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -192,15 +193,27 @@ func certify(t *testing.T, file string, serial int64) *x509.CertPool {
 	return pool
 }
 
+// free is an address for a program that starts soon. Its port is below those that a system gives by itself, to a connection or to a test that asks
+// for any port. So nothing takes it before the program does.
 func free(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := 20000 + mathrand.IntN(10000)
+		if _, was := given.LoadOrStore(port, true); was {
+			continue
+		}
+		l, err := net.Listen("tcp", fmt.Sprint("127.0.0.1:", port))
+		if err != nil {
+			continue // another program has it
+		}
+		defer l.Close()
+		return l.Addr().String()
 	}
-	defer l.Close()
-	return l.Addr().String()
+	t.Fatal("no port is free")
+	return ""
 }
+
+var given sync.Map // the ports that free gave
 
 type output struct {
 	mu sync.Mutex
