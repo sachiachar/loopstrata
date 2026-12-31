@@ -1,8 +1,8 @@
 # Publishes the images of the controller, the reader, agent-proxy and the identity broker to ghcr.io, each with a
 # provenance attestation: which commit and workflow built it. It runs once a day on main, and on a release tag. Never on a pull request or on workflow_run: those
 # can run code that no maintainer merged. A maintainer can also start the day's run by hand, on main only: it publishes what the day's run would. src/controller/README.md says how to check an image.
-# The daily images go in packages of their own, <program>-daily. A release deletes those packages whole: so nothing of a
-# release's own images, such as a platform's manifest or the attestation, can be deleted with them.
+# The daily images go in packages of their own, <program>-daily. So nothing of a release's own images can be deleted with them. A daily image stays
+# until 30 days after the release that follows it: a cluster that runs one has that time to change to the release.
 name: Images
 
 on:
@@ -41,7 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # By hand on a tag, it would publish that release again, move `latest` to it and delete the daily images.
+          # By hand on a tag, it would publish that release again, and move `latest` to it.
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::start it on main, not on $GITHUB_REF_NAME"; exit 1
           fi
@@ -53,7 +53,7 @@ jobs:
             # Each program is asked for: one can be missing, if it's new or if its last build failed. All are built together.
             changed=""
             for program in controller reader agent-proxy identity-broker; do
-              # The last daily image, or after a release deleted it, the newest release.
+              # The last daily image, or if there's none, the newest release.
               last=""
               for ref in "$program-daily:main" "$program:latest"; do
                 last=$(docker buildx imagetools inspect --raw "ghcr.io/${GITHUB_REPOSITORY,,}/$ref" 2>/dev/null \
@@ -99,7 +99,14 @@ jobs:
               fi
             done
             [ -n "$next" ] || { echo "::error::no open milestone is newer than the release ${released:-none}"; exit 1; }
-            echo "version=$next-dev.$(date -u +%Y%m%d)" | tee -a "$GITHUB_OUTPUT"
+            # A second run on one day gets `.2`. If it took the first one's version, that image would have none.
+            day="$next-dev.$(date -u +%Y%m%d)"; version=$day; n=1
+            for program in controller reader agent-proxy identity-broker; do
+              while docker buildx imagetools inspect --raw "ghcr.io/${GITHUB_REPOSITORY,,}/$program-daily:$version" >/dev/null 2>&1; do
+                n=$((n + 1)); version="$day.$n"
+              done
+            done
+            echo "version=$version" | tee -a "$GITHUB_OUTPUT"
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
@@ -141,9 +148,12 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             image="ghcr.io/${GITHUB_REPOSITORY,,}/$PROGRAM"
-            tags=(--tag "$image:$GITHUB_REF_NAME" --tag "$image:latest")
+            VERSION=$GITHUB_REF_NAME
+            about="Loopstrata $PROGRAM, release $VERSION"
+            tags=(--tag "$image:$VERSION" --tag "$image:latest")
           else
             image="ghcr.io/${GITHUB_REPOSITORY,,}/$PROGRAM-daily"
+            about="Loopstrata $PROGRAM, daily image $VERSION, for tests only. It's deleted 30 days after the next release"
             tags=(--tag "$image:main" --tag "$image:$VERSION")
           fi
           tags+=(--tag "$image:sha-${GITHUB_SHA::12}")
@@ -153,6 +163,9 @@ jobs:
             --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
             --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.version=$VERSION" \
+            --annotation "index:org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --annotation "index:org.opencontainers.image.description=$about" \
             --metadata-file metadata.json
           digest=$(jq -r '."containerimage.digest"' metadata.json)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest: $digest"; exit 1; }
@@ -166,32 +179,27 @@ jobs:
           push-to-registry: true
           create-storage-record: false  # GitHub makes storage records only for an organisation's repositories
 
-  # A release is done when all of its images are published: then the daily images go.
-  delete-daily:
-    name: Delete the daily images
-    needs: publish
-    if: github.ref_type == 'tag'
+  # A release deletes nothing. Each day's run deletes the daily images that a release followed at least 30 days ago. src/release/images.py has
+  # the rule. Then it lists what's published, in the run's summary.
+  catalogue:
+    name: Delete old daily images, and list what's published
+    needs: [ready, publish]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}   # also on a day without new images
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
+      contents: read
       packages: write                 # the workflow made the daily packages, so it has the admin role on them
-    env:
-      GH_TOKEN: ${{ github.token }}
-      OWNER_TYPE: ${{ github.event.repository.owner.type }}
     steps:
-      - run: |
-          owner="users/$GITHUB_REPOSITORY_OWNER"
-          [ "$OWNER_TYPE" = Organization ] && owner="orgs/$GITHUB_REPOSITORY_OWNER"
-          repo="${GITHUB_REPOSITORY#*/}"
-          for program in controller reader agent-proxy identity-broker; do
-            package="${repo,,}%2F$program-daily"     # the package's name has a /, so it is encoded
-            if ! error=$(gh api "$owner/packages/container/$package" --silent 2>&1); then
-              case "$error" in
-                *"HTTP 404"*) echo "$program-daily: no daily images"; continue ;;
-                *) echo "::error::$program-daily can't be read: $error"; exit 1 ;;
-              esac
-            fi
-            gh api --method DELETE "$owner/packages/container/$package" \
-              || { echo "::error::$program-daily wasn't deleted. Delete it in the package's settings on GitHub"; exit 1; }
-            echo "$program-daily: deleted"
-          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete old daily images
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+        run: python3 -I src/release/images.py --delete-old
+      - name: List what's published
+        if: ${{ !cancelled() }}
+        run: python3 -I src/release/images.py >> "$GITHUB_STEP_SUMMARY"
