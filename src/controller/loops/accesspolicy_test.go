@@ -1171,6 +1171,24 @@ func TestWhyAPolicyIsNotPublished(t *testing.T) {
 		g.set(func(g *gate) { g.lag = false })
 		isPublished(t, p)
 	})
+	// The deploy that takes every Org's rights away goes on after the settings are changed back. The Org's record has its old rules until it's live.
+	t.Run("another address, and the first one again", func(t *testing.T) {
+		at := func(url string) {
+			edit(t, platform, onProvider("gw", func(p *v1alpha1.Provider) { p.URL = url }))
+		}
+		g.set(func(g *gate) { g.lag = true })
+		n := g.deployed("tools")
+		at("https://gw-three.example.net")
+		deploysAre(t, g, n+1)
+		testcluster.Eventually(t, func() error { return sentHasNoRights(g) })
+		at("https://gw-two.example.net")
+		publishedSays(t, p, "Unknown", "Deploying", "so the Org's rights are taken away")
+		looksAgain(t, g, 3)
+		publishedSays(t, p, "Unknown", "Deploying", "so the Org's rights are taken away")
+		g.set(func(g *gate) { g.lag = false })
+		isPublished(t, p)
+		liveIs(t, g, map[string][]string{"ap-why": {"helper:orders.get_order"}})
+	})
 	t.Run("not live in time", func(t *testing.T) {
 		g.set(func(g *gate) { g.lag = true })
 		n := g.deployed("tools")

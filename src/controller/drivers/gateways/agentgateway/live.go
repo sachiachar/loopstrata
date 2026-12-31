@@ -24,7 +24,7 @@ import (
 const copiesAtOnce = 16
 
 // Live asks each copy of the gateway, at its own address, which configuration it uses: once for each Org, at the Org's route that answers
-// with the hash. Kubernetes' status isn't asked. When agentgateway 1.8.1 lost its controller for a minute, it said each copy had the newest
+// with the hash. Without any Org, there's one such route, which is no Org's. Kubernetes' status isn't asked. When agentgateway 1.8.1 lost its controller for a minute, it said each copy had the newest
 // rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
 //
 // A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
@@ -51,6 +51,9 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 			}
 		}
 	}
+	if len(paths) == 0 {
+		return drivers.Live{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration has no route that tells its hash, so this driver didn't render it"}
+	}
 
 	pods := &corev1.PodList{}
 	lctx, cancel := context.WithTimeout(ctx, longestCall)
@@ -76,7 +79,7 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		switch ip := pod.Status.PodIP; {
 		case net.ParseIP(ip) == nil:
 			c.Problem = "it has no address yet"
-		case len(paths) > 0:
+		default:
 			at[i] = net.JoinHostPort(ip, strconv.Itoa(s.port))
 			room <- struct{}{}
 			all.Go(func() {
@@ -98,11 +101,7 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		}
 	}
 	slices.SortFunc(out.Copies, func(a, b drivers.Copy) int { return strings.Compare(a.Name, b.Name) })
-	switch {
-	case len(paths) == 0:
-		// No Org has a route here, so no copy can say what it has.
-		out.Has, out.Wait = "unknown", stale
-	case len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }):
+	if len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }) {
 		out.Has = "all"
 		policies, err := d.policies(ctx, s, p.Name, want.Part)
 		if err != nil {

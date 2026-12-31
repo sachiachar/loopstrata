@@ -37,10 +37,11 @@ import (
 
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/drivers/gateways/agentgateway"
+	"loopstrata.org/controller/testcluster"
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory. limits.sh has limits.
+	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory. limits.sh has limits and limits-loops.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
@@ -58,6 +59,10 @@ func TestMain(m *testing.M) {
 	if role == "" {
 		fmt.Println("AGENTGATEWAY_TRY isn't set, so nothing is tested with a real agentgateway: run tests/agentgateway/run.sh")
 		os.Exit(0)
+	}
+	if role == loopsStep {
+		testcluster.Requests = 50
+		testcluster.Main(m, &private)
 	}
 	os.Exit(m.Run())
 }
@@ -416,6 +421,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 		memory(t)
 	case "limits":
 		limits(t)
+	case loopsStep:
+		limitsLoops(t)
 	default:
 		t.Skip("a stand-in")
 	}

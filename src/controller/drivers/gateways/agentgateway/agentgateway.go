@@ -28,9 +28,6 @@ import (
 const (
 	// longestCall ends one call to the API server, or to one copy of the gateway.
 	longestCall = 4 * time.Second
-	// stale is how long one copy of agentgateway 1.8.1 kept rules that were taken away, after a minute without its controller: 857 seconds.
-	// The driver never says `unknown` while an Org has rules: so Wait is only for a gateway without any.
-	stale = 15 * time.Minute
 
 	agw     = "agentgateway.dev/v1alpha1"
 	gwAPI   = "gateway.networking.k8s.io/v1"
@@ -42,6 +39,8 @@ const (
 	partLabel    = "loopstrata.org/part"    // models or tools
 	probeLabel   = "loopstrata.org/probe"   // on the routes that only Live asks
 	managedBy    = "app.kubernetes.io/managed-by"
+	// noOrg is the owner mark of the route that answers with the hash of a configuration without any Org. No uid is like it.
+	noOrg = "none"
 
 	// hostsAnnotation is drivers.HostsAnnotation, on the gateway's Secrets too: where their value goes.
 	hostsAnnotation = drivers.HostsAnnotation

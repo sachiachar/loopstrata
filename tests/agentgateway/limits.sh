@@ -2,6 +2,8 @@
 # Tries limits and budgets with a real agentgateway and the counter of counter.yaml, on the throwaway cluster of tests/cluster. README.md here has the results.
 #   limits.sh            install, run, and remove all of it again
 #   limits.sh --remove   only remove what an earlier run left
+# STEPS="loops" runs only that step. `driver` gives the driver its limits itself. `loops` has them in Orgs and AccessPolicies, and runs the controller's loops.
+# For our kinds, `loops` has an API server of its own, in its pod: a cluster has one Platform at most, and the cluster's own isn't touched.
 # KEEP=1 leaves everything there. It runs beside an installation that has agentgateway already, in namespaces of its own, and changes nothing of it. It adds
 # one NetworkPolicy beside agentgateway's controller. It needs the registry that tests/cluster/image.sh makes there.
 export -n LINODE_TOKEN
@@ -11,7 +13,9 @@ mode=${1-}
 case $mode in '' | --remove) ;; *) stop "limits.sh [--remove]" ;; esac
 lock
 need_cluster
-need go openssl perl
+need go openssl perl shasum
+steps=${STEPS:-driver loops}
+for s in $steps; do case $s in driver | loops) ;; *) stop "STEPS has driver and loops" ;; esac; done
 mark=loopstrata.org/test=gateway-limits
 namespaces="lt-119-gateways lt-119-counter lt-119-system lt-119-run"
 files=src/controller/drivers/gateways/agentgateway
@@ -42,16 +46,23 @@ if [ "$mode" = --remove ]; then
     remove
     exit 0
 fi
+# The counts for a day start again at midnight UTC, and the test would then see calls that it doesn't expect.
+[ $((10#$(date -u +%H) * 60 + 10#$(date -u +%M))) -lt 1410 ] || stop "it's less than 30 minutes before midnight UTC. Start it after that"
 for n in $namespaces; do [ -z "$(k get namespace "$n" --ignore-not-found -o name)" ] || stop "the namespace $n is there already. If an earlier run left it, run limits.sh --remove"; done
 k -n agentgateway-system get deployment agentgateway >/dev/null || stop "agentgateway isn't installed there"
 [ -x "$DIR/bin/crane" ] && k -n ate-system get deployment kind-registry >/dev/null || stop "run tests/cluster/image.sh first: it makes the registry, and crane"
-# The installation beside it must stay as it is: agentgateway's controller doesn't restart, and each Gateway that was there stays Programmed.
+# The installation beside it must stay as it is: agentgateway's controller doesn't restart, and each Gateway that was Programmed stays so.
+# Somebody else can add a Gateway meanwhile, or repair one.
 beside() {
     k -n agentgateway-system get pods -l app.kubernetes.io/name=agentgateway -o json | jq -r '.items[] | "\(.metadata.name) \([.status.containerStatuses[]?.restartCount] | add)"'
-    k get gateways.gateway.networking.k8s.io -A -o json | jq -r '.items[] | select(.metadata.namespace | startswith("lt-") | not) | "\(.metadata.namespace)/\(.metadata.name) \([.status.conditions[]? | select(.type == "Programmed").status] | join(","))"'
+    k get gateways.gateway.networking.k8s.io -A -o json | jq -r '.items[] | select(.metadata.namespace | startswith("lt-") | not) | select(any(.status.conditions[]?; .type == "Programmed" and .status == "True")) | "\(.metadata.namespace)/\(.metadata.name) Programmed"'
 }
 others=$(beside)
-unharmed() { [ "$(beside)" = "$others" ] || stop "the installation beside this run changed. Before: $others. Now: $(beside)"; }
+unharmed() {
+    local now
+    now=$(beside)
+    [ -z "$(grep -vxF -e "$now" <<<"$others")" ] || stop "the installation beside this run changed. Before: $others. Now: $now"
+}
 everything >"$before"
 # shellcheck disable=SC2329
 end() {
@@ -74,7 +85,18 @@ export DOCKER_CONFIG=$WORK/docker
 mkdir -p "$DOCKER_CONFIG" "$WORK/try"
 (cd src/controller && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -trimpath -o "$WORK/try/program" ./drivers/gateways/agentgateway/try)
 chmod 755 "$WORK/try/program"
-COPYFILE_DISABLE=1 tar --format ustar --numeric-owner -C "$WORK/try" -cf "$WORK/try.tar" program
+if [[ $steps = *loops* ]]; then # the API server's programs, in the version and with the hash that CI has
+    version=$(sed -n 's/^version=//p' tests/get-apiserver.sh) sha512=$(sed -n 's/^sha512=//p' tests/get-apiserver.sh)
+    archive=$DIR/envtest-$version-linux-amd64.tar.gz
+    [ -s "$archive" ] || { curl -q -fsSL --proto =https -o "$WORK/envtest.tgz" "https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-$version/envtest-$version-linux-amd64.tar.gz" && mv "$WORK/envtest.tgz" "$archive"; }
+    echo "$sha512  $archive" | shasum -a 512 --check --status || stop "$archive hasn't the hash that tests/get-apiserver.sh has. Delete it, and run this again"
+    mkdir "$WORK/try/envtest"
+    tar -xzf "$archive" -C "$WORK/try/envtest" --strip-components=2
+    rm -f "$WORK/try/envtest/kubectl"
+    cp -R crds policies "$WORK/try/"
+    chmod -R a+rX "$WORK/try"
+fi
+COPYFILE_DISABLE=1 tar --format ustar --numeric-owner -C "$WORK/try" -cf "$WORK/try.tar" .
 for i in {1..30}; do
     if curl -q -fs http://localhost:5001/v2/ >/dev/null; then break; fi
     [ "$i" -lt 30 ] || stop "the registry doesn't answer: $(cat "$WORK/forward")"
@@ -159,39 +181,58 @@ reach lt-119-system stranger "Another pod in the controller's namespace" ""
 reach lt-119-gateways stranger "Another pod in the gateway's namespace" ""
 reach lt-119-run controller "A pod with the controller's label in another namespace" ""
 
-k apply -f - >/dev/null <<YAML
+c="k -n lt-119-counter"
+# step <pod> <AGENTGATEWAY_TRY>: runs one step in a pod with the controller's name and label, and does what its lines with NOW ask for.
+step() {
+    local phase
+    k apply -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Pod
-metadata: { name: try-limits, namespace: lt-119-system, labels: { app: controller } }
+metadata: { name: $1, namespace: lt-119-system, labels: { app: controller } }
 spec:
   serviceAccountName: controller
   restartPolicy: Never
   containers:
     - name: t
       image: $IMAGE
+      workingDir: /
       args: ["-test.run=TestWithARealAgentgateway"]
+      resources: { requests: { cpu: 100m, memory: ${3:-64Mi} }, limits: { memory: 1536Mi } }
       env:
-        - { name: AGENTGATEWAY_TRY, value: limits }
+        - { name: AGENTGATEWAY_TRY, value: $2 }
         - { name: GATEWAY_NAMESPACE, value: lt-119-gateways }
         - { name: RUN_NAMESPACE, value: lt-119-run }
         - { name: COUNTER_NAMESPACE, value: lt-119-counter }
+        - { name: KUBEBUILDER_ASSETS, value: /envtest }
 YAML
-k -n lt-119-system wait --for=jsonpath='{.status.phase}'=Running pod/try-limits --timeout=90s >/dev/null || true
-c="k -n lt-119-counter"
-while read -r line; do
-    say "$line"
-    case $line in *RESULT*) unharmed ;; esac
-    case $line in
-    *"NOW replace ratelimit") $c delete "$($c get pod -l app=ratelimit -o name | head -1)" --wait=false >/dev/null ;;
-    *"NOW stop valkey") $c scale statefulset/valkey --replicas=0 >/dev/null ;;
-    *"NOW start valkey") $c scale statefulset/valkey --replicas=1 >/dev/null ;;
-    *"NOW stop ratelimit") $c scale deployment/ratelimit --replicas=0 >/dev/null ;;
-    *"NOW start ratelimit") $c scale deployment/ratelimit --replicas=2 >/dev/null ;;
+    k -n lt-119-system wait --for=jsonpath='{.status.phase}'=Running "pod/$1" --timeout=120s >/dev/null || true
+    while read -r line; do
+        say "$line"
+        case $line in *RESULT*) unharmed ;; esac
+        case $line in
+        *"NOW replace ratelimit") $c delete "$($c get pod -l app=ratelimit -o name | head -1)" --wait=false >/dev/null ;;
+        *"NOW stop valkey") $c scale statefulset/valkey --replicas=0 >/dev/null ;;
+        *"NOW start valkey") $c scale statefulset/valkey --replicas=1 >/dev/null ;;
+        *"NOW stop ratelimit") $c scale deployment/ratelimit --replicas=0 >/dev/null ;;
+        *"NOW start ratelimit") $c scale deployment/ratelimit --replicas=2 >/dev/null ;;
+        esac
+    done < <(k -n lt-119-system logs -f "pod/$1")
+    sleep 2
+    phase=$(k -n lt-119-system get pod "$1" -o jsonpath='{.status.phase}')
+    say "The step $2: $phase, $(date -u +%T)"
+    unharmed
+    [ "$phase" = Succeeded ] || { failed=1; $c get pods; k -n lt-119-system describe pod "$1" | tail -15; }
+}
+for s in $steps; do
+    case $s in
+    driver) step try-limits limits ;;
+    loops)
+        # What the step before left has other owners. Only the operator's policy stays.
+        k -n lt-119-gateways delete httproutes,agentgatewaybackends --all >/dev/null
+        k -n lt-119-gateways delete agentgatewaypolicies --field-selector metadata.name!=loopstrata-deny >/dev/null
+        step try-limits-loops limits-loops 640Mi
+        ;;
     esac
-done < <(k -n lt-119-system logs -f pod/try-limits)
-sleep 2
-phase=$(k -n lt-119-system get pod try-limits -o jsonpath='{.status.phase}')
-say "The step: $phase, $(date -u +%T)"
-unharmed
+done
 say "The installation beside it is as before: $(echo $others)"
-[ "$phase" = Succeeded ] && [ -z "$failed" ] || { $c get pods; exit 1; }
+[ -z "$failed" ]
