@@ -1,4 +1,5 @@
 """images.yaml publishes only a commit whose checks passed. It runs the step `check` itself, with stand-ins for gh, git and sleep."""
+import datetime
 import os
 import re
 import shutil
@@ -7,6 +8,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from release import images
 
 WORKFLOWS = Path(__file__).parents[2] / ".github/workflows"
 ROOT = WORKFLOWS.parents[1]
@@ -91,7 +94,7 @@ RELEASE = {f"{p}:latest": "old" for p in PROGRAMS}
 @pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
 @pytest.mark.parametrize("images, changed, publishes", [
     (DAILY, "", False),
-    (RELEASE, "", False),                                                       # a release deleted the daily images
+    (RELEASE, "", False),                                                       # there are no daily images
     (DAILY, "docs", False),
     *((DAILY, f"src/{folder}", True) for folder in ("controller", "proxy", "broker", "requestid")),
     (RELEASE, "src/proxy", True),
@@ -139,7 +142,7 @@ def test_a_run_by_hand_on_main_is_the_days_run(tmp_path, images, publishes):
 @pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
 @pytest.mark.parametrize("ref_type, name, ref", [
     ("branch", "mine", "refs/heads/mine"),
-    ("tag", "v0.2.0", "refs/tags/v0.2.0"),        # it would publish the release again, and delete the daily images
+    ("tag", "v0.2.0", "refs/tags/v0.2.0"),        # it would publish the release again
     ("tag", "main", "refs/tags/main"),
 ])
 def test_a_run_by_hand_is_refused_off_main(tmp_path, ref_type, name, ref):
@@ -155,10 +158,29 @@ def test_only_these_start_it():
     assert not on["workflow_dispatch"]                                       # no inputs: a person chooses nothing
 
 
-def test_each_program_is_built_compared_and_its_daily_images_deleted():
+def test_each_program_is_built_compared_and_in_the_catalogue():
     assert {b["program"] for b in BUILDS} == PROGRAMS
-    for script in (SCRIPT, JOBS["delete-daily"]["steps"][0]["run"]):
-        assert set(re.search(r"for program in (.+); do", script)[1].split()) == PROGRAMS
+    loops = re.findall(r"for program in (.+); do", SCRIPT)
+    assert len(loops) == 2 and all(set(found.split()) == PROGRAMS for found in loops)
+    assert set(images.PROGRAMS) == PROGRAMS
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+@pytest.mark.parametrize("before, ending", [([], ""), ([""], ".2"), (["", ".2"], ".3")])
+def test_a_second_run_on_one_day_gets_a_version_of_its_own(tmp_path, before, ending):
+    today = datetime.datetime.now(datetime.timezone.utc)
+    days = [f"{today + datetime.timedelta(minutes=m):%Y%m%d}" for m in (0, 5)]          # the test can run at midnight
+    there = {f"reader-daily:0.3.0-dev.{day}{end}": "old" for day in days for end in before}
+    done, written = daily(tmp_path, DAILY | there, "src/controller")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert any(f"version=0.3.0-dev.{day}{ending}" in written for day in days), written
+
+
+def test_a_release_deletes_no_image():
+    everything = (WORKFLOWS / "images.yaml").read_text()
+    assert "DELETE" not in everything and everything.count("--delete-old") == 1
+    step = next(s for s in JOBS["catalogue"]["steps"] if "--delete-old" in s.get("run", ""))
+    assert step["if"] == "github.ref == 'refs/heads/main'"
 
 
 def test_each_build_has_what_it_needs():
