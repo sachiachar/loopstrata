@@ -23,6 +23,8 @@ type limited struct {
 	*run
 	p   drivers.Provider
 	ips []string
+	// audience is what the gateway wants in a token, if it isn't that of accepted.
+	audience string
 }
 
 func limits(t *testing.T) {
@@ -159,6 +161,9 @@ func (w *limited) goes(in drivers.Accepted, what string) {
 func (w *limited) ask(i int, org, agent, user, says string) int {
 	c := claims(org, "models", "agent-"+org+"--"+agent)
 	c["sub"] = user
+	if w.audience != "" {
+		c["aud"] = w.audience
+	}
 	return w.with(i, org, token(w.t, org, c), says)
 }
 

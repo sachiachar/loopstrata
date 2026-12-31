@@ -297,7 +297,30 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 
 **Two earlier tries that day stopped at the installation's own rules,** and the script now fits them. agentgateway's controller had rights in named namespaces only, so it made no copies for the new Gateway. And the admission policy `secrets.loopstrata.org` refused the test's Secret for a model's key, as it should: only the controller may write one. So the Model here has no key.
 
-**Not tried:** the controller's loops, a real model service, a Model with a key, heavy load, more than two copies, and namespaces whose NetworkPolicies stop what leaves them. Streams weren't tried here either: the gap in the section before was seen without a cluster.
+**Not tried here:** the controller's loops, which [the next section](#limits-from-orgs-and-accesspolicies) has. Not tried in either: a real model service, a Model with a key, heavy load, more than two copies, and namespaces whose NetworkPolicies stop what leaves them. Streams weren't tried here either: the gap in the section before was seen without a cluster.
+
+### Limits from Orgs and AccessPolicies
+
+**31 Dec 2026: passed, with the controller's loops.** This is the step `loops` of [limits.sh](limits.sh), on the same cluster and with the same versions. The loops of the Platform, the Orgs, the Models, the AccessPolicies and the gateways took the limits from two Orgs' resources. Our kinds were in an API server of the test's own. The issuer, the identity provider's driver and the model service were stand-ins.
+
+| Tried | Result |
+|---|---|
+| The provider has no `counter` | Both AccessPolicies: `Enforceable` is `False`, and the message names `counter`. Calls get 404 |
+| The provider gets `counter` | `Published` is `True` after 32 s. The loop waits 30 s for other changes |
+| 30 calls of one user, with an Org's limit of 20 for each minute | 20 passed, and 10 got 429. Another user and the other Org go on |
+| 100 tokens a day for each user, and 30 for each answer | Four calls passed, and the next two got 429 |
+| An agent's `budget` is spent | 429 for another user of it. The Org's other agent and the other Org go on |
+| The Org's `modelTokensPerDay` is spent | 429 for its other agent. The other Org goes on |
+| The Org gets a higher `modelTokensPerDay` | Calls pass after 33 s. The agent without budget still gets 429 |
+| A lower limit in the policy, then a higher one | `Published` after 1.8 s, then after 31 s |
+| `counter` is taken out for 100 s | The Orgs lose their rights. The other Org's first call still passed, and the next 24 got 404. The agent without budget got no call through |
+| `counter` is put back | `Published` is `True` after 33 s, and the first call of each Org passed. The agent without budget still gets 429 |
+| `ratelimit` stops | 500 after 2 s. The Platform's `Reachable` is `False`, and names the counter |
+| `ratelimit` starts again | Calls pass after 4 s. A user without tokens left still gets 429 |
+
+**An earlier run that day failed, and showed two faults.** After `counter` was put back, calls got 404 for more than 6 minutes, until the test ended. The driver couldn't see that a configuration without any Org was live, so the loop waited 15 minutes. Meanwhile, `Published` said `True`. Both are corrected.
+
+**Not tried:** a change of the settings while an Org keeps its rights before and after it. How long its calls then stop wasn't measured.
 
 ## Run it
 
@@ -323,11 +346,20 @@ tests/agentgateway/first.sh        # ROUNDS="new again" tests/agentgateway/first
 tests/agentgateway/scale.sh        # STEPS="drain" tests/agentgateway/scale.sh runs only this step
 ```
 
-**[Limits on a cluster](#limits-on-a-cluster)** needs [the test cluster](../cluster/README.md), an installation of agentgateway in `agentgateway-system`, and Go. It needs no Docker. Run [image.sh](../cluster/image.sh) first: it makes the registry. The run takes about 5 minutes. It uses four namespaces of its own, `lt-119-…`, and one NetworkPolicy in `agentgateway-system`. It stops if the installation beside it changes, and removes its parts at the end. Its image stays in the cluster's registry:
+**[Limits on a cluster](#limits-on-a-cluster)** needs [the test cluster](../cluster/README.md), an installation of agentgateway in `agentgateway-system`, and Go. It needs no Docker. Run [image.sh](../cluster/image.sh) first: it makes the registry. It uses four namespaces of its own, `lt-119-…`, and one NetworkPolicy in `agentgateway-system`. It stops if the installation beside it changes, and removes its parts at the end. Its image stays in the cluster's registry:
 
 ```sh
 tests/agentgateway/limits.sh       # tests/agentgateway/limits.sh --remove removes what an earlier run left
 ```
+
+It has two steps, and `STEPS` chooses one:
+
+| Step | Who gives the driver its limits | Time |
+|---|---|---|
+| `driver` | The test. [limits_test.go](../../src/controller/drivers/gateways/agentgateway/try/limits_test.go) has it | About 5 minutes |
+| `loops` | The controller's loops, from Orgs and AccessPolicies. [limits_loops_test.go](../../src/controller/drivers/gateways/agentgateway/try/limits_loops_test.go) has it | About 8 minutes |
+
+A cluster has one Platform at most, and the test cluster can have one already. So the pod of `loops` has an API server of its own for our kinds, with our admission policies and the controller's rights. The gateway and the counter are the cluster's. The script downloads that API server once, and checks its hash. It doesn't start in the last 30 minutes before midnight UTC, because the counts for a day start again then.
 
 **The joint run** needs the same programs as the first run, and takes about 20 minutes:
 

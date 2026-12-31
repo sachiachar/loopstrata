@@ -85,7 +85,7 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 - A release, a crash and a right that's taken away each have a test. After a right is taken away, no running sandbox keeps it.
 
 **Adds:** agents that answer requests, the identity broker, the proxy in front of each agent, and versions of an agent.
-Also limits and daily budgets in agentgateway's driver. They're built, with [a shared counter](docs/decisions/0016-shared-counter-for-limits.md). They [ran on a cluster](tests/agentgateway/README.md#limits-on-a-cluster) with the driver alone, and not yet with the controller's loops. The example customer, Acme, uses agentgateway too.
+Also limits and daily budgets in agentgateway's driver. They're built, with [a shared counter](docs/decisions/0016-shared-counter-for-limits.md). They [ran on a cluster](tests/agentgateway/README.md#limits-on-a-cluster) with the driver alone, and [with the controller's loops](tests/agentgateway/README.md#limits-from-orgs-and-accesspolicies). The example customer, Acme, uses agentgateway too.
 
 **Not in it:** tests before a release, the audit record, documents, and work that runs for a long time. Answers come whole, not streamed.
 

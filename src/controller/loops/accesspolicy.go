@@ -955,8 +955,19 @@ func atGateway(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, 
 		return no(status.Unknown, "Deploying", "the Org has no place at its identity provider yet, so it gets no rights")
 	}
 
+	// The gateway's record is read first. The gateways' loop writes an Org's record before it, so the Org's is then never the older one.
 	cm := &corev1.ConfigMap{}
-	key := types.NamespacedName{Namespace: k.Namespace, Name: orgRecordName(o.Name, at.provider)}
+	key := types.NamespacedName{Namespace: k.Namespace, Name: gatewayRecordName(at.provider)}
+	if err := k.Live.Get(ctx, key, cm); err == nil {
+		var r gatewayRecord
+		if read(cm, &r) && r.Format == 1 && r.Provider == at.provider {
+			at.gateway = or(r.Parts[part])
+		}
+	} else if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	cm = &corev1.ConfigMap{}
+	key.Name = orgRecordName(o.Name, at.provider)
 	if err := k.Live.Get(ctx, key, cm); err == nil {
 		if engine.Ours(cm, o.UID, cm.Name) != nil {
 			return no(status.Unknown, "Deploying", "it waits until nothing of an earlier Org of this name is live")
@@ -967,18 +978,13 @@ func atGateway(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, 
 	} else if !apierrors.IsNotFound(err) {
 		return nil, err
 	}
-	cm = &corev1.ConfigMap{}
-	key.Name = gatewayRecordName(at.provider)
-	if err := k.Live.Get(ctx, key, cm); err == nil {
-		var r gatewayRecord
-		if read(cm, &r) && r.Format == 1 && r.Provider == at.provider {
-			at.gateway = or(r.Parts[part])
-		}
-	} else if !apierrors.IsNotFound(err) {
-		return nil, err
-	}
 	if to := at.gateway.Target; to != nil && !to.same(targetOf(about)) {
 		return no(status.Unknown, "Deploying", "the provider's driver or settings changed, and the new place has no rights yet")
+	}
+	// After a change of the settings, the loop takes every Org's rights away with a deploy that has none. If the settings are changed back
+	// meanwhile, that deploy goes on. Until the next one, the Org's record has rules that no copy may have any more.
+	if d := at.gateway.Deploying; d != nil && at.org.Live != nil && !d.has(o.UID, at.org.Live) && !d.has(o.UID, at.org.Deploying) {
+		return no(status.Unknown, "Deploying", "the provider's driver or settings changed, so the Org's rights are taken away. It gets them again after that")
 	}
 	return at, nil
 }

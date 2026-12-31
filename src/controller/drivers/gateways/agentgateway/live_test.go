@@ -2,6 +2,7 @@ package agentgateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -304,12 +305,51 @@ func TestNoCopyIsNotAll(t *testing.T) {
 	}
 }
 
-// Without an Org, no copy has a route that tells its configuration. Then the driver can't say, and says so.
-func TestWithoutAnOrgItCantTell(t *testing.T) {
-	empty := render(t, drivers.Accepted{Part: "tools"})
-	live, err := copies(t, nil, copyAt("gateway-a", "10.0.0.1", corev1.PodRunning)).Live(t.Context(), gateway, empty)
-	if err != nil || live.Has != "unknown" || live.Wait != stale || len(live.Copies) != 1 || live.Copies[0].Version != "v1.8.1" {
-		t.Errorf("%+v, %v", live, err)
+// Without an Org, or with none that the driver can serve, one route tells the configuration. A copy that still has an Org's routes lacks it.
+func TestWithoutAnOrgEachCopySaysItToo(t *testing.T) {
+	for _, part := range []string{"models", "tools"} {
+		empty := render(t, drivers.Accepted{Part: part})
+		in := orgs(part)
+		for i := range in.Orgs {
+			in.Orgs[i].Needs = []string{"approvals"}
+		}
+		if out := render(t, in); out.Hash != empty.Hash || len(out.Left) != len(in.Orgs) {
+			t.Errorf("%s: with each Org left out, it's another configuration: %+v", part, out)
+		}
+		has := func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/.loopstrata/"+part {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(empty.Hash))
+		}
+		for name, c := range map[string]struct {
+			second http.HandlerFunc
+			has    string
+		}{
+			"both have it":              {has, "all"},
+			"one still has Orgs' rules": {serves(render(t, orgs(part)).Hash, "uid-of-acme", "uid-of-globex"), "some"},
+		} {
+			d := copies(t, map[string]http.HandlerFunc{"10.0.0.1": has, "10.0.0.2": c.second}, append(taken(t, empty, nil),
+				copyAt("gateway-a", "10.0.0.1", corev1.PodRunning), copyAt("gateway-b", "10.0.0.2", corev1.PodRunning))...)
+			if live, err := d.Live(t.Context(), gateway, empty); err != nil || live.Has != c.has || len(live.Copies) != 2 || live.Copies[0].Version != "v1.8.1" {
+				t.Errorf("%s, %s: %+v, %v", part, name, live, err)
+			}
+		}
+		// It's there only while no Org is: a copy could otherwise keep it, and pass for one that has lost the last Org's rights.
+		for _, o := range objectsOf(t, render(t, orgs(part))) {
+			if o.GetLabels()[ownerLabel] == noOrg {
+				t.Errorf("%s: with Orgs, the configuration has %s too", part, o.GetName())
+			}
+		}
+	}
+}
+
+// A configuration with no route that tells its hash isn't this driver's: nobody could say that it's live.
+func TestAConfigurationWithoutAHashRouteIsRefused(t *testing.T) {
+	_, err := copies(t, nil).Live(t.Context(), gateway, drivers.Rendered{Part: "tools", Config: []byte("[]"), Hash: "1-0123456789abcdef"})
+	if e, ok := errors.AsType[*drivers.Error](err); !ok || e.Reason != "NotSupported" {
+		t.Error(err)
 	}
 }
 

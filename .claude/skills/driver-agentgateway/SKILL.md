@@ -22,6 +22,7 @@ For each Org that uses the provider, it writes:
 | Object | Name | What it does |
 |---|---|---|
 | A route and a policy | `<provider>.<part>.<org>` | Answers at `/.loopstrata/<part>/<the Org's uid>` with the hash, without a token. Live asks there. The path has the uid, so that nobody can try names to find which Orgs the gateway serves |
+| A route and a policy, only while the configuration has no Org | `<provider>.<part>` | Answers at `/.loopstrata/<part>` with the hash. So Live sees that the last Org's rights are gone |
 | A route and a policy, for each Model that an agent is granted | `<provider>.models.<org>.<model>` | Path `/models/<org>/<model>`. Only a token of the Org's issuer and the gateway's audience, and only the agents granted that Model |
 | A backend for each Model | `<provider>.models.<model>` | The service's address, and the Model's name there, fixed. A Secret of that name holds the key |
 | A backend, a route and a policy, for all of an Org's Tools | `<provider>.tools.<org>.all` | Path `/tools/<org>`: [one MCP address](#one-address-for-an-orgs-tools). The route checks the issuer and the agent. The backend checks, for each operation of each Tool, the agent's grant and a role that may use it |
@@ -170,7 +171,7 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 
 ## Limits and the shared counter
 
-**Built, and run on 29 Dec 2026** with agentgateway 1.8.1, Envoy's `ratelimit` at f69b44c and Valkey 9.2.2: [as programs](../../../tests/agentgateway/README.md#limits-over-two-copies), and [on LKE](../../../tests/agentgateway/README.md#limits-on-a-cluster) with the driver alone. [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter.
+**Built, and run on 29 Dec 2026** with agentgateway 1.8.1, Envoy's `ratelimit` at f69b44c and Valkey 9.2.2: [as programs](../../../tests/agentgateway/README.md#limits-over-two-copies), and [on LKE](../../../tests/agentgateway/README.md#limits-on-a-cluster) with the driver alone. On 31 Dec 2026 they ran there [with the controller's loops](../../../tests/agentgateway/README.md#limits-from-orgs-and-accesspolicies). [Decision 0016](../../../docs/decisions/0016-shared-counter-for-limits.md) says why there is a shared counter.
 
 **To switch it on:**
 1. Install [counter.yaml](../../../src/controller/drivers/gateways/agentgateway/counter.yaml). It makes the namespace `loopstrata-counter`, two copies of `ratelimit`, one Valkey with a volume, and the NetworkPolicies.
@@ -178,6 +179,8 @@ These come from [the runs on 17 and 18 Dec 2026](../../../tests/agentgateway/REA
 3. If the Gateway, the controller or their namespaces have other names, change the NetworkPolicy `ratelimit` and the ReferenceGrant.
 4. Set `counter: { namespace: loopstrata-counter }` in the provider's `config`. Without it, a policy with limits or budgets isn't `Enforceable`.
 5. Does a NetworkPolicy stop what leaves the Gateway's namespace or the controller's? Then allow both the way to `ratelimit`, port 8081. counter.yaml only allows what comes in to the counter. This wasn't tried.
+
+**A change of `counter` stops calls for a short time.** It's one of the provider's settings, so the loop first takes the rights of all Orgs away, and then gives them again. If `counter` is taken out, an Org whose limits need it stays without rights. On LKE on 31 Dec 2026, `Published` was `True` 33 s after `counter` was put back, and calls passed. 30 s of that is the loop's wait for other changes.
 
 The controller needs no new rights. `Check` asks the counter two questions that count nothing. A limit of 0 must be refused, and a limit of 1 must be allowed. So it finds a counter that's down, one without its store, and one with another domain.
 
@@ -212,14 +215,14 @@ The Org and the agent are counted by their uids. So a new one with an old name s
 - **Run against the real product** on 18 and 25 Dec 2026, with a stand-in issuer, and on 25 Dec with Keycloak and the controller's loops: [the results](../../../tests/agentgateway/README.md#results). That day also [on LKE](../../../tests/two-customers/README.md#results), with two nodes and the tokens of users. The small gateways ran on 25 Dec too, [without the loops](../../../tests/agentgateway/README.md#openapi-tools), and on 26 Dec [with them, for two Orgs](../../../tests/two-customers/README.md#results). Not with TLS or more than two copies.
 - **One address for an Org's Tools ran on kind on 26 Dec 2026,** [with the driver alone](../../../tests/agentgateway/README.md#one-address-for-an-orgs-tools). MCP servers and a small gateway were behind it together. On 27 Dec it ran [with the controller's loops, Keycloak and the identity broker](../../../tests/two-customers/README.md#results), on LKE. Not tried: more than two copies, and load.
 - **Live asks each Org's route, and not each rule.** That a copy has the new hash at those routes doesn't prove it has every other object of the deploy. In five rounds on 18 Dec, each copy refused a removed right before it answered with the new hash. That isn't proof of an order.
-- **The limits ran on a cluster with the driver alone.** Not tried there: the controller's loops, a real model service, a Model with a key, heavy load, more than two copies, and streams.
+- **The limits ran on a cluster** with the driver alone, and with the controller's loops. Not tried there: a real model service, a Model with a key, heavy load, more than two copies, and streams.
 - **The limits of a policy's `services` have no effect yet.** The driver gives `eval-runner` and `knowledge-base` no route, so they can't call a Model at all.
 - **`budget.then` isn't built.** agentgateway can't change the Model when a budget is spent. The driver doesn't have `budget-switch`, so a policy with `then` is refused.
 - **The decision log isn't built.** The contract needs it. Whether agentgateway's access log can hold its fields isn't checked: [issue 276](https://github.com/sachiachar/loopstrata/issues/276).
 - **The backend gets the caller's token as it came,** for the tool gateway's audience. So a backend could call the gateway as that user and agent. The driver takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists. That needs a decision: [still open](../../../docs/CONTROLLER.md#still-open).
 - **An `ExternalName` Service isn't refused.** The driver can't read Services, and the gateway follows the alias. Reading the Service, or naming it in the backend as a reference, needs a decision.
 - **A copy that stays behind isn't replaced,** though [issue 55](https://github.com/sachiachar/loopstrata/issues/55) agreed it. It needs rights on the gateway's pods, which need a decision. Until then, use a Hold, as [issue 33](https://github.com/sachiachar/loopstrata/issues/33) says.
-- **Without an Org, Live says `unknown`.** No route then answers with the hash, so a copy cut off from agentgateway's controller can keep the last Org's routes. A route of the provider's own needs an owner mark, such as the Platform's uid, which the driver isn't given.
+- **The last configuration without any Org leaves a route and its policy behind.** Each copy answers with the hash at `/.loopstrata/<part>` then, so Live never has to guess. Their owner mark is `none`, since they're no Org's. When a provider goes, or gets another `namespace`, nothing removes them. They give nobody a right.
 - **A model's key is found by its backend's name.** The controller can't list Secrets. If somebody else deletes the backend first, the key stays.
 - Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature that the driver lacks, such as approvals, or limits without `counter`; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
 - Left out, with `NotSupported`: a Tool whose words don't fit. An Org's Tools have 16 guardrails together, each with at most 16,384 characters. The first Tools by name are served.
@@ -237,4 +240,3 @@ The Org and the agent are counted by their uids. So a new one with an old name s
 - The driver doesn't limit which hosts the first gateway reaches. A NetworkPolicy on the gateway's pods must. `Check` doesn't look for one.
 - **With the gateways' loop.** The joint run showed the first. The others were read in the code on 19 Dec 2026, and not run:
   - Before [issue 312](https://github.com/sachiachar/loopstrata/issues/312), the loop gave a Model of `anthropic` with no `url` an empty address, and this driver left it out with `NotSupported`. Now the loop asks the model service's driver for the address. On 29 Dec 2026, a real gateway on LKE got it that way: the host `api.anthropic.com` and the path `/v1/messages`.
-  - When no Org is in the configuration, Live says `unknown`. The loop then takes the deploy as live after the driver's wait, and says that it's a guess.

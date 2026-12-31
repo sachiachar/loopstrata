@@ -1296,7 +1296,7 @@ flowchart TD
 - **What the driver leaves out is recorded.** It can take a configuration and still leave out what it can't enforce, such as a Tool with a backend that it doesn't serve. The Org's record has the name and the reason of each piece of its own. A Model can be left out for each Org that uses it, as `Model <model>`, or for one Org only, as `Model <org>/<model>`. The driver's words go to the log only. So neither the AccessPolicy nor that Tool is `Published`.
 - New rules can give the configuration that's live already. The record then names the new rules, and nothing is deployed.
 - An Org's rules that [don't fit in its record](#what-it-stores) are refused as if the gateway did, with `TooLarge`. The loop judges that again at each look.
-- Live can say `unknown`. The loop then takes the deploy as live after the driver's wait, and the message says it's a guess.
+- Live can say `unknown`. The loop then takes the deploy as live after the driver's wait, and the message says it's a guess. agentgateway's driver never says it.
 - When a deploy is under way after a restart, the loop waits for it. It doesn't send a second one, unless a right was taken away.
 - A deploy that was sent is waited for, when what's accepted has only more rights since. But the loop never sends a configuration that its records don't name. If the deploy is late, and the input changed, the loop deploys what's accepted now.
 - An Org that left the gateway during a deploy has its rules in that deploy, so another deploy replaces it. The Org's record is deleted when a deploy without the Org is live.
@@ -1309,6 +1309,8 @@ flowchart TD
   | Still there, with the same driver and settings | It deploys a configuration without rights |
   | Still there, with another driver or other settings | It deploys a configuration without rights, with the driver and settings of the last deploy. `live--<provider>` has them in each part, as `target`. The Secret is the one that `target` names. Only then does it deploy at the new place. Meanwhile, an Org that uses the provider gets no rights at the new place, and `GatewaysDeployed` isn't `True`. With a driver that isn't a gateway's, it's `False`, with `WrongPart`. If the Platform's own check refuses that driver for the part, it's `Unknown`, with `Waiting` |
   | Gone, or this program has no driver of the last deploy, or the settings of the last deploy don't work any more | `GatewaysDeployed` stays `False`. The message says that the last configuration can still be live, with its rights. Put the provider back, or correct what the message says, until a configuration without them is live |
+
+  If the settings are changed back meanwhile, the deploy without rights goes on. Then the Orgs get their rights again. Until that, `Published` is `Unknown`, with `Deploying`.
 
   The settings are the driver, the `url`, the Secret's name and the `config`, with the driver's defaults. The `audience` isn't one of them. So a change of agentgateway's `namespace` or `gateway` makes the loop take the rights away from the first Gateway. A change of the Secret's name does so too.
 
@@ -1324,7 +1326,7 @@ flowchart TD
 - A Model of `anthropic` with no `url` ran through this loop on 29 Dec 2026, on LKE with agentgateway 1.8.1 and Anthropic's API. One agent of one Org asked one question. Streaming and a change of the key weren't tried.
 - Not tested: a change of an Org's token, the live token kept while the driver says "try again", and a part of `live--<provider>` without `target`. The loop then takes the settings as unchanged. With a driver that isn't a gateway's, it's `False`.
 - **How fast a right is taken away** was measured with Models only, on kind and on LKE: with healthy copies, the last call allowed began 0.2 to 0.4 s after the change, in five rounds each. With one copy cut off and a deploy open, the healthy copy refused another right after 0.2 s. For Tools, only a stand-in was tried. Not tried: many Orgs, whose routes take longer to ask, and a copy that gives no answer at all.
-- [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node. [The run on LKE](../tests/two-customers/README.md) had no limits either. It had Tools, roles, and a copy on each of two nodes.
+- [The run with a real agentgateway](../tests/agentgateway/README.md#the-joint-run) had no Tools, limits or roles, and two copies on one node. [The run on LKE](../tests/two-customers/README.md) had no limits either. It had Tools, roles, and a copy on each of two nodes. Limits ran in [a run of their own](../tests/agentgateway/README.md#limits-from-orgs-and-accesspolicies), with Models only.
 
 ## Releasing
 

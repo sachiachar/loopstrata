@@ -63,7 +63,8 @@ const (
 // the policy DenyPolicy refuses the calls.
 //
 // Each Org gets a route that answers with the configuration's hash, at /.loopstrata/<part>/<the Org's uid>: Live asks each copy there. The
-// path has the uid and not the name, so that nobody who reaches the gateway can find which Orgs it serves. Deploy writes these routes last.
+// path has the uid and not the name, so that nobody who reaches the gateway can find which Orgs it serves. A configuration without any Org has one
+// such route, at /.loopstrata/<part>. Deploy writes these routes last.
 //
 // That hash is the whole configuration's, for every Org. With a hash of the Org's own there, nothing would change for the others when an Org leaves,
 // or when a Model that Orgs share changes. A copy that's cut off would then pass for one that has the new configuration. The Org's other routes have
@@ -115,7 +116,7 @@ type renderer struct {
 	provider, part, gateway string
 
 	objects  []map[string]any
-	answers  []map[string]any // the answer of each Org's route that has the configuration's hash. Render puts it in
+	answers  []map[string]any // the answer of each route that has the configuration's hash. Render puts it in
 	headers  []map[string]any // the header of each route of the Org that's being rendered. run puts the Org's hash in
 	left     []drivers.Left
 	keys     []drivers.Key
@@ -161,6 +162,9 @@ func (r *renderer) run(in drivers.Accepted) error {
 			h["value"] = "'" + hashOf(own, versions) + "'"
 		}
 	}
+	if len(r.answers) == 0 {
+		r.emptyProbe()
+	}
 	for _, name := range slices.Sorted(maps.Keys(used)) {
 		r.modelBackend(models[name])
 	}
@@ -194,7 +198,7 @@ func encode(objects []map[string]any) ([]byte, error) {
 }
 
 // The names of objects have the provider, the part and the Org, with dots between them. None of those can have a dot, so two never share a
-// name. Each Org's route that answers with the hash has three parts, and a Model's four. So has the one of all its Tools, which ends in `all`. The
+// name. The route that answers with the hash has three parts for an Org, and two in a configuration without any. A Model's has four. So has the one of all its Tools, which ends in `all`. The
 // one to a Tool's small gateway has five.
 func (r *renderer) named(parts ...string) string {
 	return strings.Join(append([]string{r.provider, r.part}, parts...), ".")
@@ -368,11 +372,18 @@ func targets(kind, group, name string) []any {
 // probe is the Org's route that answers with the configuration's hash, without a token. The hash is public. The path has the Org's uid, not
 // its name: a name that anyone could try would show which Orgs the gateway serves.
 func (r *renderer) probe(o drivers.Org) {
-	n := r.named(o.Name)
+	r.hashAt(r.named(o.Name), o.UID, "/.loopstrata/"+r.part+"/"+string(o.UID))
+}
+
+// emptyProbe is the same for a configuration without any Org. Without it, no copy could say that it has that configuration, and so that the
+// last Org's rights are gone. It's no Org's, so its owner mark is noOrg.
+func (r *renderer) emptyProbe() { r.hashAt(r.named(), noOrg, "/.loopstrata/"+r.part) }
+
+func (r *renderer) hashAt(n string, owner types.UID, path string) {
 	answer := map[string]any{"status": int64(200), "body": ""}
 	r.answers = append(r.answers, answer)
-	r.add(gwAPI, "HTTPRoute", n, o.UID, map[string]string{probeLabel: "true"}, route(r.s.gateway, "/.loopstrata/"+r.part+"/"+string(o.UID), "Exact", ""))
-	r.add(agw, "AgentgatewayPolicy", n, o.UID, map[string]string{probeLabel: "true"}, map[string]any{
+	r.add(gwAPI, "HTTPRoute", n, owner, map[string]string{probeLabel: "true"}, route(r.s.gateway, path, "Exact", ""))
+	r.add(agw, "AgentgatewayPolicy", n, owner, map[string]string{probeLabel: "true"}, map[string]any{
 		"targetRefs": targets("HTTPRoute", gwGroup, n),
 		"traffic":    map[string]any{"authorization": allow("true"), "directResponse": answer},
 	})

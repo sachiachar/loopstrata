@@ -61,6 +61,7 @@ type gate struct {
 	modelAt   string                      // ModelAt gives this address
 	toolsAt   string                      // ToolsAt gives this address
 	leaves    bool                        // Render leaves out each Tool, as agentgateway's driver does with openapi Tools, and hashes only the rest
+	drops     bool                        // Render leaves out each Org, as agentgateway's driver does if an Org has limits and there's no counter
 }
 
 func newGate() *gate {
@@ -239,6 +240,15 @@ func (d gateDriver) Render(_ drivers.Provider, in drivers.Accepted) (drivers.Ren
 			}
 			in.Orgs[i] = drivers.Rules{Org: o.Org, Token: o.Token}
 		}
+	}
+	if d.drops {
+		for _, o := range in.Orgs {
+			left = append(left, drivers.Left{What: "Org " + o.Org.Name, Reason: "NotSupported", Message: "the stand-in has no counter"})
+		}
+		in.Orgs = nil
+	}
+	if len(in.Orgs) == 0 {
+		in = drivers.Accepted{Part: in.Part} // without rights, it's always the same configuration
 	}
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -2484,6 +2494,32 @@ func TestAProviderWhoseSettingsChange(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The driver left out the only Org, so the live configuration has no rights already. When the settings change, there's nothing to take away, and the Org
+// gets its rights at the new place. Such a change is what the refusal asks for: a policy with limits is refused until the settings have a counter.
+func TestSettingsThatChangeAfterTheDriverLeftOutEachOrg(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	a, b := newGate(), newGate()
+	a.drops = true
+	newWorld(t, "gw-dropped")
+	set := gatewayDrivers(a, nil)
+	set["agentgateway"] = gates{"gw@loopstrata-gateways": {a, nil}, "gw@ns2": {b, nil}}
+	cluster.Start(t, set, loops.Platform, loops.Gateways)
+	gatewaysAre(t, "True", "GatewaysDeployed")
+	if r, _ := recordOf(t, "live-gw-dropped--gw"); field(r, "parts", "tools", "live", "left") == nil {
+		t.Fatalf("the record doesn't say that the Org was left out: %v", r)
+	}
+	liveIs(t, a, map[string][]string{})
+
+	platformOf(t, func(p *v1alpha1.Platform) {
+		gw := p.Spec.Providers["gw"]
+		gw.Config = map[string]any{"namespace": "ns2"}
+		p.Spec.Providers["gw"] = gw
+	})
+	liveIs(t, b, map[string][]string{"gw-dropped": {"helper:orders.get_order"}})
+	gatewaysAre(t, "True", "GatewaysDeployed")
 }
 
 // A provider whose driver isn't a gateway's any more, while an Org still uses it: the driver of the last deploy takes the rights away, with

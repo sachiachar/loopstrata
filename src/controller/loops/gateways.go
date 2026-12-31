@@ -1847,6 +1847,14 @@ func (r *round) check(want drivers.Rendered) (verdict, time.Duration, error) {
 		if err := r.writeMembers(); err != nil {
 			return verdict{}, 0, err
 		}
+		if len(r.members) == 0 {
+			// `want` was made for no Org, and it's what's live. So no rules are in it, also not those of an Org that the driver left out.
+			for _, h := range r.leaving {
+				if p := h.rec.Parts[r.part]; p != nil {
+					p.Live = nil
+				}
+			}
+		}
 		if err := r.forgetLeaving(r.state().Live.config); err != nil {
 			return verdict{}, 0, err
 		}
