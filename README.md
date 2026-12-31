@@ -15,7 +15,7 @@
 Each team in a company picks its own agents, frameworks and models. Loopstrata is an open-source project to run them all on one secure platform, on Kubernetes. An agent can be in any language, with any framework, if its container image meets
 [a small contract](docs/AGENT-GUIDE.md). Models, sign-in, gateways and knowledge bases plug in, so you can replace one and keep the rest. Agents do the repeated work, and people keep the decisions.
 
-**Today it's an open design, and a first agent works end to end in a test.** We're looking for partners to build it with. Most of what you read here is what it's designed to do. [A small test agent](#an-agent-end-to-end) answered signed-in users on a real cluster, with stand-ins for the model and the tools. No agent for real work has run. You can already [run the console](#run-the-console), and [see the controller work](#see-the-controller-work).
+**Today it's an open design, and a first agent works end to end in a test.** We're looking for partners to build it with. Most of what you read here is what it's designed to do. [A small test agent](#an-agent-end-to-end) answered signed-in users on a real cluster, with stand-ins for the model and the tools. Later, an agent with a real model [answered users in a short test](docs/AGENT-PROXY.md#the-reply). No agent for real work has run. You can already [run the console](#run-the-console), and [see the controller work](#see-the-controller-work).
 
 | Release | Goal | State |
 |---|---|---|
@@ -23,13 +23,30 @@ Each team in a company picks its own agents, frameworks and models. Loopstrata i
 | [0.2.0](CHANGELOG.md#020-27-december-2026) | A customer is set up fully, with its own sign-in, gateways, tools and rights | Released on 27 December 2026 |
 | [0.3.0](ROADMAP.md#030) | The first agent runs, and answers a customer's users | Open |
 
-**Don't use it in production.** No release can run an agent yet: `agent-proxy` and the identity broker have no published images.
+**Don't use it in production.** No release can run an agent yet: `agent-proxy` and the identity broker have only [daily images](src/controller/README.md#the-images), for tests.
 
 [![Watch the introduction to Loopstrata. The picture: your agents do the work, and your teams stay in control. Security asks: are our agents safe? Cost: what do they cost us? Process: do they deliver? Risk: can we trust them?](site/video.svg)](https://youtu.be/sL0r6LuGa94)
 
 <p align="center"><a href="https://youtu.be/sL0r6LuGa94"><b>Watch the introduction</b></a> (3:25)</p>
 
 [The website](https://loopstrata.org) shows the idea with one example: fixing critical flaws in a company's apps. This page is the short technical side.
+
+## New since 0.2.0
+
+These are in `main`, and not in a release yet. [changes/](changes/) has every change.
+
+| New | What it does | Tried |
+|---|---|---|
+| [Checked replies](docs/AGENT-PROXY.md#the-reply) | `agent-proxy` checks the form of each reply and writes it again. It refuses [hidden text](docs/AGENT-PROXY.md#hidden-text), in a message and in a reply | On a cluster: a good reply, and a message with hidden text. Bad replies: only in tests on a computer |
+| [Conversation ids for each user](docs/AGENT-PROXY.md#the-conversations-id) | Nobody enters another user's conversation by its id | On a cluster, with two users. That their ids differ was seen only in tests on a computer |
+| [Limits and daily budgets](docs/decisions/0016-shared-counter-for-limits.md) | agentgateway's driver limits calls and tokens. All copies of the gateway count together | [On a cluster](tests/agentgateway/README.md#limits-on-a-cluster), with the driver alone and a stand-in for the model |
+| [A trace store for each Org](docs/decisions/0020-each-org-names-its-trace-store.md) | Each Org names its own. Agents [can only send traces](docs/decisions/0019-prove-that-agents-only-send-traces.md) there | The proof for Langfuse: [on a cluster](tests/langfuse/README.md#results) |
+| [Metrics](docs/CONTROLLER.md#who-may-read-the-metrics) and [Events](docs/CONTROLLER.md#events) | The controller shows what isn't ready, and says when a version of an Agent starts or serves | In the controller's tests |
+
+**Before you update from 0.2.0:**
+- Move each trace store from the Platform to its Org. This change is breaking. The steps are in [changes/](changes/), in the entry for [#343](https://github.com/sachiachar/loopstrata/issues/343).
+- Install [crds/](crds/) and [controller-rights.yaml](policies/controller-rights.yaml) again.
+- If you try `agent-proxy`, give it [the new key](docs/AGENT-PROXY.md#the-conversations-id), `context.key`. It doesn't start without it.
 
 ## Run the console
 
@@ -48,7 +65,7 @@ Choose *Explore the demo* to begin with a customer and its agents, or *Set up yo
 
 The controller is the program that makes real what you describe. It's written in Go. It handles a Platform, its customers (Orgs), the models, the tools, the hosts that agents may reach, and the access policies. It also deploys the gateways' configuration.
 
-It starts agents too. It gives an always-on Agent an account and its rights, and releases a new version beside the one that serves. It makes a crashed sandbox again. In `main`, after 0.2.0, it also has [metrics](docs/CONTROLLER.md#who-may-read-the-metrics), and writes [Events](docs/CONTROLLER.md#events) on an Agent.
+It starts agents too. It gives an always-on Agent an account and its rights, and releases a new version beside the one that serves. It makes a crashed sandbox again. What came after 0.2.0 is in [New since 0.2.0](#new-since-020).
 
 A test starts it on a real Kubernetes API server, with the example customer "acme". Two products go down and come back, and you see in a table what each resource says. **The products are stand-ins there.** The first real drivers are begun: for sign-in, for the sandboxes, for the model services, for the gateways, and for traces. [How to run it](src/controller/README.md#see-it-work).
 
