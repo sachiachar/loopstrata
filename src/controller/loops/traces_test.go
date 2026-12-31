@@ -270,6 +270,27 @@ func TestAKeyThatComesAfterTheOrg(t *testing.T) {
 	holds(t, o, "later")
 }
 
+// A key that can read, behind an address that takes new traces only. Nothing tells us when somebody opens that address, so the loop looks again
+// by itself, and takes the key away.
+func TestAnAddressThatIsOpenedLater(t *testing.T) {
+	stores(t)
+	loops.QuickTraces(t)
+	p := newProducts()
+	p.tracing.reads["one"], p.tracing.guarded["one"] = true, true
+	cluster.Start(t, p.drivers(nil), loops.Org)
+	o := traced(t, "org-traces-opened", "one")
+	orgReady(t, o)
+	holds(t, o, "one")
+	p.tracing.set(func() { p.tracing.guarded["one"] = false })
+	orgIs(t, o, "TracesReady", "False", "KeyCanRead")
+	if tracesSecretOf(t, o.Name) != nil {
+		t.Error("the key is still there")
+	}
+	p.tracing.set(func() { p.tracing.guarded["one"] = true })
+	orgReady(t, o)
+	holds(t, o, "one")
+}
+
 // The Platform knows nothing of an Org's trace store, so its settings are judged here. While they're wrong, the Org has no key.
 func TestATraceStoreWithWrongSettings(t *testing.T) {
 	stores(t)

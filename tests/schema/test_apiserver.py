@@ -54,6 +54,7 @@ def kubectl(tmp_path_factory):
     def run(*args, stdin=None):
         return subprocess.run([f"{ASSETS}/kubectl", f"--kubeconfig={d}/kubeconfig", *args], input=stdin, capture_output=True, text=True)
 
+    run.command = f"{ASSETS}/kubectl --kubeconfig={d}/kubeconfig"
     started = []
     try:
         with open(d / "log", "w") as log:
@@ -554,3 +555,27 @@ def test_kubernetes_empties_a_namespace_that_is_deleted(from_git, holders):
                 break
             time.sleep(1)
         assert r.returncode == 0, r.stderr
+
+
+def test_the_script_that_makes_an_orgs_langfuse_key(installed, from_git, tmp_path):
+    (tmp_path / "kubectl").write_text(f'#!/bin/sh\nexec {installed.command} "$@"\n')
+    (tmp_path / "kubectl").chmod(0o755)
+    for name in ("langfuse-acme", "loopstrata-system"):
+        installed("create", "namespace", name)
+    org = {"apiVersion": "loopstrata.org/v1alpha1", "kind": "Org", "metadata": {"name": "keyed"}, "spec": {"roles": ["a"]}}
+    assert from_git("create", "-f", "-", doc=org, by=ARGO_CD).returncode == 0
+
+    def make():
+        return subprocess.run([os.path.join(ROOT, "src/controller/drivers/traces/langfuse/new-key.sh"), "--org", "keyed", "--namespace", "langfuse-acme",
+                               "--url", "https://traces.example.net", "--check-url", "http://web.langfuse-acme.svc:3000"],
+                              capture_output=True, text=True, env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(tmp_path)})
+
+    def data(namespace, name):
+        return json.loads(installed("-n", namespace, "get", "secret", name, "-o", "json").stdout)["data"]
+
+    r = make()
+    assert r.returncode == 0, r.stderr
+    ours, theirs = data("loopstrata-system", "traces-keyed"), data("langfuse-acme", "langfuse-init")
+    assert ours == {"public-key": theirs["LANGFUSE_INIT_PROJECT_PUBLIC_KEY"], "secret-key": theirs["LANGFUSE_INIT_PROJECT_SECRET_KEY"]}
+    again = make()
+    assert again.returncode != 0 and "nothing was made" in again.stderr and data("loopstrata-system", "traces-keyed") == ours

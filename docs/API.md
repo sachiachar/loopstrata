@@ -275,7 +275,7 @@ The controller keeps:
   its roles there. **Users and their roles are managed in the identity provider, never here**;
 - its own space in the sandboxes' provider, whose agents may use only its Secrets;
 - the key that its agents' traces are sent with, which is added outside the sandbox. The key must
-  [only write](CONTROLLER.md#the-key-for-traces).
+  [only write](CONTROLLER.md#the-key-for-traces), or the store's address must accept new traces only.
 
 **`use`** gives an Org its own identity provider, so its users sign in with the accounts they have, or a
 gateway to itself. With its own identity provider behind a shared gateway, the gateway must accept several

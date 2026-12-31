@@ -553,11 +553,12 @@ func (d ateDriver) Remove(ctx context.Context, _ drivers.Provider, space, name s
 // --- traces ---
 
 // tracing is a trace store without an API for projects: a person makes them. By the store's name, it has whose each project is, and which
-// keys can read. A store that isn't there has a project for whoever asks, and a key that only writes.
+// keys can read, and which addresses keep agents from that. A store that isn't there has a project for whoever asks, and a key that only writes.
 type tracing struct {
 	product
-	owners map[string]types.UID
-	reads  map[string]bool
+	owners  map[string]types.UID
+	reads   map[string]bool
+	guarded map[string]bool
 }
 
 type tracingDriver struct {
@@ -591,7 +592,7 @@ func (d tracingDriver) KeepProject(ctx context.Context, p drivers.Provider, o dr
 	if err != nil {
 		return drivers.Project{}, err
 	}
-	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Address: to.JoinPath("otel").String(), Headers: drivers.SecretHeaders{"Authorization": name + " " + key}, WriteOnly: !d.reads[name]}, nil
+	return drivers.Project{ID: "project/" + o.Name, Host: to.Hostname(), Address: to.JoinPath("otel").String(), Headers: drivers.SecretHeaders{"Authorization": name + " " + key}, WriteOnly: !d.reads[name] || d.guarded[name], ByAddress: d.reads[name] && d.guarded[name]}, nil
 }
 
 // products is one of each. They outlive a controller.
@@ -604,7 +605,7 @@ type products struct {
 func newProducts() products {
 	return products{&login{places: map[string]place{}}, &ate{spaces: map[string]bool{}, readers: map[reader]bool{}, inForce: map[reader]bool{}, share: 1500 * time.Millisecond,
 		templates: map[string]drivers.Template{}, boxes: map[string]*box{}},
-		&tracing{owners: map[string]types.UID{}, reads: map[string]bool{}}}
+		&tracing{owners: map[string]types.UID{}, reads: map[string]bool{}, guarded: map[string]bool{}}}
 }
 
 // drivers is what one controller gets. Its fuse is nil if nothing stops it.

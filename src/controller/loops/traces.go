@@ -73,23 +73,24 @@ func sourceOf(store v1alpha1.TraceStore) string {
 	return store.Driver + "/" + or(store.Credential).Name + "/" + host
 }
 
-// traces gives an Org the key for its agents' traces, and gives the name of its place in the trace store.
-func traces(ctx context.Context, k *engine.Kit, store *v1alpha1.TraceStore, o drivers.Org) (string, error) {
+// traces gives an Org the key for its agents' traces, and gives the name of its place in the trace store. often says that only the store's
+// address keeps agents from reading, so the loop must soon look again.
+func traces(ctx context.Context, k *engine.Kit, store *v1alpha1.TraceStore, o drivers.Org) (place string, often bool, err error) {
 	if store == nil {
-		return "", removeTracesSecret(ctx, k, o)
+		return "", false, removeTracesSecret(ctx, k, o)
 	}
 	project, err := checkedProject(ctx, k, *store, o)
 	if err == nil {
-		return project.ID, putTracesSecret(ctx, k, o, project, sourceOf(*store))
+		return project.ID, project.ByAddress, putTracesSecret(ctx, k, o, project, sourceOf(*store))
 	}
 	// While the store is down, the key stays: the agents that run go on once it's back. In all other cases, nobody knows any more that the key
 	// is right, or it's known to be wrong.
 	if e, ok := errors.AsType[*drivers.Error](err); ok && e.Reason != "NoAnswer" {
 		if err := removeTracesSecret(ctx, k, o); err != nil {
-			return project.ID, err
+			return project.ID, false, err
 		}
 	}
-	return project.ID, err
+	return project.ID, false, err
 }
 
 // checkedProject is the Org's project, if its key can't read.
@@ -107,8 +108,8 @@ func checkedProject(ctx context.Context, k *engine.Kit, store v1alpha1.TraceStor
 	}
 	project, err := d.KeepProject(ctx, p, o)
 	if err == nil && !project.WriteOnly {
-		// The egress gateway adds the key to every call to that host. So an agent could read the traces of all the Org's users. A collector in
-		// front of the store would hold such a key instead, and isn't built.
+		// The egress gateway adds the key to every call to that host. So an agent could read the traces of all the Org's users. A driver
+		// that finds the store's address closed to all but new traces says WriteOnly.
 		err = &drivers.Error{Reason: "KeyCanRead", Message: "the key of the Org's trace store can read traces, or the store doesn't show that it can't. No agent may use it. " +
 			"Give the Org's `traces` a key that can only send them"}
 	}

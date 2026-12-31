@@ -1,7 +1,11 @@
 // Package langfuse is the driver for Langfuse, which keeps agents' traces. docs/DRIVERS.md has the contract, and the skill driver-langfuse what
 // to set up there, and what to watch out for.
 //
-// It makes nothing in Langfuse: the free edition has no API for projects and keys. A person makes both, and the driver checks them.
+// It makes nothing in Langfuse: the free edition has no API for projects and keys. Langfuse makes both at its start, from what new-key.sh gives
+// it. Or a person makes the key. The driver checks them.
+//
+// An agent must not read traces with the key. Either the key can't read, or the address that agents use accepts new traces and nothing else. The
+// provider's checkUrl is for the second: guarded.
 package langfuse
 
 import (
@@ -14,14 +18,16 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"loopstrata.org/controller/drivers"
 )
 
 const (
-	// longestCall ends one call. A step of a loop needs two.
+	// longestCall ends one call. A step of a loop needs two, one after the other, and up to four with a checkUrl.
 	longestCall = 4 * time.Second
 	// longestAnswer is far more than a project's name and metadata take.
 	longestAnswer = 1 << 20
@@ -44,12 +50,31 @@ func New() *Driver {
 	return &Driver{&http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
-// Hosts is none: the key goes to the host of the provider's url only.
-func (*Driver) Hosts(drivers.Provider) []string { return nil }
+// Hosts is where the key goes besides the host of the provider's url: that of checkUrl.
+func (*Driver) Hosts(p drivers.Provider) []string {
+	if checkURL(p) == "" {
+		return nil
+	}
+	u, err := url.Parse(checkURL(p))
+	if err != nil {
+		u = &url.URL{} // no Secret can name the host "", so it's refused
+	}
+	return []string{u.Hostname()}
+}
+
+func checkURL(p drivers.Provider) string { u, _ := p.Config["checkUrl"].(string); return u }
+
+// itself is Langfuse at the address where the driver asks it: checkUrl, or else the url.
+func itself(p drivers.Provider) drivers.Provider {
+	if u := checkURL(p); u != "" {
+		p.URL = u
+	}
+	return p
+}
 
 // Check asks which project the key is for. Each key of a project may ask that.
 func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
-	_, err := d.project(ctx, p)
+	_, err := d.project(ctx, itself(p))
 	return err
 }
 
@@ -59,7 +84,10 @@ func ProjectID(o drivers.Org) string { return o.Name + "-" + string(o.UID) }
 
 // KeepProject finds the project of the provider's key. It's the Org's only if its id says so.
 func (d *Driver) KeepProject(ctx context.Context, p drivers.Provider, o drivers.Org) (drivers.Project, error) {
-	id, err := d.project(ctx, p)
+	if err := apart(p); err != nil {
+		return drivers.Project{}, err
+	}
+	id, err := d.project(ctx, itself(p))
 	if err != nil {
 		return drivers.Project{}, err
 	}
@@ -71,16 +99,125 @@ func (d *Driver) KeepProject(ctx context.Context, p drivers.Provider, o drivers.
 	if err != nil {
 		return drivers.Project{}, err
 	}
-	writeOnly, err := d.onlyWrites(ctx, p)
+	writeOnly, err := d.onlyWrites(ctx, itself(p))
 	if err != nil {
 		return drivers.Project{}, err
 	}
-	return drivers.Project{ID: id, Host: to.Hostname(), Address: to.String(), Headers: drivers.SecretHeaders{"Authorization": authorization}, WriteOnly: writeOnly}, nil
+	byAddress := false
+	if !writeOnly && checkURL(p) != "" {
+		if err := d.guarded(ctx, p); err != nil {
+			return drivers.Project{ID: id}, err
+		}
+		writeOnly, byAddress = true, true
+	}
+	return drivers.Project{ID: id, Host: to.Hostname(), Address: to.String(), Headers: drivers.SecretHeaders{"Authorization": authorization},
+		WriteOnly: writeOnly, ByAddress: byAddress}, nil
+}
+
+// apart refuses a checkUrl at the url's own host. The egress gateway adds the key for a whole host, so agents could use the key at checkUrl too.
+func apart(p drivers.Provider) error {
+	if checkURL(p) == "" {
+		return nil
+	}
+	a, errA := url.Parse(p.URL)
+	b, errB := url.Parse(checkURL(p))
+	if errA != nil || errB != nil {
+		return drivers.Refused("Langfuse's url or checkUrl can't be read")
+	}
+	host := func(u *url.URL) string { return strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")) }
+	if host(a) == host(b) {
+		return drivers.Refused("checkUrl has the same host as url. Agents' traces go to that host with the key, so checkUrl needs a host of its own, which agents can't reach")
+	}
+	return nil
+}
+
+const (
+	newTraces    = "/api/public/otel/v1/traces" // the one path that the url may accept, with POST
+	observations = "/api/public/v2/observations"
+)
+
+// noTrace is a call with new traces that has none in it. Langfuse says yes and keeps nothing.
+var noTrace = call{method: http.MethodPost, path: newTraces, body: `{"resourceSpans":[]}`}
+
+// others are calls that the url must refuse. Langfuse itself says yes to most of them, with a key that can read. None shows anybody's traces or
+// changes anything: the reads are for a day in the year 2000, and what's written is empty.
+//
+// Two say nothing of traces. health is a GET, and ingestion a POST, that every Langfuse answers. So a gateway that refuses some paths, and not
+// all but one, is found out.
+var others = []call{
+	{method: http.MethodGet, path: observations, query: longAgo},
+	{method: http.MethodGet, path: "/api/public/projects"},
+	{method: http.MethodGet, path: "/api/public/health"},
+	{method: http.MethodPost, path: "/api/public/ingestion", body: `{"batch":[]}`},
+	{method: http.MethodPost, path: "/api/public/mcp", body: `{"jsonrpc":"2.0","id":1,"method":"ping"}`},
+	// A gateway that compares only the start of a path, before it takes the dots out.
+	{method: http.MethodGet, path: newTraces + "/../../../v2/observations", query: longAgo},
+	{method: http.MethodPost, path: newTraces + "/../../../ingestion", body: `{"batch":[]}`},
+}
+
+// refusedInside says that Langfuse's MCP address refused, and not what's in front. It wants its own public name in the Host header, so it gives
+// this call a 403 too. An agent could send that name. Its refusals have a code of JSON-RPC, which is below zero.
+func refusedInside(text []byte) bool {
+	var said struct {
+		Code float64 `json:"code"`
+	}
+	return json.Unmarshal(text, &said) == nil && said.Code < 0
+}
+
+// guarded is nil if the url accepts new traces and refuses all else. The key can read, so this is all that keeps an agent from other people's
+// traces. Nothing is taken on trust: what isn't refused, in words that a gateway has for it, counts as open.
+//
+// The empty trace goes first. A gateway without a route yet refuses everything, and that would look safe until the route comes.
+func (d *Driver) guarded(ctx context.Context, p drivers.Provider) error {
+	status, _, err := d.do(ctx, p, noTrace)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status > 299 {
+		return drivers.Refused("the url doesn't take new traces: POST %s gave the status %d. What's there must lead that call to Langfuse", newTraces, status)
+	}
+
+	// With the name of checkUrl's host, a gateway that serves both hosts could lead the call to Langfuse itself.
+	inside, err := url.Parse(checkURL(p))
+	if err != nil {
+		return drivers.Refused("Langfuse's checkUrl can't be read")
+	}
+	tries := append(slices.Clone(others), call{method: http.MethodGet, path: observations, query: longAgo, host: inside.Host})
+	open, unknown := make([]string, len(tries)), make([]error, len(tries))
+	var all sync.WaitGroup
+	for i, c := range tries {
+		all.Go(func() {
+			status, text, err := d.do(ctx, p, c)
+			e, known := errors.AsType[*drivers.Error](err)
+			switch {
+			case err != nil && (!known || e.Again): // nobody knows
+				unknown[i] = err
+			case err == nil && slices.Contains([]int{http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusMisdirectedRequest}, status) && !refusedInside(text):
+			default:
+				open[i] = c.method + " " + c.path
+				if c.host != "" {
+					open[i] += " with checkUrl's host in its Host header"
+				}
+			}
+		})
+	}
+	all.Wait()
+	// One that's open counts more than one that gave no answer: with no answer, the agents would keep the key.
+	if open = slices.DeleteFunc(open, func(s string) bool { return s == "" }); len(open) > 0 {
+		return &drivers.Error{Reason: "KeyCanRead", Message: fmt.Sprintf("the key can read traces, and the url doesn't refuse all but new traces: %s. No agent may use it. "+
+			"Let only POST %s through, and answer all else with 403, 404 or 405", strings.Join(open, ", "), newTraces)}
+	}
+	for _, err := range unknown {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // project is the id of the one project that the key is for.
 func (d *Driver) project(ctx context.Context, p drivers.Provider) (string, error) {
-	status, text, err := d.get(ctx, p, nil, "api", "public", "projects")
+	status, text, err := d.do(ctx, p, call{method: http.MethodGet, path: "/api/public/projects"})
 	if err != nil {
 		return "", err
 	}
@@ -107,8 +244,7 @@ func (d *Driver) project(ctx context.Context, p drivers.Provider) (string, error
 //
 // It asks for one day in the year 2000. So a key that can read shows the controller nobody's traces.
 func (d *Driver) onlyWrites(ctx context.Context, p drivers.Provider) (bool, error) {
-	status, text, err := d.get(ctx, p, url.Values{"limit": {"1"}, "fromStartTime": {"2000-01-01T00:00:00Z"}, "toStartTime": {"2000-01-02T00:00:00Z"}},
-		"api", "public", "v2", "observations")
+	status, text, err := d.do(ctx, p, call{method: http.MethodGet, path: observations, query: longAgo})
 	if err != nil {
 		return false, err
 	}
@@ -117,6 +253,8 @@ func (d *Driver) onlyWrites(ctx context.Context, p drivers.Provider) (bool, erro
 	}
 	return status == http.StatusForbidden && json.Unmarshal(text, &said) == nil && strings.Contains(said.Message, readRight), nil
 }
+
+var longAgo = url.Values{"limit": {"1"}, "fromStartTime": {"2000-01-01T00:00:00Z"}, "toStartTime": {"2000-01-02T00:00:00Z"}}
 
 // sign gives an address of Langfuse, and the header that a call there needs. Credential.Value refuses a host that the Secret doesn't name.
 func sign(p drivers.Provider, path ...string) (*url.URL, string, error) {
@@ -142,21 +280,36 @@ func sign(p drivers.Provider, path ...string) (*url.URL, string, error) {
 	return to, "Basic " + base64.StdEncoding.EncodeToString([]byte(public+":"+secret)), nil
 }
 
-// get makes one call. It gives the status and the text of an answer that says something about the key's rights. All else is an error, in words
+// call is one call. host is for its Host header, if that isn't the address's.
+type call struct {
+	method, path string
+	query        url.Values
+	body, host   string
+}
+
+// do makes one call. It gives the status and the text of an answer that says something about the key's rights. All else is an error, in words
 // of our own.
-func (d *Driver) get(ctx context.Context, p drivers.Provider, query url.Values, path ...string) (status int, text []byte, err error) {
+func (d *Driver) do(ctx context.Context, p drivers.Provider, c call) (status int, text []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, longestCall)
 	defer cancel()
-	to, authorization, err := sign(p, path...)
+	to, authorization, err := sign(p)
 	if err != nil {
 		return 0, nil, err
 	}
-	to.RawQuery = query.Encode()
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, to.String(), nil)
+	// Not JoinPath: it takes the dots out of a path.
+	to.Path, to.RawPath, to.RawQuery = strings.TrimSuffix(to.Path, "/")+c.path, "", c.query.Encode()
+	r, err := http.NewRequestWithContext(ctx, c.method, to.String(), strings.NewReader(c.body))
 	if err != nil {
 		return 0, nil, drivers.Refused("Langfuse's url can't be used")
 	}
 	r.Header.Set("Authorization", authorization)
+	if c.body != "" {
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+	}
+	if c.host != "" {
+		r.Host = c.host
+	}
 	a, err := d.client.Do(r)
 	if err != nil {
 		if _, untrusted := errors.AsType[*tls.CertificateVerificationError](err); untrusted {

@@ -8,13 +8,18 @@ package try
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -22,6 +27,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,8 +67,16 @@ func TestMain(m *testing.M) {
 // What isn't written here isn't called.
 type standIn struct {
 	drivers.Identity
-	drivers.Sandboxes
+	sandboxDriver
 }
+
+// A field with the name Sandboxes would hide the method Sandboxes.
+type sandboxDriver = drivers.Sandboxes
+
+var (
+	_ drivers.Identity  = standIn{}
+	_ drivers.Sandboxes = standIn{}
+)
 
 func (standIn) Hosts(drivers.Provider) []string               { return nil }
 func (standIn) Check(context.Context, drivers.Provider) error { return nil }
@@ -242,6 +257,9 @@ func is(t *testing.T, o v1alpha1.Object, condition, is, reason string) string {
 			}
 		}
 	}
+	for _, c := range o.Head().Conditions { // the cause can be in a step before
+		t.Logf("%s: %s %s %s", c.Type, c.Status, c.Reason, c.Message)
+	}
 	t.Fatalf("not %s %s %s: %s", condition, is, reason, last)
 	return ""
 }
@@ -283,6 +301,8 @@ func TestWithARealLangfuse(t *testing.T) {
 	defer front.Close()
 	trusted := x509.NewCertPool()
 	trusted.AddCert(front.Certificate())
+	gateway := gatewayFront(t)
+	trusted.AddCert(gateway.Certificate())
 	x509.SetFallbackRoots(trusted)
 
 	putCredential(t, "any", "stand-in.example.net", key{"x", "x"})
@@ -345,6 +365,36 @@ func TestWithARealLangfuse(t *testing.T) {
 		if status, text := send(t, http.DefaultClient, http.MethodGet, read, http.Header{"Authorization": {header}}, nil); status != http.StatusForbidden || strings.Contains(string(text), trace) {
 			t.Errorf("the Org's key reads it: %d", status)
 		}
+	})
+
+	// The controller isn't in this one: both addresses are on this computer, with http, which the API refuses.
+	t.Run("a key that can read, behind a gateway", func(t *testing.T) {
+		open := false
+		proxy := httputil.NewSingleHostReverseProxy(to)
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !open && (r.Method != http.MethodPost || r.URL.Path != "/api/public/otel/v1/traces") {
+				http.NotFound(w, r)
+				return
+			}
+			proxy.ServeHTTP(w, r)
+		}))
+		defer gateway.Close()
+		p := drivers.Provider{Name: "tracing", URL: strings.Replace(gateway.URL, "127.0.0.1", "localhost", 1), Config: map[string]any{"checkUrl": address},
+			Credential: drivers.NewCredential(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "all", Annotations: map[string]string{drivers.HostsAnnotation: "localhost,127.0.0.1"}},
+				Data: map[string][]byte{"public-key": []byte(all.public), "secret-key": []byte(all.secret)}})}
+		org := drivers.Org{Name: acme.Name, UID: acme.UID}
+		if got, err := langfuse.New().KeepProject(t.Context(), p, org); err != nil || !got.WriteOnly || !got.ByAddress {
+			t.Errorf("closed: %v", err)
+		}
+		open = true
+		_, err := langfuse.New().KeepProject(t.Context(), p, org)
+		if e, ok := errors.AsType[*drivers.Error](err); !ok || e.Reason != "KeyCanRead" {
+			t.Errorf("open: %v", err)
+		} else if n := strings.Count(e.Message, " /api/public/") - 1; n != 8 { // it ends with the one call to let through
+			// A try that Langfuse itself refuses would prove nothing of a gateway.
+			t.Errorf("Langfuse answers %d of the 8 tries: %v", n, err)
+		}
+		t.Log(err)
 	})
 
 	use := func(credential string) {
@@ -434,6 +484,160 @@ func TestWithARealLangfuse(t *testing.T) {
 			t.Error("the key or the project's name is still there")
 		}
 	})
+
+	t.Run("the script's key, behind agentgateway", func(t *testing.T) {
+		if os.Getenv("LANGFUSE_WHERE") != "cluster" {
+			t.Skip("only with run.sh --cluster")
+		}
+		withTheScript(t, front.URL, strings.Replace(gateway.URL, "127.0.0.1", "localhost", 1))
+	})
+}
+
+// gatewayFront is https in front of the gateway, which control.sh puts on PORT+1. Its certificate is for localhost: the gateway needs another
+// host than Langfuse.
+func gatewayFront(t *testing.T) *httptest.Server {
+	t.Helper()
+	port, err := strconv.Atoi(os.Getenv("PORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	about := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"localhost"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
+	made, err := x509.CreateCertificate(rand.Reader, about, about, private.Public(), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewUnstartedServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port+1)}))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{made}, PrivateKey: private}}}
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	return s
+}
+
+// withTheScript is all that new-key.sh is for: Langfuse makes a new Org's project and key from its Secret, the controller proves the gateway,
+// and the Org gets the key. Nobody makes a key by hand.
+func withTheScript(t *testing.T, inside, outside string) {
+	org := &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "initech"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}}}
+	create(t, cluster.Git, org)
+	create(t, cluster.Admin, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "langfuse-initech"}})
+	first := newKeyByScript(t, org.Name, inside, outside, "langfuse-init", "traces-initech")
+	langfuseDoes(t, "route", "closed")
+	use := func(credential string) {
+		change(t, org, func(o *v1alpha1.Org) {
+			o.Spec.Traces = &v1alpha1.TraceStore{Driver: "langfuse", URL: outside, Credential: &v1alpha1.Secret{Name: credential}, Config: map[string]any{"checkUrl": inside}}
+		})
+	}
+	use("traces-initech")
+	is(t, org, "TracesReady", "True", "TracesReady")
+	header := headerIn(keyOf(t, org.Name, first))
+	if id := langfuse.ProjectID(drivers.Org{Name: org.Name, UID: org.UID}); org.Status.Scopes["traces"] != id {
+		t.Errorf("its project is %q", org.Status.Scopes["traces"])
+	}
+
+	// What an agent does, at the gateway: it sends a trace, and tries to read it. The key itself could read it.
+	trusting := &http.Client{Timeout: 20 * time.Second}
+	at := func(address, method, path string, body []byte) (int, string) {
+		t.Helper()
+		r, err := http.NewRequest(method, address+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header = asJSON("Authorization", header, "x-langfuse-ingestion-version", "4")
+		a, err := trusting.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Body.Close()
+		text, _ := io.ReadAll(a.Body)
+		return a.StatusCode, string(text)
+	}
+	trace, now := random(16), time.Now()
+	body, _ := json.Marshal(map[string]any{"resourceSpans": []any{map[string]any{"scopeSpans": []any{map[string]any{"spans": []any{map[string]any{"traceId": trace, "spanId": random(8), "name": "try",
+		"kind": 1, "startTimeUnixNano": fmt.Sprint(now.Add(-time.Second).UnixNano()), "endTimeUnixNano": fmt.Sprint(now.UnixNano())}}}}}}})
+	if status, _ := at(outside, http.MethodPost, "/api/public/otel/v1/traces", body); status != http.StatusOK {
+		t.Fatalf("the gateway doesn't take the trace: %d", status)
+	}
+	read := "/api/public/v2/observations?limit=100&fromStartTime=" + url.QueryEscape(now.Add(-time.Hour).UTC().Format(time.RFC3339))
+	for began := time.Now(); ; time.Sleep(time.Second) {
+		if status, text := at(inside, http.MethodGet, read, nil); status == http.StatusOK && strings.Contains(text, trace) {
+			var all struct{ Data []any }
+			if err := json.Unmarshal([]byte(text), &all); err != nil || len(all.Data) != 1 {
+				t.Errorf("the project has %d observations, and only one was sent", len(all.Data))
+			}
+			break
+		}
+		if time.Since(began) > time.Minute {
+			t.Fatal("the trace never came")
+		}
+	}
+	if status, text := at(outside, http.MethodGet, read, nil); status != http.StatusNotFound || strings.Contains(text, trace) {
+		t.Errorf("the gateway lets a read through: %d", status)
+	}
+
+	// Nobody tells the controller of a change at the gateway.
+	for _, c := range []struct{ route, reason string }{{"open", "KeyCanRead"}, {"none", "Refused"}} {
+		langfuseDoes(t, "route", c.route)
+		began := time.Now()
+		is(t, org, "TracesReady", "False", c.reason)
+		t.Logf("route %s: found after %s", c.route, time.Since(began).Round(time.Second))
+		if secretOf(t, org.Name) != nil {
+			t.Error("the Org still has the key")
+		}
+		langfuseDoes(t, "route", "closed")
+		is(t, org, "TracesReady", "True", "TracesReady")
+		keyOf(t, org.Name, first)
+	}
+
+	// Another key. The one before goes on until a person deletes it.
+	second := newKeyByScript(t, org.Name, inside, outside, "langfuse-init-2", "traces-initech-2")
+	if first == second {
+		t.Fatal("it's the same key")
+	}
+	use("traces-initech-2")
+	keyOf(t, org.Name, second)
+	is(t, org, "TracesReady", "True", "TracesReady")
+	if status, _ := at(inside, http.MethodGet, "/api/public/projects", nil); status != http.StatusOK {
+		t.Errorf("the key before gets %d", status)
+	}
+}
+
+// newKeyByScript runs new-key.sh on the API server here, gives Langfuse its Secret, and starts it again.
+func newKeyByScript(t *testing.T, org, inside, outside, init, name string) key {
+	t.Helper()
+	dir, c := t.TempDir(), cluster.AdminConfig
+	config, _ := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "Config", "current-context": "here",
+		"clusters": []any{map[string]any{"name": "here", "cluster": map[string]any{"server": "https://" + strings.TrimPrefix(c.Host, "https://"), "certificate-authority-data": c.CAData}}},
+		"users":    []any{map[string]any{"name": "here", "user": map[string]any{"client-certificate-data": c.CertData, "client-key-data": c.KeyData}}},
+		"contexts": []any{map[string]any{"name": "here", "context": map[string]any{"cluster": "here", "user": "here"}}}})
+	if err := os.WriteFile(filepath.Join(dir, "config"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := exec.Command(filepath.Join(testcluster.Root(), "src/controller/drivers/traces/langfuse/new-key.sh"), "--org", org, "--namespace", "langfuse-"+org,
+		"--url", outside, "--check-url", inside, "--init-secret", init, "--secret", name)
+	// Never the kubeconfig of run.sh: that's another cluster.
+	script.Env = []string{"PATH=" + os.Getenv("KUBEBUILDER_ASSETS") + ":" + os.Getenv("PATH"), "HOME=" + dir, "KUBECONFIG=" + filepath.Join(dir, "config")}
+	if out, err := script.CombinedOutput(); err != nil || strings.Contains(string(out), "sk-lf-") {
+		t.Fatalf("new-key.sh: %v", err)
+	}
+	made := &corev1.Secret{}
+	if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: "langfuse-" + org, Name: init}, made); err != nil {
+		t.Fatal(err)
+	}
+	var lines strings.Builder
+	for k, v := range made.Data {
+		fmt.Fprintf(&lines, "%s=%s\n", k, v)
+	}
+	give := exec.Command(control, "key", init)
+	give.Stdin = strings.NewReader(lines.String())
+	if out, err := give.CombinedOutput(); err != nil {
+		t.Fatalf("control.sh key: %v %s", err, out)
+	}
+	started(t)
+	return key{string(made.Data["LANGFUSE_INIT_PROJECT_PUBLIC_KEY"]), string(made.Data["LANGFUSE_INIT_PROJECT_SECRET_KEY"])}
 }
 
 // headerIn is the header Authorization in an Org's Secret for traces. Its key there has the store's host too.

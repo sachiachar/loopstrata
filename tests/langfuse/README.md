@@ -17,7 +17,7 @@ You need Go and `KUBEBUILDER_ASSETS` ([what that is](../../src/controller/README
 | Containers on your computer | Docker with Compose, and about 4 GB of disk for the images | `tests/langfuse/run.sh` |
 | A namespace of the test cluster | A cluster that [up.sh](../cluster/up.sh) made, and `kubectl` in its version. The script uses the kubeconfig that up.sh keeps, never `KUBECONFIG` | `tests/langfuse/run.sh --cluster` |
 
-If port 13000 is taken, set another one, such as `PORT=13001`.
+If port 13000 or 13001 is taken, set another one, such as `PORT=13100`. The next port is for the gateway.
 
 [run.sh](run.sh) opens `127.0.0.1` only, with passwords made for this run. In the cluster, [cluster.yaml](cluster.yaml) has the same containers as [compose.yml](compose.yml), without volumes, and a `kubectl port-forward` stands in for the port. run.sh then starts [the test](../../src/controller/drivers/traces/langfuse/try/try_test.go). The test makes an Org first, and then starts Langfuse with the Org's uid in the project's id. It makes the keys as a person does, with the calls of Langfuse's pages. [control.sh](control.sh) starts and stops Langfuse for the test. An https server in the test stands in front of Langfuse. At the end, the script removes the containers and their data, or the namespace. It leaves the images. It doesn't delete the cluster: [destroy.sh](../cluster/destroy.sh) does. Without the script, `go test` skips this test.
 
@@ -37,9 +37,26 @@ If port 13000 is taken, set another one, such as `PORT=13001`.
 | Langfuse stopped, then started | `NoAnswer`, and the Secret and the project's id stay. Then `TracesReady` |
 | The Org without a trace store | `TracesReady`, and the Secret and the project's id go |
 
-In that run, the trace store was a provider of the Platform. Since [#343](https://github.com/sachiachar/loopstrata/issues/343) it's in the Org's `traces`. The test is changed for that, and hasn't run again. A wrong key and a Secret for another host now show in the Org's `TracesReady`.
+In that run, the trace store was a provider of the Platform. Since [#343](https://github.com/sachiachar/loopstrata/issues/343) it's in the Org's `traces`.
 
-Not tried in this run: Langfuse's Helm chart, and a real proxy in front of Langfuse. The test's own https server stands in for one.
+**It passed again on 30 Dec 2026, with `run.sh --cluster`,** in 9 minutes, on LKE 1.37.1. A wrong key and a Secret for another host now show in the Org's `TracesReady`. All else in the table was as before. New in this run is [the script](../../src/controller/drivers/traces/langfuse/new-key.sh) of [#344](https://github.com/sachiachar/loopstrata/issues/344), with agentgateway 1.8.1 in front of Langfuse ([gateway.yaml](gateway.yaml)):
+
+| Tried | The result |
+|---|---|
+| The script makes a key for a new Org, and Langfuse starts with it | Langfuse makes the project and the key. `TracesReady`, and the Secret `traces`. Nobody made a key by hand |
+| With that key, a trace at the gateway | It goes in. The project then has that trace and nothing of the driver's own tries |
+| With that key, a read at the gateway | 404. At Langfuse itself, the same key reads the trace |
+| The gateway lets everything through | `KeyCanRead` after about a minute, and no Secret. The message names each call that got through. `TracesReady` again once the gateway is closed |
+| The gateway has no route | `Refused` after about a minute, and no Secret. `TracesReady` again with the route |
+| The script makes another key, and Langfuse starts again with it | The Org gets the new key. The one before still works in Langfuse |
+
+**This run found a hole.** Langfuse refuses calls to its MCP address itself, with 403, if the `Host` header isn't its own public name. The driver took that for the gateway's refusal. It now knows Langfuse's refusal by its form. The test checks that each of the driver's tries gets through an open gateway.
+
+**The first try on that day failed** before it reached Langfuse: a stand-in in the test had no driver for sandboxes any more, since the driver contract had changed.
+
+agentgateway ran by itself here, with a file as its configuration. A Gateway with an HTTPRoute wasn't tried.
+
+Not tried: Langfuse's Helm chart. The test's own https server stands in for the certificates.
 
 What Langfuse itself does was tried by hand on 21 Dec 2026, with the same version and without the controller. The driver's own tests use a stand-in that answers as Langfuse did then:
 

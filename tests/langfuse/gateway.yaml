@@ -1,0 +1,24 @@
+# agentgateway in front of the Langfuse of cluster.yaml, for run.sh --cluster. It runs by itself, with a file as its configuration, so the cluster
+# needs no controller of agentgateway. control.sh writes that file. No address outside the cluster: the test uses kubectl port-forward.
+apiVersion: v1
+kind: Service
+metadata: { name: traces }
+spec: { selector: { app: traces }, ports: [{ port: 8080 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: traces }
+spec:
+  selector: { matchLabels: { app: traces } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: traces } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: agentgateway
+          image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+          args: [-f, /config/config.yaml]
+          readinessProbe: { httpGet: { path: /healthz/ready, port: 15021 }, periodSeconds: 2 }
+          volumeMounts: [{ name: config, mountPath: /config }]
+      volumes: [{ name: config, configMap: { name: traces } }]
