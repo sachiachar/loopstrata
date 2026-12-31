@@ -880,7 +880,7 @@ can change under an agent that didn't. An Eval can test several Agents: each lis
 per run aren't measured. Block on one once its results have been steady over several releases.
 
 **An eval really acts.** It signs in as its `users` and the agent calls the real tools with their
-rights, so these users must own only test data. Each must have the identity provider's mark for a test user, or the Eval isn't `Granted`. Never give that mark to a
+rights, so these users must own only test data. Each must have the identity provider's mark for a test user, or the Eval isn't `Granted`. An Org admin may give that mark. Never give it to a
 person: what a test user spends isn't counted against the agent ([more](CONTROLLER.md#eval)).
 
 **The gate checks quality. It isn't a security control:** the team that it checks writes `spec.evals`. Grants, the gateways and Holds are what protect users. Keep the

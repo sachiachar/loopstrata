@@ -1071,6 +1071,12 @@ and each user is a test user. `Granted` doesn't depend on the password: a wrong 
 real person in an Eval would have their data changed, and would escape the agent's budget and limits. The identity driver says how the provider marks a
 test user, for example a group. A user without the mark makes the Eval not `Granted`, with the reason `NotATestUser`. Never give the mark to a person.
 
+**[An Org admin](ARCHITECTURE.md#three-admins) may give the mark** ([issue 39](https://github.com/sachiachar/loopstrata/issues/39)). This admin makes the Org's users and gives them roles already. Two rules limit it:
+- **Neither a test user nor the agent's team may be able to give the mark.** The team writes the Eval, so it could otherwise name a real person.
+- **The controller checks the mark before each run.** If it can't check, nothing runs.
+
+None of this is built.
+
 **The gate checks quality. It isn't a security control.** The agent's team writes `spec.evals` and can remove `blocks`. Its image can also see that a
 test user is asking, and answer differently. What protects users is the grants, the gateways and Holds. Two things help:
 - Put the attacks in an Eval of their own, with `redteam.yaml` in a ConfigMap of its own, and let only the security owner change both in git.
@@ -1450,7 +1456,7 @@ While another Org waits, one Org has at most half of the places. A release's own
 
 ## Running `cases`
 
-1. Sign in as the case's user, with the password in the Secret its `credential` names, for the agent's audience.
+1. Check that the case's user has [the mark](#eval). Then the identity driver signs in as this user, with the password in the Secret its `credential` names. The token lives for a short time, and is for this agent's audience only.
 2. Send the question to `agent-proxy`, at [the controller's port](AGENT-PROXY.md#an-evals-way-in), with that token. Name the revision to test. `NotReady` means that the agent didn't get the message, so send it again, for a minute at most.
 3. Check the answer in code, against the case.
 4. Write the result to the Agent's status: state, pass rate, and the ids that failed. Never the answers, which may hold a test user's data.
@@ -2083,7 +2089,7 @@ Each step ends with its tests passing. A step can't start until what's in the la
 | 3 | The reader, Tools, AccessPolicy and the gateways' loop. **In part:** the reader, the loops for [Tools](#tool) and [AccessPolicies](#accesspolicy), [the gateways' loop](#what-the-gateways-loop-does-now), and [agentgateway's driver](../.claude/skills/driver-agentgateway/SKILL.md), which renders, deploys and asks each copy which rules it uses. That driver was tested on an API server with stand-ins for agentgateway, and [on kind with agentgateway 1.8.1](../tests/agentgateway/README.md#results). There it also [ran with the loops](../tests/agentgateway/README.md#the-joint-run), for Models only. Later it ran [on LKE](../tests/two-customers/README.md#results), with OpenAPI Tools and the reader too | Questions: the tunnel, what a backend receives |
 | 4 | Agents without Evals: start, switch, roll, crash, turns. **In part:** [the loop for a `service`](#what-is-built-of-an-agent): its account and routes, start, switch, roll, crash, and new sandboxes after a right is taken away. It [ran on a cluster](../tests/two-customers/README.md#results) with a test agent | Questions: streams at a gateway after a deploy, [the broker's encryption](IDENTITY-BROKER.md#test-first), [the proxy's](AGENT-PROXY.md#to-try-first). Proposals: the new names in the contract, and the sandboxes to replace. **The [identity broker](IDENTITY-BROKER.md) and `agent-proxy` must exist,** the proxy with at least what [the controller needs of it](#what-it-needs-from-agent-proxy) |
 | 5 | [The audit record](ARCHITECTURE.md#the-audit-record): the service, and what the proxy and the broker send it | Question: conditional writes and locked objects in the bucket |
-| 6 | Evals, and going back | Questions: a test user's sign-in and mark, Evals on a fallback model. Proposals: the same in the contract, and the format of `golden.yaml` |
+| 6 | Evals, and going back | Questions: a test user's mark in Keycloak, Evals on a fallback model. Proposal: the format of `golden.yaml` |
 | 7 | Holds | Nothing more |
 | 8 | Knowledge, with the search service that fixes the dataset | Proposals: the search's address, and a new dataset for another model. `embeddingModel` can wait |
 | 9 | Deleting, metrics, upgrade and going back a version | Nothing more |
@@ -2122,6 +2128,12 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 | Where can Langfuse keep an owner mark? | In the project's id, which is chosen when the project is made. In the code of 4.101.0, nothing changes it: read, not tried | The id must have the Org's uid |
 | Can Langfuse make projects by API? | Only with a licence | Langfuse makes the project and a key at its start, from its settings. [Each Org has a store of its own](API.md#traces) |
 
+On 30 Dec 2026, with Keycloak 26.8.4 on a test cluster, by hand ([Keycloak's skill](../.claude/skills/driver-keycloak/SKILL.md#a-test-users-sign-in)):
+
+| Question | Answer | So |
+|---|---|---|
+| Can Keycloak sign in a test user with a password, for one audience? | Yes, through a client of its own. `agent-proxy`'s checks took the token | The driver makes a client for test users. An agent's client can't do this |
+
 #### Still open
 
 | Question | If not |
@@ -2133,8 +2145,8 @@ On 21 Dec 2026, with Langfuse 4.101.0, by hand and without a licence ([the resul
 | Can the gateway count the calls of some users against another budget, and refuse when it can't count? | Evals spend the agent's budget: say so in API.md. Without a refusal, the driver doesn't have `budgets` |
 | Can the gateway write [the decision log](DRIVERS.md#the-decision-log), with the policy's hash and the reason? | A part of our own in front of it writes the log |
 | Can the gateway's tunnel be limited to the Services that Tools name? | A NetworkPolicy on the tunnel's pod |
-| Can Keycloak sign in a test user with a password, for one audience? | Another way to get test users' tokens |
-| Can Keycloak mark a test user, and can only a Platform admin give the mark? | Test users can't be told from people: Evals are refused |
+| Can a group in Keycloak be [the mark](#eval), and can the driver read it? Keycloak's guide says that the role `manage-users` lets an Org admin change groups. We didn't try it | Test users can't be told from people: Evals are refused |
+| How does a test user sign in, if the Org forbids passwords or uses two-factor sign-in? | Evals are refused for that Org |
 | What does the tool gateway send to a backend: the user's token, and for which audience? | If it's the gateway's own audience, a backend can call the gateway as the user. Then a new backend host needs more than approval. agentgateway's driver sends the token for the gateway's own audience. So it takes only a Service in the Org's own namespace as a backend, until a token for the backend's own audience exists |
 | When a tool acts as the agent, how does the gateway see which user asked, to check the role? | It can't check the role for those tools. Say so in API.md: the grant alone decides |
 | Can the gateway send an Eval's calls to a fallback model when asked? | A fallback model is untested: say so in API.md |
@@ -2188,11 +2200,9 @@ These change a contract, so each starts as an [issue](../CONTRIBUTING.md). Until
 
 | Proposal | Why |
 |---|---|
-| **identity** also signs in a test user, for one agent's audience | `cases` need it, and how it's done is the provider's |
 | **knowledge** gives the search's MCP address and its credential, the secret part apart, as **traces** does | The gateway needs both, and the contract doesn't say who serves the search. WeKnora can itself. RAGFlow needs a small service in front, [which fixes the dataset](DRIVERS.md#what-a-knowledge-base-leaves-to-its-driver) |
 | **knowledge** builds a new dataset when the embedding model changes, and the old one answers until it's ready | Neither RAGFlow nor WeKnora changes the model of a dataset with documents in it |
 | [The new names in the contract](AGENT-GUIDE.md#the-contract): the header, the reply's last turn, and how a `task` is started and read | The contract said what an agent must do, and not how |
 | The format of `golden.yaml` and `redteam.yaml`, written down ([issue 40](https://github.com/sachiachar/loopstrata/issues/40)) | No document describes it, so nobody can write these files |
-| **identity** says how a test user is marked, and whether a client's token exchange is limited to some audiences | Evals need the first, and keeping agents apart needs the second |
 | Streaming to users: `/message:stream` in the contract, and a field in `card` | The contract has only `/message:send`, so [version 1 doesn't stream](AGENT-PROXY.md#streaming-and-time) to users |
 | A field for the Evals that the security owner requires of an agent, which its team can't remove | Today the team that the gate checks can remove the gate |
