@@ -41,6 +41,7 @@ flowchart LR
 
 - They need no issue, and no file in [changes/](#the-changelog). A maintainer reviews each one, and merges it when the checks pass.
 - An update needs an issue if it also needs a change to our code or docs, or changes a version that a document names. Open the issue, and do the work in its branch, with an entry file. Then close Dependabot's pull request.
+- An update that fixes a known flaw also needs a row in [VULNERABILITIES.md](docs/VULNERABILITIES.md#how-a-flaw-gets-here). A maintainer adds it.
 
 **Each release is a [milestone](https://github.com/sachiachar/loopstrata/milestones) on GitHub.** An issue's milestone says which release it is planned for. *Later* holds what has no release yet. Only a maintainer sets the milestone. [ROADMAP.md](ROADMAP.md#releases) says what each release brings.
 

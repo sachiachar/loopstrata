@@ -46,5 +46,6 @@ These stay in the repository's root, where people and GitHub look for them.
 | [GOVERNANCE.md](../GOVERNANCE.md), [MAINTAINERS.md](../MAINTAINERS.md) | Who decides, and how? |
 | [ADOPTERS.md](../ADOPTERS.md) | Who uses it? |
 | [SECURITY.md](../SECURITY.md) | How do I report a vulnerability? |
+| [VULNERABILITIES.md](VULNERABILITIES.md) | Which flaws are known in what it's built from, and what fixed each one? |
 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | What behaviour is expected? |
 | [LICENSE](../LICENSE) | May I use it? Yes, under Apache 2.0 |

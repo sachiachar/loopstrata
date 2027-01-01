@@ -1,0 +1,22 @@
+# Looks once a day for known flaws in the versions that main uses. It fails if one isn't in docs/VULNERABILITIES.md, is open, or is back after its fix.
+# It isn't part of "Checks passed": a flaw that becomes public must not stop a pull request that has nothing to do with it.
+name: Known flaws
+
+on:
+  schedule:
+    - cron: "43 5 * * *"              # each day at 05:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Each known flaw is fixed or accepted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I src/release/vulnerabilities.py

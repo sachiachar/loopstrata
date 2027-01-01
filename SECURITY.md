@@ -21,6 +21,10 @@ Please keep it private until then.
 
 Fixes go to `main`, and then into the next release. Older releases get none. [CHANGELOG.md](CHANGELOG.md) lists the releases. Don't use any of them in production yet.
 
+## Known flaws
+
+[VULNERABILITIES.md](docs/VULNERABILITIES.md) lists the public flaws in what Loopstrata is built from, and the fix for each.
+
 ## What counts
 
 The controller handles only five kinds, has a reader for the addresses that an Org's team writes, and has parts of its first drivers, for Keycloak, Substrate and for model services. All of it counts. A flaw in the design matters too, because it's cheap to fix now. We'd like to

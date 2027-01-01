@@ -1,6 +1,8 @@
 # Dependabot opens pull requests for new versions, each Monday. checks.yaml tests them, and a person merges them.
 # It doesn't see the Kubernetes API server the tests use, nor the Go version: change ENVTEST and its hash, and go-version, in checks.yaml by hand.
 # Change the Go version of the Dockerfiles in src/controller, src/proxy and src/broker with go-version, in the same pull request, with the image's new digest.
+# For a known flaw it opens a pull request at once, if GitHub has reviewed the flaw. vulnerabilities.yaml looks for the others, and for flaws in Go itself.
+# docs/VULNERABILITIES.md lists each flaw and its fix.
 version: 2
 updates:
   - package-ecosystem: uv              # pyproject.toml and uv.lock
@@ -14,7 +16,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: gomod           # each go.mod and go.sum
-    directories: [/src/controller, /src/proxy, /src/broker, /src/requestid, /tests/broker]
+    directories: [/src/controller, /src/proxy, /src/broker, /src/requestid, /tests/broker, /tests/two-customers/agent]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     # Substrate's module brings its own versions of the Kubernetes libraries: 1.1.0 needs a pre-release that controller-runtime doesn't
