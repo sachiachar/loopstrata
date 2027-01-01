@@ -322,6 +322,31 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 
 **Not tried:** a change of the settings while an Org keeps its rights before and after it. How long its calls then stop wasn't measured.
 
+## A Tool with a key
+
+**1 Jan 2027: passed.** [tool-keys.sh](tool-keys.sh) ran agentgateway 1.8.1 with two copies on LKE, beside another installation. An `mcp` Tool was at [a small server](outside/) at Vercel, outside the cluster. That server gives back the headers that it gets. The loops of the Platform, the Orgs, the Tools, the AccessPolicies and the gateways ran, and so did the real reader.
+
+| Tried | Result |
+|---|---|
+| The reader lists the tools of the server outside | `OperationsFound` is `True` |
+| No cluster admin allowed the key's Secret | `CredentialMissing`, and calls get 404 |
+| A cluster admin allows it | Both copies send the right key after 35 s |
+| What the server outside gets | The key. No piece of the user's token |
+| The other Org's Tool names a Secret of the same name, which that Org doesn't have | Calls get 404 |
+| A new value in the same Secret | Both copies send it after 59 s |
+| Another Secret, in the header `x-api-key` without a prefix | After 36 s. `Authorization` is gone |
+| A Secret that doesn't name the server's host | `HostNotAllowed`, and calls get 404 |
+| The cluster admin takes the right away | Both copies refuse after 58 s |
+| A public name that leads into the cluster | The reader refuses it |
+| The driver gets that name all the same, and the server there has a certificate that no authority signed | The call fails with 500. The server got connections, and no request |
+| Search for the three keys in logs, ConfigMaps, Events, statuses and the gateway's resources | None found |
+
+**Stand-ins:** the identity provider's driver, the issuer of tokens, the server outside, and the caller. Our kinds were in an API server of the test's own. The cluster's admission policy lets only the installed controller put its owner's mark on a Secret, so the test used another label there.
+
+**An earlier run that day failed** before it tried anything: the test's Platform named no gateway for models.
+
+**Not tried:** a real vendor, an agent and the identity broker in front, and an `openapi` Tool with a key.
+
 ## Run it
 
 You need Docker, [kind](https://kind.sigs.k8s.io/), Helm, kubectl and Go. It takes about 10 minutes. The longest part is the wait for the copy that was cut off:
@@ -349,6 +374,7 @@ tests/agentgateway/scale.sh        # STEPS="drain" tests/agentgateway/scale.sh r
 **[Limits on a cluster](#limits-on-a-cluster)** needs [the test cluster](../cluster/README.md), an installation of agentgateway in `agentgateway-system`, and Go. It needs no Docker. Run [image.sh](../cluster/image.sh) first: it makes the registry. It uses four namespaces of its own, `lt-119-…`, and one NetworkPolicy in `agentgateway-system`. It stops if the installation beside it changes, and removes its parts at the end. Its image stays in the cluster's registry:
 
 ```sh
+OUTSIDE=https://<host> tests/agentgateway/tool-keys.sh   # a Tool with a key. First put outside/ online: run `vercel deploy --prod` there. Delete that project after the run
 tests/agentgateway/limits.sh       # tests/agentgateway/limits.sh --remove removes what an earlier run left
 ```
 

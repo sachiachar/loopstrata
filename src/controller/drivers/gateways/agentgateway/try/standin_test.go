@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 //   - standin-dial: tries which addresses its pod can connect to, and ends.
 //   - standin-mcp: an Org's MCP server, with the tools get_order and refund. It says its name and its Org, and whether a token came.
 //     The argument seconds says how long a call takes.
+//   - standin-tls: a server whose certificate no authority signed (toolkeys_test.go).
 //   - standin-hangs: a server that takes each request and never answers.
 //
 // None repeats a token or a key.
@@ -44,6 +46,8 @@ func TestStandIn(t *testing.T) {
 	case "standin-dial":
 		dial(t)
 		return
+	case "standin-tls":
+		t.Fatal(badTLS())
 	case "standin-mcp":
 		h = http.HandlerFunc(mcpServer)
 	case "standin-hangs":
@@ -90,7 +94,7 @@ func sign(kid string, k *rsa.PrivateKey, claims map[string]any) string {
 // and /<org>/late/<any> too, but only 3 s after it was first asked. agentgateway fetches the keys of each address, so a new one is as a new Org.
 func issuer() http.Handler {
 	keys := map[string]*rsa.PrivateKey{}
-	for _, org := range orgs {
+	for _, org := range append(slices.Clone(orgs), "initech") { // initech is for tool-keys only
 		k, err := rsa.GenerateKey(rand.Reader, 2048)
 		if err != nil {
 			panic(err)
