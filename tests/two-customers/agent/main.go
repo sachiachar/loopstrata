@@ -33,6 +33,7 @@ const idHeader = "Loopstrata-Request"
 // step is one thing to do. ID and Auth replace what the agent sends by itself; "-" leaves it out.
 type step struct {
 	Do, Model, Name, To, ID, Auth, For string
+	Headers                            map[string]string // for `get`
 }
 
 // result has what came back. Said is an answer's text, and Error the agent's own.
@@ -42,6 +43,7 @@ type result struct {
 	Status int               `json:"status,omitempty"`
 	Said   string            `json:"said,omitempty"`
 	Error  string            `json:"error,omitempty"`
+	At     string            `json:"at,omitempty"`    // when the answer to a `get` came
 	Holds  map[string]string `json:"holds,omitempty"` // what's in the sandbox, by its place
 }
 
@@ -93,7 +95,9 @@ func do(r *http.Request, s step) result {
 	case "get": // another host
 		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 		defer cancel()
-		return ask(ctx, http.MethodGet, s.To, nil, nil)
+		got := ask(ctx, http.MethodGet, s.To, nil, s.Headers)
+		got.At = time.Now().UTC().Format(time.RFC3339)
+		return got
 	case "id": // for a test that gives it to another agent. A real agent never does this
 		return result{Said: r.Header.Get(idHeader)}
 	case "trace":
