@@ -171,7 +171,7 @@ Hosts a sandbox may reach besides the platform's own, and credentials added outs
 | spec.rules[].credential | object |  |  | A header whose value the egress gateway replaces with a credential. |
 | spec.rules[].credential.header | string | yes |  | The header. (`^[A-Za-z0-9-]+$`) |
 | spec.rules[].credential.prefix | string |  | `` | Put before the credential, such as `Bearer `. |
-| spec.rules[].credential.secret | object | yes |  | Where the credential is, in the Agent's Org namespace. |
+| spec.rules[].credential.secret | object | yes |  | Where the credential is, in the controller's namespace. The Secret also names the Agent's Org and the rule's hosts. `{agent}` in its name is the Agent's name. |
 | spec.rules[].credential.secret.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
 | spec.rules[].credential.secret.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 

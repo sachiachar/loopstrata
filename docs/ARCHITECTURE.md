@@ -340,7 +340,7 @@ The controller builds the policy when it creates an actor, and again when a prof
    - no wildcard (`*.example.com`) on a rule that adds a credential, since every matching host
      would receive it;
    - `https` only; plain `http` is allowed only with `internal: true`, to such a Service;
-   - every credential's Secret exists in the Org's namespace, with the label below.
+   - every credential's Secret exists in the controller's namespace, and names [the Org](CONTROLLER.md#who-puts-a-key-where) and each host of the rule.
 4. **Merge** the rules into one list. The same host in two profiles with different credentials is
    an error.
 5. **Translate** each rule into Substrate's `EgressRule`:
@@ -348,7 +348,7 @@ The controller builds the policy when it creates an actor, and again when a prof
    | Profile | Substrate egress policy |
    |---|---|
    | `https: { hosts, ports }` | `https: { hostnames, ports }` (port 443 unless given) |
-   | `credential: { header, prefix, secret: <name>/<key> }` | `effects.replace_headers: { header, prefix, credential_uri: ate-secret://k8s.io/default/<org>/<name>/<key> }` |
+   | `credential: { header, prefix, secret: <name>/<key> }` | `effects.replace_headers: { header, prefix, credential_uri: ate-secret://k8s.io/default/<org>/egress/<copy> }`, where `<copy>` is [the controller's copy](CONTROLLER.md#the-key-of-an-egressprofile) of the key for that host |
    | `http: { hosts }` (`internal` only) | `http: { hostnames }` |
 
 6. **Apply** it with `CreateActorEgressPolicy` on a new actor, or `UpdateActorEgressPolicy` on

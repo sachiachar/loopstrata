@@ -655,6 +655,7 @@ func TestWhatASandboxMayReach(t *testing.T) {
 	put(t, cluster.Status, traces)
 	put(t, cluster.Admin, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "loopstrata", Namespace: "rel-reach"}, RoleRef: testcluster.OrgRole,
 		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "controller", Namespace: testcluster.Namespace}}})
+	egressSecret(t, "rel-reach", "helper-key", "a.example.net,b.example.net")
 	spec := granting(getOnly)
 	grant := spec.Agents["helper"]
 	grant.Egress = []string{"reach-granted", "reach-more"}
@@ -688,11 +689,11 @@ func TestWhatASandboxMayReach(t *testing.T) {
 			return nil
 		})
 	}
-	with := []drivers.Added{{Header: "X-Key", Prefix: "Key ", Secret: &drivers.SecretKey{Namespace: "rel-reach", Name: "helper-key", Key: "value"}}}
+	with := func(host string) drivers.Reach { return keyed("rel-reach", "helper-key", host) }
 	ofUsual := drivers.Reach{Hosts: []string{"usual.example.net"}, Ports: []int{443}}
 	wild := drivers.Reach{Hosts: []string{"*.example.org"}, Ports: []int{8443}}
 	// Not reach-more, which it didn't ask for. And the broker's host stays the platform's own.
-	reaches("at first", drivers.Reach{Hosts: []string{"a.example.net", "b.example.net"}, Ports: []int{443}, Add: with}, ofUsual, wild)
+	reaches("at first", with("a.example.net"), with("b.example.net"), ofUsual, wild)
 	w.ate.mu.Lock()
 	env := w.ate.templates["rel-reach-space/"+template].Env
 	w.ate.mu.Unlock()
@@ -705,7 +706,7 @@ func TestWhatASandboxMayReach(t *testing.T) {
 		p.Spec.Rules[0].HTTPS.Hosts = []string{"a.example.net"}
 		p.Spec.Rules[0].Credential = credential("another")
 	})
-	reaches("with a clash", drivers.Reach{Hosts: []string{"b.example.net"}, Ports: []int{443}, Add: with}, wild)
+	reaches("with a clash", with("b.example.net"), wild)
 	edit(t, usual, func(p *v1alpha1.EgressProfile) {
 		p.Spec.Rules = []v1alpha1.EgressProfileRule{{HTTPS: &v1alpha1.Destination{Hosts: []string{"usual.example.net"}}}}
 	})

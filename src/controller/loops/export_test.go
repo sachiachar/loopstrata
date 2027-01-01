@@ -9,6 +9,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"loopstrata.org/controller/api/v1alpha1"
+	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 )
 
@@ -113,3 +114,8 @@ func LongestQuiet(t testing.TB, d time.Duration) {
 }
 
 var quietIs = 400 * time.Millisecond
+
+// EgressKey is where the value of a profile's key is in the Secret `egress`.
+func EgressKey(agent, secret, key, host string) string {
+	return egressKey(agent, drivers.SecretKey{Name: secret, Key: key}, host)
+}

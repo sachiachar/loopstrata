@@ -152,7 +152,22 @@ func (g *agents) run(ctx context.Context, k *engine.Kit, a *v1alpha1.Agent) (tim
 		if first == "" && !may {
 			judged["RevisionReady"] = waits("the Org isn't TracesReady, so nothing new is released")
 		}
-		look = rel.run(ctx, judged, may)
+		look = rel.run(ctx, judged, may && rel.keys == nil)
+		if rel.keys != nil { // no watch shows a Secret
+			was := judged["RevisionReady"].Message
+			_ = judged.Judge("RevisionReady", rel.keys)
+			j := judged["RevisionReady"]
+			if was != "" {
+				j.Message += ". " + was
+			}
+			judged["RevisionReady"] = j
+			if first != "" { // the status shows no later condition
+				shown := judged[first]
+				shown.Message = strings.TrimPrefix(shown.Message+"; "+j.Message, "; ")
+				judged[first] = shown
+			}
+			look = min(look, agentLooks)
+		}
 		if j := judged[first]; first != "" && judged["RevisionReady"].Reason == connectionsOpen { // the status shows no later condition
 			j.Message = strings.TrimPrefix(j.Message+"; "+judged["RevisionReady"].Message, "; ")
 			judged[first] = j

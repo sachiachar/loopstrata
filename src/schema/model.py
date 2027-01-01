@@ -317,7 +317,7 @@ kind("EgressProfile", "egressprofiles", "Cluster",
              "credential": obj("A header whose value the egress gateway replaces with a credential.", {
                  "header": string("The header.", pattern=r"^[A-Za-z0-9-]+$"),
                  "prefix": string("Put before the credential, such as `Bearer `.", default=""),
-                 "secret": secret_ref("Where the credential is, in the Agent's Org namespace."),
+                 "secret": secret_ref("Where the credential is, in the controller's namespace. The Secret also names the Agent's Org and the rule's hosts. `{agent}` in its name is the Agent's name."),
              }, required=("header", "secret")),
          }, rules=[
              ("has(self.https) != has(self.http)", "a rule sets exactly one of https and http"),

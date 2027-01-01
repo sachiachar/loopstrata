@@ -334,7 +334,7 @@ spec:
       credential:                                        # added outside the sandbox
         header: Authorization
         prefix: "Bearer "
-        secret: { name: "{agent}-github", key: token }   # {agent} is the Agent using the profile
+        secret: { name: "{agent}-github", key: token }   # in the controller's namespace. {agent} is the Agent using the profile
 ```
 
 Most agents need no profile. Every sandbox can reach the platform's own addresses (its Org's gateways,
@@ -1074,6 +1074,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | An Org's test users' passwords, its sources' git tokens and bucket keys | Running Evals; reading sources | Each is for one Org. A source's goes to [the reader](CONTROLLER.md#reading-what-an-org-points-to), for that one read |
 | Agents' client credentials | Made by the controller, and used by [the identity broker](IDENTITY-BROKER.md) | One agent. In the broker's namespace |
 | The traces' keys | Made by a person, copied by the controller, and added outside the sandbox | One Org. In the Org's namespace |
+| [The keys of EgressProfiles](CONTROLLER.md#the-key-of-an-egressprofile) | The same | One Org, and the hosts that the Secret names. Copies in the Org's namespace |
 | Knowledge-base API key | Datasets and documents | The platform's tenant |
 | The trace store's key, one for each Org | Send traces. It can't read them | One project |
 | Its service account at `ateapi` | Atespaces, templates, actors, egress policies | Global atespace creation |

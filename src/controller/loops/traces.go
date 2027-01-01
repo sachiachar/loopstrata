@@ -44,7 +44,7 @@ func takeTracesAway(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) error {
 		return nil
 	}
 	whose, store := drivers.Org{Name: o.Name, UID: o.UID}, o.Spec.Traces
-	there, err := findTracesSecret(ctx, k, whose)
+	there, err := findSecret(ctx, k, whose, tracesSecret)
 	if e, ok := errors.AsType[*drivers.Error](err); ok && e.Reason == "NotOurs" {
 		there, err = nil, nil // a team's own
 	}
@@ -127,7 +127,7 @@ func putTracesSecret(ctx context.Context, k *engine.Kit, o drivers.Org, project 
 	for name, value := range project.Headers {
 		want.Data[keyFor(name, project.Host)] = []byte(value)
 	}
-	there, err := findTracesSecret(ctx, k, o)
+	there, err := findSecret(ctx, k, o, tracesSecret)
 	if err != nil {
 		return err
 	}
@@ -141,15 +141,15 @@ func putTracesSecret(ctx context.Context, k *engine.Kit, o drivers.Org, project 
 		there = nil
 	}
 	if there == nil {
-		return written(k.Create(ctx, want), "make")
+		return written(k.Create(ctx, want), "make", tracesSecret)
 	}
 	want.ResourceVersion, want.Type = there.ResourceVersion, there.Type
-	return written(k.Update(ctx, want), "change")
+	return written(k.Update(ctx, want), "change", tracesSecret)
 }
 
 // removeTracesSecret removes the Secret if it's the controller's. Another's isn't in the way.
 func removeTracesSecret(ctx context.Context, k *engine.Kit, o drivers.Org) error {
-	there, err := findTracesSecret(ctx, k, o)
+	there, err := findSecret(ctx, k, o, tracesSecret)
 	if e, ok := errors.AsType[*drivers.Error](err); ok && e.Reason == "NotOurs" || err == nil && there == nil {
 		return nil
 	}
@@ -158,34 +158,34 @@ func removeTracesSecret(ctx context.Context, k *engine.Kit, o drivers.Org) error
 	}
 	only := client.Preconditions{UID: &there.UID, ResourceVersion: &there.ResourceVersion}
 	if err := k.Delete(ctx, there, only); !apierrors.IsNotFound(err) {
-		return written(err, "remove")
+		return written(err, "remove", tracesSecret)
 	}
 	return nil
 }
 
-// findTracesSecret is the Org's Secret as it is now. It's nil if there's none.
-func findTracesSecret(ctx context.Context, k *engine.Kit, o drivers.Org) (*corev1.Secret, error) {
+// findSecret is the Secret of that name that the controller keeps in the Org's namespace, as it is now. It's nil if there's none.
+func findSecret(ctx context.Context, k *engine.Kit, o drivers.Org, name string) (*corev1.Secret, error) {
 	there := &corev1.Secret{}
-	if err := k.Live.Get(ctx, types.NamespacedName{Namespace: o.Name, Name: tracesSecret}, there); apierrors.IsNotFound(err) {
+	if err := k.Live.Get(ctx, types.NamespacedName{Namespace: o.Name, Name: name}, there); apierrors.IsNotFound(err) {
 		return nil, nil
 	} else if err != nil {
-		return nil, written(err, "read")
+		return nil, written(err, "read", name)
 	}
-	return there, engine.Ours(there, o.UID, "Secret "+tracesSecret+" in namespace "+o.Name)
+	return there, engine.Ours(there, o.UID, "Secret "+name+" in namespace "+o.Name)
 }
 
 // written turns what the API server answered about the Secret into words of our own. Neither a status nor the log has its text: that can hold
 // what's in the Secret.
-func written(err error, what string) error {
+func written(err error, what, name string) error {
 	switch {
 	case err == nil:
 		return nil
 	case apierrors.IsForbidden(err):
 		// Again: a new RoleBinding takes a moment until the API server knows it.
-		return &drivers.Error{Reason: "Refused", Again: true, Message: "the API server doesn't let the controller " + what + " the Secret " + tracesSecret +
+		return &drivers.Error{Reason: "Refused", Again: true, Message: "the API server doesn't let the controller " + what + " the Secret " + name +
 			" in the Org's namespace: install policies/controller-rights.yaml, and look at the quotas and the admission policies"}
 	case apierrors.IsInvalid(err):
-		return drivers.Refused("the API server refuses the Secret %s: it isn't valid", tracesSecret)
+		return drivers.Refused("the API server refuses the Secret %s: it isn't valid, or it's larger than 1 MiB", name)
 	}
-	return drivers.TryAgain("the API server didn't %s the Secret %s, or somebody else changed it at the same time", what, tracesSecret)
+	return drivers.TryAgain("the API server didn't %s the Secret %s, or somebody else changed it at the same time", what, name)
 }

@@ -60,6 +60,10 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 	if err := takeSignInAway(ctx, k, live); err != nil {
 		return 0, err
 	}
+	// An Agent's loop keeps its own keys there. This takes away those of Agents that are gone: the last one of an Org wakes no other.
+	if _, err := keepEgress(ctx, k, drivers.Org{Name: live.Name, UID: live.UID}, "", nil); err != nil {
+		return 0, err
+	}
 	again, often, err := setUp(ctx, k, after, judged)
 	if err != nil {
 		return 0, err
