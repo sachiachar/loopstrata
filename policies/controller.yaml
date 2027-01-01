@@ -95,7 +95,8 @@ spec:
   validationActions: [Deny]
 ---
 # The controller changes and deletes only the Secrets it made. The label `loopstrata.org/owner` marks them, and nobody else can set it.
-# The annotation `loopstrata.org/hosts` says where a Secret's value may be sent. It's set when the Secret is made, and stays.
+# The annotation `loopstrata.org/hosts` says where a Secret's value may be sent, and `loopstrata.org/org` which Org may use it. They're set when the Secret
+# is made, and stay.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: { name: secrets.loopstrata.org }
@@ -113,6 +114,8 @@ spec:
     - { name: oldOwner, expression: "oldObject == null ? '' : oldObject.metadata.?labels['loopstrata.org/owner'].orValue('')" }
     - { name: hosts, expression: "object == null ? '' : object.metadata.?annotations['loopstrata.org/hosts'].orValue('')" }
     - { name: oldHosts, expression: "oldObject == null ? '' : oldObject.metadata.?annotations['loopstrata.org/hosts'].orValue('')" }
+    - { name: org, expression: "object == null ? '' : object.metadata.?annotations['loopstrata.org/org'].orValue('')" }
+    - { name: oldOrg, expression: "oldObject == null ? '' : oldObject.metadata.?annotations['loopstrata.org/org'].orValue('')" }
   validations:
     - expression: "request.operation != 'CREATE' || variables.isController == (variables.owner != '')"
       message: the controller labels each Secret it makes with loopstrata.org/owner, and nobody else uses that label
@@ -124,6 +127,8 @@ spec:
       message: the controller keeps the label loopstrata.org/owner on its Secrets
     - expression: "request.operation != 'UPDATE' || variables.isController || variables.hosts == variables.oldHosts"
       message: where a Secret may be sent can't be changed. Make a new Secret
+    - expression: "request.operation != 'UPDATE' || variables.isController || variables.org == variables.oldOrg"
+      message: which Org may use a Secret can't be changed. Make a new Secret
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

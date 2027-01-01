@@ -47,7 +47,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: loopstrata-org }
 rules:
-  # A Tool's key isn't here: a cluster admin allows each one by its name, with a Role of its own. docs/CONTROLLER.md#the-key-of-a-tool
   # `create` can't name a Secret: Kubernetes doesn't know the name yet when it checks this.
   - { apiGroups: [""], resources: [secrets], verbs: [create] }
   - { apiGroups: [""], resources: [secrets], resourceNames: [traces], verbs: [get, update, delete] }
@@ -58,7 +57,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: { name: controller, namespace: loopstrata-system }
 rules:
-  # The Secrets of the Platform's providers, each by its name when it's needed.
+  # The Secrets that a Platform admin makes: the providers' and the Orgs' keys. Each is read by its name when it's needed.
   - { apiGroups: [""], resources: [secrets], verbs: [get] }
   # The accepted policies, policy-<org>. The gateways' records, live-…. The copies of the Tools' OpenAPI documents, openapi-….
   # docs/CONTROLLER.md#what-it-stores. No watch, and no patch.

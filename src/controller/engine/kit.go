@@ -282,6 +282,21 @@ const (
 	OrgLabel = "loopstrata.org/org"
 )
 
+// SecretFor is a Secret that an Org's resource names, with a key that a person put in the controller's namespace for that Org. It's nil if there's none,
+// and also if it's for another Org or for none: whoever wrote the resource must not learn which Secrets the platform has.
+func (k *Kit) SecretFor(ctx context.Context, org, name string) (*corev1.Secret, error) {
+	s := &corev1.Secret{}
+	if err := k.Live.Get(ctx, types.NamespacedName{Namespace: k.Namespace, Name: name}, s); apierrors.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if org == "" || s.Annotations[drivers.OrgAnnotation] != org {
+		return nil, nil
+	}
+	return s, nil
+}
+
 // Ours is an *Error, NotOurs, if an object doesn't have the owner's mark. Ask with what Live read, before each use, change or deletion, and write
 // with its resourceVersion. `what` names the object for people, such as `namespace acme`.
 func Ours(o client.Object, owner types.UID, what string) error {

@@ -355,7 +355,7 @@ kind("Model", "models", "Cluster",
 BACKEND_CREDENTIAL = obj("A key the gateway adds, for a backend that doesn't take the caller's token.", {
     "header": string("The header.", pattern=r"^[A-Za-z0-9-]+$", max_length=128, default="Authorization"),
     "prefix": string("Put before the key.", default="Bearer "),
-    "secret": secret_ref("The key, in the Org's namespace."),
+    "secret": secret_ref("The key, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org."),
 }, required=("secret",))
 
 kind("Tool", "tools", "Namespaced",
@@ -427,7 +427,7 @@ GIT = obj("A folder in a git repository.", {
     "repo": string("The repository.", pattern=HTTPS_URL),
     "path": string("The folder.", default="."),
     "ref": string("A branch, tag or commit.", default="main"),
-    "credential": secret_ref("A token, if the repository is private, in the Org's namespace."),
+    "credential": secret_ref("A token, if the repository is private, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org."),
 }, required=("repo",))
 
 kind("Knowledge", "knowledges", "Namespaced",
@@ -439,7 +439,7 @@ kind("Knowledge", "knowledges", "Namespaced",
              "bucket": obj("A prefix in an S3-compatible bucket.", {
                  "url": string("The bucket: `https://<endpoint>/<bucket>`.", pattern=HTTPS_URL),
                  "prefix": string("The prefix.", default=""),
-                 "credential": secret("Its access keys, in the Org's namespace: the keys `accessKeyId` and `secretAccessKey`."),
+                 "credential": secret("Its access keys, in the controller's namespace: the keys `accessKeyId` and `secretAccessKey`. Its annotation `loopstrata.org/org` must name the Org."),
              }, required=("url", "credential")),
          }, rules=[("has(self.git) != has(self.bucket)", "a source sets exactly one of git and bucket")]),
              "The sources.", min_items=1),
@@ -735,7 +735,7 @@ kind("Eval", "evals", "Namespaced",
              "name": string("Its name in the identity provider, as a case's `user` or a persona's `metadata.user` gives it.",
                             pattern=r"^[A-Za-z0-9][A-Za-z0-9._@-]*$", max_length=100),
              "role": string("Its role.", pattern=ROLE, max_length=128),
-             "credential": secret_ref("Its password, in the Org's namespace."),
+             "credential": secret_ref("Its password, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org."),
          }, required=("name", "role", "credential")),
              "Who asks. Tools really run, so these users must own only test data.", min_items=1, max_items=32),
          "timeout": duration("A run's time limit; a run over it is `Errored`.", default="1h"),

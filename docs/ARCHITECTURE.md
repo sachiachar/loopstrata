@@ -166,7 +166,7 @@ flowchart TB
 | | Cluster admin | Platform admin | Org admin |
 |---|---|---|---|
 | **Looks after** | Kubernetes: nodes, network, upgrades, backups | Loopstrata and its providers, for all customers | One customer's users |
-| **Changes** | CRDs, [admission policies](../policies/), cluster roles, Substrate's installation | Platform, Org and Model, and the controller's settings, in git. Makes the Secrets for the providers | Users and their roles, at the identity provider |
+| **Changes** | CRDs, [admission policies](../policies/), cluster roles, Substrate's installation | Platform, Org and Model, and the controller's settings, in git. Makes the Secrets for the providers, and [for the Orgs' keys](CONTROLLER.md#who-puts-a-key-where) | Users and their roles, at the identity provider |
 | **Rights in Kubernetes** | All: `cluster-admin` | In the controller's namespace only: make a Secret, and look at Pods, logs and records ([the Role](../policies/platform-admin.yaml)) | None |
 | **Must not have** | A part in daily work on Loopstrata | `cluster-admin`. The right to read, change or delete a Secret, or to start a Pod | A view of another Org. The right to change [the owner mark](CONTROLLER.md#the-owner-mark) or an agent's client |
 | **Works for** | The company that runs the cluster | The company that runs Loopstrata | The customer |
@@ -218,7 +218,7 @@ This table gives each activity to a role. **Loopstrata is never accountable:** i
 | Install the CRDs, the admission policies and the controller's rights | – | **A/R** | C | – | C | – | – | – | – |
 | Give people their rights in Kubernetes | – | R | C | – | **A** | I | I | I | I |
 | Configure and upgrade Loopstrata | – | S | **A/R** | I | C | I | I | I | I |
-| Look after the providers, and make the Secrets for them | – | – | **A/R** | – | C | – | – | – | – |
+| Look after the providers, and make the Secrets for them and for the Orgs' keys | – | – | **A/R** | – | C | – | – | – | – |
 | Approve a change of the Platform or of the controller's installation | – | C | C | – | **A/R** | I | – | – | – |
 | Delete a Secret that's no longer used | – | R | **A** | – | I | – | – | – | – |
 | Add a customer (an Org) | R | I | **A** | C | C | I | I | I | I |

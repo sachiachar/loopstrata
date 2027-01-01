@@ -1660,8 +1660,8 @@ func (r *round) accepted() (drivers.Accepted, error) {
 	return in, err
 }
 
-// toolKeys is the key of each Tool that names one, from the Secret in its Org's namespace. The controller has no right of its own to read that: a
-// cluster admin gives it for each Secret, by its name. Without the right, or without the Secret, the driver leaves out this Tool and no other.
+// toolKeys is the key of each Tool that names one, from the Secret that a Platform admin made for its Org. Without such a Secret, the driver leaves out
+// this Tool and no other.
 func (r *round) toolKeys(orgs []drivers.Rules) ([]drivers.ToolKey, error) {
 	var out []drivers.ToolKey
 	for _, o := range orgs {
@@ -1684,12 +1684,11 @@ func (r *round) toolKeys(orgs []drivers.Rules) ([]drivers.ToolKey, error) {
 			if c.Prefix != nil {
 				key.Prefix = *c.Prefix
 			}
-			s := &corev1.Secret{}
-			err := r.k.Live.Get(r.ctx, types.NamespacedName{Namespace: o.Org.Name, Name: c.Secret.Name}, s)
-			if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
+			s, err := r.k.SecretFor(r.ctx, o.Org.Name, c.Secret.Name)
+			if err != nil {
 				return nil, err
 			}
-			if err == nil {
+			if s != nil {
 				key.Credential, key.Version = drivers.NewCredential(s), string(s.UID)+"/"+s.ResourceVersion
 			}
 			out = append(out, key)

@@ -14,6 +14,10 @@ import (
 // HostsAnnotation is on a Secret, and says where its values may be sent: host names with commas between them, and no wildcards.
 const HostsAnnotation = "loopstrata.org/hosts"
 
+// OrgAnnotation is on a Secret in the controller's namespace, and names the one Org whose resources may use it. The Platform and the Orgs themselves are
+// written by the Platform's admins, and name any Secret there. All else, an Org's team can write: it gets only what has its Org's name.
+const OrgAnnotation = "loopstrata.org/org"
+
 // Credential is a Secret's values. It gives one only for a host that the Secret names: whoever can change an address can't have a credential
 // sent there. Printed or logged, it shows nothing.
 type Credential struct {

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -20,27 +19,19 @@ import (
 	"loopstrata.org/controller/testcluster"
 )
 
-// allowKey does what docs/CONTROLLER.md#the-key-of-a-tool asks of a cluster admin: the controller may read this one Secret.
-func allowKey(t *testing.T, org, secret string) (role, binding client.Object) {
+// keyFor makes a Secret as docs/CONTROLLER.md#the-key-of-a-tool asks of a Platform admin. Without an org, it names none.
+func keyFor(t *testing.T, namespace, org, name string) *corev1.Secret {
 	t.Helper()
-	named := metav1.ObjectMeta{Name: "tool-key-" + secret, Namespace: org}
-	role = &rbacv1.Role{ObjectMeta: named, Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{secret}, Verbs: []string{"get"}}}}
-	binding = &rbacv1.RoleBinding{ObjectMeta: named, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: named.Name},
-		Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "controller", Namespace: testcluster.Namespace}}}
-	put(t, cluster.Admin, role)
-	put(t, cluster.Admin, binding)
-	return role, binding
-}
-
-func keyOfTeam(t *testing.T, org, name string) *corev1.Secret {
-	t.Helper()
-	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: org, Annotations: map[string]string{drivers.HostsAnnotation: "orders.example.net"}},
+	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Annotations: map[string]string{drivers.HostsAnnotation: "orders.example.net"}},
 		StringData: map[string]string{"token": password}}
+	if org != "" {
+		s.Annotations[drivers.OrgAnnotation] = org
+	}
 	put(t, cluster.Admin, s)
 	return s
 }
 
-// The controller reads a Tool's key only where a cluster admin allowed that Secret by name. Without it, the Tool isn't published, and all else goes on.
+// A Tool gets a key only from a Secret in the controller's namespace that names its Org. Without one, the Tool isn't published, and all else goes on.
 func TestTheKeyOfATool(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -57,9 +48,9 @@ func TestTheKeyOfATool(t *testing.T) {
 				Credential: &v1alpha1.BackendCredential{Header: "x-api-key", Prefix: &prefix, Secret: v1alpha1.SecretKey{Name: secret, Key: "token"}}}}
 		}
 	}
-	edit(t, w.tool, names("first"))
-	keyOfTeam(t, "tool-key", "first")
-	keyOfTeam(t, "tool-key", "private")
+	edit(t, w.tool, names("tool-key-first"))
+	// The team's own Secret of that name doesn't count.
+	keyFor(t, "tool-key", "tool-key", "tool-key-first")
 	cluster.Start(t, gatewayDrivers(g, nil), loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways)
 	newPolicy(t, w, granting(getOnly))
 
@@ -70,7 +61,7 @@ func TestTheKeyOfATool(t *testing.T) {
 	}
 	missing := func() {
 		t.Helper()
-		if m := becomes(t, w.tool, "Published", "False", "CredentialMissing"); !strings.Contains(m, "a cluster admin hasn't allowed") || strings.Contains(m, password) {
+		if m := becomes(t, w.tool, "Published", "False", "CredentialMissing"); !strings.Contains(m, "hasn't made such a Secret for this Org") || strings.Contains(m, password) {
 			t.Errorf("it says %q", m)
 		}
 		testcluster.Eventually(t, func() error {
@@ -87,7 +78,7 @@ func TestTheKeyOfATool(t *testing.T) {
 		t.Helper()
 		becomes(t, w.tool, "Published", "True", "Published")
 		s := &corev1.Secret{}
-		if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: "tool-key", Name: secret}, s); err != nil {
+		if err := cluster.Admin.Get(t.Context(), types.NamespacedName{Namespace: testcluster.Namespace, Name: secret}, s); err != nil {
 			t.Fatal(err)
 		}
 		testcluster.Eventually(t, func() error {
@@ -100,19 +91,22 @@ func TestTheKeyOfATool(t *testing.T) {
 		})
 	}
 
-	// The Secret is there, and nobody allowed it.
+	// Nobody made it in the controller's namespace.
 	missing()
-	// Another Secret is allowed.
-	allowKey(t, "tool-key", "second")
-	looksAgain(t, g, 3)
-	missing()
+	// These are there, but one names no Org, as a provider's does, and the other names another Org. The Tool's owner can't tell them from one that isn't there.
+	keyFor(t, testcluster.Namespace, "", "tool-key-none")
+	keyFor(t, testcluster.Namespace, "tool-nokey", "tool-key-other")
+	for _, name := range []string{"tool-key-none", "tool-key-other"} {
+		edit(t, w.tool, names(name))
+		looksAgain(t, g, 3)
+		missing()
+	}
 
-	_, binding := allowKey(t, "tool-key", "first")
-	has("first")
-	for name, may := range map[string]bool{"first": true, "private": false} {
-		if err := cluster.Controller.Get(t.Context(), types.NamespacedName{Namespace: "tool-key", Name: name}, &corev1.Secret{}); (err == nil) != may || !may && !apierrors.IsForbidden(err) {
-			t.Errorf("the controller reads %s: %v", name, err)
-		}
+	edit(t, w.tool, names("tool-key-first"))
+	first := keyFor(t, testcluster.Namespace, "tool-key", "tool-key-first")
+	has("tool-key-first")
+	if err := cluster.Controller.Get(t.Context(), types.NamespacedName{Namespace: "tool-key", Name: "tool-key-first"}, &corev1.Secret{}); !apierrors.IsForbidden(err) {
+		t.Errorf("the controller reads the team's own Secret: %v", err)
 	}
 
 	// Nothing that's stored holds the key.
@@ -128,28 +122,24 @@ func TestTheKeyOfATool(t *testing.T) {
 		t.Error("a record or the configuration holds the key")
 	}
 
-	// A new key is a Secret with another name. It needs its own permission, which is there already, and no approval of the policy.
-	keyOfTeam(t, "tool-key", "second")
+	// A new key is a Secret with another name. It needs no approval of the policy.
+	second := keyFor(t, testcluster.Namespace, "tool-key", "tool-key-second")
 	n := g.deployed("tools")
-	edit(t, w.tool, names("second"))
-	has("second")
+	edit(t, w.tool, names("tool-key-second"))
+	has("tool-key-second")
 	if got := g.deployed("tools") - n; got != 1 {
 		t.Errorf("%d deploys for a new key", got)
 	}
 
-	// Back to the first, whose permission goes: the Tool leaves the gateway.
-	edit(t, w.tool, names("first"))
-	has("first")
-	if err := cluster.Admin.Delete(t.Context(), binding); err != nil {
-		t.Fatal(err)
-	}
-	missing()
-
-	// A Secret that's gone does the same.
-	edit(t, w.tool, names("second"))
-	has("second")
-	if err := cluster.Admin.Delete(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "second", Namespace: "tool-key"}}); err != nil {
-		t.Fatal(err)
+	// The old one can go. When the new one goes too, the Tool leaves the gateway.
+	for _, s := range []*corev1.Secret{first, second} {
+		if err := cluster.Admin.Delete(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		if s == first {
+			looksAgain(t, g, 3)
+			has("tool-key-second")
+		}
 	}
 	missing()
 }

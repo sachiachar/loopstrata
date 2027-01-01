@@ -77,7 +77,8 @@ spec:
                             default: 'Bearer '
                           secret:
                             type: object
-                            description: The key, in the Org's namespace.
+                            description: The key, in the controller's namespace. Its annotation `loopstrata.org/org`
+                              must name the Org.
                             properties:
                               name:
                                 type: string

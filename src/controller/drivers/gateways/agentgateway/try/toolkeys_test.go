@@ -23,7 +23,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -237,8 +236,8 @@ func toolKeys(t *testing.T) {
 	private.Start(t, drivers.Set{"keycloak": issuers{}, "substrate": noSandboxes{}, "agentgateway": agentgateway.New(kube)},
 		loops.Platform, loops.Org, loops.Tool, loops.AccessPolicy, loops.Gateways)
 	secret := func(name, hosts, value string) {
-		k.create(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "acme", Annotations: map[string]string{drivers.HostsAnnotation: hosts}},
-			Data: map[string][]byte{"token": []byte(value)}}, private.Admin)
+		k.create(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testcluster.Namespace,
+			Annotations: map[string]string{drivers.HostsAnnotation: hosts, drivers.OrgAnnotation: "acme"}}, Data: map[string][]byte{"token": []byte(value)}}, private.Admin)
 	}
 	bearer, none := "Bearer ", ""
 	credential := func(name string) *v1alpha1.BackendCredential {
@@ -260,7 +259,6 @@ func toolKeys(t *testing.T) {
 			Agents: map[string]v1alpha1.AgentGrant{"a": {Tools: []string{"search.arrived"}}}, Roles: map[string][]string{"search.arrived": {"customer"}}}}
 	}
 	both := host + "," + gwHost
-	secret("first", both, first)
 
 	// The real reader lists the tools of the server outside, without a key.
 	for _, org := range orgs {
@@ -272,34 +270,25 @@ func toolKeys(t *testing.T) {
 	tool := tools["acme"]
 	missing := func(org string) {
 		t.Helper()
-		k.becomes(tools[org], "Published", status.False, "a cluster admin hasn't allowed", 2*time.Minute)
+		k.becomes(tools[org], "Published", status.False, "hasn't made such a Secret for this Org", 2*time.Minute)
 	}
 	missing("acme")
-	missing("globex") // it names a Secret of the same name, which is in Acme's namespace only
-	k.refused("No cluster admin allowed the Secret", "acme")
+	k.refused("There's no Secret yet", "acme")
 
-	allow := func(secret string) *rbacv1.RoleBinding {
-		t.Helper()
-		named := metav1.ObjectMeta{Name: "tool-key-" + secret, Namespace: "acme"}
-		k.create(&rbacv1.Role{ObjectMeta: named, Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{secret}, Verbs: []string{"get"}}}}, private.Admin)
-		b := &rbacv1.RoleBinding{ObjectMeta: named, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: named.Name},
-			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "controller", Namespace: testcluster.Namespace}}}
-		k.create(b, private.Admin)
-		return b
-	}
-	binding := allow("first")
-	k.has("A cluster admin allows the Secret", "acme", "authorization", "Bearer "+first)
+	secret("first", both, first)
+	k.has("A Platform admin makes the Secret", "acme", "authorization", "Bearer "+first)
 	k.becomes(tool, "Published", status.True, "", time.Minute)
 	h, _ := k.arrived(k.ips[0], "acme")
 	result(t, "The headers that the server outside gets", strings.Join(slices.Sorted(maps.Keys(h)), ", "))
 	for _, name := range []string{"user-agent", "loopstrata-tool-call", "traceparent"} {
 		result(t, "The header "+name, h[name])
 	}
-	k.refused("The other Org, whose Tool names a Secret of the same name", "globex")
+	missing("globex") // it names the same Secret, which is for Acme
+	k.refused("The other Org, whose Tool names the same Secret", "globex")
 
 	// A new value in the same Secret.
 	s := &corev1.Secret{}
-	if err := private.Admin.Get(k.ctx, types.NamespacedName{Namespace: "acme", Name: "first"}, s); err != nil {
+	if err := private.Admin.Get(k.ctx, types.NamespacedName{Namespace: testcluster.Namespace, Name: "first"}, s); err != nil {
 		t.Fatal(err)
 	}
 	s.Data["token"] = []byte(second)
@@ -310,7 +299,6 @@ func toolKeys(t *testing.T) {
 
 	// Another Secret, and another header without a prefix.
 	secret("second", both, third)
-	allow("second")
 	change(k.limited, tool, func(o *v1alpha1.Tool) {
 		o.Spec.Backend.MCP.Credential = &v1alpha1.BackendCredential{Header: "x-api-key", Prefix: &none, Secret: v1alpha1.SecretKey{Name: "second", Key: "token"}}
 	})
@@ -321,7 +309,6 @@ func toolKeys(t *testing.T) {
 
 	// A Secret that doesn't name the server's host.
 	secret("elsewhere", "other.example.net,"+gwHost, first)
-	allow("elsewhere")
 	change(k.limited, tool, func(o *v1alpha1.Tool) { o.Spec.Backend.MCP.Credential = credential("elsewhere") })
 	k.becomes(tool, "Published", status.False, "", 2*time.Minute)
 	if c := k.said(tool, "Published"); c.Reason != "HostNotAllowed" {
@@ -331,10 +318,10 @@ func toolKeys(t *testing.T) {
 
 	change(k.limited, tool, func(o *v1alpha1.Tool) { o.Spec.Backend.MCP.Credential = credential("first") })
 	k.has("The first Secret again", "acme", "authorization", "Bearer "+second)
-	if err := private.Admin.Delete(k.ctx, binding); err != nil {
+	if err := private.Admin.Delete(k.ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	k.refused("The cluster admin takes the right away", "acme")
+	k.refused("The Secret is deleted", "acme")
 	missing("acme")
 
 	// Nothing that the controller stored or said has a key.

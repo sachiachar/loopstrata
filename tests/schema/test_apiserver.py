@@ -306,6 +306,7 @@ def test_nobody_else_marks_a_secret_as_the_controllers(guarded):
 
 
 HOSTS = "loopstrata.org/hosts"
+ORG = "loopstrata.org/org"
 
 
 def test_where_a_secret_may_be_sent_cannot_be_changed(guarded):
@@ -367,6 +368,16 @@ def test_the_controller_may_restart_it_and_makes_no_deployment(restarting, guard
     assert guarded("create", "--dry-run=server", "-f", "-", doc=another).returncode == 0
 
 
+def test_which_org_may_use_a_secret_cannot_be_changed(guarded):
+    doc = secret("acmes", "a-team")
+    doc["metadata"]["annotations"] = {ORG: "acme"}
+    assert guarded("create", "-f", "-", doc=doc).returncode == 0
+    for change in (ORG + "=globex", ORG + "-"):
+        refuses(guarded("annotate", "--overwrite", "secret", "acmes", "-n", "a-team", change), "which Org may use a Secret can't be changed")
+    refuses(guarded("annotate", "secret", "theirs", "-n", "a-team", ORG + "=acme"), "which Org may use a Secret can't be changed")      # nor added later
+    assert guarded("annotate", "secret", "acmes", "-n", "a-team", "x=y").returncode == 0
+
+
 @pytest.fixture(scope="module")
 def platform_admin(guarded):
     """Someone with policies/platform-admin.yaml and no other right."""
@@ -386,6 +397,13 @@ def test_a_platform_admin_can_make_a_secret_and_never_see_one(guarded, platform_
                       (("delete", "--raw", "/api/v1/namespaces/loopstrata-system/secrets/login", "-f", "-"), {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Foreground"})]:
         r = guarded(*args, *([] if "--raw" in args else ["-n", "loopstrata-system"]), doc=doc, by="priya")
         assert r.returncode != 0 and "Yg==" not in r.stdout + r.stderr, args      # "b", as the API server writes it
+
+
+def test_a_platform_admin_makes_an_orgs_key_and_cannot_give_it_to_another(guarded, platform_admin):
+    made = secret("acme-search-1", "loopstrata-system")
+    made["metadata"]["annotations"] = {HOSTS: "mcp.example.com", ORG: "acme"}
+    assert platform_admin("create", "-f", "-", doc=made).returncode == 0
+    assert platform_admin("annotate", "--overwrite", "secret", "acme-search-1", ORG + "=globex").returncode != 0
 
 
 @pytest.mark.parametrize("verb,what", [

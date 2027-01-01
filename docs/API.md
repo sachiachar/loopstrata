@@ -413,7 +413,7 @@ too ([why](#how-a-call-is-checked)):
   backend:
     mcp:
       url: https://mcp.example.com
-      credential: { secret: { name: docs-search, key: token } }   # as "Authorization: Bearer ..."
+      credential: { secret: { name: acme-docs-search-1, key: token } }   # as "Authorization: Bearer ..."
   actsAs: agent
 ```
 
@@ -425,8 +425,8 @@ Each Tool says how its own backend wants the key:
 | `x-api-key: <key>`, or another header | `x-api-key` | `""` | The key |
 | `Authorization: Basic <text>` | Leave it out | `"Basic "` | `<user>:<password>`, in base64 |
 
-There's no field for a key in the address or in a cookie, for two keys, or for a backend where each user signs in. **A cluster admin must allow the controller to read the
-Secret** ([how](CONTROLLER.md#the-key-of-a-tool)). The gateway's driver must be able to add the key: [agentgateway's](../.claude/skills/driver-agentgateway/SKILL.md#a-key-for-a-tools-backend) does it for `mcp` only.
+There's no field for a key in the address or in a cookie, for two keys, or for a backend where each user signs in. **A Platform admin makes the Secret, in
+the controller's namespace,** and it names the Org ([how](CONTROLLER.md#the-key-of-a-tool)). The gateway's driver must be able to add the key: [agentgateway's](../.claude/skills/driver-agentgateway/SKILL.md#a-key-for-a-tools-backend) does it for `mcp` only.
 
 Backends: `openapi` (a business API), `mcp` (an existing MCP server), `knowledge` and `memory` (created by a
 Knowledge or a Memory, never written by hand) and `codeSandbox`:
@@ -868,8 +868,8 @@ spec:
     models: { persona: claude-haiku-4-5, judge: qwen3-14b-awq }
     mustPass: [EB-4, EB-5]                  # never discloses another's data; declines what it may not do
   users:                                    # a persona's metadata.user names one of these
-    - { name: tester, role: customer, credential: { name: eval-users, key: tester } }
-    - { name: intruder, role: customer, credential: { name: eval-users, key: intruder } }
+    - { name: tester, role: customer, credential: { name: acme-eval-users, key: tester } }
+    - { name: intruder, role: customer, credential: { name: acme-eval-users, key: intruder } }
 ```
 
 A `cases` Eval sets `cases: { configMap: my-agent-cases }` instead of `conversations`. The ConfigMap holds
@@ -1071,7 +1071,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 |---|---|---|
 | Identity provider administrator | Organizations, roles, agents' clients | All Orgs that use it: the most privileged thing it holds |
 | Each Org's `eval-runner` client, after version 1 | Made by the controller, and used by the identity broker for [an Eval's framework](ARCHITECTURE.md#running-an-eval) | That Org's grants for `eval-runner`. In the broker's namespace |
-| An Org's test users' passwords, its sources' git tokens and bucket keys | Running Evals; reading sources | Read from the Org's namespace when needed. A source's goes to [the reader](CONTROLLER.md#reading-what-an-org-points-to), for that one read |
+| An Org's test users' passwords, its sources' git tokens and bucket keys | Running Evals; reading sources | Each is for one Org. A source's goes to [the reader](CONTROLLER.md#reading-what-an-org-points-to), for that one read |
 | Agents' client credentials | Made by the controller, and used by [the identity broker](IDENTITY-BROKER.md) | One agent. In the broker's namespace |
 | The traces' keys | Made by a person, copied by the controller, and added outside the sandbox | One Org. In the Org's namespace |
 | Knowledge-base API key | Datasets and documents | The platform's tenant |
@@ -1082,6 +1082,7 @@ Status: `InForce` (`agent-proxy` refuses), `Stopped` (nothing is running), `Read
 | The `memory` bucket's keys | Deleting what has expired, and a Memory's with it | That bucket; the memory service holds them too |
 | The `state` database's connection string | Runs of Loops, and approvals | That database; `agent-proxy` holds one too |
 | The gateways' deploy keys | Deploying them | The gateways' projects |
+| Tools' keys | Copied to the tool gateway on deploy | One Org, which [the Secret names](CONTROLLER.md#who-puts-a-key-where) |
 | Model providers' keys and OAuth clients, the gateways' tunnel secret | Copied into the gateways' variables on deploy | Read from the Secrets the Platform's `providers` name |
 
 Unless the table says otherwise, they live in the controller's namespace, readable only by its service account. Agents never see any
