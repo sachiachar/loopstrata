@@ -43,7 +43,7 @@ The controller has no right to read an Org's own Secrets. So on 1 Jan 2027, a cl
 - **A cluster admin still deletes old Secrets.** A Platform admin can't, because the answer to a deletion can hold the value.
 - **An Org's keys stay when the Org is deleted.** A new Org of the same name could use them, so they must be deleted by hand.
 - **On 1 Jan 2027, only Tools followed this rule,** besides providers and trace stores. A key in an EgressProfile was still in the Org's namespace ([#377](https://github.com/sachiachar/loopstrata/issues/377)). Keys for a Knowledge's sources and an Eval's users weren't built.
-- **Not run on a real cluster on 1 Jan 2027.** The runs of that day used the earlier way, with a Role for each key.
+- **Run once on a real cluster, on 1 Jan 2027,** with one Org, one Tool and a real vendor. That another Org can't use the key was tested on an API server only.
 
 ## Links
 
