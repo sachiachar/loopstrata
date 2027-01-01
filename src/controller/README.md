@@ -189,7 +189,7 @@ gh attestation verify oci://$image@sha256:<digest of the platform> --repo sachia
 
 For the digest of another image, or one without an SBOM, the command fails. [Trivy](../release/scanner/Dockerfile) makes the SBOM in a job that can only read. The job that signs first checks it with [sbom.py](../release/sbom.py): it must be of this image, and its Go modules must fit `go.mod`. If that fails, the run fails. The image is published by then, and has no SBOM.
 
-**Not run yet:** the two jobs on GitHub. Images from before them have no SBOM, and neither has the release 0.2.0.
+**Checked with the daily images of [the first run with an SBOM](https://github.com/sachiachar/loopstrata/actions/runs/53103531535), on 1 Jan 2027:** the command above accepted the SBOM of all four programs, for both platforms. It refused an older image, and the digest of a whole image. Images from before that run have no SBOM, and neither has the release 0.2.0. No release image with an SBOM was checked yet.
 
 To build an image yourself, run `docker build src/controller`, and add `--build-arg PROGRAM=reader` for the reader. For the two others, run `docker build -f src/proxy/Dockerfile src` or `docker build -f src/broker/Dockerfile src`.
 
