@@ -86,7 +86,7 @@ It can ask for a token as any agent, so it's as sensitive as a key store. **If s
 
 ## What the controller gives it
 
-A ConfigMap `routes-<org>` for each Org, in the broker's namespace, and a Secret for each agent. [The controller writes both](CONTROLLER.md#what-the-controller-does-for-the-identity-broker). This was tested with stand-ins for the products. No broker has read them in a cluster yet. [Its Go types](../src/controller/routes/routes.go) are the format, for the controller and the broker. This is the value of its key `record`. The addresses are made up:
+A ConfigMap `routes-<org>` for each Org, in the broker's namespace, and a Secret for each agent. [The controller writes both](CONTROLLER.md#what-the-controller-does-for-the-identity-broker). The broker read them [on a real cluster](../tests/two-customers/README.md#results) on 27 Dec 2026. [Decision 0021](decisions/0021-one-address-for-models-and-for-tools.md) says why the addresses come this way. [Its Go types](../src/controller/routes/routes.go) are the format, for the controller and the broker. This is the value of its key `record`. The addresses are made up:
 
 ```json
 {

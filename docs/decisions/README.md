@@ -32,6 +32,7 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0018](0018-namespace-is-the-org.md) | An Org's namespace is the Org | Accepted | 11 Dec 2026 |
 | [0019](0019-prove-that-agents-only-send-traces.md) | The driver proves that agents can only send traces | Accepted | 31 Dec 2026 |
 | [0020](0020-each-org-names-its-trace-store.md) | Each Org names a trace store of its own | Accepted | 30 Dec 2026 |
+| [0021](0021-one-address-for-models-and-for-tools.md) | An agent has one address for models and one for tools, and the broker finds the gateway's | Accepted | 26 Dec 2026 |
 
 **0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time". 0015 was written on 27 Dec, in the same way. 0018 was written on 30 Dec, and its reasons are of that day.
 
