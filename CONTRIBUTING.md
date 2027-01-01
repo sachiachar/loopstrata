@@ -37,7 +37,7 @@ flowchart LR
 
 ### Dependabot
 
-[Dependabot](.github/dependabot.yml) proposes new versions of the Python packages, the Go modules, the GitHub actions and the base images of our programs' images, each Monday. Its pull requests are the exception to the steps above:
+[Dependabot](.github/dependabot.yml) proposes new versions of the Python packages, the Go modules, the GitHub actions, the base images of our programs' images and the scanner of these images, each Monday. Its pull requests are the exception to the steps above:
 
 - They need no issue, and no file in [changes/](#the-changelog). A maintainer reviews each one, and merges it when the checks pass.
 - An update needs an issue if it also needs a change to our code or docs, or changes a version that a document names. Open the issue, and do the work in its branch, with an entry file. Then close Dependabot's pull request.

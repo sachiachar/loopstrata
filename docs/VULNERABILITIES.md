@@ -1,6 +1,6 @@
 # Known flaws and their fixes
 
-This is the list of known flaws in what Loopstrata is built from: the Python packages, the Go modules, Go itself and the GitHub actions. It also gets each flaw in Loopstrata's own code, after the fix is out.
+This is the list of known flaws in what Loopstrata is built from: the Python packages, the Go modules, Go itself, the GitHub actions and the system packages in our images. It also gets each flaw in Loopstrata's own code, after the fix is out.
 
 **Don't add a flaw here that isn't public yet.** Report it [privately](../SECURITY.md).
 
@@ -33,6 +33,7 @@ On 2027-01-01 we compared each version that `main` ever used with [OSV](https://
 |---|---|---|
 | [Dependabot](../.github/dependabot.yml) | Flaws that GitHub has reviewed, in the Python packages, the Go modules and the actions | Shows an alert to the maintainers, and opens a pull request with the fix if it can |
 | [A check each day](../.github/workflows/vulnerabilities.yaml) | Flaws that OSV knows, in the same parts and in Go itself | Fails if a flaw isn't in this list, is open, or is back |
+| The same check, with [Trivy](https://trivy.dev) | Flaws in our published images: the system packages, and the Go modules in the program. It scans the newest release and the newest daily images, for each platform | The same. It also fails if it can't scan an image |
 
 Both are needed. On 2027-01-01, GitHub had reviewed only two of the ten flaws above.
 
@@ -44,11 +45,15 @@ When one of them reports a flaw:
 
 If there is no fix yet, only a maintainer can accept the flaw for a time. The state is then `Accepted until 2027-03-31: ` and the reason. The check fails again after that day.
 
-To run the check yourself: `python3 src/release/vulnerabilities.py`. It needs Python 3.11 or newer.
+**A release can still have a flaw that is fixed on `main`.** The check then fails until the next release. A maintainer can accept this for a time too. Add to the state, after the date of the fix: `. In releases, accepted until 2027-03-31: ` and the reason.
+
+To run the check yourself: `python3 src/release/vulnerabilities.py`. It needs Python 3.11 or newer. With `--images` it also scans the images, and needs Trivy. It needs no Docker.
+
+On 2027-01-01 the scan found no known flaw in the images of 0.2.0 and in the daily images.
 
 ## What nobody checks yet
 
-- The system packages in the base images. Dependabot proposes new base images each week, but nothing scans them.
+- Older releases and older daily images. Only the newest ones are scanned.
 - The Kubernetes API server that the tests use.
 - The image of the [test broker](../tests/broker/README.md). Its base images have no fixed version.
 - The products that Loopstrata connects to. [COMPATIBILITY.md](COMPATIBILITY.md#the-gvisor-release) has the flaws in gVisor that decide which release we accept.
