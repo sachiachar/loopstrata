@@ -21,8 +21,5 @@ jobs:
           persist-credentials: false
       # The program alone, from the image that the Dockerfile names by its digest. It gets no token: our images are public.
       - name: Get the scanner
-        run: |
-          image=$(sed -n 's/^FROM //p' src/release/scanner/Dockerfile)
-          [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest: $image"; exit 1; }
-          docker cp "$(docker create "$image")":/usr/local/bin/trivy "$RUNNER_TEMP/trivy"
+        run: bash src/release/scanner/get.sh "$RUNNER_TEMP/trivy"
       - run: TRIVY="$RUNNER_TEMP/trivy" python3 -I src/release/vulnerabilities.py --images

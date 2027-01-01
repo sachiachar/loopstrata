@@ -75,6 +75,16 @@ def test_an_older_attestation_of_an_image_that_stays_does_too():
     assert goes([40], (versions, manifests)) == []
 
 
+def test_the_sbom_of_each_platform_goes_and_stays_with_its_image():
+    """An SBOM is an attestation of one platform's image. It has a tag, and a part of its own."""
+    def with_sbom(name, days, *tags):
+        versions, manifests = image(name, days, *tags)
+        versions += [{"digest": f"sha256:{name}-sbom", "at": ago(days), "tags": [f"sha256-{name}-amd64"]}, {"digest": f"sha256:{name}-list", "at": ago(days), "tags": []}]
+        return versions, manifests | {f"sha256:{name}-sbom": {"manifests": [{"digest": f"sha256:{name}-list"}]}}
+    gone = goes([40], with_sbom("old", 90), with_sbom("kept", 80, "main"))
+    assert set(gone) == WHOLE | {"old-sbom", "old-list"}
+
+
 def test_what_has_a_tag_goes_first():
     found = goes([40], image("old", 90), image("new", 0, "main"))
     assert set(found[:2]) == {"old", "old-signed"}
