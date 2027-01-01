@@ -1,5 +1,5 @@
-# What CONTRIBUTING.md asks for before a pull request. When only documents change, the tests are skipped;
-# allowed-files.sh and the check of the changelog entries always run.
+# What CONTRIBUTING.md asks for before a pull request. When only documents change, the slow tests
+# and those in Go are skipped. When only the changelog's entries in changes/ do, all are. allowed-files.sh and the check of the changelog entries always run.
 # main requires "Checks passed", which reports either way: a check that never starts would block the pull request.
 name: Checks
 
@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      documents: ${{ steps.diff.outputs.documents }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
         with:
@@ -42,7 +43,10 @@ jobs:
         run: |
           code=true                   # also when the two can't be compared
           if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml .github/workflows/images.yaml .github/workflows/vulnerabilities.yaml .github/dependabot.yml .github/allowed-files.sh ':!*.md'; then code=false; fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          # Anything else is a document, such as the website or CODEOWNERS, but for the changelog's entries. With code, the job `checks` has these tests too.
+          documents=true
+          if $code || git diff --exit-code --stat "$BEFORE" HEAD -- . ':!changes/[0-9]*.md'; then documents=false; fi
+          printf 'code=%s\ndocuments=%s\n' "$code" "$documents" | tee -a "$GITHUB_OUTPUT"
 
   checks:
     name: Python (${{ matrix.tests }})
@@ -72,6 +76,26 @@ jobs:
         run: bash tests/get-apiserver.sh
       - name: Tests
         run: uv run pytest ${{ matrix.pytest }}
+
+  documents:
+    name: Python (what reads documents)
+    needs: changes
+    if: needs.changes.outputs.documents == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: "3.14"
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951       # v10.4.2
+      - name: The examples in the documents are valid, and the reference is up to date
+        run: uv run python src/schema/generate.py --check
+      # All but the two slow folders, which read no document. So a new test that reads one runs here without a change. Without an API server, its tests are skipped.
+      - name: Tests
+        run: uv run pytest --ignore=tests/cluster --ignore=tests/console
 
   go:
     name: Go (${{ matrix.module }})
@@ -159,20 +183,24 @@ jobs:
 
   passed:
     name: Checks passed
-    needs: [changes, checks, go, loops]
+    needs: [changes, checks, documents, go, loops]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       CHANGES: ${{ needs.changes.result }}
       CODE: ${{ needs.changes.outputs.code }}
+      DOCUMENTS: ${{ needs.changes.outputs.documents }}
       CHECKS: ${{ needs.checks.result }}
+      READERS: ${{ needs.documents.result }}
       GO: ${{ needs.go.result }}
       LOOPS: ${{ needs.loops.result }}
     steps:
       - run: |
-          echo "What changed: $CHANGES. Code: $CODE. Checks: $CHECKS. Go: $GO. Loops: $LOOPS."
-          case "$CHANGES $CODE $CHECKS $GO $LOOPS" in
-            "success true success success success" | "success false skipped skipped skipped") ;;
+          echo "What changed: $CHANGES. Code: $CODE. Documents: $DOCUMENTS. Checks: $CHECKS. What reads documents: $READERS. Go: $GO. Loops: $LOOPS."
+          case "$CHANGES, $CODE $DOCUMENTS, $CHECKS $READERS $GO $LOOPS" in
+            "success, true false, success skipped success success") ;;
+            "success, false true, skipped success skipped skipped") ;;
+            "success, false false, skipped skipped skipped skipped") ;;
             *) exit 1 ;;
           esac

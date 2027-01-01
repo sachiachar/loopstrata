@@ -1,4 +1,5 @@
 """checks.yaml splits the slow tests over jobs. Does each test still run, and does "Checks passed" wait for every job?"""
+import os
 import re
 import subprocess
 import sys
@@ -51,15 +52,59 @@ def test_checks_passed_needs_every_job():
 
     env_of = {n: next(k for k, v in job["env"].items() if v == f"${{{{ needs.{n}.result }}}}") for n in others}
 
-    def passes(code, **results):
-        env = {"PATH": "/usr/bin:/bin", "CODE": code, **{env_of[n]: r for n, r in results.items()}}
+    def passes(code, documents, /, **results):      # `documents` is a job's name too
+        env = {"PATH": "/usr/bin:/bin", "CODE": code, "DOCUMENTS": documents, **{env_of[n]: r for n, r in results.items()}}
         return subprocess.run(["bash", "-e", "-c", job["steps"][0]["run"]], env=env, capture_output=True).returncode == 0
 
-    ran, skipped = dict.fromkeys(others, "success"), {**dict.fromkeys(others, "skipped"), "changes": "success"}
-    assert passes("true", **ran) and passes("false", **skipped)
-    assert not passes("true", **skipped) and not passes("", **skipped)
-    for name in others:
-        for bad in ("failure", "cancelled", "skipped"):
-            assert not passes("true", **{**ran, name: bad}), (name, bad)
-        for bad in ("failure", "cancelled"):
-            assert not passes("false", **{**skipped, name: bad}), (name, bad)
+    # What changed, and the jobs that must run then.
+    must = {("true", "false"): others - {"documents"}, ("false", "true"): {"changes", "documents"}, ("false", "false"): {"changes"}}
+    for changed, jobs in must.items():
+        right = {n: "success" if n in jobs else "skipped" for n in others}
+        assert passes(*changed, **right), changed
+        for name in others:
+            for bad in {"failure", "cancelled", "skipped" if name in jobs else "failure"}:
+                assert not passes(*changed, **{**right, name: bad}), (changed, name, bad)
+        for other in {("true", "false"), ("false", "true"), ("false", "false"), ("true", "true"), ("", ""), ("false", "")} - {changed}:
+            assert not passes(*other, **right), (changed, other)
+
+
+@pytest.mark.parametrize("files, code, documents", [
+    (["docs/API.md"], "false", "true"),
+    ([".claude/skills/driver-new/SKILL.md"], "false", "true"),
+    (["src/controller/README.md"], "false", "true"),
+    (["site/index.html"], "false", "true"),
+    (["site/api/contact.mjs"], "false", "true"),
+    ([".github/CODEOWNERS"], "false", "true"),
+    (["changes/README.md"], "false", "true"),
+    (["changes/12-new.md", "docs/API.md"], "false", "true"),
+    (["changes/12-new.md"], "false", "false"),
+    (["src/schema/model.py"], "true", "false"),
+    (["src/schema/model.py", "docs/API.md", "changes/12-new.md"], "true", "false"),
+    ([".github/workflows/checks.yaml"], "true", "false"),
+    (None, "true", "false"),                                     # the two can't be compared
+])
+def test_what_changed(tmp_path, files, code, documents):
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.net", "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "before")
+    for f in files or []:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("new")
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "after")
+    step = next(s for s in JOBS["changes"]["steps"] if s.get("id") == "diff")
+    env = {"PATH": os.environ["PATH"], "BEFORE": "HEAD^1" if files else "0" * 40, "GITHUB_OUTPUT": str(tmp_path / "out")}
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True, capture_output=True)
+    assert (tmp_path / "out").read_text() == f"code={code}\ndocuments={documents}\n"
+    assert set(JOBS["changes"]["outputs"]) == {"code", "documents"}
+
+
+def test_only_the_folders_that_read_no_document_are_left_out_for_documents():
+    run = next(s["run"] for s in JOBS["documents"]["steps"] if "pytest" in s.get("run", ""))
+    left_out = re.findall(r"--ignore=(\S+)", run)
+    assert left_out == ["tests/cluster", "tests/console"] and run == "uv run pytest " + " ".join(f"--ignore={f}" for f in left_out)
+    for f in (f for folder in left_out for f in (ROOT / folder).glob("*.py")):
+        # A link in a comment or a docstring is none. These are the ways in which the other tests open a document.
+        assert not re.search(r"""["'/](docs|site|\.claude)["'/].*(read_text|open\()|(README|AGENTS|ROADMAP|CHANGELOG)\.md["']""", f.read_text()), f
