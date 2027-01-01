@@ -1,0 +1,54 @@
+# Known flaws and their fixes
+
+This is the list of known flaws in what Loopstrata is built from: the Python packages, the Go modules, Go itself and the GitHub actions. It also gets each flaw in Loopstrata's own code, after the fix is out.
+
+**Don't add a flaw here that isn't public yet.** Report it [privately](../SECURITY.md).
+
+## In Loopstrata itself
+
+GitHub has no published advisory for this repository (checked on 2027-01-01).
+
+## In what it's built from
+
+On 2027-01-01 we compared each version that `main` ever used with [OSV](https://osv.dev), a public database of flaws. The versions in use on that day had no known flaw. Earlier versions had these ten. We didn't check if Loopstrata's code ever used the part with the flaw.
+
+*How severe* is GitHub's rating. *Releases with it* says which of Loopstrata's releases named a version with the flaw in `go.mod`.
+
+| Flaw | Part, and its first good version | What can happen | How severe | Releases with it | State |
+|---|---|---|---|---|---|
+| [CVE-2026-97044](https://pkg.go.dev/vuln/GO-2026-7051) | `golang.org/x/net` 0.64.0 | A host name takes too much processor time | High | 0.1.0 | Fixed by [#109](https://github.com/sachiachar/loopstrata/pull/109), 2026-12-21 |
+| [CVE-2026-97047](https://pkg.go.dev/vuln/GO-2026-7052) | `golang.org/x/net` 0.64.0 | Many trailers take too much processor time in `ReverseProxy` | High | 0.1.0 | Fixed by [#109](https://github.com/sachiachar/loopstrata/pull/109), 2026-12-21 |
+| [CVE-2026-78661](https://pkg.go.dev/vuln/GO-2026-6860) | `golang.org/x/net` 0.62.0 | An HTML document takes too much processor time | High | 0.1.0 | Fixed by [#109](https://github.com/sachiachar/loopstrata/pull/109), 2026-12-21 |
+| [CVE-2026-97045](https://pkg.go.dev/vuln/GO-2026-6866) | `golang.org/x/net` 0.62.0 | Raw text in HTML is written in a wrong way | Medium | 0.1.0 | Fixed by [#109](https://github.com/sachiachar/loopstrata/pull/109), 2026-12-21 |
+| [CVE-2026-78659](https://pkg.go.dev/vuln/GO-2026-6603) | `golang.org/x/net` 0.60.0 | Trailers fill the memory of an HTTP/2 server | Not rated | None | Fixed by [#56](https://github.com/sachiachar/loopstrata/pull/56), 2026-12-17 |
+| [CVE-2026-78660](https://pkg.go.dev/vuln/GO-2026-6610) | `golang.org/x/net` 0.60.0 | An HTTP/2 client accepts wrong headers | Not rated | None | Fixed by [#56](https://github.com/sachiachar/loopstrata/pull/56), 2026-12-17 |
+| [CVE-2026-78669](https://pkg.go.dev/vuln/GO-2026-6611) | `golang.org/x/net` 0.60.0 | Repeated window changes take too much processor time | Not rated | None | Fixed by [#56](https://github.com/sachiachar/loopstrata/pull/56), 2026-12-17 |
+| [CVE-2026-78663](https://pkg.go.dev/vuln/GO-2026-6612) | `golang.org/x/net` 0.60.0 | An HTTP/2 server counts returned flow control twice | Not rated | None | Fixed by [#56](https://github.com/sachiachar/loopstrata/pull/56), 2026-12-17 |
+| [CVE-2026-97032](https://pkg.go.dev/vuln/GO-2026-6617) | `golang.org/x/net` 0.60.0 | An HTTP/2 server stops | Not rated | None | Fixed by [#56](https://github.com/sachiachar/loopstrata/pull/56), 2026-12-17 |
+| [CVE-2026-56851](https://pkg.go.dev/vuln/GO-2026-6629) | `golang.org/x/text` 0.41.0 | A text stops the program | High | None | Fixed by [#56](https://github.com/sachiachar/loopstrata/pull/56), 2026-12-17 |
+
+## How a flaw gets here
+
+| Who looks | What it sees | What it does |
+|---|---|---|
+| [Dependabot](../.github/dependabot.yml) | Flaws that GitHub has reviewed, in the Python packages, the Go modules and the actions | Shows an alert to the maintainers, and opens a pull request with the fix if it can |
+| [A check each day](../.github/workflows/vulnerabilities.yaml) | Flaws that OSV knows, in the same parts and in Go itself | Fails if a flaw isn't in this list, is open, or is back |
+
+Both are needed. On 2027-01-01, GitHub had reviewed only two of the ten flaws above.
+
+When one of them reports a flaw:
+
+1. Add a row, with the state `Open`.
+2. Merge Dependabot's pull request, or change the version by hand. Go's version is always changed by hand.
+3. Change the state to `Fixed by`, with the pull request and the date.
+
+If there is no fix yet, only a maintainer can accept the flaw for a time. The state is then `Accepted until 2027-03-31: ` and the reason. The check fails again after that day.
+
+To run the check yourself: `python3 src/release/vulnerabilities.py`. It needs Python 3.11 or newer.
+
+## What nobody checks yet
+
+- The system packages in the base images. Dependabot proposes new base images each week, but nothing scans them.
+- The Kubernetes API server that the tests use.
+- The image of the [test broker](../tests/broker/README.md). Its base images have no fixed version.
+- The products that Loopstrata connects to. [COMPATIBILITY.md](COMPATIBILITY.md#the-gvisor-release) has the flaws in gVisor that decide which release we accept.
