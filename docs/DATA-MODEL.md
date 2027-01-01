@@ -225,7 +225,7 @@ only for unattended runs is left out of it.
 | image@digest | `<registry>/<repo>@sha256:<64 hex>` | Agent images: never a tag |
 | driver | `<name>`, or `<domain>/<name>` for one made elsewhere | A provider's driver, an Eval's framework. Never a fixed list |
 | config | Free-form, checked against the schema the driver publishes | A provider's settings; a Knowledge's |
-| secret reference | `{ name, key }` | One value, in the controller's namespace, [for one Org](CONTROLLER.md#who-puts-a-key-where): a git token, a backend's key. In an EgressProfile, it's in the Org's namespace for now, and `name` may contain `{agent}` |
+| secret reference | `{ name, key }` | One value, in the controller's namespace, [for one Org](CONTROLLER.md#who-puts-a-key-where): a git token, a backend's key. In an EgressProfile, `name` may contain `{agent}` |
 | credential | `{ name }`, a whole Secret | What a driver signs in with, in the controller's namespace. The driver says which keys it holds |
 | input | `{ type, description }` by snake_case name; `string`, `number` or `boolean` | What a run of a task or a Loop is given |
 | condition | Kubernetes' `metav1.Condition` | Every kind's status |

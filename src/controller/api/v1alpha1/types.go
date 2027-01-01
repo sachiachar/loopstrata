@@ -471,7 +471,7 @@ type EgressProfileRuleCredential struct {
 	Header string `json:"header,omitzero"`
 	// Put before the credential, such as `Bearer `.
 	Prefix *string `json:"prefix,omitzero"`
-	// Where the credential is, in the Agent's Org namespace.
+	// Where the credential is, in the controller's namespace. The Secret also names the Agent's Org and the rule's hosts. `{agent}` in its name is the Agent's name.
 	Secret SecretKey `json:"secret,omitzero"`
 }
 

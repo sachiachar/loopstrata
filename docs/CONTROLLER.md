@@ -326,7 +326,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 |---|---|---|
 | `CannotSignIn` | The model gateway of an Org has no way to sign in to the Model's provider | Both |
 | `ConfigInvalid` | A `config` doesn't pass its driver's schema | Both |
-| `CredentialMissing` | A provider names no Secret, and its driver needs one. In the controller, also a Secret that isn't there or lacks a key, or [one that isn't for the Tool's Org](#who-puts-a-key-where) | Both |
+| `CredentialMissing` | A provider names no Secret, and its driver needs one. In the controller, also a Secret that isn't there or lacks a key, or [one that isn't for the Org of the Tool or the Agent](#who-puts-a-key-where) | Both |
 | `DriverNotFound` | No driver has that name | Both |
 | `HostNotAllowed` | An address that the platform doesn't open ([a Tool's or a source's](#reading-what-an-org-points-to), [an `internal` profile's](#egressprofile)). In the controller, also a host that [a Secret doesn't name](#where-a-secret-may-be-sent) | Both |
 | `InputMissing` | A Loop doesn't give a stage's Agent an input that it takes | Both |
@@ -411,6 +411,7 @@ There's no database. What's wanted is in git, and the rest is in these places:
 | Each resource's status | Conditions, revisions, Evals' results, ids given by providers |
 | Substrate | Templates and sandboxes |
 | The Secret `traces`, in the Org's namespace | [The trace store's key](#the-key-for-traces), added outside the sandbox |
+| The Secret `egress`, in the Org's namespace | Copies of [the keys of EgressProfiles](#the-key-of-an-egressprofile) that the Org's agents use, added outside the sandbox |
 | The Secrets `<org>--<agent>` and the ConfigMaps `routes-<org>`, in the namespace `loopstrata-broker` | [What the identity broker needs](#what-the-controller-does-for-the-identity-broker) |
 | ConfigMap `policy-<org>`, in the controller's namespace | The AccessPolicy last accepted, in full, and its hash. Also the uids of the Org, and of [each Agent and Tool it names](#accesspolicy), each Tool's kind of backend, host, server and `actsAs`, and [what each of its operations does](#tool). [Its format](AGENT-PROXY.md#who-may-use-an-agent) |
 | ConfigMap `signin-<org>`, in the controller's namespace | [How `agent-proxy` checks a token](AGENT-PROXY.md#what-the-controller-gives-it) for that Org's agents, and the Org's uid |
@@ -1527,7 +1528,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 | Our kinds, everywhere | Read them, write their status and finalizers; create, change and delete Tools; delete Holds |
 | Namespaces | Read, create, label and delete |
 | RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only. For that it has the right `bind` on this one role, and can't change it |
-| An Org's namespace, through that role | Create Secrets; get, change and delete [the Secret `traces`](#the-key-for-traces) and those of later steps; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
+| An Org's namespace, through that role | Create Secrets; get, change and delete the Secrets [`traces`](#the-key-for-traces) and [`egress`](#the-key-of-an-egressprofile), and those of later steps; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
 | Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease; create Events, which the election of a leader writes |
 | The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps. No list or watch of Secrets ([identity-broker-rights.yaml](../policies/identity-broker-rights.yaml)). It can't delete a Secret there yet |
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
@@ -1553,7 +1554,7 @@ RBAC can't set all the limits. [policies/controller.yaml](../policies/controller
 | **Namespaces** | The labels `loopstrata.org/org` and `loopstrata.org/owner`, from anyone but the controller, or at any time but creation. Also in a write to `namespaces/status` or `namespaces/finalize` | The label gives the controller rights in that namespace. On `kube-system` it would give away the cluster |
 | | A change by the controller to a namespace without the label | That namespace is not an Org's |
 | **RoleBindings** | One by the controller outside an Org's namespace, for another role, or for another subject | It must give rights to itself only |
-| **Secrets** | A change by the controller to a Secret that it did not make | A team's Secret can have the name `traces` |
+| **Secrets** | A change by the controller to a Secret that it did not make | A team's Secret can have the name `traces` or `egress` |
 | | The label `loopstrata.org/owner` from anyone else | It shows which Secrets the controller made |
 | | A change of the annotation `loopstrata.org/hosts`, except by the controller on its own | It says [where the value may be sent](#where-a-secret-may-be-sent) |
 | | A change of the annotation `loopstrata.org/org`, except by the controller | It says [which Org may use the key](#who-puts-a-key-where) |
@@ -1588,7 +1589,7 @@ A cluster admin can change these policies. Nothing here protects against that pe
 ### Secrets
 
 - **The controller reads a Secret only when it needs it.** It never lists or watches Secrets, and keeps none in the copy in memory. controller-runtime does that by default, so it's turned off. The controller has no right to list them either.
-- **Give no person the right to read Secrets in the namespace `loopstrata-broker` or in an Org's.** Whoever reads an agent's credential can act as that agent, and whoever reads `traces` can write in the Org's traces.
+- **Give no person the right to read Secrets in the namespace `loopstrata-broker` or in an Org's.** Whoever reads an agent's credential can act as that agent, and whoever reads `traces` can write in the Org's traces. `egress` has the keys for other hosts.
 - **To put a Secret in place, a person needs `create` only.** Never add `update`, `patch` or `delete`: the API server's answer can hold the whole Secret. We saw this on version 1.37.0, with a server-side apply and with
   a delete that has `propagationPolicy: Foreground`. [policies/platform-admin.yaml](../policies/platform-admin.yaml) has the rights of a Platform admin, and tests show that they can't see a value.
 - **To replace a provider's credential or an Org's key,** make a Secret with a new name, and change `credential` in git. A cluster admin then deletes the old one. Nothing waits for that.
@@ -1609,7 +1610,7 @@ only write, or the store's address must accept new traces only. **Otherwise,** a
 | [A Tool's backend](#the-key-of-a-tool) | The Tool | Yes | Yes |
 | A Knowledge's or an Eval's git repository, a Knowledge's bucket | The Knowledge, the Eval | Yes | No |
 | An Eval's test user | The Eval | Yes | No |
-| A host in an EgressProfile | The EgressProfile | – | **An exception for now:** its Secret is in the Org's namespace, where the sandboxes' provider reads it ([#377](https://github.com/sachiachar/loopstrata/issues/377)) |
+| [A host in an EgressProfile](#the-key-of-an-egressprofile) | The EgressProfile | Yes | Yes |
 
 - **The annotation `loopstrata.org/org` names one Org.** An Org's team can write a Tool, so it could name any Secret. Without its Org's name there, the controller doesn't use the Secret. The status is the same as for a Secret that isn't there, so nobody can find out which Secrets exist.
 - **The Platform and the Orgs need no such name.** Only Platform admins write them, and the security owner approves.
@@ -1649,6 +1650,34 @@ kubectl -n loopstrata-system create secret generic acme-search-1 --from-file=tok
 
 **Tested** on an API server. On 1 Jan 2027, it ran [with a real gateway and a server outside the cluster](../tests/agentgateway/README.md#a-tool-with-a-key), while the Secret was still in the Org's namespace. That day, an agent also used a real vendor's MCP server this way, through the identity broker. Later that day, that agent's key moved to the controller's namespace, and its search worked as before. A change of the Secret's Org was refused. Which headers the vendor got wasn't seen.
 
+#### The key of an EgressProfile
+
+A profile's rule can add a key to the calls to its hosts. The agent never gets the key.
+
+```mermaid
+flowchart LR
+    admin(["Platform admin"]) -- "makes" --> secret["Secret helper-github,<br/>in the controller's namespace,<br/>for the Org acme"]
+    owner(["Security owner"]) -- "names the Secret,<br/>in git" --> profile["EgressProfile"]
+    profile --> ctl["controller"]
+    secret -- "reads" --> ctl
+    ctl -- "a copy" --> copy["Secret egress, in the<br/>Org's namespace"]
+    copy --> gw["Substrate's<br/>egress gateway"] -- "the call, with the key" --> host["the host"]
+    agent["sandbox"] -- "the call" --> gw
+```
+
+Make the Secret as for [a Tool](#the-key-of-a-tool), and name each host of the rule in `loopstrata.org/hosts`. `{agent}` in the name is the name of the Agent that uses the profile. A profile is for all Orgs, but a Secret is for one. So if two Orgs use the same profile, give their agents different names and use `{agent}`, or make a profile for each Org.
+
+- **If a key can't be used, the sandboxes don't reach that host.** `RevisionReady` of the Agent is `False`, with `CredentialMissing` or `HostNotAllowed`, and nothing new is released. What serves goes on without that host. The Agent's other hosts stay.
+- **Each Agent has its own copies.** The name of a copy has the Agent's name, and a hash of the Secret's name, its key and the host. So a rule for an earlier host never gets a later key.
+- **A key that's taken away leaves the copy first,** and then the sandboxes get the new rules. The controller then [replaces the sandboxes](#connections-that-stay-open), as for each host that's taken away.
+- **When an Agent is deleted,** another Agent's loop takes its copies away. If it was the Org's last one, the Org's loop does that, within about 10 minutes.
+- **A Secret `egress` that an Org's team made stays as it is.** An Agent that needs a key is then not `RevisionReady`, with the reason `NotOurs`.
+- **To replace a key,** make a Secret with a new name first, and then change the profile. The controller replaces the sandboxes. If the name has `{agent}`, its new name needs it too.
+- **If a cluster admin makes the same Secret again with a new value,** no rule changes and no sandbox is replaced. The controller copies the value when the Agent's loop next runs. Substrate's provider then reads it within 10 seconds: read in the code of 1.1.0. If the loop runs while there's no Secret, the sandboxes lose the host.
+- **All copies of an Org fit in one Secret of 1 MiB.** With more, the API server refuses the change, and the Agents whose keys don't fit say so.
+
+**Tested** on an API server, with a stand-in for Substrate. It hasn't run on a real cluster yet.
+
 #### Where a Secret may be sent
 
 Whoever can change a provider's `url` could change it to their own server. The controller would then send the credential there. So each Secret that a person makes names its hosts:
@@ -1668,7 +1697,7 @@ The annotation is a list of host names with commas between them, and no wildcard
 | An EgressProfile | Each host of the rule that adds it |
 | An Eval's test user | The identity provider's host |
 
-- **The controller compares the hosts each time before it uses the value.** It does this also before it gives an address to [the reader](#reading-what-an-org-points-to) or a rule to Substrate. **Not built for an EgressProfile's key:** the controller can't read that Secret, which is still in [the Org's namespace](#who-puts-a-key-where).
+- **The controller compares the hosts each time before it uses the value.** It does this also before it gives an address to [the reader](#reading-what-an-org-points-to) or a rule to Substrate.
 - **If a host isn't named, or the annotation is missing,** it sends nothing. The condition that needs the Secret is `False` with the reason `HostNotAllowed`, and the message names the host. What's live at a gateway stays.
 - **An address that's fixed in a driver's code needs an entry too,** if the driver or a gateway sends the credential there. The program checks each request in the same way, and has no exception.
 - **The controller sets the annotation on the Secrets that it makes,** and changes it when the provider's address changes.

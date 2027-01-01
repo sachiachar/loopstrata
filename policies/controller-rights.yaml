@@ -41,15 +41,15 @@ metadata: { name: loopstrata-controller }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: loopstrata-controller }
 subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
 ---
-# What the controller may do in an Org's namespace, where it binds this role to itself: keep the key that the Org's traces are sent with, and say on
-# an Agent what it did.
+# What the controller may do in an Org's namespace, where it binds this role to itself: keep the key that the Org's traces are sent with and those
+# that egress profiles add, and say on an Agent what it did.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: loopstrata-org }
 rules:
   # `create` can't name a Secret: Kubernetes doesn't know the name yet when it checks this.
   - { apiGroups: [""], resources: [secrets], verbs: [create] }
-  - { apiGroups: [""], resources: [secrets], resourceNames: [traces], verbs: [get, update, delete] }
+  - { apiGroups: [""], resources: [secrets], resourceNames: [traces, egress], verbs: [get, update, delete] }
   # The Events of its Agents. Only new ones: `patch` would let it change what others said.
   - { apiGroups: [""], resources: [events], verbs: [create] }
 ---

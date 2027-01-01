@@ -262,6 +262,7 @@ type release struct {
 	hash      string // of the revision that the Agent asks for
 	judged    engine.Judged
 	only      []drivers.Reach
+	keys      error // what's wrong with the profiles' keys. Their hosts aren't in `only`, and nothing new is released
 	traces    tracing
 	there     map[string]drivers.Sandbox // the Agent's, by name
 	templates []string                   // its templates, also those of an earlier Agent of this name
@@ -1208,7 +1209,8 @@ func (r *release) reach(ctx context.Context, world []checks.Resource) ([]drivers
 			profiles = append(profiles, p)
 		}
 	}
-	return append(out, merged(out, profiles, r.o.Name, r.a.Name)...), nil
+	with, err := r.addKeys(ctx, merged(out, profiles, r.k.Namespace, r.a.Name))
+	return append(out, with...), err
 }
 
 // profilesFor is the profiles that an Agent may have: its Org's default ones, and those that the policy in force grants to this very Agent.
@@ -1237,8 +1239,8 @@ type destination struct {
 }
 
 // merged is the profiles' rules as one list. A host to which two of them add different credentials is left out, and so is one of the platform's
-// own: no profile may change what's added there.
-func merged(own []drivers.Reach, profiles []*v1alpha1.EgressProfile, org, agent string) []drivers.Reach {
+// own: no profile may change what's added there. A credential's Secret is the one in `namespace` that a Platform admin made: addKeys.
+func merged(own []drivers.Reach, profiles []*v1alpha1.EgressProfile, namespace, agent string) []drivers.Reach {
 	usual := func(plain bool, ports []int) []int {
 		switch {
 		case len(ports) > 0:
@@ -1257,7 +1259,7 @@ func merged(own []drivers.Reach, profiles []*v1alpha1.EgressProfile, org, agent 
 		for _, rule := range p.Spec.Rules {
 			var add *drivers.Added
 			if c := rule.Credential; c != nil {
-				add = &drivers.Added{Header: c.Header, Prefix: or(c.Prefix), Secret: &drivers.SecretKey{Namespace: org, Name: strings.ReplaceAll(c.Secret.Name, "{agent}", agent), Key: c.Secret.Key}}
+				add = &drivers.Added{Header: c.Header, Prefix: or(c.Prefix), Secret: &drivers.SecretKey{Namespace: namespace, Name: strings.ReplaceAll(c.Secret.Name, "{agent}", agent), Key: c.Secret.Key}}
 			}
 			for plain, to := range map[bool]*v1alpha1.Destination{false: rule.HTTPS, true: rule.HTTP} {
 				if to == nil {
