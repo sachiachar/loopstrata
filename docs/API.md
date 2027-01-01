@@ -1101,3 +1101,5 @@ Deploying an agent is "commit the Agent, and Argo CD syncs it" (seconds, with a 
 Agent's conditions in Argo CD's UI are the steps to narrate: identity, grants, gateways, revision,
 gate, ready. Gateway deploys still take minutes, so an agent's grants are merged before the session; the
 controller then finds them already live.
+
+A trial sentence.
