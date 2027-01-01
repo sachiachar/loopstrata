@@ -119,3 +119,119 @@ def test_dependabot_watches_each_go_module():
     [watched] = [u["directories"] for u in updates if u["package-ecosystem"] == "gomod"]
     modules = {"/" + str(p.parent.relative_to(ROOT)) for folder in ("src", "tests") for p in (ROOT / folder).rglob("go.mod")}
     assert set(watched) == modules
+
+
+# The published images. Trivy and the registry are stand-ins.
+
+def report(architecture="amd64", packages=("tzdata",), modules=("stdlib",), flaws=(), **os_):
+    return {"Metadata": {"ImageConfig": {"architecture": architecture}, "OS": os_}, "Results": [
+        {"Class": "os-pkgs", "Type": "debian", "Packages": [{"Name": n} for n in packages], "Vulnerabilities": list(flaws)},
+        {"Class": "lang-pkgs", "Type": "gobinary", "Packages": [{"Name": n} for n in modules]}]}
+
+
+def test_a_scan_gives_each_flaw():
+    found = {"VulnerabilityID": "CVE-2026-11111", "PkgName": "tzdata", "InstalledVersion": "2026f", "Title": "It stops.", "Severity": "HIGH"}
+    assert v.read_scan("a", "linux/amd64", report(flaws=[found])) == [("CVE-2026-11111", "tzdata", "2026f", "It stops. [high]")]
+    assert v.read_scan("a", "linux/amd64", report()) == []
+
+
+@pytest.mark.parametrize("bad", [{}, {"Metadata": {"ImageConfig": {"architecture": "amd64"}}}, report("arm64"), report(packages=()), report(modules=()), report(EOSL=True)])
+def test_a_scan_that_saw_too_little_is_refused(bad):
+    with pytest.raises(v.Refused):
+        v.read_scan("a", "linux/amd64", bad)
+
+
+class Registry:
+    """`released` is the tags of the controller, and `missing` the packages that nobody can read."""
+    released, missing = ["v0.2.0", "v0.10.0", "latest"], ()
+
+    def __init__(self, package):
+        self.package = package
+
+    def tags(self):
+        return self.released
+
+    def manifest(self, tag):
+        if self.package in self.missing:
+            raise v.images.Refused("no such image")
+        return {"manifests": [{"platform": {"os": "linux", "architecture": a}} for a in ("amd64", "arm64")]}, f"sha256:{tag}"
+
+
+def registry(**changes):
+    return type("Changed", (Registry,), changes)
+
+
+def test_each_program_and_platform_is_scanned():
+    names = [name for _, name, _, _ in v.to_scan(registry())]
+    assert len(names) == len(set(names)) == 16 and "reader:v0.10.0 linux/arm64" in names and "agent-proxy-daily:main linux/amd64" in names
+
+
+def test_a_program_without_a_release_yet():
+    names = {name.split(":")[0] for _, name, _, _ in v.to_scan(registry(released=["v0.2.0"], missing=("agent-proxy", "identity-broker")))}
+    assert names == {"controller", "reader", *(f"{p}-daily" for p in v.images.PROGRAMS)}
+
+
+@pytest.mark.parametrize("changes", [
+    {"released": None}, {"released": ["latest"]}, {"missing": ("reader",)}, {"missing": ("reader-daily",)},
+    {"released": ["v0.3.0"], "missing": ("agent-proxy",)}, {"manifest": lambda self, tag: ({}, "sha256:a")},
+])
+def test_an_image_that_cant_be_read_is_refused(changes):
+    with pytest.raises(v.Refused):
+        v.to_scan(registry(**changes))
+
+
+def test_trivy_that_fails_is_refused(monkeypatch):
+    for program in ("false", "/no/such/program"):
+        monkeypatch.setattr(v, "TRIVY", program)
+        with pytest.raises(v.Refused):
+            v.trivy("version")
+
+
+def test_an_old_database_is_refused():
+    now = datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone.utc)
+    v.fresh('{"VulnerabilityDB": {"UpdatedAt": "2026-12-30T07:18:06.2Z"}}', now)
+    for version in ("{}", '{"VulnerabilityDB": {"UpdatedAt": "2026-12-28T07:18:06.2Z"}}'):
+        with pytest.raises(v.Refused):
+            v.fresh(version, now)
+
+
+@pytest.mark.parametrize("kinds, state, says", [
+    ([v.RELEASED], "Fixed by #1, 2026-12-21", "still in an image"),
+    ([v.RELEASED], "Fixed by #1, 2026-12-21. In releases, accepted until 2026-12-31: why", "still in an image"),
+    ([v.RELEASED], "Fixed by #1, 2026-12-21. In releases, accepted until 2027-01-01: why", None),
+    ([v.RELEASED, v.DAILY], "Fixed by #1, 2026-12-21. In releases, accepted until 2027-01-01: why", "still in an image"),
+    ([v.RELEASED, "Go"], "Fixed by #1, 2026-12-21. In releases, accepted until 2027-01-01: why", "is back"),
+    ([v.DAILY], "Accepted until 2027-01-01: why", None),
+    ([v.DAILY], "Open", "is open"),
+])
+def test_a_flaw_in_an_image(kinds, state, says):
+    places = {(kind, "a", "1"): {"here"} for kind in kinds}
+    lines = v.problems([FLAW | {"parts": set(places)}], v.listed(row(state)), places, TODAY)
+    assert [says in line for line in lines] == ([True] if says else [])
+
+
+@pytest.mark.parametrize("state", ["Fixed by #1, 2026-12-21. In releases, accepted until 2027-01-01", "Fixed by #1, 2026-12-21. In releases: why"])
+def test_a_release_needs_a_day_and_a_reason(state):
+    with pytest.raises(v.Refused):
+        v.listed(row(state))
+
+
+def test_without_a_scan_a_flaw_of_an_image_may_stay_open():
+    assert v.problems([], v.listed(row("Open")), {}, TODAY, scanned=False) == []
+
+
+def test_a_failed_scan_fails_the_check_and_shows_the_other_result(monkeypatch, capsys):
+    def no(now):
+        raise v.Refused("no scan")
+    monkeypatch.setattr(v, "scan", no)
+    monkeypatch.setattr(v, "flaws", lambda used: [FLAW | {"parts": {next(iter(used))}}])
+    monkeypatch.setattr(v.sys, "argv", ["vulnerabilities.py", "--images"])
+    with pytest.raises(SystemExit) as end:
+        v.main()
+    assert "Images not checked: no scan" in str(end.value) and "CVE-2026-11111" in str(end.value)
+
+
+def test_the_scanner_is_fixed_and_dependabot_moves_it():
+    assert re.search(r"^FROM ghcr\.io/aquasecurity/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$", (ROOT / "src/release/scanner/Dockerfile").read_text(), re.M)
+    updates = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())["updates"]
+    assert [u for u in updates if u["package-ecosystem"] == "docker" and u.get("directory") == "/src/release/scanner"]

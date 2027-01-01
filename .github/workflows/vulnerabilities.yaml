@@ -1,4 +1,4 @@
-# Looks once a day for known flaws in the versions that main uses. It fails if one isn't in docs/VULNERABILITIES.md, is open, or is back after its fix.
+# Looks once a day for known flaws in the versions that main uses, and in our published images. It fails if one isn't in docs/VULNERABILITIES.md, is open, or is back after its fix.
 # It isn't part of "Checks passed": a flaw that becomes public must not stop a pull request that has nothing to do with it.
 name: Known flaws
 
@@ -14,9 +14,15 @@ jobs:
   check:
     name: Each known flaw is fixed or accepted
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -I src/release/vulnerabilities.py
+      # The program alone, from the image that the Dockerfile names by its digest. It gets no token: our images are public.
+      - name: Get the scanner
+        run: |
+          image=$(sed -n 's/^FROM //p' src/release/scanner/Dockerfile)
+          [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest: $image"; exit 1; }
+          docker cp "$(docker create "$image")":/usr/local/bin/trivy "$RUNNER_TEMP/trivy"
+      - run: TRIVY="$RUNNER_TEMP/trivy" python3 -I src/release/vulnerabilities.py --images

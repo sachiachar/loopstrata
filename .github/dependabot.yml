@@ -59,3 +59,8 @@ updates:
     groups:
       images:
         patterns: ["*"]
+
+  - package-ecosystem: docker          # Trivy, which scans our images, fixed by digest. Apart from the base images: a new scanner changes none of our programs
+    directory: /src/release/scanner
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }      # a bad version of a scanner was public for some hours in March 2026

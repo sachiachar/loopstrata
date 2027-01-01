@@ -168,6 +168,8 @@ The next release is the lowest open [milestone](https://github.com/sachiachar/lo
 
 Each image is for `linux/amd64` and `linux/arm64`. It runs as user 65532, and has no shell. It has the system's certificate authorities, and nothing more than the program.
 
+**Known flaws:** [a scan each day](../../docs/VULNERABILITIES.md#how-a-flaw-gets-here) looks for them in the newest release and the newest daily images.
+
 Pull an image by its digest, never by a tag. The workflow writes the digest in its summary. Check where an image came from:
 
 ```sh
