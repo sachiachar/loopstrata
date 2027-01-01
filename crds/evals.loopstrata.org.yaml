@@ -94,7 +94,8 @@ spec:
                             default: main
                           credential:
                             type: object
-                            description: A token, if the repository is private, in the Org's namespace.
+                            description: A token, if the repository is private, in the controller's namespace. Its
+                              annotation `loopstrata.org/org` must name the Org.
                             properties:
                               name:
                                 type: string
@@ -166,7 +167,8 @@ spec:
                       maxLength: 128
                     credential:
                       type: object
-                      description: Its password, in the Org's namespace.
+                      description: Its password, in the controller's namespace. Its annotation `loopstrata.org/org`
+                        must name the Org.
                       properties:
                         name:
                           type: string

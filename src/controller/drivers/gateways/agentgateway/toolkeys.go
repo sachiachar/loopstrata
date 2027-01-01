@@ -16,7 +16,7 @@ import (
 
 // The key of a Tool's backend is copied to a Secret of the gateway's, as a model service's is. Three things differ:
 //
-//   - A Secret never changes. Its name has a hash of the Tool, the host, the Secret of the Org and its version. So a new key never goes to the host
+//   - A Secret never changes. Its name has a hash of the Tool, the host, the Secret with the key and its version. So a new key never goes to the host
 //     before, and the old key never to a new host: the backend names the Secret and the host in one write.
 //   - Each has a backend of the same name, which no route leads to. The controller may not list Secrets, so it finds the old ones by these.
 //   - An old one goes last, once the Org's backend doesn't name it any more.
@@ -47,7 +47,7 @@ func (r *renderer) keyOf(org string, t drivers.Tool, what string, to target, key
 	i := slices.IndexFunc(keys, func(k drivers.ToolKey) bool { return k.Tool == t.UID })
 	switch {
 	case i < 0 || keys[i].Version == "":
-		r.leave(what, "CredentialMissing", "there's no Secret with its key, or the controller may not read it")
+		r.leave(what, "CredentialMissing", "there's no Secret with its key for this Org")
 	case !keys[i].Credential.Has(keys[i].Key):
 		r.leave(what, "CredentialMissing", "its Secret doesn't have the key that the Tool names")
 	case !to.tls && !inCluster(to.host):

@@ -244,7 +244,7 @@ A capability published on the Org's tool gateway: `<tool>.<operation>` in these 
 | spec.backend.openapi.credential | object |  |  | A key the gateway adds, for a backend that doesn't take the caller's token. |
 | spec.backend.openapi.credential.header | string |  | `Authorization` | The header. (≤ 128 characters; `^[A-Za-z0-9-]+$`) |
 | spec.backend.openapi.credential.prefix | string |  | `Bearer ` | Put before the key. |
-| spec.backend.openapi.credential.secret | object | yes |  | The key, in the Org's namespace. |
+| spec.backend.openapi.credential.secret | object | yes |  | The key, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org. |
 | spec.backend.openapi.credential.secret.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
 | spec.backend.openapi.credential.secret.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.backend.mcp | object |  |  | An existing MCP server. |
@@ -252,7 +252,7 @@ A capability published on the Org's tool gateway: `<tool>.<operation>` in these 
 | spec.backend.mcp.credential | object |  |  | A key the gateway adds, for a backend that doesn't take the caller's token. |
 | spec.backend.mcp.credential.header | string |  | `Authorization` | The header. (≤ 128 characters; `^[A-Za-z0-9-]+$`) |
 | spec.backend.mcp.credential.prefix | string |  | `Bearer ` | Put before the key. |
-| spec.backend.mcp.credential.secret | object | yes |  | The key, in the Org's namespace. |
+| spec.backend.mcp.credential.secret | object | yes |  | The key, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org. |
 | spec.backend.mcp.credential.secret.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
 | spec.backend.mcp.credential.secret.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.backend.knowledge | object |  |  | A Knowledge's search. Set by the controller only. |
@@ -311,13 +311,13 @@ Documents agents may search. The controller keeps a dataset in step with the sou
 | spec.sources[].git.repo | https URL | yes |  | The repository. |
 | spec.sources[].git.path | string |  | `.` | The folder. |
 | spec.sources[].git.ref | string |  | `main` | A branch, tag or commit. |
-| spec.sources[].git.credential | object |  |  | A token, if the repository is private, in the Org's namespace. |
+| spec.sources[].git.credential | object |  |  | A token, if the repository is private, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org. |
 | spec.sources[].git.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
 | spec.sources[].git.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.sources[].bucket | object |  |  | A prefix in an S3-compatible bucket. |
 | spec.sources[].bucket.url | https URL | yes |  | The bucket: `https://<endpoint>/<bucket>`. |
 | spec.sources[].bucket.prefix | string |  | `` | The prefix. |
-| spec.sources[].bucket.credential | object | yes |  | Its access keys, in the Org's namespace: the keys `accessKeyId` and `secretAccessKey`. |
+| spec.sources[].bucket.credential | object | yes |  | Its access keys, in the controller's namespace: the keys `accessKeyId` and `secretAccessKey`. Its annotation `loopstrata.org/org` must name the Org. |
 | spec.sources[].bucket.credential.name | string | yes |  | The Secret's name. (≤ 253 characters; `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`) |
 | spec.embeddingModel | name |  |  | The Model that embeds them, granted to the service `knowledge-base`; the knowledge base's own if none. |
 | spec.config | object (free-form) |  |  | The knowledge base driver's own settings, such as how documents are split. Checked against the schema it publishes. |
@@ -606,7 +606,7 @@ A test of agents: fixed questions with exact checks, or whole conversations grad
 | spec.conversations.specification.git.repo | https URL | yes |  | The repository. |
 | spec.conversations.specification.git.path | string |  | `.` | The folder. |
 | spec.conversations.specification.git.ref | string |  | `main` | A branch, tag or commit. |
-| spec.conversations.specification.git.credential | object |  |  | A token, if the repository is private, in the Org's namespace. |
+| spec.conversations.specification.git.credential | object |  |  | A token, if the repository is private, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org. |
 | spec.conversations.specification.git.credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
 | spec.conversations.specification.git.credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.conversations.models | object | yes |  | The Models the framework itself uses, granted to the service `eval-runner`. |
@@ -616,7 +616,7 @@ A test of agents: fixed questions with exact checks, or whole conversations grad
 | spec.users | list of object | yes |  | Who asks. Tools really run, so these users must own only test data. (at least 1) |
 | spec.users[].name | string | yes |  | Its name in the identity provider, as a case's `user` or a persona's `metadata.user` gives it. (≤ 100 characters; `^[A-Za-z0-9][A-Za-z0-9._@-]*$`) |
 | spec.users[].role | role | yes |  | Its role. (≤ 128 characters) |
-| spec.users[].credential | object | yes |  | Its password, in the Org's namespace. |
+| spec.users[].credential | object | yes |  | Its password, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org. |
 | spec.users[].credential.name | string | yes |  | The Secret's name. In an EgressProfile it may contain `{agent}`, the Agent using the profile. (≤ 253 characters; `^[-a-z0-9{}]+$`) |
 | spec.users[].credential.key | string | yes |  | The key in the Secret. (≤ 253 characters; `^[-._a-zA-Z0-9]+$`) |
 | spec.timeout | duration |  | `1h` | A run's time limit; a run over it is `Errored`. A Go duration: `30s`, `15m`, `168h`. |

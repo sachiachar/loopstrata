@@ -340,14 +340,14 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>An Org has more than 128 Tools</td><td>The first by name are served. The others are left out, with the reason</td></tr>
 </tbody></table></div>
 <h2>A Tool can have a key</h2>
-<p>Some MCP servers, such as a vendor's, want an API key. The Tool then names a Secret, a header and the text before the key. The gateway adds the key to each call, in place of the user's token. So the agent never holds it, and the server can't tell users apart.</p>
+<p>Some MCP servers, such as a vendor's, want an API key. The Tool then names a Secret, a header and the text before the key. A Platform admin makes the Secret. The gateway adds the key to each call, in place of the user's token. So the agent never holds it, and the server can't tell users apart.</p>
 <div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
-<tr><td>A cluster admin hasn't allowed the controller to read that Secret, by its name</td><td>Only this Tool is left out: <code>CredentialMissing</code></td></tr>
+<tr><td>The Secret isn't in the controller's namespace, or doesn't name this Org</td><td>Only this Tool is left out: <code>CredentialMissing</code></td></tr>
 <tr><td>The Secret doesn't name the server's host and the gateway's</td><td>Only this Tool is left out: <code>HostNotAllowed</code></td></tr>
 <tr><td>The Tool acts as the user, or has an <code>openapi</code> backend</td><td>Only this Tool is left out: <code>NotSupported</code></td></tr>
 <tr><td>The key or the host changes</td><td>The new key gets a Secret of its own at the gateway. The old key never goes to the new host</td></tr>
 </tbody></table></div>
-<p>On 1 January 2027, this ran on a test cluster, with a real gateway and a server of ours outside it. The server got the right key, and no part of the user's token. A new key took about a minute. It hasn't run with a real vendor.</p>
+<p>On 1 January 2027, this ran on a test cluster, with a real gateway and a server of ours outside it. The server got the right key, and no part of the user's token. A new key took about a minute. The Secret was in the Org's namespace then. That day, an agent also used a real vendor's server with a key. Neither has run on a cluster since the Secret's place changed.</p>
 <h2>Each OpenAPI Tool gets a small gateway</h2>
 <figure data-d="small"><figcaption>The first gateway makes every check. The small one turns the call into a call of the Tool's API, and has only the approved operations.</figcaption></figure>
 <p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>

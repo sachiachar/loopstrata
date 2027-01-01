@@ -100,7 +100,7 @@ A Tool that only moves to a new small gateway keeps its place meanwhile. If noth
 
 ## A key for a Tool's backend
 
-An `mcp` Tool with a `credential` and `actsAs: agent` can be at a public host. The gateway sends the key in place of the user's token. [CONTROLLER.md](../../../docs/CONTROLLER.md#the-key-of-a-tool) says who makes and allows the Secret.
+An `mcp` Tool with a `credential` and `actsAs: agent` can be at a public host. The gateway sends the key in place of the user's token. [CONTROLLER.md](../../../docs/CONTROLLER.md#the-key-of-a-tool) says who makes the Secret, and where.
 
 | In the backend `<provider>.tools.<org>.all` | For a Tool with a key | For any other |
 |---|---|---|
@@ -113,7 +113,7 @@ An `mcp` Tool with a `credential` and `actsAs: agent` can be at a public host. T
 - **A vendor also gets some headers that aren't secret:** `traceparent` with a random id, `User-Agent: loopstrata-broker`, `Loopstrata-Tool-Call`, and those of MCP. Read in the code of 1.8.1: it passes a request's headers on to each target, and its Kubernetes kinds have no setting for one target to remove some.
 - **agentgateway can also send a key in the address or a cookie, several keys, or an exchanged OAuth token.** The API has no field for these, so the driver doesn't use them.
 - **A public name can lead to an address inside the cluster.** The gateway then opens TLS there, and sends nothing unless the certificate is right for the name.
-- **Run on 1 Jan 2027** on LKE, [with a server outside the cluster](../../../tests/agentgateway/README.md#a-tool-with-a-key). It got the key, and `User-Agent`, `Loopstrata-Tool-Call` and MCP's headers as the caller sent them. A server with a wrong certificate got a connection and no request. **Not run:** a real vendor, and the identity broker in front.
+- **Run on 1 Jan 2027** on LKE, [with a server outside the cluster](../../../tests/agentgateway/README.md#a-tool-with-a-key). It got the key, and `User-Agent`, `Loopstrata-Tool-Call` and MCP's headers as the caller sent them. A server with a wrong certificate got a connection and no request. The key's Secret was in the Org's namespace then, and the driver is the same since. That day, an agent also used Exa's MCP server with a key, with the identity broker in front. The calls took 0.8 and 0.9 s. **Not seen:** which headers Exa got.
 
 ## OpenAPI Tools
 
@@ -247,7 +247,7 @@ The Org and the agent are counted by their uids. So a new one with an old name s
 - Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. The rule for all agents of an Org's Tools is split instead. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
 - Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace, if it has no key; a Tool whose Secret doesn't name the gateway's host or the backend's; a Tool with a key whose backend is outside the cluster and has no https.
-- Left out, with `CredentialMissing`: a Tool whose key isn't there, or that the controller may not read.
+- Left out, with `CredentialMissing`: a Tool without a Secret [for its Org](../../../docs/CONTROLLER.md#who-puts-a-key-where), or whose Secret lacks the key.
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load, or with many Orgs and the real agentgateway.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - **What the small gateways still lack** ([decision 0014](../../../docs/decisions/0014-openapi-tools.md) has the reasons for the design):

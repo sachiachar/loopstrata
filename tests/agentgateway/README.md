@@ -341,11 +341,13 @@ A small gateway used 20 MB and under 1 millicore while idle. With a document of 
 | The driver gets that name all the same, and the server there has a certificate that no authority signed | The call fails with 500. The server got connections, and no request |
 | Search for the three keys in logs, ConfigMaps, Events, statuses and the gateway's resources | None found |
 
+**The key's Secret was in the Org's namespace in this run.** Since then, [a Platform admin makes it](../../docs/CONTROLLER.md#who-puts-a-key-where) in the controller's namespace, and nobody allows it. The script now tries that way, and hasn't run on a cluster since.
+
 **Stand-ins:** the identity provider's driver, the issuer of tokens, the server outside, and the caller. Our kinds were in an API server of the test's own. The cluster's admission policy lets only the installed controller put its owner's mark on a Secret, so the test used another label there.
 
 **An earlier run that day failed** before it tried anything: the test's Platform named no gateway for models.
 
-**Not tried:** a real vendor, an agent and the identity broker in front, and an `openapi` Tool with a key.
+**Not tried in this run:** a real vendor, an agent and the identity broker in front, and an `openapi` Tool with a key. Later that day, an agent on another installation used a real vendor's server with a key, through the broker.
 
 ## Run it
 

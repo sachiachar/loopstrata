@@ -67,7 +67,7 @@ type Accepted struct {
 	ToolKeys []ToolKey `json:"toolKeys,omitempty"`
 }
 
-// ToolKey is the key that a Tool's backend gets in place of the user's token. An Org's team made its Secret, in the Org's namespace.
+// ToolKey is the key that a Tool's backend gets in place of the user's token. A Platform admin made its Secret for the Tool's Org.
 type ToolKey struct {
 	Tool       types.UID  `json:"tool"`
 	Header     string     `json:"header"`           // where the backend wants it, such as Authorization

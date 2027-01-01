@@ -526,7 +526,7 @@ type BackendCredential struct {
 	Header string `json:"header,omitzero"`
 	// Put before the key.
 	Prefix *string `json:"prefix,omitzero"`
-	// The key, in the Org's namespace.
+	// The key, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org.
 	Secret SecretKey `json:"secret,omitzero"`
 }
 
@@ -615,7 +615,7 @@ type Git struct {
 	Path *string `json:"path,omitzero"`
 	// A branch, tag or commit.
 	Ref *string `json:"ref,omitzero"`
-	// A token, if the repository is private, in the Org's namespace.
+	// A token, if the repository is private, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org.
 	Credential *SecretKey `json:"credential,omitzero"`
 }
 
@@ -624,7 +624,7 @@ type KnowledgeSourceBucket struct {
 	URL string `json:"url,omitzero"`
 	// The prefix.
 	Prefix *string `json:"prefix,omitzero"`
-	// Its access keys, in the Org's namespace: the keys `accessKeyId` and `secretAccessKey`.
+	// Its access keys, in the controller's namespace: the keys `accessKeyId` and `secretAccessKey`. Its annotation `loopstrata.org/org` must name the Org.
 	Credential Secret `json:"credential,omitzero"`
 }
 
@@ -1043,7 +1043,7 @@ type EvalUser struct {
 	Name string `json:"name,omitzero"`
 	// Its role.
 	Role string `json:"role,omitzero"`
-	// Its password, in the Org's namespace.
+	// Its password, in the controller's namespace. Its annotation `loopstrata.org/org` must name the Org.
 	Credential SecretKey `json:"credential,omitzero"`
 }
 
