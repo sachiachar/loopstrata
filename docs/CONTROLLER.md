@@ -1673,10 +1673,10 @@ Make the Secret as for [a Tool](#the-key-of-a-tool), and name each host of the r
 - **When an Agent is deleted,** another Agent's loop takes its copies away. If it was the Org's last one, the Org's loop does that, within about 10 minutes.
 - **A Secret `egress` that an Org's team made stays as it is.** An Agent that needs a key is then not `RevisionReady`, with the reason `NotOurs`.
 - **To replace a key,** make a Secret with a new name first, and then change the profile. The controller replaces the sandboxes. If the name has `{agent}`, its new name needs it too.
-- **If a cluster admin makes the same Secret again with a new value,** no rule changes and no sandbox is replaced. The controller copies the value when the Agent's loop next runs. Substrate's provider then reads it within 10 seconds: read in the code of 1.1.0. If the loop runs while there's no Secret, the sandboxes lose the host.
+- **If a cluster admin makes the same Secret again with a new value,** no rule changes and no sandbox is replaced. The controller copies the value when the Agent's loop next runs. Substrate's provider then reads it within 10 seconds: read in the code of 1.1.0. In [a run on a cluster](../tests/cluster/README.md#the-key-of-an-egressprofile), the first call with the new value came after 14 seconds. If the loop runs while there's no Secret, the sandboxes lose the host.
 - **All copies of an Org fit in one Secret of 1 MiB.** With more, the API server refuses the change, and the Agents whose keys don't fit say so.
 
-**Tested** on an API server, with a stand-in for Substrate. It hasn't run on a real cluster yet.
+**Tested** on an API server, with a stand-in for Substrate. On 1 January 2027 it also [ran on a real cluster](../tests/cluster/README.md#the-key-of-an-egressprofile), with Substrate 1.1.0 and one agent. After the Secret was deleted, calls still carried the key for 14 seconds.
 
 #### Where a Secret may be sent
 

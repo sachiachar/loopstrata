@@ -358,6 +358,31 @@ On 25 Dec 2026, each web server ran in a container with its default settings, an
 | Node.js 24.24.0 | Yes | Yes | Yes | No |
 | Gunicorn 27.0.1, Tomcat 11.0.30, Jetty 12.1.16, nginx 1.29 | Yes | **No** | No | No |
 
+### The key of an EgressProfile
+
+**1 Jan 2027: passed.** This tried [the key of an EgressProfile](../../docs/CONTROLLER.md#the-key-of-an-egressprofile) with the real controller and Substrate 1.1.0, on Kubernetes 1.37.1 at LKE. [The small test agent](../two-customers/agent/main.go) called [a server at Vercel](../agentgateway/outside/api/headers.js), which gives back only the header `x-key`. The key was a made-up value. The script isn't in this repository, because it used the resources of one installation.
+
+| Step | Result |
+|---|---|
+| No Secret | `CredentialMissing`. No copy, and nothing was released |
+| The Secret is made | `RevisionReady` after 7 s. The server got the key. A host that isn't in the profile wasn't reached |
+| A search in the sandbox: files, variables and headers | No key |
+| The Secret is deleted, and made again at once with a new value | The last call with the old value came after 13 s, and the first with the new one after 14 s. The sandbox stayed, and every call got a 200 |
+| The Secret names another Org | `CredentialMissing` after 11 s. Calls then got a 403, and the copy was gone. The server never got that key |
+| The Secret names another host | `HostNotAllowed` after 6 s. The server got no key |
+| The Secret is right again | `RevisionReady` after 271 s. Until then it said `ConnectionsOpen`, while the controller replaced the earlier sandbox |
+| The Secret is deleted | `CredentialMissing` after 13 s. The last call with the key came after 14 s. Calls then got a 403, and the copy was gone |
+| The Secret is made again, in a second run | Calls had the key after 8 s, while `RevisionReady` still said `ConnectionsOpen` |
+| A search in the controller's log and the Agent's status | No key |
+
+Each time is from one try.
+
+Not tried on a cluster:
+- a new key under a new name, with a change of the profile;
+- the move of a key from the Org's namespace, where it was before;
+- a host inside the cluster, or one with plain HTTP;
+- several agents with keys at once, and the limit of 1 MiB.
+
 ## Why it's made this way
 
 | Choice | Why |

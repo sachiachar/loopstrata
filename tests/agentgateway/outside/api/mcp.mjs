@@ -19,7 +19,8 @@ export default function handler(req, res) {
       return say({ tools: [{ name: "arrived", description: "Gives back the headers of this call.", inputSchema: { type: "object", properties: {} } }] });
     case "tools/call":
       if (params?.name !== "arrived") break;
-      return say({ content: [{ type: "text", text: JSON.stringify(req.headers) }] });
+      const { "x-vercel-oidc-token": _, ...arrived } = req.headers; // Vercel adds this token of the project's own. Nobody else may see it
+      return say({ content: [{ type: "text", text: JSON.stringify(arrived) }] });
   }
   return res.status(400).json({ jsonrpc: "2.0", id, error: { code: -32601, message: "not here" } });
 }
