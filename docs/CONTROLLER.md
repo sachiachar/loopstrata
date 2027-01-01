@@ -1642,12 +1642,12 @@ kubectl -n loopstrata-system create secret generic acme-search-1 --from-file=tok
 3. Name the Secret in the Tool's `credential`.
 
 - **If the controller can't use the key, the Tool leaves the gateway.** The Tool's `Published` is `False`, with `CredentialMissing` or `HostNotAllowed`. The Org's other Tools stay.
-- **To replace a key,** make a Secret with a new name, and change the Tool. The policy needs no new approval. A cluster admin then deletes the old Secret.
+- **To replace a key,** make a Secret with a new name first, and then change the Tool. Without the Secret, the Tool leaves the gateway. The policy needs no new approval. A cluster admin then deletes the old Secret.
 - **To stop a key at once, revoke it at the vendor.** If you take it out of the Tool or delete the Secret, the gateway still sends it for about a minute: the loop looks each 30 seconds, and then waits up to 30 more for other changes.
 - **The gateway never gets the user's token for such a Tool.** The key takes its place.
 - **The reader has no key.** It lists an MCP server's tools without one. If a server wants a key for its list, `OperationsFound` is `False`, with `NoAnswer`.
 
-**Tested** on an API server. On 1 Jan 2027, it ran [with a real gateway and a server outside the cluster](../tests/agentgateway/README.md#a-tool-with-a-key), while the Secret was still in the Org's namespace. That day, an agent also used a real vendor's MCP server this way, through the identity broker. **Not run** on a cluster since the Secret's place changed. Which headers the vendor got wasn't seen.
+**Tested** on an API server. On 1 Jan 2027, it ran [with a real gateway and a server outside the cluster](../tests/agentgateway/README.md#a-tool-with-a-key), while the Secret was still in the Org's namespace. That day, an agent also used a real vendor's MCP server this way, through the identity broker. Later that day, that agent's key moved to the controller's namespace, and its search worked as before. A change of the Secret's Org was refused. Which headers the vendor got wasn't seen.
 
 #### Where a Secret may be sent
 
