@@ -119,7 +119,7 @@ For a release, a maintainer brings a branch up to date with `main` and runs `pyt
 1. Start from [an issue](#from-an-issue-to-a-release). Branch from `main`, in a fork if you can't write to this repository.
 2. Make one change per pull request. Say what it changes and why, and name the issue: `Fixes #12`.
 3. Run the tests above. [A workflow](.github/workflows/checks.yaml) runs them on the pull request too, with a real API server.
-   It skips them when a pull request changes only documents, so after editing an example or a link in one, run them yourself.
+   When a pull request changes only documents, it runs the tests that read one, and skips the slow ones and those in Go. When it adds only its file in `changes/`, it runs none.
    The workflow always refuses hidden files that aren't in [its list](.github/allowed-files.sh), such as `.vscode/` or `.claude/settings.json`:
    editors and coding agents run some of them when a folder is opened.
 4. Sign off each commit (below).
