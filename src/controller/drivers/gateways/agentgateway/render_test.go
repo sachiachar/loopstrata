@@ -186,7 +186,7 @@ func TestAToolOperationNeedsTheGrantAndARole(t *testing.T) {
 		t.Errorf("the route's rule is %v", e)
 	}
 	target, _, _ := unstructured.NestedSlice(backend.Object, "spec", "mcp", "targets")
-	if fmt.Sprint(target) != "[map[name:orders static:map[host:orders.acme.svc path:/mcp port:8080 protocol:StreamableHTTP]]]" {
+	if fmt.Sprint(target) != "[map[name:orders static:map[host:orders.acme.svc path:/mcp policies:map[auth:map[passthrough:map[]]] port:8080 protocol:StreamableHTTP]]]" {
 		t.Errorf("the backend is %v", target)
 	}
 }
@@ -300,7 +300,8 @@ func TestWhatCantBeEnforcedIsLeftOut(t *testing.T) {
 		"an openapi backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Backend = "openapi" }, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"a Tool that acts as the agent": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].ActsAs = "agent" },
 			"AgentgatewayBackend/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
-		"a key for the backend": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Credential = true }, "HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
+		"a key for a Tool that acts as the user": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].Credential = true },
+			"HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "NotSupported"},
 		"another Org's Service": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "http://orders.globex.svc:8080/mcp" },
 			"HTTPRoute/gateway.tools.acme.all", "Tool acme/orders", "HostNotAllowed"},
 		"the metadata address": {"tools", func(in *drivers.Accepted) { in.Orgs[0].Tools[0].URL = "http://169.254.169.254/latest" },
@@ -542,7 +543,7 @@ func TestAnHTTPSBackendGetsTLS(t *testing.T) {
 	in.Orgs[0].Tools[0].URL = "https://orders.acme.svc/mcp/v2"
 	b := find(objectsOf(t, render(t, in)), "AgentgatewayBackend", "gateway.tools.acme.all")
 	target, _, _ := unstructured.NestedSlice(b.Object, "spec", "mcp", "targets")
-	if fmt.Sprint(target) != "[map[name:orders static:map[host:orders.acme.svc path:/mcp/v2 policies:map[tls:map[]] port:443 protocol:StreamableHTTP]]]" {
+	if fmt.Sprint(target) != "[map[name:orders static:map[host:orders.acme.svc path:/mcp/v2 policies:map[auth:map[passthrough:map[]] tls:map[]] port:443 protocol:StreamableHTTP]]]" {
 		t.Errorf("the targets are %v", target)
 	}
 }

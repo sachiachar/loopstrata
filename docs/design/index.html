@@ -259,7 +259,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <h2>The tools of an MCP server</h2>
 <p>A Tool can also point to an MCP server, a program that offers tools to agents. The reader then asks the server for its list of tools, and there's no copy to keep.</p>
 <ul><li><strong>Same rules for the address.</strong> All requests of a read go to the one address that was checked. The reader sends no credential.</li><li><strong>Both forms of the protocol.</strong> The reader tries the one of July 2026 first, and then the older one with a session.</li><li><strong>One limit for the whole read:</strong> 10 seconds, 5 MiB and 64 pages.</li><li><strong>Only names come back.</strong> The server's descriptions and errors stay behind. Two tools with one name are refused if the Tool names them.</li></ul>
-<p>A server that wants a sign-in before it lists its tools can't be read. On 26 December, such Tools ran with a real gateway for two Orgs. A program of ours played the MCP server.</p>
+<p>A server that wants a sign-in before it lists its tools can't be read. On 26 December, such Tools ran with a real gateway for two Orgs. A program of ours played the MCP server. A Tool can also have <a href="#gateways">a key</a> for its calls, but the reader lists the tools without it.</p>
 <h2>Whose words the agent reads</h2>
 <p>A model picks a tool by its description, so a server's text could steer the agent. agentgateway's driver puts the Tool's own words there.</p>
 <ul><li><strong>The servers' instructions:</strong> always replaced by the descriptions of the Tools that the agent was granted.</li><li><strong>An operation's description:</strong> replaced if the Tool has one. If not, the agent reads the server's.</li><li><strong>Titles, schemas and results:</strong> still the server's words.</li></ul>
@@ -339,6 +339,15 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>One Tool changes</td><td>What it loses goes first. The other Tools stay as they are</td></tr>
 <tr><td>An Org has more than 128 Tools</td><td>The first by name are served. The others are left out, with the reason</td></tr>
 </tbody></table></div>
+<h2>A Tool can have a key</h2>
+<p>Some MCP servers, such as a vendor's, want an API key. The Tool then names a Secret, a header and the text before the key. The gateway adds the key to each call, in place of the user's token. So the agent never holds it, and the server can't tell users apart.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>If</th><th>Then</th></tr></thead><tbody>
+<tr><td>A cluster admin hasn't allowed the controller to read that Secret, by its name</td><td>Only this Tool is left out: <code>CredentialMissing</code></td></tr>
+<tr><td>The Secret doesn't name the server's host and the gateway's</td><td>Only this Tool is left out: <code>HostNotAllowed</code></td></tr>
+<tr><td>The Tool acts as the user, or has an <code>openapi</code> backend</td><td>Only this Tool is left out: <code>NotSupported</code></td></tr>
+<tr><td>The key or the host changes</td><td>The new key gets a Secret of its own at the gateway. The old key never goes to the new host</td></tr>
+</tbody></table></div>
+<p>This was tested on an API server, with a stand-in for the gateway. It hasn't run with a real gateway or a real vendor.</p>
 <h2>Each OpenAPI Tool gets a small gateway</h2>
 <figure data-d="small"><figcaption>The first gateway makes every check. The small one turns the call into a call of the Tool's API, and has only the approved operations.</figcaption></figure>
 <p>agentgateway reads an OpenAPI document only from a file. So the driver starts a second, small agentgateway for each Tool and document. They're in a namespace of their own, without Secrets.</p>

@@ -63,6 +63,20 @@ type Accepted struct {
 	// Documents is the OpenAPI document of each Tool here that has an API, by API.Hash. The controller checked it, and the hash fits its bytes.
 	// An Org's team wrote its text. The records don't have it.
 	Documents map[string][]byte `json:"-"`
+	// ToolKeys is the key of each Tool here that names one. A driver leaves a Tool out if it says Credential and has no usable key here.
+	ToolKeys []ToolKey `json:"toolKeys,omitempty"`
+}
+
+// ToolKey is the key that a Tool's backend gets in place of the user's token. An Org's team made its Secret, in the Org's namespace.
+type ToolKey struct {
+	Tool       types.UID  `json:"tool"`
+	Header     string     `json:"header"`           // where the backend wants it, such as Authorization
+	Prefix     string     `json:"prefix,omitempty"` // put before the key, such as `Bearer `
+	Key        string     `json:"key"`              // the key in Credential
+	Credential Credential `json:"credential"`       // only the Secret's name and hosts: see Credential.MarshalJSON
+	// Version is the uid and the resourceVersion of the Secret: a new value gives a new hash. Empty if the controller can't read it: there's no such
+	// Secret, or nobody allowed the controller to read it.
+	Version string `json:"version,omitempty"`
 }
 
 // Rules is one Org's accepted rules.
@@ -194,7 +208,7 @@ type Left struct {
 	Message string
 }
 
-// Key is a credential that the gateway needs, such as a model service's key. Deploy puts it in the gateway's own Secret.
+// Key is a credential that the gateway needs, such as the key of a model service or of a Tool's backend. Deploy puts it in the gateway's own Secret.
 type Key struct {
 	Secret     string    // the name of the gateway's Secret
 	Owner      types.UID // its owner mark

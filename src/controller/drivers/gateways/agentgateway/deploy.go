@@ -79,6 +79,14 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 	}
 	// Removing takes rights away, so it's first, and nothing that fails later stops it.
 	first = d.prune(ctx, s, p.Name, r, objects, there)
+	gw, _ := url.Parse(p.URL)
+	// A Tool's key comes before the backend that names it. A Tool whose key can't be written loses its place in the Org's backend, and the others stay.
+	noKey := map[string]bool{}
+	if r.Part == "tools" {
+		var err error
+		noKey, err = d.putToolKeys(ctx, s, p, r, gw, objects, there)
+		first = cmp.Or(first, err)
+	}
 	// What an Org's Tools lose is taken away before the small gateways are written: that can take long.
 	waitFor := map[string][]string{} // the new small gateways that a backend waits for
 	if r.Part == "tools" {
@@ -89,7 +97,7 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 			case "Deployment":
 				deployments[o.GetName()] = o
 			case "AgentgatewayBackend":
-				if o.GetLabels()[probeLabel] == "" {
+				if o.GetLabels()[probeLabel] == "" && !isKey(o) && s.withoutTools(o, noKey) {
 					backends = append(backends, o)
 				}
 			}
@@ -111,9 +119,11 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 		}
 	}
 	// A model's backend has the name of its key. Without its key, neither it nor a route to it is written.
-	gw, _ := url.Parse(p.URL)
 	keyless := map[string]bool{}
 	for _, k := range r.Keys {
+		if r.Part == "tools" {
+			break // putToolKeys wrote these
+		}
 		if err := d.putKey(ctx, s, p.Name, r.Part, gw, k); err != nil {
 			keyless[k.Secret] = true
 			note(string(k.Owner), err)
@@ -123,12 +133,13 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 	// Org has no other Tool, the second prune removes what isn't in `objects` any more. Nothing else of the Org's is touched.
 	broken, again := d.putSmall(ctx, objects)
 	first = cmp.Or(first, again)
+	maps.Copy(broken, noKey)
 	wanted, empty := map[string]bool{}, map[string]bool{}
 	for _, o := range objects {
 		switch {
 		case o.GetKind() == "Deployment" && !broken[o.GetName()]:
 			wanted[o.GetName()] = true
-		case r.Part == "tools" && o.GetKind() == "AgentgatewayBackend" && !s.withoutTools(o, broken):
+		case r.Part == "tools" && o.GetKind() == "AgentgatewayBackend" && !isKey(o) && !s.withoutTools(o, broken):
 			empty[o.GetName()] = true // the Org's route and policy have the same name
 		}
 	}
@@ -173,6 +184,10 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 		for i, err := range d.putAll(ctx, later, there) {
 			note(later[i].GetLabels()[ownerLabel], err)
 		}
+	}
+	// The old keys go once no backend names them.
+	if first == nil && r.Part == "tools" {
+		first = d.pruneToolKeys(ctx, s, p.Name, r, there)
 	}
 	// The old small gateways go last, and only if the first gateway has all that was written: until then it can still send calls to them.
 	if first == nil && r.Part == "tools" && s.small.namespace != "" {
@@ -361,7 +376,10 @@ func (d *Driver) put(ctx context.Context, want, there *unstructured.Unstructured
 	return asked(err, what)
 }
 
-// putKey copies a model service's key to the gateway's Secret. Credential.Value refuses it if its Secret doesn't name the host it's for.
+// keyInSecret is the key in each Secret of the gateway's.
+const keyInSecret = "Authorization"
+
+// putKey copies the key of a model service, or of a Tool's backend, to the gateway's Secret. Credential.Value refuses it if its Secret doesn't name the host it's for.
 // The gateway receives it, and sends it to k.To: the Secret must name both hosts.
 func (d *Driver) putKey(ctx context.Context, s settings, provider, part string, gw *url.URL, k drivers.Key) error {
 	if gw == nil || gw.Hostname() == "" {
@@ -379,7 +397,7 @@ func (d *Driver) putKey(ctx context.Context, s settings, provider, part string, 
 	what := "to write the Secret " + k.Secret
 	labels := map[string]string{ownerLabel: string(k.Owner), gatewayLabel: provider, partLabel: part, managedBy: "loopstrata"}
 	// agentgateway 1.8.1 reads the key `Authorization`, and sends its value in the form that the model's format needs.
-	data := map[string][]byte{"Authorization": []byte(value)}
+	data := map[string][]byte{keyInSecret: []byte(value)}
 	there := &corev1.Secret{}
 	err = d.kube.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: k.Secret}, there)
 	if apierrors.IsNotFound(err) {
@@ -427,7 +445,7 @@ func (d *Driver) prune(ctx context.Context, s settings, provider string, r drive
 			o := there[n]
 			// A model's key has the name of its backend. The controller may not list Secrets, so it looks for each by that name.
 			hasKey := kind.kind == "AgentgatewayBackend" && r.Part == "models"
-			if o.GetKind() == kind.kind && (hasKey || !keep(kind.kind, o.GetLabels(), o.GetName())) {
+			if o.GetKind() == kind.kind && !isKey(o) && (hasKey || !keep(kind.kind, o.GetLabels(), o.GetName())) {
 				of = append(of, o)
 			}
 		}

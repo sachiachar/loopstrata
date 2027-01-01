@@ -234,6 +234,10 @@ func toolPublished(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) (status
 		for _, l := range org.Live.Left {
 			if l.What == "Org "+o.Name || l.What == "Tool "+o.Name+"/"+t.Name {
 				v = verdict{status.False, l.Reason, "the gateway's driver can't enforce it, and left out " + l.What}
+				if l.Reason == "CredentialMissing" {
+					// One message for all of these. The controller can't tell them all apart, and the Tool's owner may not know what's in a Secret.
+					v.message = "its key can't be used: there's no such Secret in the Org's namespace, the Secret has no such key, or a cluster admin hasn't allowed the controller to read it"
+				}
 				break
 			}
 		}

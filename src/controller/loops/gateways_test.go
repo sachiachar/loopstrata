@@ -61,6 +61,7 @@ type gate struct {
 	modelAt   string                      // ModelAt gives this address
 	toolsAt   string                      // ToolsAt gives this address
 	leaves    bool                        // Render leaves out each Tool, as agentgateway's driver does with openapi Tools, and hashes only the rest
+	keys      bool                        // Render leaves out a Tool that says it has a key, if the key isn't there, as agentgateway's driver does
 	drops     bool                        // Render leaves out each Org, as agentgateway's driver does if an Org has limits and there's no counter
 }
 
@@ -239,6 +240,19 @@ func (d gateDriver) Render(_ drivers.Provider, in drivers.Accepted) (drivers.Ren
 				left = append(left, drivers.Left{What: "Tool " + o.Org.Name + "/" + tl.Name, Reason: "NotSupported", Message: "the stand-in serves no openapi Tools"})
 			}
 			in.Orgs[i] = drivers.Rules{Org: o.Org, Token: o.Token}
+		}
+	}
+	if d.keys && in.Part == "tools" {
+		in.Orgs = slices.Clone(in.Orgs)
+		for i, o := range in.Orgs {
+			in.Orgs[i].Tools = slices.DeleteFunc(slices.Clone(o.Tools), func(tl drivers.Tool) bool {
+				there := slices.ContainsFunc(in.ToolKeys, func(k drivers.ToolKey) bool { return k.Tool == tl.UID && k.Credential.Has(k.Key) })
+				if !tl.Credential || there {
+					return false
+				}
+				left = append(left, drivers.Left{What: "Tool " + o.Org.Name + "/" + tl.Name, Reason: "CredentialMissing", Message: "the stand-in has no key for it"})
+				return true
+			})
 		}
 	}
 	if d.drops {

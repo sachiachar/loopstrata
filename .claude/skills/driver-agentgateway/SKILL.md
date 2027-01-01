@@ -25,13 +25,14 @@ For each Org that uses the provider, it writes:
 | A route and a policy, only while the configuration has no Org | `<provider>.<part>` | Answers at `/.loopstrata/<part>` with the hash. So Live sees that the last Org's rights are gone |
 | A route and a policy, for each Model that an agent is granted | `<provider>.models.<org>.<model>` | Path `/models/<org>/<model>`. Only a token of the Org's issuer and the gateway's audience, and only the agents granted that Model |
 | A backend for each Model | `<provider>.models.<model>` | The service's address, and the Model's name there, fixed. A Secret of that name holds the key |
+| A Secret and a backend, for each Tool's key | `<provider>.tools.<org>.<tool>.key-<hash>` | The Secret holds a copy of the key. No route leads to the backend: it only shows the driver that the Secret is there, since the controller can't list Secrets |
 | A backend, a route and a policy, for all of an Org's Tools | `<provider>.tools.<org>.all` | Path `/tools/<org>`: [one MCP address](#one-address-for-an-orgs-tools). The route checks the issuer and the agent. The backend checks, for each operation of each Tool, the agent's grant and a role that may use it |
 
 - **Each rule checks the issuer and the agent together:** `jwt.iss == "<issuer>" && jwt.azp in [...]`. That's why it has `org-issuers`.
 - Every object has the labels `loopstrata.org/owner` (the uid of the Org, or of the Model), `loopstrata.org/gateway` (the provider) and `loopstrata.org/part`.
 - An object of the driver's name without its labels stays as it is. Deploy says `NotOurs`, and doesn't write that Org's routes.
 - An object with the driver's labels and the mark of an earlier owner, such as a Model deleted and made again, is removed. The next deploy writes the new one.
-- A Tool's backend must be a Service in the Org's own namespace. The gateway resolves the name itself, and sends the backend the user's token.
+- A Tool's backend must be a Service in the Org's own namespace, unless [it has a key](#a-key-for-a-tools-backend). The gateway resolves the name itself, and sends the backend the user's token.
 - The issuer's keys, and a model service that takes a key, need https, or http to a Service in the cluster.
 - What it can't enforce is left out, with the reason: see [Not built or checked](#not-built-or-checked). Leaving out takes rights away, and never gives one.
 - **There are two hashes.** Each Org's route at `/.loopstrata/` answers with the hash of the whole configuration, and Live asks for that one. Every response of an Org's other routes has the header `x-loopstrata-config`, with the hash of that Org's own part: its objects, and the versions of the keys that its Models use.
@@ -96,6 +97,23 @@ An agent has one `MCP_URL`. So all Tools of an Org are at `/tools/<org>`, as [is
 3. Write the new backend.
 
 A Tool that only moves to a new small gateway keeps its place meanwhile. If nothing waits, step 1 writes the new backend at once. If a small gateway can't be written, only its Tool is taken out.
+
+## A key for a Tool's backend
+
+An `mcp` Tool with a `credential` and `actsAs: agent` can be at a public host. The gateway sends the key in place of the user's token. [CONTROLLER.md](../../../docs/CONTROLLER.md#the-key-of-a-tool) says who makes and allows the Secret.
+
+| In the backend `<provider>.tools.<org>.all` | For a Tool with a key | For any other |
+|---|---|---|
+| The target's `policies.auth` | `secretRef`, and `location.header` with the Tool's header and prefix | `passthrough`: the user's token |
+| The target's `policies.tls`, with https | `{}`: the system's CAs, and the host's name | The same |
+
+- **Each target has its own `auth`, and the backend has none.** So a target without a key can't fall back on the token of the user.
+- **The Secret's name has a hash** of the Tool's uid, the host, the header's key and the Secret's version. So a new key never goes to the old host, and an old key never to the new one.
+- **The order of a deploy:** the new Secret, then the Org's backend, and last the removal of the old Secret. If a Secret can't be written, only its Tool is left out, and the deploy is tried again.
+- **A vendor also gets some headers that aren't secret:** `traceparent` with a random id, `User-Agent: loopstrata-broker`, `Loopstrata-Tool-Call`, and those of MCP. Read in the code of 1.8.1: it passes a request's headers on to each target, and its Kubernetes kinds have no setting for one target to remove some.
+- **agentgateway can also send a key in the address or a cookie, several keys, or an exchanged OAuth token.** The API has no field for these, so the driver doesn't use them.
+- **A public name can lead to an address inside the cluster.** The gateway then opens TLS there, and sends nothing unless the certificate is right for the name.
+- **Checked:** an API server accepts these backends with the CRD of 1.8.1. **Not run:** a real gateway, a real vendor, and which headers arrive there.
 
 ## OpenAPI Tools
 
@@ -224,11 +242,12 @@ The Org and the agent are counted by their uids. So a new one with an old name s
 - **A copy that stays behind isn't replaced,** though [issue 55](https://github.com/sachiachar/loopstrata/issues/55) agreed it. It needs rights on the gateway's pods, which need a decision. Until then, use a Hold, as [issue 33](https://github.com/sachiachar/loopstrata/issues/33) says.
 - **The last configuration without any Org leaves a route and its policy behind.** Each copy answers with the hash at `/.loopstrata/<part>` then, so Live never has to guess. Their owner mark is `none`, since they're no Org's. When a provider goes, or gets another `namespace`, nothing removes them. They give nobody a right.
 - **A model's key is found by its backend's name.** The controller can't list Secrets. If somebody else deletes the backend first, the key stays.
-- Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature that the driver lacks, such as approvals, or limits without `counter`; Tools with another backend than `mcp` or `openapi`; Tools that act as the agent; a key for a backend; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
+- Left out, with `NotSupported`: an Org whose AccessPolicy needs a feature that the driver lacks, such as approvals, or limits without `counter`; Tools with another backend than `mcp` or `openapi`; a Tool that acts as the agent and has no key; [a key](#a-key-for-a-tools-backend) for an `openapi` backend, or for a Tool that acts as the user; a Model in another format than `openai-chat` or `anthropic-messages`; a path in a model service's address.
 - Left out, with `NotSupported`: a Tool whose words don't fit. An Org's Tools have 16 guardrails together, each with at most 16,384 characters. The first Tools by name are served.
 - Left out, with `NotSupported`, when too many agents may use it: a Model or a Tool of an Org. The rule for all agents of an Org's Tools is split instead. agentgateway 1.8.1 takes at most 16,384 characters in one rule, and the rule names each agent. With clients of 30 characters, that's about 475 agents. For a Model, only that Org's route goes, and `Left` says `Model <org>/<model>`.
 - Left out, with `CannotSignIn`: a model service that takes OAuth.
-- Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace.
+- Left out, with `HostNotAllowed`: a model service whose Secret doesn't name the gateway's host or the service's own; a model service that takes a key over http outside the cluster; a Tool's backend that isn't a Service in the Org's own namespace, if it has no key; a Tool whose Secret doesn't name the gateway's host or the backend's; a Tool with a key whose backend is outside the cluster and has no https.
+- Left out, with `CredentialMissing`: a Tool whose key isn't there, or that the controller may not read.
 - Tried once outside the cluster: Anthropic's API, over TLS, in its own format ([the results](../../../tests/agentgateway/README.md#results)). Not tried: TLS to a backend inside the cluster, streaming, a gateway with more than two copies, and the time a deploy takes under load, or with many Orgs and the real agentgateway.
 - The API server may add defaults to an object. Deploy then writes it again at each deploy. Not seen on 18 Dec: a second deploy changed none of 19 objects.
 - **What the small gateways still lack** ([decision 0014](../../../docs/decisions/0014-openapi-tools.md) has the reasons for the design):

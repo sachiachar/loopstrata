@@ -326,7 +326,7 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 |---|---|---|
 | `CannotSignIn` | The model gateway of an Org has no way to sign in to the Model's provider | Both |
 | `ConfigInvalid` | A `config` doesn't pass its driver's schema | Both |
-| `CredentialMissing` | A provider names no Secret, and its driver needs one. In the controller, also a Secret that isn't there or lacks a key | Both |
+| `CredentialMissing` | A provider names no Secret, and its driver needs one. In the controller, also a Secret that isn't there or lacks a key, or [a Tool's Secret that it may not read](#the-key-of-a-tool) | Both |
 | `DriverNotFound` | No driver has that name | Both |
 | `HostNotAllowed` | An address that the platform doesn't open ([a Tool's or a source's](#reading-what-an-org-points-to), [an `internal` profile's](#egressprofile)). In the controller, also a host that [a Secret doesn't name](#where-a-secret-may-be-sent) | Both |
 | `InputMissing` | A Loop doesn't give a stage's Agent an input that it takes | Both |
@@ -1253,6 +1253,7 @@ Each piece must be there and be the Org's own. If one isn't, the Org gets less, 
 | Agents | Those in the policy's `agents`, with the uid that the record has, and an identity client in status | The Agent is left out |
 | Tools | Those with an `openapi` or `mcp` backend, the uid, kind, host and server that the record has, and all their operations found: `OperationsFound` is `True`, or [the document can't be read now](#a-document-that-cant-be-read-any-more). Only the operations in `status.found`, with [the effect, the backend's name, the method and the path](#tool) that the record has | The Tool or the operation is left out, and no agent gets it |
 | Each such Tool's document | Its [present copy](#keeping-the-copy). For what stays live, the copy that's live | The Tool is left out until its document is read again. The rest is deployed |
+| Tools' keys | The Secret that the Tool's `credential` names, read [with a right that a cluster admin gives](#the-key-of-a-tool). Its version is in the hash | The driver leaves the Tool out |
 | Models | Each Model granted to an agent, if it's `Available`. Its service's address comes from [that service's driver](DRIVERS.md#what-a-driver-must-do). The version of the service's Secret is in the hash | The Model is left out |
 | Roles, and the features that the policy needs | The policy, and the Org's limits | — |
 
@@ -1526,6 +1527,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 | Our kinds, everywhere | Read them, write their status and finalizers; create, change and delete Tools; delete Holds |
 | Namespaces | Read, create, label and delete |
 | RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only. For that it has the right `bind` on this one role, and can't change it |
+| An Org's namespace, by a cluster admin's own Role | Get [the Secret of a Tool's key](#the-key-of-a-tool), by its name. None by default |
 | An Org's namespace, through that role | Create Secrets; get, change and delete [the Secret `traces`](#the-key-for-traces) and those of later steps; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
 | Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease; create Events, which the election of a leader writes |
 | The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps. No list or watch of Secrets ([identity-broker-rights.yaml](../policies/identity-broker-rights.yaml)). It can't delete a Secret there yet |
@@ -1595,6 +1597,48 @@ A cluster admin can change these policies. Nothing here protects against that pe
 **Substrate adds a credential for a whole host.** Its rules match a name and a port, never a path. It adds the credential to each request that carries the header. Thus an agent can use the trace store's key at
 each endpoint of that store. So the key must
 only write, or the store's address must accept new traces only. **Otherwise,** an agent can read every trace of its Org, with other users' conversations. So [the driver tries both](#the-key-for-traces), and a key that agents could read with goes to no Org.
+
+#### The key of a Tool
+
+A Tool's backend can take [a key](API.md#tool) in place of the user's token. The key is in a Secret in the Org's namespace, where the controller has no right to read it. So a cluster admin allows each such Secret by its name.
+
+```mermaid
+flowchart LR
+    team(["Org's team"]) -- "makes" --> secret["Secret docs-search-1,<br/>in the Org's namespace"]
+    admin(["Cluster admin"]) -- "allows this one name" --> role["Role and RoleBinding"]
+    role --> ctl["controller"]
+    secret -- "reads" --> ctl
+    ctl -- "a copy, for the gateway only" --> copy["Secret in the<br/>gateway's namespace"]
+    copy --> gw["tool gateway"] -- "the call, with the key" --> backend["the Tool's backend"]
+```
+
+1. Make the Secret. Its annotation `loopstrata.org/hosts` names [the backend's host and the tool gateway's](#where-a-secret-may-be-sent).
+2. A cluster admin applies this, with the Secret's name:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: tool-key-docs-search-1, namespace: acme }
+rules:
+  - { apiGroups: [""], resources: [secrets], resourceNames: [docs-search-1], verbs: [get] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: tool-key-docs-search-1, namespace: acme }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: tool-key-docs-search-1 }
+subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-system }]
+```
+
+3. Name the Secret in the Tool's `credential`.
+
+- **Never leave out `resourceNames`,** and never add `list` or `watch`. Each would show the controller all Secrets of the Org.
+- **If the controller can't use the key, the Tool leaves the gateway.** The Tool's `Published` is `False`, with `CredentialMissing` or `HostNotAllowed`. The Org's other Tools stay. The controller can't say if the Secret is missing or not allowed: the message names both.
+- **To replace a key,** make a Secret with a new name, let a cluster admin allow it, and change the Tool. Then delete the old Secret, its Role and its RoleBinding. The policy needs no new approval.
+- **To stop a key at once,** delete the RoleBinding or the Secret. The loop sees that at its next look, within about 30 seconds.
+- **The gateway never gets the user's token for such a Tool.** The key takes its place.
+- **The reader has no key.** It lists an MCP server's tools without one. If a server wants a key for its list, `OperationsFound` is `False`, with `NoAnswer`.
+
+**Tested** on an API server, with a stand-in for the gateway, and in the driver's own tests. **Not run** with a real gateway or a real vendor.
 
 #### Where a Secret may be sent
 
