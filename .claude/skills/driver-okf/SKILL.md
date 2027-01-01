@@ -27,3 +27,4 @@ Module **memory**: [okf.py](../../../src/drivers/memory/okf.py). [Its settings](
 - Neither the driver nor the memory service is built.
 - **Not checked on Akamai Object Storage:** that a listing shows the newest write. `recall` depends on it.
 - Not checked: the MCP Gateway passing on which agent calls, which `generated` needs.
+[x](../nowhere/SKILL.md)
