@@ -30,6 +30,7 @@ flowchart LR
 2. Send both headers with each call to `MCP_URL` too, also with the call that lists the tools.
 3. Give the names to the model unchanged. They're `<tool>_<operation>`.
 4. In the Tool, write each operation's `description` for the model: what it does, when to use it, and what never to put in.
+5. **Don't give one agent two similar tools,** such as two searches. In a trial, the model called one with the other's parameters, and the gateway refused the call.
 
 ### The limits
 
@@ -57,10 +58,22 @@ Put a limit on each part. These numbers are a start, and not measurements.
 
 1. Keep it under the message's [`contextId`](../../../docs/AGENT-GUIDE.md#service-and-session-answering-messages), and under nothing else.
 2. Keep only questions and answers. Leave out the results, so that a web page can't steer the next question.
+   **Say so in the prompt:** earlier answers came from real results, which the model doesn't see any more. Without that, an agent took back a right answer.
 3. Add a turn only after a good answer. The user can then ask again.
 4. Handle one message at a time for each conversation. Two at once would lose an answer.
 5. Set three limits: the time without a message, the number of conversations, and the length of one.
 6. **Set `replicas: 1`.** Two copies don't share their memory, so a follow-up could reach the wrong one.
+
+### The traces
+
+Send [the spans of the guide](../../../docs/AGENT-GUIDE.md#traces): one for the message, and inside it one for each call to the model and to a tool. By default, leave out all text, also a tool's arguments and results.
+
+[An Eval](../../../docs/AGENT-GUIDE.md#traces) puts the text in, and so can [a switch of your own, for made-up users only](../agent-answer/SKILL.md#watch-out-for). Then record the whole input and output of **each** model call:
+
+- **Input:** the prompt, the conversation, and the tools' results.
+- **Output:** the answer, or the calls that the model wants.
+
+With only the first question, nobody sees what the model read after a search. Leave out the model's thinking.
 
 ### The resources
 
@@ -74,6 +87,7 @@ Put a limit on each part. These numbers are a start, and not measurements.
 
 Besides those of add-agent: two tools at once, a model that never stops asking, a tool that fails, one that's refused, and a result that's too long.
 For the memory: a follow-up, a second conversation that sees nothing of the first, and two messages at once.
+For the traces: with the text switched on, each model call has its input and output. With it off, no text is in them.
 
 ## Watch out for
 
@@ -88,8 +102,8 @@ For the memory: a follow-up, a second conversation that sees nothing of the firs
 
 ## Not built or checked
 
-- One agent of this type has run on a test cluster, on 31 December 2026. It searched, answered a follow-up question, and knew nothing of it in a new conversation. The search gave made-up results.
-- On the cluster, no tool failed, refused or gave a long result. Only tests with stand-ins show these.
-- Not tried: tools that change something, knowledge, and more than one Tool in one agent.
+- One agent of this type has run on a test cluster, since 31 December 2026. First its search gave made-up results. It answered a follow-up question, and knew nothing of it in a new conversation. On 1 January 2027 it searched the internet through a public MCP server, with a key that the agent never gets. It answered new and follow-up questions.
+- On the cluster, the gateway refused one call, and the agent still answered. No tool failed there. Only tests with stand-ins show that.
+- Not tried: tools that change something, knowledge, and several Tools for different work in one agent.
 - Approvals for operations that can't be undone aren't built.
 - [Memory](../../../docs/API.md#memory), for what an agent keeps about a user for longer, isn't built.
