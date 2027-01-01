@@ -1634,11 +1634,11 @@ subjects: [{ kind: ServiceAccount, name: controller, namespace: loopstrata-syste
 - **Never leave out `resourceNames`,** and never add `list` or `watch`. Each would show the controller all Secrets of the Org.
 - **If the controller can't use the key, the Tool leaves the gateway.** The Tool's `Published` is `False`, with `CredentialMissing` or `HostNotAllowed`. The Org's other Tools stay. The controller can't say if the Secret is missing or not allowed: the message names both.
 - **To replace a key,** make a Secret with a new name, let a cluster admin allow it, and change the Tool. Then delete the old Secret, its Role and its RoleBinding. The policy needs no new approval.
-- **To stop a key at once,** delete the RoleBinding or the Secret. The loop sees that at its next look, within about 30 seconds.
+- **To stop a key,** delete the RoleBinding or the Secret. The gateway still sends the key for about a minute: the loop looks each 30 seconds, and then waits up to 30 more for other changes. To stop it at once, revoke the key at the vendor.
 - **The gateway never gets the user's token for such a Tool.** The key takes its place.
 - **The reader has no key.** It lists an MCP server's tools without one. If a server wants a key for its list, `OperationsFound` is `False`, with `NoAnswer`.
 
-**Tested** on an API server, with a stand-in for the gateway, and in the driver's own tests. **Not run** with a real gateway or a real vendor.
+**Tested** on an API server, and on 1 Jan 2027 [with a real gateway and a server outside the cluster](../tests/agentgateway/README.md#a-tool-with-a-key). **Not run** with a real vendor.
 
 #### Where a Secret may be sent
 

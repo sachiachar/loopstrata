@@ -41,7 +41,7 @@ import (
 )
 
 var (
-	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory. limits.sh has limits and limits-loops.
+	// role is a stand-in's role, or the step of the run: rights, remove, move, cut, heal, external or first. scale.sh has drain, scale, sizes and memory. limits.sh has limits and limits-loops, and tool-keys.sh has tool-keys.
 	role = os.Getenv("AGENTGATEWAY_TRY")
 	orgs = []string{"acme", "globex"}
 )
@@ -60,7 +60,7 @@ func TestMain(m *testing.M) {
 		fmt.Println("AGENTGATEWAY_TRY isn't set, so nothing is tested with a real agentgateway: run tests/agentgateway/run.sh")
 		os.Exit(0)
 	}
-	if role == loopsStep {
+	if role == loopsStep || role == keysStep {
 		testcluster.Requests = 50
 		testcluster.Main(m, &private)
 	}
@@ -423,6 +423,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 		limits(t)
 	case loopsStep:
 		limitsLoops(t)
+	case keysStep:
+		toolKeys(t)
 	default:
 		t.Skip("a stand-in")
 	}

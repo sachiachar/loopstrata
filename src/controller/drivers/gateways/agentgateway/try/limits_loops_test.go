@@ -33,7 +33,7 @@ import (
 
 const loopsStep = "limits-loops"
 
-// private is that API server. Only this step has one.
+// private is that API server. Only this step and tool-keys have one.
 var private *testcluster.Cluster
 
 // issuers is an identity provider whose tokens the stand-in issuer signs. What isn't written here isn't called.

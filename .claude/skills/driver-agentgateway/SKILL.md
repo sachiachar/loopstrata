@@ -113,7 +113,7 @@ An `mcp` Tool with a `credential` and `actsAs: agent` can be at a public host. T
 - **A vendor also gets some headers that aren't secret:** `traceparent` with a random id, `User-Agent: loopstrata-broker`, `Loopstrata-Tool-Call`, and those of MCP. Read in the code of 1.8.1: it passes a request's headers on to each target, and its Kubernetes kinds have no setting for one target to remove some.
 - **agentgateway can also send a key in the address or a cookie, several keys, or an exchanged OAuth token.** The API has no field for these, so the driver doesn't use them.
 - **A public name can lead to an address inside the cluster.** The gateway then opens TLS there, and sends nothing unless the certificate is right for the name.
-- **Checked:** an API server accepts these backends with the CRD of 1.8.1. **Not run:** a real gateway, a real vendor, and which headers arrive there.
+- **Run on 1 Jan 2027** on LKE, [with a server outside the cluster](../../../tests/agentgateway/README.md#a-tool-with-a-key). It got the key, and `User-Agent`, `Loopstrata-Tool-Call` and MCP's headers as the caller sent them. A server with a wrong certificate got a connection and no request. **Not run:** a real vendor, and the identity broker in front.
 
 ## OpenAPI Tools
 
