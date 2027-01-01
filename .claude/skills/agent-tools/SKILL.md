@@ -88,7 +88,8 @@ For the memory: a follow-up, a second conversation that sees nothing of the firs
 
 ## Not built or checked
 
-- An agent of this type has tests with stand-ins, and starts on a test cluster. No question with a tool call has been answered there yet.
+- One agent of this type has run on a test cluster, on 31 December 2026. It searched, answered a follow-up question, and knew nothing of it in a new conversation. The search gave made-up results.
+- On the cluster, no tool failed, refused or gave a long result. Only tests with stand-ins show these.
 - Not tried: tools that change something, knowledge, and more than one Tool in one agent.
 - Approvals for operations that can't be undone aren't built.
 - [Memory](../../../docs/API.md#memory), for what an agent keeps about a user for longer, isn't built.
