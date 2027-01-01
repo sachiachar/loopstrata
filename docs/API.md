@@ -720,7 +720,7 @@ apiVersion: loopstrata.org/v1alpha1
 kind: Agent
 metadata: { name: my-agent, namespace: acme }
 spec:
-  archetype: service             # service (the default) | session | task
+  archetype: servce             # service (the default) | session | task
   image: registry.example.com/agent@sha256:...
   port: 8080
   resources: { cpu: "1", memory: 1Gi }
