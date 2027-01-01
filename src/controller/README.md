@@ -176,7 +176,22 @@ Pull an image by its digest, never by a tag. The workflow writes the digest in i
 gh attestation verify oci://ghcr.io/sachiachar/loopstrata/controller@sha256:<digest> --repo sachiachar/loopstrata
 ```
 
-The answer names the commit and the workflow that built it. To build an image yourself, run `docker build src/controller`, and add `--build-arg PROGRAM=reader` for the reader. For the two others, run `docker build -f src/proxy/Dockerfile src` or `docker build -f src/broker/Dockerfile src`.
+The answer names the commit and the workflow that built it.
+
+**The list of parts (SBOM):** each platform's image has one, in the format SPDX 2.3. It names the program's Go modules, Go itself and the system packages, each with its version. It is signed, and bound to the digest of that platform's image. So first get that digest, then the SBOM:
+
+```sh
+image=ghcr.io/sachiachar/loopstrata/controller-daily
+docker buildx imagetools inspect $image:main     # shows the digest for linux/amd64 and for linux/arm64
+gh attestation verify oci://$image@sha256:<digest of the platform> --repo sachiachar/loopstrata \
+  --predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[0].verificationResult.statement.predicate' > sbom.json
+```
+
+For the digest of another image, or one without an SBOM, the command fails. [Trivy](../release/scanner/Dockerfile) makes the SBOM in a job that can only read. The job that signs first checks it with [sbom.py](../release/sbom.py): it must be of this image, and its Go modules must fit `go.mod`. If that fails, the run fails. The image is published by then, and has no SBOM.
+
+**Not run yet:** the two jobs on GitHub. Images from before them have no SBOM, and neither has the release 0.2.0.
+
+To build an image yourself, run `docker build src/controller`, and add `--build-arg PROGRAM=reader` for the reader. For the two others, run `docker build -f src/proxy/Dockerfile src` or `docker build -f src/broker/Dockerfile src`.
 
 **Checked with the release 0.2.0, on 28 Dec 2026:** the controller's and the reader's packages are public. That release still deleted the daily images before it. `gh attestation verify` accepted the controller's image.
 

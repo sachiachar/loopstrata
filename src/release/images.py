@@ -155,7 +155,7 @@ def expired(daily, releases, now, manifest):
 
     A version may go once a release that is newer than it is 30 days old. `main` never goes: the next day's run compares with it, and a package
     without any image would be made anew, and perhaps be private. An image is several versions: a list, an image for each platform, and the
-    attestation. A newer image can have one of an older image's parts. So what's kept is read first, and nothing that it names goes.
+    attestations of the list and of each platform. A newer image can have one of an older image's parts. So what's kept is read first, and nothing that it names goes.
     """
     past = [v["at"] for v in releases if any(map(RELEASE.fullmatch, v["tags"])) and v["at"] <= now - KEEP]
     if not past:
@@ -167,16 +167,16 @@ def expired(daily, releases, now, manifest):
         return []
     todo, parts = sorted(keep, key=lambda d: not there[d]["tags"]), set()      # the lists have tags, and their parts have none
     for digest in todo:
-        if digest in parts:
-            continue
-        named = manifest(digest)
-        found = {m["digest"] for m in named.get("manifests", [])} | {(named.get("subject") or {}).get("digest")}
-        parts |= found & set(there)
-        signed = by_tag.get(attestation(digest))
-        if signed and signed not in keep:
-            todo.append(signed)
-            keep.add(signed)
+        found = set()
+        if digest not in parts:
+            named = manifest(digest)
+            found = ({m["digest"] for m in named.get("manifests", [])} | {(named.get("subject") or {}).get("digest")}) & set(there)
+        parts |= found
         keep |= parts
+        for signed in filter(None, (by_tag.get(attestation(d)) for d in [digest, *sorted(found)])):
+            if signed not in keep:
+                todo.append(signed)
+                keep.add(signed)
     # What has a tag goes first. If the clean-up stops half-way, no tag leads to an image with parts missing, and the next one goes on.
     return sorted((v for d, v in there.items() if d not in keep), key=lambda v: not v["tags"])
 

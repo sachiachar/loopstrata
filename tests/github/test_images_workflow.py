@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from release import images
+from release import images, sbom
 
 WORKFLOWS = Path(__file__).parents[2] / ".github/workflows"
 ROOT = WORKFLOWS.parents[1]
@@ -202,3 +202,25 @@ def test_the_dockerfiles_have_the_same_base_images_and_the_go_of_the_checks():
     assert len(bases) == 2 and all(re.search(r"@sha256:[0-9a-f]{64}( AS build)?$", b) for b in bases)
     version = re.search(r'go-version: "(.+)"', (WORKFLOWS / "checks.yaml").read_text())[1]
     assert f"golang:{version}@" in bases[0]
+
+
+def test_the_job_that_runs_trivy_can_write_nothing_and_the_one_that_signs_runs_no_trivy():
+    texts = {name: yaml.safe_dump(job["steps"]).lower() for name, job in JOBS.items()}
+    assert [name for name, text in texts.items() if "trivy" in text] == ["parts"]
+    assert set(JOBS["parts"]["permissions"].values()) == {"read"}
+    steps = JOBS["sign"]["steps"]
+    checked = next(i for i, s in enumerate(steps) if "sbom.py check" in s.get("run", ""))
+    signed = [i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/attest@")]
+    assert min(signed) > checked and not any(s.get("continue-on-error") or "if" in s for s in steps)
+
+
+def test_each_program_and_platform_gets_an_sbom():
+    assert set(JOBS["publish"]["outputs"]) == set(sbom.MODULES) == PROGRAMS
+    for job in ("parts", "sign"):
+        assert set(JOBS[job]["strategy"]["matrix"]["program"]) == PROGRAMS
+    for build in BUILDS:
+        assert build["dockerfile"] == f"src/{sbom.MODULES[build['program']]}/Dockerfile"
+    build = next(s["run"] for s in JOBS["publish"]["steps"] if s.get("id") == "image")
+    assert set(re.search(r"--platform (\S+)", build)[1].split(",")) == {f"linux/{p}" for p in sbom.PLATFORMS}
+    signed = {(s["with"]["subject-digest"], s["with"]["sbom-path"]) for s in JOBS["sign"]["steps"] if "sbom-path" in s.get("with", {})}
+    assert signed == {("${{ steps.sbom.outputs.%s }}" % p, "${{ runner.temp }}/sbom/%s.spdx.json" % p) for p in sbom.PLATFORMS}

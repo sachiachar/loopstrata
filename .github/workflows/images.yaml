@@ -1,5 +1,5 @@
 # Publishes the images of the controller, the reader, agent-proxy and the identity broker to ghcr.io, each with a
-# provenance attestation: which commit and workflow built it. It runs once a day on main, and on a release tag. Never on a pull request or on workflow_run: those
+# provenance attestation: which commit and workflow built it. Each platform's image also gets a signed SBOM: the list of its software parts. It runs once a day on main, and on a release tag. Never on a pull request or on workflow_run: those
 # can run code that no maintainer merged. A maintainer can also start the day's run by hand, on main only: it publishes what the day's run would. src/controller/README.md says how to check an image.
 # The daily images go in packages of their own, <program>-daily. So nothing of a release's own images can be deleted with them. A daily image stays
 # until 30 days after the release that follows it: a cluster that runs one has that time to change to the release.
@@ -129,6 +129,11 @@ jobs:
       packages: write
       id-token: write                 # to sign the attestation
       attestations: write
+    outputs:                          # <image>@<digest> of each program. Each job of the matrix writes only its own
+      controller: ${{ steps.image.outputs.controller }}
+      reader: ${{ steps.image.outputs.reader }}
+      agent-proxy: ${{ steps.image.outputs.agent-proxy }}
+      identity-broker: ${{ steps.image.outputs.identity-broker }}
     env:
       PROGRAM: ${{ matrix.program }}
       CONTEXT: ${{ matrix.context }}
@@ -171,6 +176,7 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest: $digest"; exit 1; }
           echo "name=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$PROGRAM=$image@$digest" >> "$GITHUB_OUTPUT"
           echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6           # v4.2.2
         with:
@@ -178,6 +184,97 @@ jobs:
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
           create-storage-record: false  # GitHub makes storage records only for an organisation's repositories
+
+  # Trivy is a program from outside, and bad versions of it have stolen credentials. So this job can only read, and the next one signs.
+  parts:
+    name: List the parts (${{ matrix.program }})
+    needs: [ready, publish]
+    if: ${{ !cancelled() && needs.ready.outputs.publish == 'true' }}   # also if another program's image failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [controller, reader, agent-proxy, identity-broker]
+    permissions:
+      contents: read
+      packages: read                  # a new package can be private at first
+    env:
+      PROGRAM: ${{ matrix.program }}
+      IMAGE: ${{ needs.publish.outputs[matrix.program] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Get the scanner
+        run: bash src/release/scanner/get.sh "$RUNNER_TEMP/trivy"
+      - name: Make the SBOM of each platform
+        run: |
+          docker buildx imagetools inspect --raw "$IMAGE" > "$RUNNER_TEMP/index.json"
+          TRIVY="$RUNNER_TEMP/trivy" python3 -I src/release/sbom.py make "$PROGRAM" "$IMAGE" "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/sbom"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom-${{ matrix.program }}
+          path: ${{ runner.temp }}/sbom/*.spdx.json
+          if-no-files-found: error
+          retention-days: 7           # the signed SBOM stays with the image
+
+  # It signs only what it checked itself: the digests come from the registry, and the files must fit them and go.mod.
+  sign:
+    name: Sign the list of parts (${{ matrix.program }})
+    needs: [ready, publish, parts]
+    if: ${{ !cancelled() && needs.ready.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [controller, reader, agent-proxy, identity-broker]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      PROGRAM: ${{ matrix.program }}
+      IMAGE: ${{ needs.publish.outputs[matrix.program] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: sbom-${{ matrix.program }}
+          path: ${{ runner.temp }}/sbom
+      - name: Check the SBOM of each platform
+        id: sbom
+        run: |
+          docker buildx imagetools inspect --raw "$IMAGE" > "$RUNNER_TEMP/index.json"
+          digests=$(python3 -I src/release/sbom.py check "$PROGRAM" "$IMAGE" "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/sbom")
+          echo "$digests" | tee -a "$GITHUB_OUTPUT"
+          echo "name=${IMAGE%@*}" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6           # v4.2.2
+        with:
+          subject-name: ${{ steps.sbom.outputs.name }}
+          subject-digest: ${{ steps.sbom.outputs.amd64 }}
+          sbom-path: ${{ runner.temp }}/sbom/amd64.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6           # v4.2.2
+        with:
+          subject-name: ${{ steps.sbom.outputs.name }}
+          subject-digest: ${{ steps.sbom.outputs.arm64 }}
+          sbom-path: ${{ runner.temp }}/sbom/arm64.spdx.json
+          push-to-registry: true
+          create-storage-record: false
 
   # A release deletes nothing. Each day's run deletes the daily images that a release followed at least 30 days ago. src/release/images.py has
   # the rule. Then it lists what's published, in the run's summary.
