@@ -172,7 +172,8 @@ func newPlaceAt(t *testing.T, with times, at *Settings, atespace string, names .
 	p.must(admin.Create(t.Context(), p.policy))
 	p.serves("v1", 8080, names...)
 	p.sees("the records", func(n view.Now) bool {
-		return n.Stopped(name, "helper") == nil && n.SignIn(name) != nil && n.Denied(name, "helper", []string{"support"}) == nil
+		o := n.Org(name)
+		return o != nil && o.Status.Scopes["sandboxes"] == atespace && n.Stopped(name, "helper") == nil && n.SignIn(name) != nil && n.Denied(name, "helper", []string{"support"}) == nil
 	})
 
 	if at == nil {

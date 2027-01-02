@@ -201,7 +201,8 @@ func (n Now) Denied(org, agent string, roles []string) *Refusal {
 }
 
 // Stopped says why the agent gets no request now. It's nil if nothing stops it: no Hold on it or its Org, no deletion of one of them, and an
-// Org that's AuditReady.
+// Org that's AuditReady if it has an audit. Without an audit, that condition says nothing about the Org: the controller checks nothing for it. And
+// it's Unknown while a condition before it isn't True. So a trace store that's down would stop the Org's agents, which don't need it (#402).
 func (n Now) Stopped(org, agent string) *Refusal {
 	if h := n.heldBy(org, agent); h != nil {
 		return &Refusal{Held, h}
@@ -210,7 +211,7 @@ func (n Now) Stopped(org, agent string) *Refusal {
 	if o == nil || a == nil || o.DeletionTimestamp != nil || a.DeletionTimestamp != nil {
 		return &Refusal{Answer: NotReady}
 	}
-	if !slices.ContainsFunc(o.Status.Conditions, func(c status.Condition) bool { return c.Type == "AuditReady" && c.Status == "True" }) {
+	if o.Spec.Audit != nil && !slices.ContainsFunc(o.Status.Conditions, func(c status.Condition) bool { return c.Type == "AuditReady" && c.Status == "True" }) {
 		return &Refusal{Answer: NotReady}
 	}
 	return nil
