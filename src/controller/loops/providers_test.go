@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -242,7 +243,17 @@ func put(t *testing.T, by client.Client, o client.Object) {
 		if err := client.IgnoreNotFound(by.Delete(context.Background(), o)); err != nil {
 			t.Error(err)
 		}
+		if _, ours := o.(v1alpha1.Object); ours { // the controller may have stopped, and then nobody cleans up
+			if err := client.IgnoreNotFound(letGo(o)); err != nil {
+				t.Error(err)
+			}
+		}
 	})
+}
+
+// letGo takes the finalizers from a resource that's being deleted, as a person may.
+func letGo(o client.Object) error {
+	return cluster.Admin.Patch(context.Background(), o.DeepCopyObject().(client.Object), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`)))
 }
 
 // acme puts the Platform of examples/acme in the cluster, after a change, and all its Secrets. It also has two gateways that can do what agentgateway's

@@ -83,6 +83,12 @@ remove() { # nothing here may stop it: what's left must be shown
     # The controller first, so that it makes nothing again. Then the policies, which would refuse what follows.
     k -n loopstrata-system delete deployment controller --ignore-not-found --timeout=120s >/dev/null 2>&1
     k delete -f policies/controller.yaml -f policies/git.yaml -f policies/holds.yaml --ignore-not-found >/dev/null 2>&1
+    # Nobody is left to clean up, so the finalizers go by hand. What they'd have removed goes below.
+    for kind in agents accesspolicies; do
+        k get "$kind.loopstrata.org" -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}' 2>/dev/null | while read -r n one; do
+            k -n "$n" patch "$kind.loopstrata.org" "$one" --type=merge -p '{"metadata":{"finalizers":null}}' </dev/null >/dev/null 2>&1
+        done
+    done
     k delete -f crds/ --ignore-not-found --timeout=120s >/dev/null 2>&1
     helm uninstall agentgateway --namespace agentgateway-system >/dev/null 2>&1
     helm uninstall agentgateway-crds --namespace agentgateway-system >/dev/null 2>&1

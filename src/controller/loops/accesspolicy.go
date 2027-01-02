@@ -38,7 +38,9 @@ import (
 //
 // The gateways' records and the statuses of Tools and Agents don't wake this loop. So it looks again every 30 s, and every 10 s until the version is
 // Published.
-var AccessPolicy = engine.For("accesspolicy", accessPolicy, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.Agent{}, &v1alpha1.Tool{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{})
+//
+// Once the policy is deleted, policyGone takes every grant away.
+var AccessPolicy = engine.ForWithCleanUp("accesspolicy", accessPolicy, policyGone, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.Agent{}, &v1alpha1.Tool{}, &v1alpha1.Model{}, &v1alpha1.EgressProfile{})
 
 const (
 	// mostPolicy is the size of a policy's spec, in bytes of JSON: docs/CONTROLLER.md#what-it-stores.
@@ -185,6 +187,119 @@ func accessPolicy(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) 
 		again = idleLooks
 	}
 	return again, k.WriteStatus(ctx, p, after, judged)
+}
+
+// policyGone takes every grant away: it puts a version in force that grants nothing, and waits until no gateway gives anything of an earlier one.
+// Then the record goes. That version stays in force for as long as something is left. So if a person lets the policy go before that, a new one
+// can't bring the old rights back: heldPolicy looks only if there's no record.
+func policyGone(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) (string, time.Duration, error) {
+	p.Status = v1alpha1.AccessPolicyStatus{StatusHead: p.Status.StatusHead}
+	o, platform := &v1alpha1.Org{}, &v1alpha1.Platform{}
+	if err := k.Live.Get(ctx, types.NamespacedName{Name: p.Namespace}, o); apierrors.IsNotFound(err) {
+		return "", 0, nil // an Org that's gone has no rights: the gateways' loop takes them away
+	} else if err != nil {
+		return "", 0, err
+	}
+	if err := client.IgnoreNotFound(k.Get(ctx, types.NamespacedName{Name: "default"}, platform)); err != nil {
+		return "", 0, err
+	}
+	cm, inForce, err := policyOf(ctx, k, o)
+	_, notOurs := errors.AsType[*drivers.Error](err) // it's never in force, and stays
+	if err != nil && !notOurs {
+		return "", 0, err
+	}
+	given, err := stillGiven(ctx, k, o)
+	if err != nil {
+		return "", 0, err
+	}
+	none := &policyRecord{Format: 1, OrgUID: o.UID, Agents: map[string]types.UID{}, Tools: map[string]acceptedTool{}, Spec: map[string]any{}}
+	none.Hash = hashOf(map[string]any{"spec": none.Spec, "agents": none.Agents, "tools": none.Tools})
+	if !notOurs && (cm != nil || len(given) > 0) && (inForce == nil || inForce.Hash != none.Hash) {
+		if _, err := keep(ctx, k, cm, policyName(o.Name), map[string]string{engine.OwnerLabel: string(o.UID)}, none); err != nil {
+			return "", 0, err
+		}
+		k.Call() // the gateways' loop
+		// It looks again even if no gateway gives anything now: the gateways' loop can have read the old version just before.
+		return "nothing is granted any more, and the gateways take the rights away", deployLooks, nil
+	}
+	if len(given) > 0 {
+		said, blocked, err := whyGiven(ctx, k, platform, p, given)
+		if err != nil {
+			return "", 0, err
+		}
+		if blocked {
+			return "", deployLooks, &drivers.Error{Reason: "NotLive", Message: said}
+		}
+		return said, deployLooks, nil
+	}
+	if cm != nil {
+		err := k.Delete(ctx, cm, client.Preconditions{UID: &cm.UID, ResourceVersion: &cm.ResourceVersion})
+		return "", 0, client.IgnoreNotFound(err)
+	}
+	return "", 0, nil
+}
+
+// stillGiven is each gateway, with its part, that can still give an Agent of the Org something, as the gateways' records say. It counts the
+// gateways that the Org used before too.
+func stillGiven(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) ([]gateway, error) {
+	list := &corev1.ConfigMapList{}
+	if err := k.Live.List(ctx, list, client.InNamespace(k.Namespace), client.MatchingLabels{engine.OwnerLabel: string(o.UID)}); err != nil {
+		return nil, err
+	}
+	var out []gateway
+	for _, cm := range list.Items {
+		provider := cm.Labels[gatewayLabel]
+		r := orgRecordIn(&cm, o, provider)
+		if r == nil {
+			continue
+		}
+		gives := func(rules *orgRules) bool {
+			if rules == nil {
+				return false
+			}
+			// The policy counts as well as the rules: heldPolicy could put it in force again.
+			from := decodePolicy(string(r.Policies[rules.Policy]))
+			return len(rules.Rules.Agents) > 0 || from != nil && len(from.Agents) > 0
+		}
+		for _, part := range slices.Sorted(maps.Keys(r.Parts)) {
+			if p := r.Parts[part]; p != nil && (p.Replaced || gives(p.Live) || gives(p.Deploying)) {
+				out = append(out, gateway{provider: provider, part: part})
+			}
+		}
+	}
+	return out, nil
+}
+
+// whyGiven says why these gateways still give something, and whether a person must help.
+func whyGiven(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, p *v1alpha1.AccessPolicy, given []gateway) (string, bool, error) {
+	var waits, blocks []string
+	for _, g := range given {
+		at := &orgAt{provider: g.provider, part: g.part}
+		cm, r := &corev1.ConfigMap{}, gatewayRecord{}
+		if err := k.Live.Get(ctx, types.NamespacedName{Namespace: k.Namespace, Name: gatewayRecordName(g.provider)}, cm); client.IgnoreNotFound(err) != nil {
+			return "", false, err
+		} else if err == nil && read(cm, &r) && r.Format == 1 && r.Provider == g.provider {
+			at.gateway = or(r.Parts[g.part])
+		}
+		v := at.waiting(platform)
+		if _, there := platform.Spec.Providers[g.provider]; !there {
+			v = verdict{status.False, "NotFound", "it isn't one of the Platform's providers any more, so nobody can take the rights away there. Put it back"}
+		} else if v.status != status.False {
+			v.message = "a copy of the gateway can still give the rights"
+			if now().Sub(p.DeletionTimestamp.Time) >= notLiveAfter { // whatever the cause
+				v.status, v.message = status.False, fmt.Sprintf("%s, %s after the deletion. The Platform's GatewaysDeployed says why", v.message, notLiveAfter)
+			}
+		}
+		if v = at.about(v); v.status == status.False {
+			blocks = append(blocks, v.message)
+		} else {
+			waits = append(waits, v.message)
+		}
+	}
+	if len(blocks) > 0 {
+		return strings.Join(blocks, "; "), true, nil
+	}
+	return strings.Join(waits, "; "), false, nil
 }
 
 // waiting is the reason of Enforceable while a version waits.

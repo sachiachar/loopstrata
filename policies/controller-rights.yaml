@@ -24,6 +24,8 @@ rules:
     verbs: [list, watch]
   # An Org and an Agent are read again just before anything is made for them.
   - { apiGroups: [loopstrata.org], resources: [agents, orgs], verbs: [get] }
+  # The finalizer, for the kinds whose loop cleans up. policies/git.yaml refuses any change of what the resource says.
+  - { apiGroups: [loopstrata.org], resources: [accesspolicies, agents], verbs: [patch] }
   # The kinds that have a loop.
   - { apiGroups: [loopstrata.org], resources: [accesspolicies/status, agents/status, egressprofiles/status, models/status, orgs/status, platforms/status, tools/status], verbs: [update] }
   # An Org's namespace, and the controller's own rights in it. policies/controller.yaml refuses every other namespace and role.

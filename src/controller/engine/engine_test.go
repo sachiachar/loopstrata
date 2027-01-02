@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,6 +209,76 @@ func TestAFailedRunIsTriedAgainAndOneThatIsBeingDeletedIsNotRun(t *testing.T) {
 	}
 	m.Finalizers = nil
 	if err := cluster.Git.Update(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A kind that cleans up has the finalizer before its first run. Once it's deleted, only the clean-up runs, and the status says how far it is. The
+// resource goes when that's done, or when somebody else's finalizer goes too.
+func TestACleanUpHoldsTheResourceUntilItIsDone(t *testing.T) {
+	var without, runs atomic.Int64
+	var mu sync.Mutex
+	answer := func() (string, time.Duration, error) { return "", 0, drivers.TryAgain("provider x: a test") }
+	say := func(a func() (string, time.Duration, error)) { mu.Lock(); defer mu.Unlock(); answer = a }
+	cluster.Start(t, nil, engine.ForWithCleanUp("agent", func(_ context.Context, _ *engine.Kit, a *v1alpha1.Agent) (time.Duration, error) {
+		if !slices.Contains(a.Finalizers, engine.Finalizer) {
+			without.Add(1)
+		}
+		runs.Add(1)
+		return time.Hour, nil
+	}, func(_ context.Context, _ *engine.Kit, a *v1alpha1.Agent) (string, time.Duration, error) {
+		a.Status.Endpoint = ""
+		mu.Lock()
+		defer mu.Unlock()
+		return answer()
+	}))
+	create(t, cluster.Admin, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "clean-up"}})
+	a := &v1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "goes", Namespace: "clean-up", Finalizers: []string{"example.net/somebody-elses"}},
+		Spec: v1alpha1.AgentSpec{Image: "registry.example.net/agent@sha256:" + strings.Repeat("a", 64)}}
+	create(t, cluster.Git, a)
+	testcluster.Eventually(t, func() error {
+		if runs.Load() == 0 {
+			return errors.New("never ran")
+		}
+		return nil
+	})
+	if without.Load() > 0 {
+		t.Error("it ran without the finalizer")
+	}
+	ran := runs.Load()
+	if err := cluster.Git.Delete(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	first := func(is, reason, text string) {
+		t.Helper()
+		testcluster.Eventually(t, func() error {
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(a), a); err != nil {
+				return err
+			}
+			if c := a.Status.Conditions; len(c) == 0 || c[0].Status != is || c[0].Reason != reason || !strings.Contains(c[0].Message, text) {
+				return fmt.Errorf("the conditions are %+v", c)
+			}
+			return nil
+		})
+	}
+	first("False", "DeletionBlocked", "provider x: a test")
+	say(func() (string, time.Duration, error) { return "a step", 50 * time.Millisecond, nil })
+	first("Unknown", "Deleting", "a step")
+	say(func() (string, time.Duration, error) { return "", 0, nil })
+	testcluster.Eventually(t, func() error {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(a), a); err != nil {
+			return err
+		}
+		if !slices.Equal(a.Finalizers, []string{"example.net/somebody-elses"}) {
+			return fmt.Errorf("its finalizers are %v", a.Finalizers)
+		}
+		return nil
+	})
+	if runs.Load() != ran {
+		t.Error("the loop ran for a resource that's being deleted")
+	}
+	a.Finalizers = nil
+	if err := cluster.Git.Update(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 }

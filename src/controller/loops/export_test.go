@@ -94,7 +94,7 @@ func AgentWithoutStatus(mgr ctrl.Manager, k *engine.Kit) error {
 		of = of.DeepCopyObject().(*v1alpha1.Agent)
 		of.Status = v1alpha1.AgentStatus{}
 		return a.run(ctx, k, of)
-	})(mgr, k)
+	}, a.cleanUp)(mgr, k)
 }
 
 // LongestOpen is how long a sandbox that must go may stay at most, until the test ends. Call it before the test starts a controller.

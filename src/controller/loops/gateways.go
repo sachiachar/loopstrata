@@ -1081,7 +1081,7 @@ func (r *round) rules(m *member, accepted *policyRecord, agents []v1alpha1.Agent
 	granted, _ := accepted.Spec["agents"].(map[string]any)
 	for _, name := range slices.Sorted(maps.Keys(accepted.Agents)) {
 		i := slices.IndexFunc(agents, func(a v1alpha1.Agent) bool { return a.Name == name })
-		if _, named := granted[name]; !named || i < 0 || agents[i].UID != accepted.Agents[name] || agents[i].Status.IdentityClient == "" {
+		if _, named := granted[name]; !named || i < 0 || agents[i].UID != accepted.Agents[name] || agents[i].Status.IdentityClient == "" || !agents[i].DeletionTimestamp.IsZero() {
 			continue
 		}
 		a := agents[i]
