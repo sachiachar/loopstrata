@@ -110,6 +110,10 @@ func value(t *testing.T, r *rand.Rand, depth int) string {
 	return encode(t, fields)
 }
 
+// For thousands of random specs, Go and Python make the same text and the same revision hash.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
+// Rule: docs/CONTROLLER.md#the-revisions-hash
 func TestTextAndHashAsPython(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 1))
 	var questions []question
@@ -180,6 +184,9 @@ func fitting(t *testing.T, r *rand.Rand, s *catalogue.Schema) string {
 	return encode(t, fields)
 }
 
+// For hundreds of random settings of each driver, Go finds as many mistakes as Python.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
 func TestConfigAsPython(t *testing.T) {
 	r := rand.New(rand.NewPCG(2, 2))
 	var questions []question
@@ -217,6 +224,10 @@ func TestConfigAsPython(t *testing.T) {
 	}
 }
 
+// For 20,000 random addresses, Go and Python allow the same ones, except that Go also refuses what it can't open.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestAddressErrorAsPython(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 3))
 	hosts := []string{"example.net", "api.acme.svc", "api.acme.svc.cluster.local", "api.globex.svc", "acme.svc", "svc", "svc.cluster.local", "localhost", "api", "x.local",
@@ -262,6 +273,10 @@ func TestAddressErrorAsPython(t *testing.T) {
 	}
 }
 
+// For 1,000 random policies, Go and Python give an agent the same rights. They also agree on the operations of each Tool.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestRightsAndOperationsAsPython(t *testing.T) {
 	r := rand.New(rand.NewPCG(4, 4))
 	// No name twice: the schema makes each of these lists a set.

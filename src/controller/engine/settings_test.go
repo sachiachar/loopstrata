@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+// The controller doesn't start with a wrong address of the broker or the proxy, or a wrong longest request. The message names the
+// setting.
+//
+// Rule: docs/CONTROLLER.md#settings
 func TestSettingsThatCantBeUsed(t *testing.T) {
 	good := Settings{Broker: "https://broker.example.net:8443", AgentProxy: "agents.example.net", LongestRequest: MostRequest}
 	if err := good.wrong(); err != nil {

@@ -71,6 +71,8 @@ func TestWhatTheAPIServerTakesFitsItsType(t *testing.T) {
 }
 
 // What the controller may do, and above all what not. policies/controller-rights.yaml says why.
+//
+// Rule: docs/CONTROLLER.md#what-the-admission-policies-refuse
 func TestTheControllersRights(t *testing.T) {
 	for _, c := range []struct {
 		verb, group, resource, namespace, name string
@@ -164,6 +166,8 @@ func TestTheControllersRights(t *testing.T) {
 }
 
 // The rights are enough for an Org's namespace, and no wider than the admission policies.
+//
+// Rule: docs/CONTROLLER.md#what-the-admission-policies-refuse
 func TestTheControllerMakesAnOrgsNamespaceAndNoOther(t *testing.T) {
 	named := func(name string, labels map[string]string) *corev1.Namespace {
 		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
@@ -221,6 +225,8 @@ func TestTheDeploymentIsValid(t *testing.T) {
 }
 
 // The reader gets no token, and only the controller may call it.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestTheReaderHasNoRights(t *testing.T) {
 	docs, err := testcluster.Read(testcluster.Root() + "/src/controller/deployment.yaml")
 	if err != nil {

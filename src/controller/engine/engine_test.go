@@ -65,7 +65,9 @@ func platform() *v1alpha1.Platform {
 
 // --- loops ---
 
-// The loop of a test judges a Model by what the checks say, and counts its runs.
+// A loop runs once for a change, and its own status doesn't wake it. A status that didn't change isn't written again.
+//
+// Rule: docs/CONTROLLER.md#what-wakes-a-loop
 func TestALoopJudgesAndWritesOnlyWhatChanged(t *testing.T) {
 	create(t, cluster.Git, platform())
 	var runs, own, writes atomic.Int64
@@ -163,6 +165,7 @@ func has(m *v1alpha1.Model, condition, is, reason string) error {
 	return fmt.Errorf("%s isn't %s %s %s: %+v", m.Name, condition, is, reason, m.Status.Conditions)
 }
 
+// A run that failed is tried again, also when the status was read too early. The loop doesn't run for a resource that's being deleted.
 func TestAFailedRunIsTriedAgainAndOneThatIsBeingDeletedIsNotRun(t *testing.T) {
 	var tries, going atomic.Int64
 	cluster.Start(t, nil, engine.For("model", func(_ context.Context, _ *engine.Kit, m *v1alpha1.Model) (time.Duration, error) {
@@ -215,6 +218,8 @@ func TestAFailedRunIsTriedAgainAndOneThatIsBeingDeletedIsNotRun(t *testing.T) {
 
 // A kind that cleans up has the finalizer before its first run. Once it's deleted, only the clean-up runs, and the status says how far it is. The
 // resource goes when that's done, or when somebody else's finalizer goes too.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestACleanUpHoldsTheResourceUntilItIsDone(t *testing.T) {
 	var without, runs atomic.Int64
 	var mu sync.Mutex
@@ -309,7 +314,10 @@ func ranFor(t *testing.T, runs func() map[types.UID]int, m *v1alpha1.Model, time
 	})
 }
 
-// Otherwise each write of the controller would make it call products again, for every Org.
+// The status of another resource wakes no loop, and a change of its spec does. Otherwise each write of the controller would make it call
+// products again, for every Org.
+//
+// Rule: docs/CONTROLLER.md#what-wakes-a-loop
 func TestAnothersStatusWakesNoLoop(t *testing.T) {
 	m, o := model("loop-woken"), &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "wakes"}, Spec: v1alpha1.OrgSpec{Roles: []string{"a"}}}
 	create(t, cluster.Git, m)
@@ -334,7 +342,10 @@ func TestAnothersStatusWakesNoLoop(t *testing.T) {
 	ranFor(t, runs, m, before+1)
 }
 
-// The controller can miss both the deletion and the new one. It then sees one resource that changed, with the generation of the first.
+// The controller can miss both a deletion and the new resource of that name. It still runs for the new one, though that has the
+// generation of the first.
+//
+// Rule: docs/CONTROLLER.md#what-wakes-a-loop
 func TestAResourceMadeAgainWhileNobodyWatchedIsSeen(t *testing.T) {
 	first, second := model("loop-again"), model("loop-again")
 	create(t, cluster.Git, first)
@@ -415,6 +426,9 @@ func withKit(t *testing.T, set drivers.Set, run func(context.Context, *engine.Ki
 	}
 }
 
+// A status is refused if the resource changed since it was read. So it never describes another spec.
+//
+// Rule: docs/CONTROLLER.md#when-two-replicas-can-overlap
 func TestAStatusIsWrittenOnlyOnTheVersionThatWasRead(t *testing.T) {
 	withKit(t, nil, func(ctx context.Context, k *engine.Kit) {
 		m := model("version-read")
@@ -441,6 +455,7 @@ func TestAStatusIsWrittenOnlyOnTheVersionThatWasRead(t *testing.T) {
 	})
 }
 
+// Secrets are never in the copy in memory. They're read from the API server each time.
 func TestOnlyOurKindsAreInMemory(t *testing.T) {
 	create(t, cluster.Admin, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "live", Namespace: testcluster.Namespace}})
 	withKit(t, nil, func(ctx context.Context, k *engine.Kit) {
@@ -454,6 +469,9 @@ func TestOnlyOurKindsAreInMemory(t *testing.T) {
 	})
 }
 
+// The checks get each resource as the API server has it, with its defaults, its uid and its time.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
 func TestTheWorldIsAsTheAPIServerHasIt(t *testing.T) {
 	create(t, cluster.Git, platform())
 	create(t, cluster.Git, model("in-the-world"))
@@ -478,6 +496,11 @@ func TestTheWorldIsAsTheAPIServerHasIt(t *testing.T) {
 	})
 }
 
+// A driver gets a provider only if its settings are right. Its Secret must have all keys and name all hosts. Otherwise the message says
+// what's wrong, and never shows a value.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
+// Rule: SECURITY.md#what-counts
 func TestAProviderIsGivenOnlyIfAllOfItIsRight(t *testing.T) {
 	secret := func(name, hosts string, keys ...string) {
 		s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testcluster.Namespace, Annotations: map[string]string{drivers.HostsAnnotation: hosts}},
@@ -541,6 +564,9 @@ func TestAProviderIsGivenOnlyIfAllOfItIsRight(t *testing.T) {
 
 // --- without an API server ---
 
+// Of several faults in one condition, the first gives the reason, and the message has them all. A later success doesn't hide a fault.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestTheFirstThingThatIsWrongStays(t *testing.T) {
 	j := engine.Judged{}
 	j.False("A", "First", "one")
@@ -556,6 +582,11 @@ func TestTheFirstThingThatIsWrongStays(t *testing.T) {
 	}
 }
 
+// A driver's error gives the condition its reason, and says if a new try helps. An error of another kind counts as no answer, and its
+// text isn't shown.
+//
+// Rule: docs/CONTROLLER.md#status
+// Rule: docs/CONTROLLER.md#network-and-logs
 func TestADriversAnswerIsJudged(t *testing.T) {
 	for _, c := range []struct {
 		answer error
@@ -580,6 +611,11 @@ func TestADriversAnswerIsJudged(t *testing.T) {
 	}
 }
 
+// A driver that hangs or crashes counts as no answer, and doesn't stop the controller. The log names the step, and nothing of what the
+// crash said.
+//
+// Rule: docs/CONTROLLER.md#network-and-logs
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestADriverThatHangsOrCrashesGaveNoAnswer(t *testing.T) {
 	for what, c := range map[string]struct {
 		call func(context.Context) error
@@ -602,6 +638,10 @@ func TestADriverThatHangsOrCrashesGaveNoAnswer(t *testing.T) {
 	}
 }
 
+// An object counts as the owner's only if it has that owner's uid. Another mark or none is refused, and the message doesn't show the
+// other uid.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnObjectIsOursOnlyWithItsOwnersMark(t *testing.T) {
 	for mark, ours := range map[string]bool{"uid-1": true, "uid-2": false, "": false} {
 		o := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{engine.OwnerLabel: mark}}}

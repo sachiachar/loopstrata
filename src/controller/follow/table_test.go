@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+// Versions of objects are compared as numbers, so 10 is newer than 9. One that isn't a number above 0 is refused.
 func TestVersionsAreCompared(t *testing.T) {
 	for _, s := range []string{"", "0", "-1", "a", "1.5", "99999999999999999999999"} {
 		if v, err := versionOf(s); err == nil {
@@ -23,6 +24,8 @@ func TestVersionsAreCompared(t *testing.T) {
 
 // A made-up API server changes a few objects. A watch brings each change late, or never, and lists take a while. Whatever the order is, the
 // table never goes back to an older state of an object. After a last list, it's the same as the API server.
+//
+// Rule: docs/AGENT-PROXY.md#its-view-of-the-cluster
 func TestTheTableNeverGoesBack(t *testing.T) {
 	for seed := range uint64(3000) {
 		r := rand.New(rand.NewPCG(seed, 0))
@@ -125,6 +128,9 @@ func TestTheTableNeverGoesBack(t *testing.T) {
 	}
 }
 
+// A list that's older than the one before is refused. So `agent-proxy` and the broker never go back to an old state.
+//
+// Rule: docs/AGENT-PROXY.md#its-view-of-the-cluster
 func TestAListThatIsOlderThanTheOneBeforeIsRefused(t *testing.T) {
 	var table table[version]
 	if err := table.apply(7, nil); err != nil {

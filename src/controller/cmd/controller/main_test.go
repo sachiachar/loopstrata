@@ -117,6 +117,8 @@ func said(t *testing.T, o v1alpha1.Object) string {
 }
 
 // The console tells people which hosts a Secret must name, and goes by the descriptions. So these and the drivers must agree.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestTheProgramHasItsDrivers(t *testing.T) {
 	has := compiledIn(nil)
 	for _, name := range []string{"agentgateway", "anthropic", "openai-compatible", "substrate"} {
@@ -146,6 +148,7 @@ func wrong(line string) bool {
 	return strings.Contains(line, `"level":"ERROR"`) || strings.Contains(line, "forbidden")
 }
 
+// The test of the whole program reads its log. Only lines that a normal stop writes are passed over, and each other error counts.
 func TestWhatIsWrongInALog(t *testing.T) {
 	for line, want := range map[string]bool{
 		`{"time":"2026-12-25T06:37:33Z","level":"ERROR","msg":"error received after stop sequence was engaged","err":"leader election lost"}`: false,
@@ -163,8 +166,10 @@ func TestWhatIsWrongInALog(t *testing.T) {
 	}
 }
 
-// Two replicas, as in the Deployment: both are ready, one leads, and the other takes over when that one is stopped. The program has no driver
-// for Akamai's gateway, and says so. Each Org has an issuer of its own, so no Org can share that gateway.
+// Of two replicas, both are ready and one leads. When that one is stopped, the other takes over and goes on with the work. The program
+// says so if it has no driver for a provider.
+//
+// Rule: docs/CONTROLLER.md#when-two-replicas-can-overlap
 func TestTheSecondReplicaTakesOver(t *testing.T) {
 	dir := t.TempDir()
 	program, kubeconfig := filepath.Join(dir, "controller"), filepath.Join(dir, "kubeconfig")
@@ -279,6 +284,9 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 }
 
 // --debug shows the drivers' calls, and no level after that: there, the Kubernetes client writes whole objects, Secrets too.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
+// Rule: SECURITY.md#what-counts
 func TestDebugShowsOneLevelMore(t *testing.T) {
 	for debug, want := range map[bool]int{false: 1, true: 2} {
 		var out bytes.Buffer

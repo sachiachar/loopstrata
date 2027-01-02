@@ -17,6 +17,10 @@ func good() *Routes {
 		Agents: map[string]Agent{"helper": {UID: "a", Audience: "agent-acme--helper"}, "other": {UID: "b", Audience: "agent-acme--other"}}}
 }
 
+// A record for the identity broker is taken only if all in it is right: the Org, the addresses, the audiences and each agent. Two agents
+// with one uid are refused.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestGood(t *testing.T) {
 	b, err := json.Marshal(good())
 	r := &Routes{}
@@ -50,6 +54,10 @@ func TestGood(t *testing.T) {
 	}
 }
 
+// The broker may call a gateway with https, or with http inside the cluster only. An address with a user name, a query or a path that
+// isn't plain is refused.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestAddress(t *testing.T) {
 	for a, ok := range map[string]bool{
 		"https://gw.example.net/a/b": true, "https://gw.example.net:8443": true, "http://gw.agents.svc/a": true, "http://gw.agents.svc.cluster.local:80/a": true,

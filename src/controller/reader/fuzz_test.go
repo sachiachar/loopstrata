@@ -23,6 +23,9 @@ import (
 
 // Whatever a document is: a copy of it passes the controller's own check, its server is one of those that the reader checks first, and the same
 // document gives the same copy.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
+// Rule: docs/VULNERABILITIES.md#flaws-in-our-own-code
 func FuzzDocument(f *testing.F) {
 	const at = "https://docs.example.net/openapi.json?token=secret"
 	f.Add(orders, "get_order")
@@ -75,6 +78,9 @@ func FuzzDocument(f *testing.F) {
 
 // Whatever an MCP server answers: the read ends soon, and finds only tools that were asked for. A list in JSON and the same list as an event are
 // read in the same way.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
+// Rule: docs/VULNERABILITIES.md#flaws-in-our-own-code
 func FuzzTools(f *testing.F) {
 	const (
 		both = `{"jsonrpc": "2.0", "id": $id, "result": {"protocolVersion": "2025-06-18", "resultType": "complete", "tools": [{"name": "a"}, {"name": "c"}]}}`

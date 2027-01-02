@@ -114,6 +114,8 @@ func compared(t testing.TB, found []Finding) []string {
 }
 
 // A driver that has org-issuers, as agentgateway does, can serve Orgs of any issuer. So with it, nothing else is said of them.
+//
+// Rule: docs/DRIVERS.md#an-issuer-for-each-org
 func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(casesFolder, "*.json"))
 	base, tried := readBase(t), 0
@@ -146,6 +148,8 @@ func TestWhatTakesEveryOrgsIssuerCanBeShared(t *testing.T) {
 }
 
 // No driver has org-projects yet. With one that has it, Orgs can share a trace store.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestATraceStoreThatKeepsOrgsApartCanBeShared(t *testing.T) {
 	var c sharedCase
 	readCase(t, "orgs-dont-share-a-langfuse.json", &c)
@@ -158,6 +162,10 @@ func TestATraceStoreThatKeepsOrgsApartCanBeShared(t *testing.T) {
 	}
 }
 
+// For each shared case, the checks in Go find the same as those in Python. The order of the resources makes no difference, and the check
+// changes none of them.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
 func TestSharedCases(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(casesFolder, "*.json"))
 	if err != nil || len(files) < 100 {
@@ -452,9 +460,13 @@ type answerOfPython struct {
 	Findings []Finding
 }
 
-// The shared cases have one mistake each. These have several, made at random. After a change to a check, run more of them:
+// The shared cases have one mistake each. These sets of resources have several, made at random, and Go finds the same in them as Python.
+//
+// After a change to a check, run more of them:
 //
 //	go test -count=1 ./checks -run ReferencesAsPython -changes 5000 -seed 1
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
 func TestReferencesAsPython(t *testing.T) {
 	c := newChanger(t, rand.New(rand.NewPCG(*seed, 5)))
 	reasons, compares, findings, differ := map[string]int{}, 0, 0, 0

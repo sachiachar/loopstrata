@@ -108,6 +108,7 @@ func encoded(t testing.TB, v any) string {
 	return string(b)
 }
 
+// Every example goes through its Go type and comes out the same, also in the form that the checks get. Each kind has an example.
 func TestAResourceGoesThroughItsTypeWithoutALoss(t *testing.T) {
 	seen := map[string]bool{}
 	for where, raw := range resources(t) {
@@ -161,6 +162,7 @@ func TestAnEmptyValueStays(t *testing.T) {
 	}
 }
 
+// A change of a resource's copy never changes the original, however deep the value is. The loops share the original in memory.
 func TestACopyHasNothingOfTheOriginal(t *testing.T) {
 	now := metav1.NewTime(time.Now())
 	a := &Agent{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"x": "y"}, DeletionTimestamp: &now},

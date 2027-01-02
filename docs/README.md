@@ -34,7 +34,7 @@ New here? Read [the README](../README.md) first, then [API.md](API.md).
 | [AGENT-GUIDE.md](AGENT-GUIDE.md) | How do I build an agent that runs here, and keep personal data out of its logs and traces? |
 | [DRIVERS.md](DRIVERS.md) | How does another vendor's product plug in? |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up, test and send a change? |
-| [TESTS.md](TESTS.md) | Which tests are there, what does each prove, and with which real product did it run? So far it has those of the controller's drivers and loops. Generated: don't edit it |
+| [TESTS.md](TESTS.md) | Which tests are there, what does each prove, and with which real product did it run? So far it has those of the controller. Generated: don't edit it |
 
 ## The project
 
