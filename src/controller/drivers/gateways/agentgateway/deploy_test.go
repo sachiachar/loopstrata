@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -531,5 +532,31 @@ func TestARefusalNamesAnAdmissionPolicyToo(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "from the object") {
 		t.Errorf("the message repeats the object's content: %v", err)
+	}
+}
+
+// With --debug, each call to the API server and to a copy has a line. None has a key, or the value of one.
+func TestEachCallIsInTheDebugLog(t *testing.T) {
+	c := newSmallCluster(t)
+	ctx, lines := testlog.Debug(t.Context())
+	d := newDriver(c.kube, nil)
+	d.waits = c.waits
+	if err := d.Deploy(ctx, gatewayWithSmall, renderSmall(t, openapiOrgs(nil))); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(lines(), "\n")
+	for _, want := range []string{"called a provider", `"call":"list `, `"call":"create Deployment `, `"answer":"OK"`, "changed a provider"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %s in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "made-up-key") || strings.Contains(text, secretValue) {
+		t.Error("a key is in the log")
+	}
+	ctx, lines = testlog.Debug(t.Context())
+	nobody := newDriver(nil, func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("hunter2") })
+	nobody.ask(ctx, "10.0.0.1:1", []string{"/a"})
+	if text := strings.Join(lines(), "\n"); len(lines()) != 1 || !strings.Contains(text, "ask the copy at 10.0.0.1:1") || strings.Contains(text, "hunter2") {
+		t.Error(text)
 	}
 }

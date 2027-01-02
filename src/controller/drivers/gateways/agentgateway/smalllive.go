@@ -37,42 +37,15 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 	if len(tools) == 0 {
 		return nil, nil
 	}
-	small := client.MatchingLabels{gatewayLabel: provider, partLabel: "tools"}
-	pods := &corev1.PodList{}
 	lctx, cancel := context.WithTimeout(ctx, longestCall)
 	defer cancel()
-	if err := d.kube.List(lctx, pods, client.InNamespace(s.small.namespace), small); err != nil {
-		return nil, asked(err, "to list the pods of the small gateways")
+	runs, err := d.running(lctx, s, provider)
+	if err != nil {
+		return nil, err
 	}
-	// A pod that answers isn't enough. A Tool whose small gateway couldn't be written in full has no place in its Org's backend, though an earlier pod
-	// may still run.
-	way := map[string]map[string]bool{"AgentgatewayBackend": {}, "Service": {}} // the small gateways that have each of these
-	takes := map[string]*unstructured.Unstructured{}                            // the policy of the route to each. It has the name of its Org's backend
-	for _, k := range []struct{ apiVersion, kind, namespace string }{{agw, "AgentgatewayBackend", s.namespace}, {"v1", "Service", s.small.namespace}} {
-		found := &unstructured.UnstructuredList{}
-		found.SetAPIVersion(k.apiVersion)
-		found.SetKind(k.kind + "List")
-		if err := d.kube.List(lctx, found, client.InNamespace(k.namespace), small); err != nil {
-			return nil, asked(err, "to list the "+k.kind+"s of the small gateways")
-		}
-		for _, o := range found.Items {
-			switch {
-			case o.GetLabels()[probeLabel] != "": // only Live uses it, and no call
-			case k.kind == "AgentgatewayBackend":
-				for n := range s.smallsOf(&o) {
-					way[k.kind][n], takes[n] = true, policies[o.GetName()]
-				}
-			default:
-				way[k.kind][o.GetLabels()[smallLabel]] = true
-			}
-		}
-	}
-
-	runs := map[string]bool{}
-	for _, pod := range pods.Items {
-		if getsCalls(pod) {
-			runs[pod.Labels[smallLabel]] = true
-		}
+	way, takes, err := d.ways(lctx, s, provider, policies)
+	if err != nil {
+		return nil, err
 	}
 
 	var mu sync.Mutex
@@ -86,7 +59,7 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 	room := make(chan struct{}, askedAtOnce)
 	for n := range tools {
 		switch {
-		case !way["AgentgatewayBackend"][n] || !way["Service"][n]:
+		case !way[n]:
 			not(n, "NotLive", "the first gateway has no way to its own gateway")
 			continue
 		case !runs[n]:
@@ -109,6 +82,59 @@ func (d *Driver) silent(ctx context.Context, s settings, provider string, object
 	}
 	all.Wait()
 	return slices.Collect(maps.Values(why)), nil
+}
+
+// running is the small gateways with a pod that gets calls, by name.
+func (d *Driver) running(ctx context.Context, s settings, provider string) (map[string]bool, error) {
+	pods := &corev1.PodList{}
+	if err := d.kube.List(ctx, pods, client.InNamespace(s.small.namespace), client.MatchingLabels{gatewayLabel: provider, partLabel: "tools"}); err != nil {
+		return nil, asked(err, "to list the pods of the small gateways")
+	}
+	runs := map[string]bool{}
+	for _, pod := range pods.Items {
+		if getsCalls(pod) {
+			runs[pod.Labels[smallLabel]] = true
+		}
+	}
+	return runs, nil
+}
+
+// ways is the small gateways that the first gateway can send calls to: its backend names them, and they have a Service. A pod that runs isn't
+// enough. A Tool whose small gateway couldn't be written in full has no place in its Org's backend, though an earlier pod may still run.
+//
+// takes is the policy of the route that leads to each. It has the name of its Org's backend.
+func (d *Driver) ways(ctx context.Context, s settings, provider string, policies map[string]*unstructured.Unstructured) (way map[string]bool, takes map[string]*unstructured.Unstructured, err error) {
+	list := func(apiVersion, kind, namespace string) ([]unstructured.Unstructured, error) {
+		found := &unstructured.UnstructuredList{}
+		found.SetAPIVersion(apiVersion)
+		found.SetKind(kind + "List")
+		err := d.kube.List(ctx, found, client.InNamespace(namespace), client.MatchingLabels{gatewayLabel: provider, partLabel: "tools"})
+		return slices.DeleteFunc(found.Items, func(o unstructured.Unstructured) bool {
+			return o.GetLabels()[probeLabel] != "" // only Live uses it, and no call
+		}), asked(err, "to list the "+kind+"s of the small gateways")
+	}
+	backends, err := list(agw, "AgentgatewayBackend", s.namespace)
+	if err != nil {
+		return nil, nil, err
+	}
+	services, err := list("v1", "Service", s.small.namespace)
+	if err != nil {
+		return nil, nil, err
+	}
+	takes = map[string]*unstructured.Unstructured{}
+	named := map[string]bool{}
+	for _, o := range backends {
+		for n := range s.smallsOf(&o) {
+			named[n], takes[n] = true, policies[o.GetName()]
+		}
+	}
+	way = map[string]bool{}
+	for _, o := range services {
+		if n := o.GetLabels()[smallLabel]; named[n] {
+			way[n] = true
+		}
+	}
+	return way, takes, nil
 }
 
 // getsCalls says whether a pod of a small gateway can get calls: its Service sends none to one that ends or isn't ready.

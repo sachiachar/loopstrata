@@ -3,6 +3,15 @@
 //
 // A model gateway calls these services and signs in to them. So the controller asks one thing only, and without a credential: does the
 // address answer? That needs nothing of a product, so the two share this code.
+//
+// This is the smallest driver, and a good one to read first:
+//
+//	Anthropic, OpenAICompatible   the two drivers. They differ in one thing: whether the address is fixed
+//	Address                       where the service is
+//	Hosts                         where else its key goes
+//	Check                         whether it answers
+//
+// The rest of the file makes one HTTP call safely, and says in plain words why it failed.
 package modelservices
 
 import (
@@ -17,12 +26,14 @@ import (
 	"net/http"
 	"net/url"
 	"syscall"
+	"time"
 
 	"loopstrata.org/controller/drivers"
 )
 
 // Driver is the driver of one kind of service. Anthropic and OpenAICompatible make it.
 type Driver struct {
+	name    string // the driver's name, for the log
 	address string // if it's fixed. Else the provider's url is the address
 	dial    func(ctx context.Context, network, address string) (net.Conn, error)
 	tls     *tls.Config
@@ -31,13 +42,14 @@ type Driver struct {
 var _ drivers.ModelService = (*Driver)(nil)
 
 // Anthropic is the driver for Anthropic's API, at its one address. It looks at no url.
-func Anthropic() *Driver { return newDriver("https://api.anthropic.com") }
+func Anthropic() *Driver { return newDriver("anthropic", "https://api.anthropic.com") }
 
 // OpenAICompatible is the driver for any service with OpenAI's API, at the provider's url.
-func OpenAICompatible() *Driver { return newDriver("") }
+func OpenAICompatible() *Driver { return newDriver("openai-compatible", "") }
 
-func newDriver(address string) *Driver {
-	return &Driver{address: address, dial: new(net.Dialer).DialContext, tls: &tls.Config{NextProtos: []string{"http/1.1"}}}
+// newDriver makes a driver. address is the fixed address, or empty if the provider's url counts.
+func newDriver(name, address string) *Driver {
+	return &Driver{name: name, address: address, dial: new(net.Dialer).DialContext, tls: &tls.Config{NextProtos: []string{"http/1.1"}}}
 }
 
 // Address is the fixed address, whatever the provider's url says, or else that url. Check asks the same one.
@@ -66,7 +78,8 @@ func (d *Driver) Hosts(p drivers.Provider) []string {
 // Any answer below 500 will do. Without a key, 401, 403 and 404 are what a healthy service gives. So are these two:
 //   - 429 limits this caller, who has no key. The gateway has a limit of its own, so its calls may well go through.
 //   - A redirect is an answer of the address itself. It isn't followed: nobody put the next address in the Platform.
-func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
+func (d *Driver) Check(ctx context.Context, p drivers.Provider) (err error) {
+	// 1. Is it an address at all?
 	u, err := url.Parse(d.Address(p))
 	if err != nil { // not the error itself: it has the whole address
 		return drivers.Refused("its url can't be read")
@@ -74,12 +87,16 @@ func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 	if u.Hostname() == "" || u.Scheme != "https" && u.Scheme != "http" {
 		return drivers.Refused("its url isn't an http or https address")
 	}
+	// 2. Ask it, without a key.
 	u.User, u.RawQuery = nil, "" // somebody could have put a key there
 	q, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return drivers.Refused("its url can't be read")
 	}
+	// 3. What does the answer mean?
+	began := time.Now()
 	status, err := d.ask(ctx, q)
+	defer func() { drivers.Called(ctx, d.name, "GET "+u.Hostname(), began, status, err) }()
 	if err != nil {
 		return drivers.TryAgain("%s", why(ctx, err, u.Hostname()))
 	}

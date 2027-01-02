@@ -8,9 +8,18 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// Gateway is the parts `models` and `tools`: a gateway that checks each call of an agent. Issue 33 agreed its three steps, which the
-// gateways' loop calls (docs/CONTROLLER.md#gateways). A deploy takes a while, and reaches one copy of the gateway after the other. So the
-// loop asks Live until every copy has the new rules.
+// Gateway is the parts `models` and `tools`: a gateway that stands between agents and what they call, and checks each call.
+//
+// The gateways' loop calls three steps, in this order (docs/CONTROLLER.md#gateways):
+//
+//	Accepted  --Render-->  Rendered  --Deploy-->  the gateway's copies  --Live-->  all, some or unknown
+//
+//	1. Render   turn the accepted rules into the product's configuration. It calls nobody
+//	2. Deploy   send that configuration, and don't wait
+//	3. Live     ask which configuration each copy uses. The loop repeats this until every copy has the new one
+//
+// Why three: a gateway runs in several copies, and a new configuration reaches one after the other. Until the last copy has it, a right that was
+// taken away can still work there. So nothing counts as done before Live says `all`.
 //
 // Provisional: issue 33 agreed the three steps, Live's `all`, `some` and `unknown`, and the wait. The types that the steps take and give,
 // Accepted and the rest, are new, and the maintainer hasn't confirmed them. Nor how a gateway checks a token, Token.
@@ -20,15 +29,17 @@ import (
 type Gateway interface {
 	Driver
 
-	// Render makes the gateway's configuration of one part from what was accepted. The same input gives the same bytes. What the driver can't
-	// enforce is left out, with the reason. Leaving out takes rights away, and never gives one.
+	// Render makes the gateway's configuration for one part, models or tools, from what was accepted.
+	//
+	// The same input gives the same bytes: the loop sees by the hash whether anything changed. What the driver can't enforce is left out, and
+	// Rendered.Left says why. To leave something out takes a right away, and never gives one.
 	Render(p Provider, in Accepted) (Rendered, error)
 
-	// Deploy sends a configuration, and doesn't wait until the copies use it. Each object it makes carries its owner's mark. It changes and
-	// removes only its own objects of this provider and part.
+	// Deploy sends a configuration, and doesn't wait until the copies use it. Each object that it makes carries its owner's mark. It changes and
+	// removes only its own objects, of this provider and this part.
 	Deploy(ctx context.Context, p Provider, r Rendered) error
 
-	// Live says which configuration each copy uses. A copy that doesn't answer doesn't have want.
+	// Live says which configuration each copy uses now. want is the one that Deploy sent. A copy that doesn't answer counts as one without it.
 	Live(ctx context.Context, p Provider, want Rendered) (Live, error)
 }
 
@@ -51,8 +62,20 @@ type Addresses interface {
 	ToolsAt(p Provider, org string) (string, error)
 }
 
-// Accepted is what the gateways' loop gives a gateway's driver: the rules that were accepted for one part, for each Org that uses the
-// provider for it. Only accepted policies, Tools whose operations were found, and Agents with an identity client are here.
+// --- what Render gets ---
+
+// Accepted is all that Render needs: the rules for one part, for each Org that uses this gateway for it.
+//
+// The loop has checked it. Only accepted policies, Tools whose operations were found, and Agents with an identity client are here. So a driver
+// needs nothing else, and doesn't look in the cluster.
+//
+//	Accepted
+//	  Orgs        for each Org:
+//	    Token       how to know its tokens
+//	    Agents      what each agent may use
+//	    Roles       which of the user's roles may use an operation
+//	    Tools       where its Tools are
+//	  Models      where the Models are, for all Orgs together
 //
 // The JSON names of these types are the format of the gateways' records, live-… (docs/CONTROLLER.md#what-it-stores). No secret is in them: a
 // Credential gives only its Secret's name and hosts.
@@ -188,11 +211,13 @@ type Service struct {
 	Version    string     `json:"version,omitempty"` // the resourceVersion of its Secret: a new value gives a new hash
 }
 
-// Rendered is a configuration. Config and Hash hold no secret: the hash is public, in a response header.
+// --- what Render gives, and Deploy and Live get ---
+
+// Rendered is a configuration, ready to send. Config and Hash hold no secret: the hash is public, in a response header.
 type Rendered struct {
-	Part   string
-	Config []byte
-	Hash   string
+	Part   string // models or tools
+	Config []byte // in the driver's own format. Nobody else reads it
+	Hash   string // names this configuration. Another configuration, or a new value of a key, has another hash
 	Left   []Left // what was left out, and why
 	Keys   []Key  // what Deploy copies to the gateway, apart from Config
 }
@@ -216,6 +241,8 @@ type Key struct {
 	Key        string   // the key in Credential
 	To         *url.URL // where the gateway sends it: Credential must name its host
 }
+
+// --- what Live gives ---
 
 // Live is which configuration the copies of a gateway use.
 type Live struct {

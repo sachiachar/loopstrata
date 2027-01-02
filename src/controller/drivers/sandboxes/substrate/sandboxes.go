@@ -16,13 +16,23 @@ import (
 	"loopstrata.org/controller/drivers"
 )
 
-// The controller's sandboxes: templates, actors, and what these may reach. docs/CONTROLLER.md#sandboxes-of-a-service.
+// This file has the controller's sandboxes, in this order: templates, actors, and what these may reach.
+// docs/CONTROLLER.md#sandboxes-of-a-service has the reasons.
+//
+// Starting is the hard part. An agent can take minutes to start, and a loop can't wait for so long. Substrate also stops a start whose caller
+// leaves. So Start begins the work apart from the caller, in a goroutine, and the next calls of Start look at how it goes:
+//
+//	Start, first call    make the actor, limit it, begin to resume it   ->  false
+//	Start, next calls    it's still under way                           ->  false
+//	Start, last call     the agent has answered                         ->  true, or the error
+//
+// Driver.starts has what's under way. It's only in memory: a new controller finds the actor and begins again.
 
 const (
-	bundleDir, bundleFile = "/run/ate", "trust-bundle.pem"
-	policyName            = "default" // the only name that an egress policy may have
-	proofLasts            = 900       // seconds. The gateway makes a new one before that
-	longName              = ".cluster.local"
+	bundleDir, bundleFile = "/run/ate", "trust-bundle.pem" // where a sandbox finds the authorities to trust
+	policyName            = "default"                      // the only name that an egress policy may have
+	proofLasts            = 900                            // seconds. The gateway makes a new one before that
+	longName              = ".cluster.local"               // the end of a Service's long name
 )
 
 // certificates are the variables that tell an agent's libraries which authorities to trust. The egress gateway ends each https connection with
@@ -31,11 +41,12 @@ var certificates = []string{"SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_C
 
 // start is a sandbox's start that's under way, or how it ended.
 type start struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error // once done is closed
+	cancel context.CancelFunc // ends it early
+	done   chan struct{}      // closed at the end
+	err    error              // once done is closed
 }
 
+// ref names an object in an atespace.
 func ref(space, name string) *ateapi.ObjectRef { return &ateapi.ObjectRef{Atespace: space, Name: name} }
 
 // --- templates ---
@@ -64,6 +75,7 @@ func (d *Driver) KeepTemplate(ctx context.Context, _ drivers.Provider, space str
 			return true, err
 		}, "to make a template", space+"/"+t.Name)
 	}
+	// Compare the two without what differs for another reason: the product's own fields, and what this driver adds.
 	want, is := templateOf(space, t), proto.CloneOf(there)
 	for _, one := range []*ateapi.ActorTemplate{want, is} {
 		one.Metadata, one.Status = nil, nil
@@ -80,6 +92,7 @@ func (d *Driver) KeepTemplate(ctx context.Context, _ drivers.Provider, space str
 	return nil
 }
 
+// templateOf is a template in Substrate's form. It adds the authorities that the agent must trust: certificates says why.
 func templateOf(space string, t drivers.Template) *ateapi.ActorTemplate {
 	env := maps.Clone(t.Env)
 	if env == nil {
@@ -140,6 +153,7 @@ func (d *Driver) Sandboxes(ctx context.Context, _ drivers.Provider, space string
 	return all, err
 }
 
+// stateOf is an actor's state in our words. All that isn't named here doesn't run.
 func stateOf(a *ateapi.Actor) drivers.SandboxState {
 	switch a.GetStatus().GetState() {
 	case ateapi.ActorState_ACTOR_STATE_RUNNING:
@@ -154,44 +168,17 @@ func stateOf(a *ateapi.Actor) drivers.SandboxState {
 	return drivers.Stopped
 }
 
-// Start makes an actor, gives it its egress policy, and resumes it. Substrate stops a start whose caller leaves, and a call of the loop is too
-// short for a slow agent. So the call that resumes is made apart from it, and Start looks at how it goes.
+// Start makes an actor, gives it its egress policy, and resumes it. The top of this file says why it doesn't wait.
 func (d *Driver) Start(ctx context.Context, _ drivers.Provider, space string, s drivers.Start) (bool, error) {
-	key := space + "/" + s.Name
-	d.mu.Lock()
-	under := d.starts[key]
-	if under != nil {
-		select {
-		case <-under.done:
-			delete(d.starts, key)
-		default:
-			d.mu.Unlock()
-			return false, nil
-		}
-	}
-	d.mu.Unlock()
-	if under != nil && under.err != nil {
-		return false, under.err
-	}
-
-	var a *ateapi.Actor
-	err := d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
-		a, err = api.GetActor(ctx, &ateapi.GetActorRequest{Actor: ref(space, s.Name)})
-		return unless(err, codes.NotFound)
-	}, "to read a sandbox")
-	if err != nil {
+	// 1. Is a start of an earlier call under way, or did it fail? One that went well is found running below.
+	underWay, err := d.lastStart(space, s.Name)
+	if underWay || err != nil {
 		return false, err
 	}
-	if a.GetMetadata() == nil {
-		if err := d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (_ bool, err error) {
-			a, err = api.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{Metadata: &ateapi.ResourceMetadata{Atespace: space, Name: s.Name}, ActorTemplate: ref(space, s.Template)}})
-			if status.Code(err) == codes.AlreadyExists {
-				return false, status.Error(codes.Aborted, "")
-			}
-			return true, err
-		}, "to make a sandbox", space+"/"+s.Name); err != nil {
-			return false, err
-		}
+	// 2. Find the actor, or make it. It must be one that can be started.
+	a, err := d.keepActor(ctx, space, s)
+	if err != nil {
+		return false, err
 	}
 	if a.GetActorTemplate().GetName() != s.Template || a.GetActorTemplate().GetAtespace() != space {
 		return false, drivers.Refused("the sandbox %s is of another template", s.Name)
@@ -202,43 +189,90 @@ func (d *Driver) Start(ctx context.Context, _ drivers.Provider, space string, s 
 	case drivers.Leaving:
 		return false, drivers.TryAgain("the sandbox %s is being deleted", s.Name)
 	}
-	if err := d.Limit(ctx, drivers.Provider{}, space, s.Name, s.Only); err != nil { // before it runs: without a policy it reaches nothing
+	// 3. Limit what it may reach, before it runs. Without a policy it reaches nothing.
+	if err := d.Limit(ctx, drivers.Provider{}, space, s.Name, s.Only); err != nil {
 		return false, err
 	}
 	if stateOf(a) == drivers.Running {
 		return true, nil
 	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.starts[key] != nil { // another call was faster
-		return false, nil
-	}
-	apart, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.Within)
-	under = &start{cancel: cancel, done: make(chan struct{})}
-	d.starts[key] = under
-	go func() {
-		defer close(under.done)
-		defer cancel()
-		under.err = d.resume(apart, space, s.Name)
-		if e, ours := errors.AsType[*drivers.Error](under.err); ours && e.Reason == "StartFailed" { // it was started all the same
-			drivers.Changed(apart, "substrate", "start a sandbox, whose agent didn't answer: "+space+"/"+s.Name, nil)
-		} else {
-			drivers.Changed(apart, "substrate", "start a sandbox: "+space+"/"+s.Name, under.err)
-		}
-	}()
+	// 4. Begin to resume it, and don't wait.
+	d.beginStart(ctx, space, s)
 	return false, nil
 }
 
+// lastStart looks at the start that an earlier call began. If that has ended, it's forgotten, and its error is given this once.
+func (d *Driver) lastStart(space, name string) (underWay bool, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	last := d.starts[space+"/"+name]
+	if last == nil {
+		return false, nil
+	}
+	select {
+	case <-last.done:
+		delete(d.starts, space+"/"+name)
+		return false, last.err
+	default:
+		return true, nil
+	}
+}
+
+// keepActor reads a sandbox's actor, and makes it if there's none. A new one doesn't run yet.
+func (d *Driver) keepActor(ctx context.Context, space string, s drivers.Start) (a *ateapi.Actor, err error) {
+	err = d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
+		a, err = api.GetActor(ctx, &ateapi.GetActorRequest{Actor: ref(space, s.Name)})
+		return unless(err, codes.NotFound)
+	}, "to read a sandbox")
+	if err != nil || a.GetMetadata() != nil {
+		return a, err
+	}
+	err = d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (_ bool, err error) {
+		a, err = api.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{Metadata: &ateapi.ResourceMetadata{Atespace: space, Name: s.Name}, ActorTemplate: ref(space, s.Template)}})
+		if status.Code(err) == codes.AlreadyExists { // made meanwhile: the next call looks at it
+			return false, status.Error(codes.Aborted, "")
+		}
+		return true, err
+	}, "to make a sandbox", space+"/"+s.Name)
+	return a, err
+}
+
+// beginStart resumes an actor in a goroutine, which goes on after ctx ends. lastStart finds how it went.
+func (d *Driver) beginStart(ctx context.Context, space string, s drivers.Start) {
+	key := space + "/" + s.Name
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.starts[key] != nil { // another call was faster
+		return
+	}
+	apart, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.Within)
+	begun := &start{cancel: cancel, done: make(chan struct{})}
+	d.starts[key] = begun
+	go func() {
+		defer close(begun.done)
+		defer cancel()
+		begun.err = d.resume(apart, space, s.Name)
+		if e, ours := errors.AsType[*drivers.Error](begun.err); ours && e.Reason == "StartFailed" { // it was started all the same
+			drivers.Changed(apart, "substrate", "start a sandbox, whose agent didn't answer: "+key, nil)
+		} else {
+			drivers.Changed(apart, "substrate", "start a sandbox: "+key, begun.err)
+		}
+	}()
+}
+
 // resume returns once the agent has answered. It has a connection of its own: another call that gives the shared one up would end this start.
-func (d *Driver) resume(ctx context.Context, space, name string) error {
+func (d *Driver) resume(ctx context.Context, space, name string) (err error) {
+	began, code := time.Now(), codes.Unavailable
+	defer func() {
+		drivers.Called(ctx, "substrate", "start the sandbox "+space+"/"+name, began, code.String(), err)
+	}()
 	conn, err := d.dial()
 	if err != nil {
 		return drivers.TryAgain("Substrate's API can't be called: look at the controller's certificate for it")
 	}
 	defer conn.Close()
-	_, err = ateapi.NewControlClient(conn).ResumeActor(ctx, &ateapi.ResumeActorRequest{Actor: ref(space, name)})
-	switch code := status.Code(err); code {
+	_, failed := ateapi.NewControlClient(conn).ResumeActor(ctx, &ateapi.ResumeActorRequest{Actor: ref(space, name)})
+	switch code = status.Code(failed); code {
 	case codes.OK:
 		return nil
 	case codes.ResourceExhausted:
@@ -262,6 +296,7 @@ func (d *Driver) resume(ctx context.Context, space, name string) error {
 	}
 }
 
+// crashed asks Substrate whether an actor has crashed. If nobody knows, it's false.
 func (d *Driver) crashed(ctx context.Context, space, name string) bool {
 	var a *ateapi.Actor
 	err := d.call(ctx, func(ctx context.Context, api ateapi.ControlClient) (err error) {
@@ -333,8 +368,10 @@ func (d *Driver) Reaches(ctx context.Context, _ drivers.Provider, space, name st
 	return all, nil
 }
 
+// secretsAt is how Substrate names a key of a Secret: this, and then `<namespace>/<name>/<key>`.
 const secretsAt = "ate-secret://k8s.io/default/"
 
+// reachOf reads one rule of an egress policy back. It's rulesOf the other way round.
 func reachOf(rule *ateapi.EgressRule) (r drivers.Reach) {
 	var ports []int32
 	var effects *ateapi.HttpRuleEffects
@@ -383,51 +420,69 @@ func (d *Driver) Limit(ctx context.Context, _ drivers.Provider, space, name stri
 	}, "to write an egress policy", space+"/"+name)
 }
 
+// rulesOf is what a sandbox may reach as the rules of an egress policy, one for each Reach. The hosts and the ports are in order, so that the same
+// list always gives the same rules.
 func rulesOf(only []drivers.Reach) []*ateapi.EgressRule {
 	var out []*ateapi.EgressRule
 	for _, r := range only {
-		var hosts []string
-		for _, h := range r.Hosts { // the sandbox's DNS looks a Service up by its long name, and the request has the one that the agent used
-			hosts = append(hosts, h)
-			if strings.HasSuffix(h, ".svc") {
-				hosts = append(hosts, h+longName)
-			} else if strings.HasSuffix(h, ".svc"+longName) {
-				hosts = append(hosts, strings.TrimSuffix(h, longName))
-			}
-		}
-		slices.Sort(hosts)
-		hosts = slices.Compact(hosts)
-		var ports []int32
-		for _, p := range r.Ports {
-			ports = append(ports, int32(p))
-		}
-		if len(ports) == 0 {
-			ports = []int32{443}
-			if r.Plain {
-				ports = []int32{80}
-			}
-		}
-		slices.Sort(ports)
-		var effects *ateapi.HttpRuleEffects
-		for _, a := range r.Add {
-			h := &ateapi.CredentialHeader{Header: a.Header, Prefix: a.Prefix}
-			if a.Secret != nil {
-				h.CredentialUri = secretsAt + a.Secret.Namespace + "/" + a.Secret.Name + "/" + a.Secret.Key
-			} else {
-				h.ActorJwt = &ateapi.ActorJwtSource{Audiences: []string{a.Proof}, ExpirationSeconds: proofLasts}
-			}
-			if effects == nil {
-				effects = &ateapi.HttpRuleEffects{}
-			}
-			effects.ReplaceHeaders = append(effects.ReplaceHeaders, h)
-		}
+		hosts, ports, effects := hostsOf(r), &ateapi.Ports{Numbers: portsOf(r)}, effectsOf(r)
 		if r.Plain {
-			out = append(out, &ateapi.EgressRule{Http: &ateapi.HttpRule{Hostnames: hosts, Ports: &ateapi.Ports{Numbers: ports}, Effects: effects}})
+			out = append(out, &ateapi.EgressRule{Http: &ateapi.HttpRule{Hostnames: hosts, Ports: ports, Effects: effects}})
 		} else {
-			out = append(out, &ateapi.EgressRule{Https: &ateapi.HttpsRule{Hostnames: hosts, Ports: &ateapi.Ports{Numbers: ports}, Effects: effects}})
+			out = append(out, &ateapi.EgressRule{Https: &ateapi.HttpsRule{Hostnames: hosts, Ports: ports, Effects: effects}})
 		}
 	}
 	return out
+}
+
+// hostsOf is the hosts of a rule. A Service in the cluster gets both its names: the sandbox's DNS looks it up by the long one, and the request has
+// the one that the agent used.
+func hostsOf(r drivers.Reach) []string {
+	var hosts []string
+	for _, h := range r.Hosts {
+		hosts = append(hosts, h)
+		if strings.HasSuffix(h, ".svc") {
+			hosts = append(hosts, h+longName)
+		} else if strings.HasSuffix(h, ".svc"+longName) {
+			hosts = append(hosts, strings.TrimSuffix(h, longName))
+		}
+	}
+	slices.Sort(hosts)
+	return slices.Compact(hosts)
+}
+
+// portsOf is the ports of a rule: those that are given, or the usual one of http or https.
+func portsOf(r drivers.Reach) []int32 {
+	var ports []int32
+	for _, p := range r.Ports {
+		ports = append(ports, int32(p))
+	}
+	if len(ports) == 0 && r.Plain {
+		ports = []int32{80}
+	} else if len(ports) == 0 {
+		ports = []int32{443}
+	}
+	slices.Sort(ports)
+	return ports
+}
+
+// effectsOf is the headers that are replaced outside the sandbox, or nil if there are none. Each value comes from a Secret, or proves which sandbox
+// calls.
+func effectsOf(r drivers.Reach) *ateapi.HttpRuleEffects {
+	if len(r.Add) == 0 {
+		return nil
+	}
+	effects := &ateapi.HttpRuleEffects{}
+	for _, a := range r.Add {
+		h := &ateapi.CredentialHeader{Header: a.Header, Prefix: a.Prefix}
+		if a.Secret != nil {
+			h.CredentialUri = secretsAt + a.Secret.Namespace + "/" + a.Secret.Name + "/" + a.Secret.Key
+		} else {
+			h.ActorJwt = &ateapi.ActorJwtSource{Audiences: []string{a.Proof}, ExpirationSeconds: proofLasts}
+		}
+		effects.ReplaceHeaders = append(effects.ReplaceHeaders, h)
+	}
+	return effects
 }
 
 // --- calls ---

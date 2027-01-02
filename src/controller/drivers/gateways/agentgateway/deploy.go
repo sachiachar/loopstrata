@@ -31,174 +31,275 @@ const (
 )
 
 // Deploy makes the driver's objects of this provider and part in the Gateway's namespace those of the configuration. It lists what's there, and
-// writes only what differs.
+// writes only what differs. It doesn't wait for the copies: Live says when they have it.
 //
-// It removes first what the configuration doesn't have. So a right that's taken away goes also when the writes fail, or take all the time that the
-// loop gives a deploy. The loop then sends the same configuration again, and each deploy goes on where the last one stopped. An Org's Tools share a
-// backend, so there it takes the rights out that the configuration doesn't have (tooldeploy.go). After that it writes the keys, then backends, policies and routes, each kind only once the one before is done.
+// The order is what makes it safe. Each step has a method of rollout, with the reason:
 //
-// An object of that name without the driver's labels stays as it is: that's NotOurs, and the routes of its owner aren't written, so nothing reaches
-// what another owner set up. An object of the driver's with the mark of an earlier owner of that name, such as a Model made again, is removed, and
-// written again at the next deploy.
+//  1. removeOld           remove what the configuration doesn't have
+//  2. writeKeys           write the keys. For Tools, also take away what the Org's shared backend shouldn't give any more
+//  3. writeSmallGateways  write the small gateways, and leave out each Tool whose own can't be written
+//  4. writeRules          write backends, then policies, then routes
+//  5. removeReplaced      remove old keys and old small gateways
+//  6. writeProbes         write the routes that tell the new hash
 //
-// The routes that only Live asks, and their policies, come last. Those with the hash are among them: after every other write and every removal, and
-// only if all of those succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`. It doesn't wait for the copies: Live says when
-// they have it.
+// Two things follow from it:
+//
+//   - A right that's taken away goes first. So it also goes when a later write fails, or when the time that the loop gives a deploy is over. The loop
+//     then sends the same configuration again, and each deploy goes on where the last one stopped.
+//   - The new hash comes last, and only if all else succeeded. Until then, each copy answers with the hash before, and Live doesn't say `all`.
+//
+// An object of a wanted name without the driver's labels stays as it is: that's NotOurs, and the routes of its owner aren't written, so nothing
+// reaches what another owner set up. An object of the driver's with the mark of an earlier owner of that name, such as a Model made again, is
+// removed, and written again at the next deploy.
 func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rendered) error {
 	s, err := settingsOf(p)
 	if err != nil {
 		return err
 	}
+	objects, err := readObjects(s, p, r)
+	if err != nil {
+		return err
+	}
+	there, err := d.list(ctx, s, p.Name, r.Part)
+	if err != nil {
+		return err
+	}
+	gw, _ := url.Parse(p.URL)
+	o := &rollout{d: d, s: s, p: p, r: r, gw: gw, objects: objects, there: there,
+		failed: map[string]bool{}, noKey: map[string]bool{}, waitFor: map[string][]string{}, small: map[string]bool{}}
+
+	o.removeOld(ctx)
+	o.writeKeys(ctx)
+	o.writeSmallGateways(ctx)
+	o.writeRules(ctx)
+	o.removeReplaced(ctx)
+	if o.first != nil {
+		return o.first // the hash stays the one before
+	}
+	return o.writeProbes(ctx)
+}
+
+// readObjects reads a configuration, and refuses one that this driver didn't render for this provider and part.
+func readObjects(s settings, p drivers.Provider, r drivers.Rendered) ([]*unstructured.Unstructured, error) {
 	var objects []*unstructured.Unstructured
 	if err := json.Unmarshal(r.Config, &objects); err != nil {
-		return &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
+		return nil, &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
 	}
 	for _, o := range objects {
 		namespace := s.namespace
 		if isSmall(o) {
 			namespace = cmp.Or(s.small.namespace, "-")
 		}
-		if _, known := rank[o.GetKind()]; !known || o.GetNamespace() != namespace || (isSmall(o) && o.GetLabels()[smallLabel] != o.GetName()) || !ours(o.GetLabels(), p.Name, r.Part, "") {
-			return &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered for this provider and part"}
+		_, known := rank[o.GetKind()]
+		misnamed := isSmall(o) && o.GetLabels()[smallLabel] != o.GetName()
+		if !known || o.GetNamespace() != namespace || misnamed || !ours(o.GetLabels(), p.Name, r.Part, "") {
+			return nil, &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered for this provider and part"}
 		}
 	}
+	return objects, nil
+}
 
-	var first error
-	failed := map[string]bool{} // owners with an object that wasn't written: their routes aren't either
-	note := func(owner string, err error) {
-		if err != nil {
-			failed[owner] = true
-			if first == nil {
-				first = err
-			}
-		}
+// rollout is one deploy: what it writes, and how far it got.
+//
+// An error doesn't stop it, since one owner's fault must not hold up the others. It notes the error, and leaves out what depends on it. Deploy
+// gives the first error at the end.
+type rollout struct {
+	d  *Driver
+	s  settings
+	p  drivers.Provider
+	r  drivers.Rendered
+	gw *url.URL // where agents reach the gateway
+
+	objects []*unstructured.Unstructured          // what the cluster should have. A step takes out what can't be written
+	there   map[string]*unstructured.Unstructured // what it has now, by kind and name
+
+	first   error
+	failed  map[string]bool     // the owners with an object that wasn't written: their routes aren't either
+	noKey   map[string]bool     // the keys that weren't written, by the Secret's name
+	waitFor map[string][]string // for a backend, the new small gateways that must start before it's written
+	small   map[string]bool     // the small gateways that are wanted, and were written
+}
+
+// note keeps the first error.
+func (o *rollout) note(err error) {
+	if o.first == nil {
+		o.first = err
 	}
-	there, err := d.list(ctx, s, p.Name, r.Part)
+}
+
+// fail is note, for an owner: its routes aren't written then.
+func (o *rollout) fail(owner string, err error) {
 	if err != nil {
-		return err
+		o.failed[owner] = true
+		o.note(err)
 	}
-	// Removing takes rights away, so it's first, and nothing that fails later stops it.
-	first = d.prune(ctx, s, p.Name, r, objects, there)
-	gw, _ := url.Parse(p.URL)
-	// A Tool's key comes before the backend that names it. A Tool whose key can't be written loses its place in the Org's backend, and the others stay.
-	noKey := map[string]bool{}
-	if r.Part == "tools" {
+}
+
+// removeOld removes what the configuration doesn't have. That takes rights away, so it's first, and nothing that fails later stops it.
+func (o *rollout) removeOld(ctx context.Context) {
+	o.note(o.d.prune(ctx, o.s, o.p.Name, o.r, o.objects, o.there))
+}
+
+// writeKeys copies the keys to the gateway's namespace. A key comes before the backend that names it.
+func (o *rollout) writeKeys(ctx context.Context) {
+	if o.r.Part == "tools" {
+		// A Tool whose key can't be written loses its place in the Org's backend, and the others stay.
 		var err error
-		noKey, err = d.putToolKeys(ctx, s, p, r, gw, objects, there)
-		first = cmp.Or(first, err)
+		o.noKey, err = o.d.putToolKeys(ctx, o.s, o.p, o.r, o.gw, o.objects, o.there)
+		o.note(err)
+		o.takeRightsAway(ctx)
+		return
 	}
-	// What an Org's Tools lose is taken away before the small gateways are written: that can take long.
-	waitFor := map[string][]string{} // the new small gateways that a backend waits for
-	if r.Part == "tools" {
-		deployments := map[string]*unstructured.Unstructured{}
-		var backends []*unstructured.Unstructured
-		for _, o := range objects {
-			switch o.GetKind() {
-			case "Deployment":
-				deployments[o.GetName()] = o
-			case "AgentgatewayBackend":
-				if o.GetLabels()[probeLabel] == "" && !isKey(o) && s.withoutTools(o, noKey) {
-					backends = append(backends, o)
-				}
-			}
+	// A Model's backend has the name of its key. Without its key, neither it nor a route to it is written.
+	for _, k := range o.r.Keys {
+		if err := o.d.putKey(ctx, o.s, o.p.Name, o.r.Part, o.gw, k); err != nil {
+			o.noKey[k.Secret] = true
+			o.fail(string(k.Owner), err)
 		}
-		now, wait := make([]*unstructured.Unstructured, len(backends)), make([][]string, len(backends))
-		places := make([]int, len(backends))
-		for i := range places {
-			places[i] = i
-		}
-		for i, err := range each(places, func(i int) (err error) {
-			now[i], wait[i], err = d.takeAway(ctx, s, backends[i], there[id(backends[i])], deployments)
-			return err
-		}) {
-			o := backends[i]
-			note(o.GetLabels()[ownerLabel], err)
-			if there[id(o)], waitFor[o.GetName()] = now[i], wait[i]; now[i] == nil {
-				delete(there, id(o))
+	}
+}
+
+// takeRightsAway takes out of each Org's shared backend what the new one doesn't give (tooldeploy.go). It comes before the small gateways are
+// written, since that can take long.
+func (o *rollout) takeRightsAway(ctx context.Context) {
+	deployments := map[string]*unstructured.Unstructured{}
+	var backends []*unstructured.Unstructured
+	for _, x := range o.objects {
+		switch x.GetKind() {
+		case "Deployment":
+			deployments[x.GetName()] = x
+		case "AgentgatewayBackend":
+			if x.GetLabels()[probeLabel] == "" && !isKey(x) && o.s.withoutTools(x, o.noKey) {
+				backends = append(backends, x)
 			}
 		}
 	}
-	// A model's backend has the name of its key. Without its key, neither it nor a route to it is written.
-	keyless := map[string]bool{}
-	for _, k := range r.Keys {
-		if r.Part == "tools" {
-			break // putToolKeys wrote these
-		}
-		if err := d.putKey(ctx, s, p.Name, r.Part, gw, k); err != nil {
-			keyless[k.Secret] = true
-			note(string(k.Owner), err)
+	// Several at the same time, each with a place of its own for its answer.
+	now, wait := make([]*unstructured.Unstructured, len(backends)), make([][]string, len(backends))
+	places := make([]int, len(backends))
+	for i := range places {
+		places[i] = i
+	}
+	errs := each(places, func(i int) (err error) {
+		now[i], wait[i], err = o.d.takeAway(ctx, o.s, backends[i], o.there[id(backends[i])], deployments)
+		return err
+	})
+	for i, x := range backends {
+		o.fail(x.GetLabels()[ownerLabel], errs[i])
+		o.waitFor[x.GetName()] = wait[i]
+		if now[i] == nil {
+			delete(o.there, id(x))
+		} else {
+			o.there[id(x)] = now[i]
 		}
 	}
-	// The small gateways come before the calls to them. A Tool whose small gateway can't be written loses its place in the Org's backend. If the
-	// Org has no other Tool, the second prune removes what isn't in `objects` any more. Nothing else of the Org's is touched.
-	broken, again := d.putSmall(ctx, objects)
-	first = cmp.Or(first, again)
-	maps.Copy(broken, noKey)
-	wanted, empty := map[string]bool{}, map[string]bool{}
-	for _, o := range objects {
+}
+
+// writeSmallGateways writes the small gateways, which must be there before the calls to them.
+//
+// A Tool whose small gateway can't be written loses its place in the Org's backend. If the Org has no other Tool, its backend, policy and route go
+// too. Nothing else of the Org's is touched.
+func (o *rollout) writeSmallGateways(ctx context.Context) {
+	broken, again := o.d.putSmall(ctx, o.objects)
+	o.note(again)
+	if o.r.Part == "tools" {
+		maps.Copy(broken, o.noKey)
+	}
+	empty := map[string]bool{} // the Orgs' backends without any Tool left. The Org's route and policy have the same name
+	for _, x := range o.objects {
 		switch {
-		case o.GetKind() == "Deployment" && !broken[o.GetName()]:
-			wanted[o.GetName()] = true
-		case r.Part == "tools" && o.GetKind() == "AgentgatewayBackend" && !isKey(o) && !s.withoutTools(o, broken):
-			empty[o.GetName()] = true // the Org's route and policy have the same name
+		case x.GetKind() == "Deployment" && !broken[x.GetName()]:
+			o.small[x.GetName()] = true
+		case o.r.Part == "tools" && x.GetKind() == "AgentgatewayBackend" && !isKey(x) && !o.s.withoutTools(x, broken):
+			empty[x.GetName()] = true
 		}
 	}
-	objects = slices.DeleteFunc(objects, func(o *unstructured.Unstructured) bool {
-		return isSmall(o) || empty[o.GetName()] || broken[o.GetLabels()[smallLabel]]
+	// What's left are the objects of the first gateway.
+	o.objects = slices.DeleteFunc(o.objects, func(x *unstructured.Unstructured) bool {
+		return isSmall(x) || empty[x.GetName()] || broken[x.GetLabels()[smallLabel]]
 	})
 	if len(broken) > 0 {
-		first = cmp.Or(first, d.prune(ctx, s, p.Name, r, objects, there))
+		o.note(o.d.prune(ctx, o.s, o.p.Name, o.r, o.objects, o.there))
 	}
+}
 
-	var probes []*unstructured.Unstructured
-	var later []*unstructured.Unstructured // backends that wait until a new small gateway has started
+// writeRules writes backends, then policies, then routes, each kind only once the one before is done. So a route never comes before what checks its
+// calls. Backends that wait for a new small gateway come last.
+func (o *rollout) writeRules(ctx context.Context) {
+	var later []*unstructured.Unstructured
 	for _, kind := range ownKinds {
 		var now []*unstructured.Unstructured
-		for _, o := range objects {
-			wait := slices.ContainsFunc(waitFor[o.GetName()], func(n string) bool { return wanted[n] })
+		for _, x := range o.objects {
 			switch {
-			case o.GetKind() != kind.kind:
-			case o.GetLabels()[probeLabel] == "true":
-				probes = append(probes, o)
-			case kind.kind == "AgentgatewayBackend" && keyless[o.GetName()]:
-			case kind.kind == "HTTPRoute" && (failed[o.GetLabels()[ownerLabel]] || slices.ContainsFunc(backendsOf(o), func(b string) bool { return keyless[b] })):
-			case kind.kind == "AgentgatewayBackend" && wait:
-				later = append(later, o)
+			case x.GetKind() != kind.kind || x.GetLabels()[probeLabel] == "true" || o.mustStay(x):
+			case kind.kind == "AgentgatewayBackend" && o.waits(x, func(string) bool { return true }):
+				later = append(later, x)
 			default:
-				now = append(now, o)
+				now = append(now, x)
 			}
 		}
-		for i, err := range d.putAll(ctx, now, there) {
-			note(now[i].GetLabels()[ownerLabel], err)
-		}
+		o.put(ctx, now)
+	}
+	if len(later) == 0 {
+		return
 	}
 	// A new small gateway that doesn't start in time gets the calls all the same: its document may be bad, and the old one isn't approved any more.
-	if len(later) > 0 {
-		if d.waits.until(ctx, d.waits.ready, func() bool {
-			return !slices.ContainsFunc(later, func(o *unstructured.Unstructured) bool {
-				return slices.ContainsFunc(waitFor[o.GetName()], func(n string) bool { return wanted[n] && !d.ready(ctx, s, n) })
-			})
-		}) {
-			d.waits.until(ctx, d.waits.reach, func() bool { return false })
-		}
-		for i, err := range d.putAll(ctx, later, there) {
-			note(later[i].GetLabels()[ownerLabel], err)
-		}
+	started := o.d.waits.until(ctx, o.d.waits.ready, func() bool {
+		return !slices.ContainsFunc(later, func(x *unstructured.Unstructured) bool {
+			return o.waits(x, func(n string) bool { return !o.d.ready(ctx, o.s, n) })
+		})
+	})
+	if started {
+		o.d.waits.until(ctx, o.d.waits.reach, func() bool { return false }) // only time helps: each node must learn the new address
 	}
-	// The old keys go once no backend names them.
-	if first == nil && r.Part == "tools" {
-		first = d.pruneToolKeys(ctx, s, p.Name, r, there)
+	o.put(ctx, later)
+}
+
+// mustStay says whether an object isn't written, because something that it needs wasn't.
+func (o *rollout) mustStay(x *unstructured.Unstructured) bool {
+	keyless := func(backend string) bool { return o.r.Part == "models" && o.noKey[backend] }
+	switch x.GetKind() {
+	case "AgentgatewayBackend":
+		return keyless(x.GetName())
+	case "HTTPRoute":
+		return o.failed[x.GetLabels()[ownerLabel]] || slices.ContainsFunc(backendsOf(x), keyless)
 	}
-	// The old small gateways go last, and only if the first gateway has all that was written: until then it can still send calls to them.
-	if first == nil && r.Part == "tools" && s.small.namespace != "" {
-		first = d.pruneSmall(ctx, s, p.Name, wanted)
+	return false
+}
+
+// waits says whether a backend waits for a small gateway that was written, and for which `so` is true.
+func (o *rollout) waits(backend *unstructured.Unstructured, so func(small string) bool) bool {
+	return slices.ContainsFunc(o.waitFor[backend.GetName()], func(n string) bool { return o.small[n] && so(n) })
+}
+
+// put writes objects of one kind, and notes whose couldn't be written.
+func (o *rollout) put(ctx context.Context, objects []*unstructured.Unstructured) {
+	for i, err := range o.d.putAll(ctx, objects, o.there) {
+		o.fail(objects[i].GetLabels()[ownerLabel], err)
 	}
-	if first != nil {
-		return first // the hash stays the one before
+}
+
+// removeReplaced removes the old keys and the old small gateways of Tools, and only if all was written so far: until then, a backend can still name
+// an old key, and the first gateway can still send calls to an old small gateway.
+func (o *rollout) removeReplaced(ctx context.Context) {
+	if o.first == nil && o.r.Part == "tools" {
+		o.note(o.d.pruneToolKeys(ctx, o.s, o.p.Name, o.r, o.there))
 	}
+	if o.first == nil && o.r.Part == "tools" && o.s.small.namespace != "" {
+		o.note(o.d.pruneSmall(ctx, o.s, o.p.Name, o.small))
+	}
+}
+
+// writeProbes writes the routes that only Live asks, and their backends and policies. Those with the new hash are among them.
+func (o *rollout) writeProbes(ctx context.Context) error {
 	for _, kind := range ownKinds {
-		of := slices.DeleteFunc(slices.Clone(probes), func(o *unstructured.Unstructured) bool { return o.GetKind() != kind.kind })
-		if err := cmp.Or(d.putAll(ctx, of, there)...); err != nil {
+		var probes []*unstructured.Unstructured
+		for _, x := range o.objects {
+			if x.GetKind() == kind.kind && x.GetLabels()[probeLabel] == "true" {
+				probes = append(probes, x)
+			}
+		}
+		if err := cmp.Or(o.d.putAll(ctx, probes, o.there)...); err != nil {
 			return err
 		}
 	}
@@ -208,6 +309,7 @@ func (d *Driver) Deploy(ctx context.Context, p drivers.Provider, r drivers.Rende
 // ownKinds are the kinds in the Gateway's namespace, in the order that Deploy writes them. It removes them in the other order.
 var ownKinds = []struct{ apiVersion, kind string }{{agw, "AgentgatewayBackend"}, {agw, "AgentgatewayPolicy"}, {gwAPI, "HTTPRoute"}}
 
+// id names an object in a map of several kinds.
 func id(o *unstructured.Unstructured) string { return o.GetKind() + "/" + o.GetName() }
 
 // each does the same for each item, for some at the same time, and gives the errors in the items' order. If one crashes, each crashes too, once
@@ -519,6 +621,7 @@ func (d *Driver) remove(ctx context.Context, o client.Object, what string) error
 	return asked(apierrors.NewConflict(schema.GroupResource{}, o.GetName(), nil), what)
 }
 
+// objectMeta is the metadata of one of the gateway's Secrets. host is where its value goes.
 func objectMeta(namespace, name string, labels map[string]string, host string) metav1.ObjectMeta {
 	return metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: labels, Annotations: map[string]string{hostsAnnotation: host}}
 }

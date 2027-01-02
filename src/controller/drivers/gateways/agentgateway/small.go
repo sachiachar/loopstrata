@@ -73,6 +73,7 @@ type small struct {
 	calls   target // where the first gateway sends the Tool's calls
 }
 
+// cannot is the error for a Tool that this driver can't serve.
 func cannot(format string, args ...any) *drivers.Error {
 	return &drivers.Error{Reason: "NotSupported", Message: fmt.Sprintf(format, args...)}
 }
@@ -90,20 +91,12 @@ func smallGateway(s smallSettings, provider string, org drivers.Org, t drivers.T
 	if sum := sha256.Sum256(document); hex.EncodeToString(sum[:]) != t.API.Hash {
 		return none, cannot("the document isn't the one that was approved")
 	}
-	// The API is a Service in the Org's own namespace, as for an mcp backend: it gets the user's token (backendOf).
-	if checks.AddressError(t.API.Server, org.Name) != "" {
-		return none, &drivers.Error{Reason: "HostNotAllowed", Message: "the document's server " + checks.AddressError(t.API.Server, org.Name)}
+	// 1. Where is the API?
+	u, err := apiAt(t.API.Server, org)
+	if err != nil {
+		return none, err
 	}
-	u, err := url.Parse(t.API.Server)
-	switch {
-	case err != nil || !inCluster(u.Hostname()):
-		return none, &drivers.Error{Reason: "HostNotAllowed", Message: "agentgateway's driver sends a Tool's calls, with the user's token, only to a Service in the Org's own namespace, " + org.Name}
-	case u.Scheme != "http":
-		return none, cannot("agentgateway's driver reaches the API of an openapi Tool over http only, and not over TLS yet")
-	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || !path(u.EscapedPath()) || u.EscapedPath() != u.Path || len(t.API.Server) > 1024:
-		return none, &drivers.Error{Reason: "HostNotAllowed", Message: "the document's server must have a plain path, and no user, query or fragment"}
-	}
-
+	// 2. Which of its operations may be called, and with what?
 	approved := map[string]drivers.Call{}
 	for _, at := range t.Operations {
 		call, ok := t.API.Calls[at]
@@ -117,6 +110,7 @@ func smallGateway(s smallSettings, provider string, org drivers.Org, t drivers.T
 		return none, err
 	}
 
+	// 3. Its configuration has its name in it, and its name is made of its configuration. So that's written twice: first without the name.
 	host := strings.ToLower(u.Hostname())
 	config := func(name string) ([]byte, error) { return smallConfig(name, host, port(u), u.Path, arguments) }
 	unnamed, err := config("")
@@ -139,10 +133,29 @@ func smallGateway(s smallSettings, provider string, org drivers.Org, t drivers.T
 	if len(named)+len(served) > mostFiles {
 		return none, cannot("the document and its rules are too large for a ConfigMap")
 	}
+	// 4. Its objects.
 	out.host = out.name + "." + s.namespace + ".svc.cluster.local"
 	out.calls = target{host: out.host, path: "/mcp", port: callsPort}
 	out.objects = smallObjects(s, provider, org, t, out.name, string(named), string(served), callsOf(t.API.Server, approved))
 	return out, nil
+}
+
+// apiAt is the address of a Tool's API. It must be a Service in the Org's own namespace, as for an mcp backend: it gets the user's token
+// (backendOf).
+func apiAt(server string, org drivers.Org) (*url.URL, error) {
+	if checks.AddressError(server, org.Name) != "" {
+		return nil, &drivers.Error{Reason: "HostNotAllowed", Message: "the document's server " + checks.AddressError(server, org.Name)}
+	}
+	u, err := url.Parse(server)
+	switch {
+	case err != nil || !inCluster(u.Hostname()):
+		return nil, &drivers.Error{Reason: "HostNotAllowed", Message: "agentgateway's driver sends a Tool's calls, with the user's token, only to a Service in the Org's own namespace, " + org.Name}
+	case u.Scheme != "http":
+		return nil, cannot("agentgateway's driver reaches the API of an openapi Tool over http only, and not over TLS yet")
+	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || !path(u.EscapedPath()) || u.EscapedPath() != u.Path || len(server) > 1024:
+		return nil, &drivers.Error{Reason: "HostNotAllowed", Message: "the document's server must have a plain path, and no user, query or fragment"}
+	}
+	return u, nil
 }
 
 // asJSON writes JSON as it is, without escapes for HTML. The keys of a map are in order.
@@ -350,74 +363,81 @@ func smallObjects(s smallSettings, provider string, org drivers.Org, t drivers.T
 		return map[string]any{"apiVersion": apiVersion, "kind": kind,
 			"metadata": map[string]any{"name": name, "namespace": s.namespace, "labels": maps.Clone(labels)}, key: value}
 	}
-	in := func(namespace string) map[string]any {
-		return map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": namespace}}
-	}
-	from := func(namespace, label, value string, ports ...int64) map[string]any {
-		var open []any
-		for _, p := range ports {
-			open = append(open, map[string]any{"protocol": "TCP", "port": p})
-		}
-		return map[string]any{
-			"from":  []any{map[string]any{"namespaceSelector": in(namespace), "podSelector": map[string]any{"matchLabels": map[string]any{label: value}}}},
-			"ports": open,
-		}
-	}
-	pods := map[string]any{"matchLabels": map[string]any{smallLabel: name}}
-	out := []map[string]any{
-		object("networking.k8s.io/v1", "NetworkPolicy", "spec", map[string]any{
-			"podSelector": pods, "policyTypes": []any{"Ingress", "Egress"},
-			"ingress": []any{
-				from(s.gatewayNamespace, copyLabel, s.gateway, callsPort, hashPort),
-			},
-			"egress": []any{
-				map[string]any{
-					"to":    []any{map[string]any{"namespaceSelector": in("kube-system"), "podSelector": map[string]any{"matchLabels": map[string]any{"k8s-app": "kube-dns"}}}},
-					"ports": []any{map[string]any{"protocol": "UDP", "port": int64(53)}, map[string]any{"protocol": "TCP", "port": int64(53)}},
-				},
-				// The Org's whole namespace, and not only the API: a NetworkPolicy sees the pods behind a Service, and their labels and ports aren't
-				// known here. The host in the file is the API's.
-				map[string]any{"to": []any{map[string]any{"namespaceSelector": in(org.Name)}}},
-			},
-		}),
-		object("v1", "ConfigMap", "data", map[string]any{"config.json": config, "openapi.json": document}),
+	files := object("v1", "ConfigMap", "data", map[string]any{"config.json": config, "openapi.json": document})
+	files["immutable"] = true // a small gateway never gets another document
+	deployment := object("apps/v1", "Deployment", "spec", smallDeployment(name, s.image, maps.Clone(labels)))
+	deployment["metadata"].(map[string]any)["annotations"] = map[string]any{callsAnnotation: calls, toolAnnotation: org.Name + "/" + t.Name}
+	return []map[string]any{
+		object("networking.k8s.io/v1", "NetworkPolicy", "spec", smallNetwork(s, org, name)),
+		files,
 		object("v1", "Service", "spec", map[string]any{
 			"selector": map[string]any{smallLabel: name},
 			"ports": []any{map[string]any{"name": "calls", "protocol": "TCP", "port": int64(callsPort), "targetPort": int64(callsPort)},
 				map[string]any{"name": "hash", "protocol": "TCP", "port": int64(hashPort), "targetPort": int64(hashPort)}},
 		}),
-		object("apps/v1", "Deployment", "spec", map[string]any{
-			// One copy: a client's MCP session is in the memory of the copy that opened it. It wasn't tried with more.
-			"replicas": int64(1),
-			"selector": pods,
-			"template": map[string]any{
-				"metadata": map[string]any{"labels": maps.Clone(labels)},
-				"spec": map[string]any{
-					"automountServiceAccountToken":  false,
-					"terminationGracePeriodSeconds": int64(5),
-					"enableServiceLinks":            false,
-					"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": int64(65532), "runAsGroup": int64(65532),
-						"seccompProfile": map[string]any{"type": "RuntimeDefault"}},
-					"containers": []any{map[string]any{
-						"name": "gateway", "image": s.image, "args": []any{"-f", smallFiles + "/config.json"},
-						"ports": []any{map[string]any{"name": "calls", "containerPort": int64(callsPort)}, map[string]any{"name": "hash", "containerPort": int64(hashPort)},
-							map[string]any{"name": "ready", "containerPort": int64(readyPort)}},
-						"readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/healthz/ready", "port": "ready"}, "periodSeconds": int64(2)},
-						// Measured on 25 Dec 2026: 20 MB, and 143 MB for a moment at the start with a document of 931 KiB. No CPU limit, so that it
-						// doesn't slow calls down.
-						"resources": map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "32Mi"}, "limits": map[string]any{"memory": "256Mi"}},
-						"securityContext": map[string]any{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true,
-							"capabilities": map[string]any{"drop": []any{"ALL"}}},
-						"volumeMounts": []any{map[string]any{"name": "files", "mountPath": smallFiles, "readOnly": true}},
-					}},
-					"volumes": []any{map[string]any{"name": "files", "configMap": map[string]any{"name": name}}},
-				},
-			},
-		}),
+		deployment,
 	}
-	out[1]["immutable"] = true // a small gateway never gets another document
-	out[3]["metadata"].(map[string]any)["annotations"] = map[string]any{callsAnnotation: calls, toolAnnotation: org.Name + "/" + t.Name}
-	return out
+}
+
+// smallPods selects the pods of one small gateway.
+func smallPods(name string) map[string]any {
+	return map[string]any{"matchLabels": map[string]any{smallLabel: name}}
+}
+
+// smallNetwork is the NetworkPolicy of a small gateway. Only the first gateway may call it, since that makes all the checks. It may only look up names,
+// and call the Org's own namespace.
+func smallNetwork(s smallSettings, org drivers.Org, name string) map[string]any {
+	in := func(namespace string) map[string]any {
+		return map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": namespace}}
+	}
+	return map[string]any{
+		"podSelector": smallPods(name), "policyTypes": []any{"Ingress", "Egress"},
+		"ingress": []any{map[string]any{
+			"from":  []any{map[string]any{"namespaceSelector": in(s.gatewayNamespace), "podSelector": map[string]any{"matchLabels": map[string]any{copyLabel: s.gateway}}}},
+			"ports": []any{map[string]any{"protocol": "TCP", "port": int64(callsPort)}, map[string]any{"protocol": "TCP", "port": int64(hashPort)}},
+		}},
+		"egress": []any{
+			map[string]any{
+				"to":    []any{map[string]any{"namespaceSelector": in("kube-system"), "podSelector": map[string]any{"matchLabels": map[string]any{"k8s-app": "kube-dns"}}}},
+				"ports": []any{map[string]any{"protocol": "UDP", "port": int64(53)}, map[string]any{"protocol": "TCP", "port": int64(53)}},
+			},
+			// The Org's whole namespace, and not only the API: a NetworkPolicy sees the pods behind a Service, and their labels and ports aren't
+			// known here. The host in the file is the API's.
+			map[string]any{"to": []any{map[string]any{"namespaceSelector": in(org.Name)}}},
+		},
+	}
+}
+
+// smallDeployment is the program of a small gateway. It has no account in the cluster, no rights on its node, and can't write to its own disk.
+func smallDeployment(name, image string, labels map[string]any) map[string]any {
+	return map[string]any{
+		// One copy: a client's MCP session is in the memory of the copy that opened it. It wasn't tried with more.
+		"replicas": int64(1),
+		"selector": smallPods(name),
+		"template": map[string]any{
+			"metadata": map[string]any{"labels": labels},
+			"spec": map[string]any{
+				"automountServiceAccountToken":  false,
+				"terminationGracePeriodSeconds": int64(5),
+				"enableServiceLinks":            false,
+				"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": int64(65532), "runAsGroup": int64(65532),
+					"seccompProfile": map[string]any{"type": "RuntimeDefault"}},
+				"containers": []any{map[string]any{
+					"name": "gateway", "image": image, "args": []any{"-f", smallFiles + "/config.json"},
+					"ports": []any{map[string]any{"name": "calls", "containerPort": int64(callsPort)}, map[string]any{"name": "hash", "containerPort": int64(hashPort)},
+						map[string]any{"name": "ready", "containerPort": int64(readyPort)}},
+					"readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/healthz/ready", "port": "ready"}, "periodSeconds": int64(2)},
+					// Measured on 25 Dec 2026: 20 MB, and 143 MB for a moment at the start with a document of 931 KiB. No CPU limit, so that it
+					// doesn't slow calls down.
+					"resources": map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "32Mi"}, "limits": map[string]any{"memory": "256Mi"}},
+					"securityContext": map[string]any{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true,
+						"capabilities": map[string]any{"drop": []any{"ALL"}}},
+					"volumeMounts": []any{map[string]any{"name": "files", "mountPath": smallFiles, "readOnly": true}},
+				}},
+				"volumes": []any{map[string]any{"name": "files", "configMap": map[string]any{"name": name}}},
+			},
+		},
+	}
 }
 
 // callsOf is a hash of each call. The server's path can hold a token, so nothing here can be read.

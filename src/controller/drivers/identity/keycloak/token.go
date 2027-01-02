@@ -1,5 +1,11 @@
 package keycloak
 
+// This file says how others use an Org's realm, as data. It calls nobody: each address is a fixed path below the provider's url.
+//
+//	Token           for a gateway: how to know the Org's tokens
+//	SignIn          for agent-proxy: how to check a person's token
+//	TokenRequests   for the identity broker: how to get a token for a gateway
+
 import (
 	"net/url"
 

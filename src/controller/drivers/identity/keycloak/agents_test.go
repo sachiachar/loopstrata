@@ -540,7 +540,7 @@ func TestTheTokenRequests(t *testing.T) {
 // The log is the record of what the controller did here: a line for each write, and none if there was nothing to do.
 func TestEachChangeIsInTheLog(t *testing.T) {
 	s, d, p := start(t)
-	ctx, lines := testlog.Into(t.Context())
+	ctx, lines := testlog.Debug(t.Context()) // with the line for each call, so that these show no secret either
 	all := func(roles []string, audiences []string, renew bool) {
 		t.Helper()
 		if _, err := d.KeepOrg(ctx, p, acme, roles); err != nil {
@@ -570,7 +570,7 @@ func TestEachChangeIsInTheLog(t *testing.T) {
 		}
 	}
 	all([]string{"customer"}, both, false)
-	check("new", true, "make realm acme", "make client "+helperID, "make client scope loopstrata-agw-models")
+	check("new", true, "called a provider", "POST /admin/realms to make realm acme", "make realm acme", "make client "+helperID, "make client scope loopstrata-agw-models")
 	all([]string{"customer"}, both, false)
 	check("the same again", false)
 	all([]string{"buyer"}, both[:1], true)

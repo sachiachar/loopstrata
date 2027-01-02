@@ -24,6 +24,7 @@ const (
 // dial makes the connection. It opens nothing yet: the first call does, and one after a loss.
 func dial() (*grpc.ClientConn, error) { return dialWith(address, ownCertificate, authorities) }
 
+// dialWith is dial with other places, for the tests.
 func dialWith(address, certificate, authorities string) (*grpc.ClientConn, error) {
 	retry := backoff.DefaultConfig
 	retry.MaxDelay = 10 * time.Second // and not 2 minutes: a loop tries again sooner than that

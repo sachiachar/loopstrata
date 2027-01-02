@@ -17,9 +17,16 @@ type Error struct {
 	After time.Duration
 }
 
+// Error is the reason and the message together.
 func (e *Error) Error() string { return e.Reason + ": " + e.Message }
 
-// None of these takes an error: the text of a provider's error can hold anything, also a credential.
+// The three usual errors are below. A driver chooses by what should happen next:
+//
+//	TryAgain   the controller tries again by itself
+//	Refused    a person must change something first
+//	NotOurs    something is there that belongs to another. It was left as it is
+//
+// None of them takes an error: the text of a provider's error can hold anything, also a credential.
 
 // TryAgain is for a provider that's down, slow or busy, and for an answer that was lost.
 func TryAgain(format string, args ...any) error {

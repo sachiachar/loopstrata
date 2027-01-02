@@ -127,7 +127,7 @@ func operations(ctx context.Context, k *engine.Kit, t *v1alpha1.Tool) ([]string,
 		}
 	}
 	var read reader.Read
-	err := engine.Ask(ctx, askReader, func(ctx context.Context) error {
+	err := engine.Ask(ctx, askReader, "read what the Tool points to", func(ctx context.Context) error {
 		var err error
 		if t.Spec.Backend.MCP != nil {
 			read.Operations, err = k.Documents.Tools(ctx, addressOf(t), t.Namespace, asked)

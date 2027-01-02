@@ -1,8 +1,26 @@
 // Package keycloak is the driver for Keycloak, where people sign in. docs/DRIVERS.md has the contract, and the skill driver-keycloak what to
 // set up there, and what to watch out for. It was tested with 26.8.4.
 //
-// It does what an Org needs: a realm, and its roles. agents.go keeps a client for each Agent. token.go says how the realm's tokens are checked,
-// and how the identity broker gets them.
+// # What it makes
+//
+//	in Loopstrata       in Keycloak
+//	an Org              a realm with the Org's name. The attribute `loopstrata.org/owner` has the Org's uid: the owner mark
+//	a role of the Org   a role of that realm
+//	an Agent            a client in that realm, with a second mark for the Agent
+//	a gateway           a client scope: who asks for it gets a token for that gateway
+//
+// # Where to look
+//
+//	keycloak.go   the realm and its roles. At the end: how the driver signs in and calls Keycloak
+//	agents.go     the client of each Agent
+//	token.go      how the realm's tokens are checked, and how the identity broker gets them. It calls nobody
+//
+// # How each method works
+//
+//  1. sign in with the controller's own client, which is in Keycloak's realm `master`
+//  2. read what's there
+//  3. compare the owner mark. With another mark, or none, stop: NotOurs
+//  4. write only what differs
 package keycloak
 
 import (
@@ -42,6 +60,7 @@ type Driver struct{ client *http.Client }
 
 var _ drivers.Identity = (*Driver)(nil)
 
+// New makes the driver, with an HTTP client that follows no redirect: a key must not go to an address that nobody gave.
 func New() *Driver {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil // a proxy could read what goes to an http address, and no Secret names it
@@ -66,12 +85,14 @@ func (d *Driver) Check(ctx context.Context, p drivers.Provider) error {
 	return err
 }
 
+// realm is a realm, as far as the driver reads it.
 type realm struct {
 	ID          string            `json:"id"` // only in a realm that the controller has rights over
 	Attributes  map[string]string `json:"attributes"`
 	DefaultRole role              `json:"defaultRole"`
 }
 
+// role is a role of a realm.
 type role struct {
 	ID   string `json:"id,omitempty"`
 	Name string `json:"name"`
@@ -82,11 +103,13 @@ func builtIn(realm string) []string {
 	return []string{"offline_access", "uma_authorization", "default-roles-" + realm}
 }
 
+// nameTaken is the error for an Org's role with the name of one of Keycloak's own.
 func nameTaken(role string) error {
 	return drivers.Refused("Keycloak has a role %s of its own in each realm: give the Org's role another name", role)
 }
 
-// KeepOrg gives an Org the realm of its name. Keycloak gives whoever makes a realm all rights over it, and no rights over any other.
+// KeepOrg gives an Org the realm of its name, with these roles. Keycloak gives whoever makes a realm all rights over it, and no rights over any
+// other.
 func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org, roles []string) (string, error) {
 	if o.Name == master {
 		return "", drivers.Refused("Keycloak's own admins are in the realm %s, so no Org can have that name", master)
@@ -97,6 +120,7 @@ func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org,
 		}
 	}
 	s, there, status, err := d.lookTwice(ctx, p, o.Name)
+	// There's no such realm: make it, with its mark and its roles.
 	if status == http.StatusNotFound {
 		if err := s.makeRealm(ctx, o, roles); err != nil {
 			return "", err
@@ -106,6 +130,7 @@ func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org,
 	if err != nil {
 		return "", err
 	}
+	// There's one. It must be this Org's. Then only its roles can need a change.
 	if err := there.of(o); err != nil {
 		return "", err
 	}
@@ -115,7 +140,7 @@ func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org,
 	return o.Name, nil
 }
 
-// of says whether the realm is the Org's.
+// of is nil if the realm is the Org's, and NotOurs if it isn't, or if nobody can say.
 func (r realm) of(o drivers.Org) error {
 	if r.ID == "" {
 		return &drivers.Error{Reason: "NotOurs", Message: fmt.Sprintf("the controller has no rights over realm %s, so it can't see whose it is. It was left as it is. "+
@@ -175,7 +200,7 @@ func (s session) makeRealm(ctx context.Context, o drivers.Org, roles []string) e
 	return err
 }
 
-// keepRoles makes the roles that are missing, and removes all others but Keycloak's own.
+// keepRoles makes the roles that are missing, and then removes all others but Keycloak's own.
 func (s session) keepRoles(ctx context.Context, realm, defaultRole string, roles []string) error {
 	var there []role
 	if _, err := s.admin(ctx, http.MethodGet, "to read the roles of realm "+realm, nil, &there, "realms", realm, "roles"); err != nil {
@@ -212,12 +237,12 @@ func (s session) keepRoles(ctx context.Context, realm, defaultRole string, roles
 
 // --- calls ---
 
-// session is a provider, and a token for a minute.
+// session is the driver, signed in at one provider. Its token is good for a minute, so each step of a loop makes a new session.
 type session struct {
 	*Driver
 	provider drivers.Provider
-	base     *url.URL
-	token    string
+	base     *url.URL // the provider's url
+	token    string   // the controller's own, for the admin API
 }
 
 // signIn gets a token with client credentials.
@@ -260,6 +285,11 @@ func (d *Driver) signIn(ctx context.Context, p drivers.Provider) (session, error
 var plain = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
 
 // admin calls the admin API. The error is nil only if it did what was asked. The status is 0 if there was no answer.
+//
+//	what   what's tried, for messages and the log, such as `to make role support`
+//	send   the body, as JSON. nil for none
+//	into   where the answer goes. nil if nobody needs it
+//	path   the address below /admin, in parts. Each is checked, so none can lead elsewhere
 func (s session) admin(ctx context.Context, method, what string, send, into any, path ...string) (status int, err error) {
 	return s.adminWith(ctx, method, what, nil, send, into, path...)
 }
@@ -308,6 +338,11 @@ func (s session) adminWith(ctx context.Context, method, what string, query url.V
 
 // call makes one call. What Keycloak answers goes nowhere but into `into`: a message of our own says what was tried.
 func (d *Driver) call(ctx context.Context, r *http.Request, what string, into any) (status int, err error) {
+	began := time.Now()
+	defer func() {
+		// The path has names of realms, roles and clients. The query isn't here, nor what was sent.
+		drivers.Called(ctx, "keycloak", r.Method+" "+r.URL.Path+" "+what, began, status, err)
+	}()
 	ctx, cancel := context.WithTimeout(ctx, longestCall)
 	defer cancel()
 	a, err := d.client.Do(r.WithContext(ctx))

@@ -294,7 +294,7 @@ func (g *agents) newRelease(ctx context.Context, k *engine.Kit, world []checks.R
 	if r.d, r.p, err = sandboxes(ctx, k, platform); err != nil {
 		return r, err
 	}
-	if err := engine.Ask(ctx, longestStep, func(ctx context.Context) error {
+	if err := engine.Ask(ctx, longestStep, "list the Agent's sandboxes", func(ctx context.Context) error {
 		all, err := r.d.Sandboxes(ctx, r.p, r.space)
 		if err != nil {
 			return err
@@ -381,7 +381,7 @@ func (r *release) limit(ctx context.Context) error {
 	var wrong []string
 	fails := func(name string, err error) { wrong = append(wrong, name+": "+err.Error()) } // the others don't wait for this one
 	ask := func(name string, do func(context.Context) error) bool {
-		err := engine.Ask(ctx, longestStep, do)
+		err := engine.Ask(ctx, longestStep, "check or limit what the sandbox "+name+" may reach", do)
 		if err != nil {
 			fails(name, err)
 		}
@@ -512,7 +512,7 @@ func (r *release) overdue(ctx context.Context) {
 		if s.Template != c.Template || r.enough() {
 			continue // clean deletes it
 		}
-		if err := engine.Ask(ctx, longestStep, func(ctx context.Context) error { return r.d.Stop(ctx, r.p, r.space, name) }); err != nil {
+		if err := engine.Ask(ctx, longestStep, "stop the sandbox "+name, func(ctx context.Context) error { return r.d.Stop(ctx, r.p, r.space, name) }); err != nil {
 			if err = r.remove(ctx, name); err != nil {
 				r.notes = append(r.notes, "the sandbox "+name+" isn't stopped yet: "+err.Error())
 				continue
@@ -925,7 +925,7 @@ func (r *release) haveTemplate(ctx context.Context, number int64, name, hash str
 	if err != nil {
 		return err
 	}
-	if err := engine.Ask(ctx, longestStep, func(ctx context.Context) error { return r.d.KeepTemplate(ctx, r.p, r.space, made) }); err != nil {
+	if err := engine.Ask(ctx, longestStep, "keep the template "+made.Name, func(ctx context.Context) error { return r.d.KeepTemplate(ctx, r.p, r.space, made) }); err != nil {
 		return err
 	}
 	r.templates = append(r.templates, name)
@@ -949,7 +949,7 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 		r.notes = append(r.notes, fmt.Sprintf("%s waits for a place: %d sandboxes start at the same time at most", name, startsAtOnce))
 		return false, last.why
 	}
-	err := engine.Ask(ctx, longestStep, func(ctx context.Context) (err error) {
+	err := engine.Ask(ctx, longestStep, "start the sandbox "+name, func(ctx context.Context) (err error) {
 		answers, err = r.d.Start(ctx, r.p, r.space, drivers.Start{Name: name, Template: template, Only: r.only, Within: longestStart})
 		return err
 	})
@@ -964,7 +964,7 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 }
 
 func (r *release) remove(ctx context.Context, name string) error {
-	err := engine.Ask(ctx, longestStep, func(ctx context.Context) error { return r.d.Remove(ctx, r.p, r.space, name) })
+	err := engine.Ask(ctx, longestStep, "delete the sandbox "+name, func(ctx context.Context) error { return r.d.Remove(ctx, r.p, r.space, name) })
 	if err == nil {
 		r.g.starts.forget(r.space + "/" + name)
 		r.g.starts.deleted(r.space + "/" + name)
@@ -1034,7 +1034,7 @@ func (r *release) clean(ctx context.Context) (look time.Duration) {
 			slices.ContainsFunc(revs.History, func(h v1alpha1.AgentStatusRevisionsHistory) bool { return h.Template == t && or(h.Ready) }) {
 			continue
 		}
-		if engine.Ask(ctx, longestStep, func(ctx context.Context) error { return r.d.RemoveTemplate(ctx, r.p, r.space, t) }) == nil {
+		if engine.Ask(ctx, longestStep, "delete the template "+t, func(ctx context.Context) error { return r.d.RemoveTemplate(ctx, r.p, r.space, t) }) == nil {
 			r.templates = slices.DeleteFunc(r.templates, func(x string) bool { return x == t })
 		} // or the next run does it: a template that's left harms nobody
 	}

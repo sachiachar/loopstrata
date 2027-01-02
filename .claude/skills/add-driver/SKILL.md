@@ -65,7 +65,14 @@ In [test_model.py](../../../tests/schema/test_model.py):
 - each rule of its settings **refuses** what it should;
 - for each feature it lacks, a resource that needs it is refused. `test_what_a_driver_cannot_do_is_refused` shows how.
 
-Also test that each write gives [one line in the log](../../../docs/CONTROLLER.md#the-log-of-changes), that a second call gives none, and that no line has a secret.
+Also test that each write gives [one line in the log](../../../docs/CONTROLLER.md#the-log-of-changes), that a second call gives none, and that no line has a secret. Do the same for [the debug line of each call](../../../docs/CONTROLLER.md#to-find-a-fault-in-a-driver).
+
+**Write the code so that a newcomer can follow it:**
+
+- Start the package with a comment that says what the product does for us, and which file has what.
+- Give each function a comment. Say what it does, and why if that isn't plain.
+- Give a long task numbered steps, and a function for each large one.
+- Make all calls to the product in one function. It calls `drivers.Called`, so each call is in the debug log.
 
 ## 5. Write its skill
 

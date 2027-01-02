@@ -85,6 +85,7 @@ func parse(text string) (grants, bool) {
 	return g, true
 }
 
+// hash is a short name for a text, to compare two.
 func hash(text string) string {
 	h := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(h[:6])
@@ -112,8 +113,12 @@ func (g grants) marks(series string) string {
 	return series + " " + strings.Join(slices.Compact(all), " ")
 }
 
-// LetRead keeps one entry for the space, and leaves those of others as they are.
+// LetRead keeps one entry for the space in the list, and leaves those of others as they are. Then it sees to it that the provider has read it.
+//
+// It has two halves: first the list is right (this function), and then it's in force (inForce). Each call does what it can, and gives TryAgain
+// until both are done.
 func (d *Driver) LetRead(ctx context.Context, _ drivers.Provider, space, namespace string) error {
+	// 1. Read the list, and what the provider was last restarted with.
 	found := &corev1.ConfigMap{}
 	if err := d.kube.Get(ctx, types.NamespacedName{Namespace: system, Name: list}, found); err != nil {
 		return kube(err, "to read the ConfigMap "+list)
@@ -140,12 +145,14 @@ func (d *Driver) LetRead(ctx context.Context, _ drivers.Provider, space, namespa
 	if err := d.kube.Get(ctx, types.NamespacedName{Namespace: system, Name: provider}, there); err != nil {
 		return kube(err, "to read the Deployment "+provider)
 	}
+	// 2. Did somebody else change the list? Then nothing that's known about the provider still counts: a new series begins.
 	wait, changed := d.share, false
 	if found.Annotations[sum] != hash(text) || found.Annotations[series] == "" { // another's change, or the first time
 		// This is written down also if the list is then refused. Otherwise nobody would know of it once that's corrected.
 		wait, changed = d.settle, true
 		found.Annotations = with(found.Annotations, series, rand.Text()[:10])
 	}
+	// 3. Put the space's entry in, if it isn't there as it should be.
 	if !taken && !reflect.DeepEqual(ours, []grant{want}) {
 		wait, changed = d.share, true
 		now.Policies = append(others, want)
@@ -159,17 +166,10 @@ func (d *Driver) LetRead(ctx context.Context, _ drivers.Provider, space, namespa
 		}
 		found.Data[listFile] = string(written)
 	}
+	// 4. Write the list, with the time from which the provider may restart.
 	at, sound := dueAt(found, d.share)
 	if changed || !sound {
-		// If a change waits already, this one goes with it. But a pod that starts at once could still get the list without this one, from the
-		// kubelet's copy. So there's always a moment between a write and the restart.
-		next := time.Now().Add(wait)
-		if sound && at.After(time.Now()) && at.Before(next) {
-			next = at
-		}
-		if soon := time.Now().Add(d.settle); next.Before(soon) {
-			next = soon
-		}
+		next := nextRestart(at, sound, wait, d.settle)
 		found.Annotations = with(found.Annotations, due, next.UTC().Format(time.RFC3339Nano))
 		found.Annotations = with(found.Annotations, sum, hash(found.Data[listFile]))
 		// It's refused if somebody changed it meanwhile.
@@ -185,12 +185,28 @@ func (d *Driver) LetRead(ctx context.Context, _ drivers.Provider, space, namespa
 	return d.inForce(ctx, there, now, space, found.Annotations[series], at)
 }
 
+// nextRestart is when the provider may restart after a change. at is the time that's set already, if sound says that it makes sense.
+//
+// If a change waits already, this one goes with it. But a pod that starts at once could still get the list without this one, from the
+// kubelet's copy. So there's always a moment, settle, between a write and the restart.
+func nextRestart(at time.Time, sound bool, wait, settle time.Duration) time.Time {
+	next := time.Now().Add(wait)
+	if sound && at.After(time.Now()) && at.Before(next) {
+		next = at
+	}
+	if soon := time.Now().Add(settle); next.Before(soon) {
+		next = soon
+	}
+	return next
+}
+
 // dueAt is when the provider may restart, and whether that time makes sense.
 func dueAt(l *corev1.ConfigMap, share time.Duration) (time.Time, bool) {
 	at, err := time.Parse(time.RFC3339Nano, l.Annotations[due])
 	return at, err == nil && time.Until(at) <= share+clocks
 }
 
+// with sets an annotation, also where there are none yet.
 func with(annotations map[string]string, key, value string) map[string]string {
 	if annotations == nil {
 		annotations = map[string]string{}

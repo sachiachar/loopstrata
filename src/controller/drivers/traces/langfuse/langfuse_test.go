@@ -19,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/testlog"
 )
 
 // The stand-in for Langfuse answers as 4.101.0 did, also where it refuses. try/ has the test with the real one.
@@ -321,5 +322,23 @@ func TestAnAddressWithMoreInIt(t *testing.T) {
 	}
 	if slices.ContainsFunc(s.calls, func(r *http.Request) bool { return r.URL.RawQuery != "" }) {
 		t.Error("it sends what somebody put in the url")
+	}
+}
+
+// With --debug, each call has a line. It has no key, and none of Langfuse's words.
+func TestEachCallIsInTheDebugLog(t *testing.T) {
+	s, d, p := start(t)
+	ctx, lines := testlog.Debug(t.Context())
+	if _, err := d.KeepProject(ctx, p, acme); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(lines(), "\n")
+	if len(lines()) != len(s.calls) || !strings.Contains(text, "GET /api/public/projects") || !strings.Contains(text, `"answer":200`) {
+		t.Errorf("%d calls gave\n%s", len(s.calls), text)
+	}
+	for _, hidden := range []string{secret, public, words, base64.StdEncoding.EncodeToString([]byte(public + ":" + secret))} {
+		if strings.Contains(text, hidden) {
+			t.Errorf("it shows %q:\n%s", hidden, text)
+		}
 	}
 }

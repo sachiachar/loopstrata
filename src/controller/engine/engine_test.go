@@ -27,6 +27,7 @@ import (
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/status"
 	"loopstrata.org/controller/testcluster"
+	"loopstrata.org/controller/testlog"
 )
 
 var cluster *testcluster.Cluster
@@ -518,8 +519,14 @@ func TestADriverThatHangsOrCrashesGaveNoAnswer(t *testing.T) {
 		"crashes":  {func(context.Context) error { panic("hunter2") }, "NoAnswer: the driver crashed"},
 		"says why": {func(ctx context.Context) error { <-ctx.Done(); return drivers.Refused("because") }, "Refused: because"},
 	} {
-		if err := engine.Ask(t.Context(), 50*time.Millisecond, c.call); (err == nil) != (c.says == "") || err != nil && err.Error() != c.says {
+		ctx, lines := testlog.Into(t.Context())
+		if err := engine.Ask(ctx, 50*time.Millisecond, "try it", c.call); (err == nil) != (c.says == "") || err != nil && err.Error() != c.says {
 			t.Errorf("%s: %v, not %q", what, err, c.says)
+		}
+		// Each step that failed is in the log with its name, and nothing that the crash said.
+		text, failed := strings.Join(lines(), "\n"), `"msg":"a driver's step failed","step":"try it"`
+		if strings.Contains(text, failed) != (c.says != "") || strings.Contains(text, "hunter2") {
+			t.Errorf("%s: the log has %s", what, text)
 		}
 	}
 }

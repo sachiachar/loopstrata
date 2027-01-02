@@ -112,7 +112,7 @@ func routesOf(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, o
 	}
 	whose, p := drivers.Org{Name: o.Name, UID: o.UID}, bare(platform, name)
 	r := &routes.Routes{Format: routes.Format, Org: o.Name, OrgUID: o.UID, Space: space, Audit: o.Spec.Audit != nil, Agents: map[string]routes.Agent{}}
-	if err := engine.Ask(ctx, longestStep, func(context.Context) error {
+	if err := engine.Ask(ctx, longestStep, "find out where the Org's users sign in", func(context.Context) error {
 		how, err := d.SignIn(p, whose, place)
 		r.Issuer, r.User = how.Issuer, how.User
 		return err
@@ -144,7 +144,7 @@ func routesOf(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, o
 		}
 		to := routes.Gateway{Audience: checks.Audience(gw, about.Audience, part)}
 		var tools string
-		if err := engine.Ask(ctx, longestStep, func(context.Context) (err error) {
+		if err := engine.Ask(ctx, longestStep, "find the gateway for "+part, func(context.Context) (err error) {
 			if to.Requests, err = d.TokenRequests(p, whose, place, to.Audience); err == nil && part == "tools" {
 				tools, err = at.ToolsAt(bare(platform, gw), o.Name)
 			}
@@ -179,7 +179,7 @@ func routesOf(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, o
 				return nil, nil, err
 			}
 			var one routes.Model
-			if err := engine.Ask(ctx, longestStep, func(context.Context) (err error) {
+			if err := engine.Ask(ctx, longestStep, "find the address of the Model "+n, func(context.Context) (err error) {
 				one.Call, one.URL, err = at.ModelAt(bare(platform, gw), o.Name, drivers.Model{Name: m.Name, UID: m.UID, Upstream: cmp.Or(m.Spec.Upstream, m.Name), API: m.Spec.API})
 				return err
 			}); err != nil {

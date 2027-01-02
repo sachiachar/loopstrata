@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -273,6 +274,20 @@ func TestTheSecondReplicaTakesOver(t *testing.T) {
 			if wrong(line) {
 				t.Errorf("logged an error: %s", line)
 			}
+		}
+	}
+}
+
+// --debug shows the drivers' calls, and no level after that: there, the Kubernetes client writes whole objects, Secrets too.
+func TestDebugShowsOneLevelMore(t *testing.T) {
+	for debug, want := range map[bool]int{false: 1, true: 2} {
+		var out bytes.Buffer
+		log := logr.FromSlogHandler(logger(&out, debug).Handler())
+		for level := range 11 {
+			log.V(level).Info("a line")
+		}
+		if n := strings.Count(out.String(), "a line"); n != want {
+			t.Errorf("debug %v: %d levels, and not %d", debug, n, want)
 		}
 	}
 }
