@@ -22,6 +22,7 @@ const Finalizer = "loopstrata.org/cleanup"
 const (
 	deleting        = "Deleting"
 	deletionBlocked = "DeletionBlocked"
+	namespaceInUse  = "NamespaceInUse"
 	// blockedLooks is how often a deletion is tried again that somebody must help with.
 	blockedLooks = 30 * time.Second
 )
@@ -57,6 +58,9 @@ func (c CleanUp[T]) step(ctx context.Context, k *Kit, o T) (time.Duration, error
 	says := status.Judged{Status: status.Unknown, Reason: deleting, Message: "it's being deleted: " + waits}
 	if blocked != nil {
 		says = status.Judged{Status: status.False, Reason: deletionBlocked, Message: "it's being deleted, and that waits: " + blocked.Message}
+		if blocked.Reason == namespaceInUse { // a person decides, and no provider is the cause
+			says.Reason = namespaceInUse
+		}
 	}
 	if err := k.WriteStatus(ctx, o, after, Judged{catalogue.TheModel().Conditions[kind][0]: says}); err != nil {
 		return 0, err

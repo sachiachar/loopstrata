@@ -89,6 +89,9 @@ remove() { # nothing here may stop it: what's left must be shown
             k -n "$n" patch "$kind.loopstrata.org" "$one" --type=merge -p '{"metadata":{"finalizers":null}}' </dev/null >/dev/null 2>&1
         done
     done
+    k get orgs.loopstrata.org -o name 2>/dev/null | while read -r one; do # an Org has no namespace
+        k patch "$one" --type=merge -p '{"metadata":{"finalizers":null}}' </dev/null >/dev/null 2>&1
+    done
     k delete -f crds/ --ignore-not-found --timeout=120s >/dev/null 2>&1
     helm uninstall agentgateway --namespace agentgateway-system >/dev/null 2>&1
     helm uninstall agentgateway-crds --namespace agentgateway-system >/dev/null 2>&1

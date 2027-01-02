@@ -107,6 +107,8 @@ func TestTheControllersRights(t *testing.T) {
 		{"patch", "loopstrata.org", "agents", "acme", "x", true},             // the finalizer, and policies/git.yaml refuses the rest
 		{"patch", "loopstrata.org", "accesspolicies", "acme", "default", true},
 		{"patch", "loopstrata.org", "tools", "acme", "orders", true},
+		{"patch", "loopstrata.org", "orgs", "", "acme", true},
+		{"delete", "", "namespaces", "", "acme", true}, // policies/controller.yaml refuses each that isn't an Org's
 		{"get", "", "configmaps", "loopstrata-broker", "routes-acme", true},
 		{"create", "", "configmaps", "loopstrata-broker", "", true},
 		{"update", "", "configmaps", "loopstrata-broker", "routes-acme", true},
@@ -135,11 +137,12 @@ func TestTheControllersRights(t *testing.T) {
 		{"get", "", "configmaps", "default", "x", false},
 		{"create", "", "configmaps", "default", "", false},
 		{"update", "", "namespaces", "", "acme", false},
-		{"delete", "", "namespaces", "", "acme", false},
+		{"patch", "", "namespaces", "", "acme", false},
 		{"list", "", "namespaces", "", "", false},
 		{"update", "loopstrata.org", "orgs", "", "acme", false},
-		{"patch", "loopstrata.org", "orgs", "", "acme", false}, // nothing cleans up after an Org yet
 		{"delete", "loopstrata.org", "agents", "acme", "x", false},
+		{"delete", "loopstrata.org", "orgs", "", "acme", false},
+		{"list", "", "pods", "acme", "", false}, // as for its Events
 		{"update", "loopstrata.org", "platforms", "", "default", false},
 		{"delete", "loopstrata.org", "holds", "acme", "x", false},
 		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "cluster-admin", false},

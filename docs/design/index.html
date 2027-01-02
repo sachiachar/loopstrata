@@ -176,7 +176,8 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><strong>A sandbox that keeps crashing waits.</strong> After three crashes in 10 minutes, the controller tries again every 5 minutes, and the Agent says so.</li>
 <li><strong>A version that doesn't start changes nothing.</strong> The old one goes on. The controller tries again, after 5 seconds and later after 5 minutes at most.</li>
 <li><strong>An agent that hangs or ends counts as a crash.</strong> Every copy of agent-proxy must say that it doesn't answer. Then its sandbox is made again.</li>
-<li><strong>A deleted agent leaves nothing behind.</strong> Its sandboxes, their templates, its client and its credential go first, and then the Agent. If a product is down, the Agent stays and names it. A deleted tool also stays, until no gateway has it. This was tested with stand-ins for the products only. Delete the agents and the tools before their Org: an Org has no such clean-up yet.</li>
+<li><strong>A deleted agent leaves nothing behind.</strong> Its sandboxes, their templates, its client and its credential go first, and then the Agent. If a product is down, the Agent stays and names it. A deleted tool also stays, until no gateway has it. This was tested with stand-ins for the products only.</li>
+<li><strong>A deleted Org goes last.</strong> It waits for its agents, its tools and its policy. It also waits while the customer runs something of its own in the namespace. Then its sandbox space, its users and its namespace go. Nobody can bring the users back. This was tested with stand-ins only.</li>
 <li><strong>Not built:</strong> Evals, and suspending the sandboxes of an agent that a person stopped. agent-proxy already refuses its requests.</li>
 </ul>
 <h2>How it stays safe when things fail</h2>
@@ -483,7 +484,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>Test broker</td><td>The LKE cluster</td><td>Three of four tests passed. The encryption test wasn't run</td></tr>
 </tbody></table></div>
 <h2>What comes after</h2>
-<ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits and daily budgets in agentgateway's driver. They ran on a cluster, also with the controller's loops.</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can't delete what it made yet.</li></ul>
+<ul><li><strong>0.3.0:</strong> the first agent runs. This adds agent-proxy, the identity broker and an agent's versions. It also adds limits and daily budgets in agentgateway's driver. They ran on a cluster, also with the controller's loops.</li><li><strong>0.4.0:</strong> tests before an agent serves, the audit record, and stopping agents.</li><li><strong>0.5.0:</strong> agents search a customer's documents.</li><li><strong>1.0.0:</strong> install, upgrade and remove without help. The controller can delete what it made for an Org, an agent, a tool and a policy. This hasn't run with the real products yet.</li></ul>
 <p class="src">Source: ROADMAP.md, the README files in tests/, and the open GitHub issues on 27 December 2026.</p>
 </section>
 </main>

@@ -140,6 +140,29 @@ func (d *Driver) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org,
 	return o.Name, nil
 }
 
+// RemoveOrg deletes the Org's realm, with its users, roles and clients. Keycloak keeps no copy. Tokens that it gave are good until they end, but
+// nobody finds the realm's keys any more.
+func (d *Driver) RemoveOrg(ctx context.Context, p drivers.Provider, o drivers.Org) error {
+	if o.Name == master {
+		return drivers.Refused("Keycloak's own admins are in the realm %s, so it's never deleted", master)
+	}
+	s, there, status, err := d.lookTwice(ctx, p, o.Name)
+	if status == http.StatusNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := there.of(o); err != nil {
+		return err
+	}
+	status, err = s.admin(ctx, http.MethodDelete, "to delete realm "+o.Name, nil, nil, "realms", o.Name)
+	if status == http.StatusNotFound { // gone meanwhile
+		return nil
+	}
+	return err
+}
+
 // of is nil if the realm is the Org's, and NotOurs if it isn't, or if nobody can say.
 func (r realm) of(o drivers.Org) error {
 	if r.ID == "" {

@@ -320,7 +320,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `ConnectionsOpen`, `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. The first condition of an AccessPolicy and an Agent that's being deleted gives `Deleting` and `DeletionBlocked`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `ConnectionsOpen`, `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. The first condition of an AccessPolicy, an Agent, an Org and a Tool that's being deleted gives `Deleting` and `DeletionBlocked`. An Org's also gives `NamespaceInUse`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -624,7 +624,7 @@ The identity driver says how to check a token, as data. The controller writes it
 | It's lost, or somebody changed it | Is made again when the Org's loop next runs, within about 10 minutes |
 | A ConfigMap of that name has another mark, or none | Stays as it is. `IdentityReady` is `NotOurs` |
 
-The last row also holds for an Org that's deleted and made again under its name. Deleting isn't built, so a person removes the earlier Org's record.
+The last row also holds for an Org that's made again under its name, if somebody removed the earlier one's finalizer. A person then removes the earlier Org's record.
 
 #### The key for traces
 
@@ -1090,7 +1090,7 @@ test user is asking, and answer differently. What protects users is the grants, 
 
 ## Deleting and cleaning up
 
-**An AccessPolicy, an Agent and a Tool are built,** and tested on an API server with stand-ins for the products. Not tested on a cluster with the real products. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
+**An AccessPolicy, an Agent, a Tool and an Org are built,** and tested on an API server with stand-ins for the products. Not tested on a cluster with the real products. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
 
 ```mermaid
 flowchart TD
@@ -1099,19 +1099,29 @@ flowchart TD
     S --> Q{is all of it gone?}
     Q -- not yet --> W[first condition Unknown, Deleting]
     W --> S
-    Q -- a provider is down --> B[first condition False,<br/>DeletionBlocked]
+    Q -- a person must help --> B[first condition False,<br/>DeletionBlocked or NamespaceInUse]
     B --> S
     Q -- yes --> G[remove the finalizer.<br/>The resource goes]
 ```
 
-- **Each AccessPolicy, Agent and Tool gets the finalizer `loopstrata.org/cleanup`** before its loop makes anything. One from before an upgrade gets it when the new controller starts.
-- **Delete Agents, Tools and the AccessPolicy before their Org and the Platform.** An Org has no finalizer yet. Without the Org, nobody knows where the Agent's things are: it goes, and they stay. Without the Platform, a deletion waits while something is left at a provider.
+- **Each AccessPolicy, Agent, Tool and Org gets the finalizer `loopstrata.org/cleanup`** before its loop makes anything. One from before an upgrade gets it when the new controller starts.
+- **Delete the Platform last.** Without it, a deletion waits while something is left at a provider.
+- **An Org waits for all that it holds,** and its message names these resources. It doesn't delete them: a person does, before the Org or after it.
+- **Until an Org is gone, it still counts.** For example, another Org can't take over a trace store that only one Org may use.
 - **The controller must run.** If you remove it first, these resources stay until a person removes their finalizer. The same holds after you go back to a version without this.
 - **An object with another [owner mark](#the-owner-mark) stays,** and doesn't hold the deletion.
 
-**An Org and the other kinds have no finalizer yet,** so a deleted one is gone at once:
-- If something else holds it, no loop runs for it. So the controller makes nothing new for it.
-- What was made for an Org stays, with its [owner mark](#the-owner-mark): its namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. Its `routes-<org>` and [its keys](#who-puts-a-key-where) stay too, so delete these by hand. A new Org of the same name gets `NotOurs`, until a person removes them.
+**The other kinds have no finalizer yet,** so a deleted one is gone at once. If something else holds it, no loop runs for it. So the controller makes nothing new for it.
+
+**To delete an Org deletes its users.** Its place at the identity provider goes, with all accounts in it, and the controller can't bring them back. So all that can hold the deletion comes before that.
+
+**What stays after an Org is gone.** Delete these by hand:
+
+| What stays | Why |
+|---|---|
+| [Its project in the trace store](#the-key-for-traces), with its traces | A person made it |
+| [Its keys](#who-puts-a-key-where) in the controller's namespace | A person put them there |
+| Its place at an identity provider that it used before | The status names only the provider of now |
 
 [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
 
@@ -1119,13 +1129,14 @@ flowchart TD
 |---|---|
 | **An AccessPolicy** | 1. Put a version in `policy-<org>` that grants nothing. `agent-proxy` and the broker's routes follow it at once.<br/>2. Wait until no gateway's record gives an Agent of the Org anything. Gateways that the Org used before count too.<br/>3. Delete `policy-<org>` |
 | **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The broker's routes and the gateways' next deploy leave it out. Two halves don't wait for each other:<br/>- the sandboxes go, then their templates, also those that an earlier Agent of this name left;<br/>- the client goes, then its Secret at the broker, and [the copies of its keys](#the-key-of-an-egressprofile) |
-| **An Org** | 1. Wait until the Org holds none of our resources.<br/>2. Deploy the gateways without it, and wait until that's live.<br/>3. Delete its atespace, and its entry in the credential provider's list.<br/>4. Delete its place at each provider.<br/>5. Delete its namespace.<br/>6. Delete `policy-<org>`, `signin-<org>`, its `live-…` records and its `routes-<org>` |
+| **An Org** | 1. Wait until the Org holds none of our resources, and its namespace none of the customer's own.<br/>2. Wait until no gateway's record has the Org. Gateways that it used before count too.<br/>3. Delete the sandboxes and the templates that were left. Then delete its atespace, and its entry in the credential provider's list.<br/>4. Delete `signin-<org>`, and then its place at the identity provider.<br/>5. Look for the customer's own objects again. Delete its namespace, and wait until it's gone.<br/>6. Delete `policy-<org>`, its `live-…` records and its `routes-<org>` |
 | **A Tool** | 1. The gateways' next deploy leaves it out. A new version of the policy doesn't wait for it.<br/>2. Wait until no gateway's record has it. Gateways that the Org used before count too.<br/>3. Delete [the copies of its document](#the-trimmed-copy) |
 | **A Knowledge** | Delete its Tool as above. Then delete the dataset, so no search meets a missing dataset |
 
 - **An Org's namespace can hold a customer's own Services,** such as the API behind a Tool. The controller never deletes these without a person's decision. While there's a Pod, a Service or a PersistentVolumeClaim, the Org
-  stays, and `NamespaceReady` is `False` with the reason `NamespaceInUse`. The message names up to ten of them.
-- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again. An AccessPolicy or a Tool says so too when a gateway still has it after 15 minutes.
+  stays, and `NamespaceReady` is `False` with the reason `NamespaceInUse`. The message names up to ten of them. All else in the namespace goes with it, such as a customer's own ConfigMaps and Secrets.
+- **The credential provider doesn't restart when an Org goes.** Until the next restart it still has the Org's entry. No sandbox can use that: the atespace is gone, and [its name](#the-owner-mark) is never used again.
+- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again. An AccessPolicy, a Tool or an Org says so too when a gateway still has it after 15 minutes. So does an Org whose namespace isn't gone after that time.
 - **If a provider is gone for ever,** a person removes the finalizer. What's left at that provider keeps its [owner mark](#the-owner-mark), so no later Org or Agent gets it.
   A gateway that nobody can reach can keep the old rights. `policy-<org>` then still grants nothing, so a new AccessPolicy doesn't [bring them back](#a-lost-record).
 

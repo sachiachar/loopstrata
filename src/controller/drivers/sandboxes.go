@@ -22,6 +22,7 @@ import (
 //	Limit, Stop, Remove         when rights change, or a sandbox isn't needed any more
 //	Sandboxes, Templates,       to see what's there. The product is asked each time, and nothing is remembered
 //	Reaches
+//	RemoveSpace                 the Org is gone, and its space with it
 type Sandboxes interface {
 	Driver
 
@@ -37,6 +38,10 @@ type Sandboxes interface {
 	//
 	// If another space may read that namespace, it's NotOurs.
 	LetRead(ctx context.Context, p Provider, space, namespace string) error
+
+	// RemoveSpace deletes an Org's space, and then what LetRead allowed it. It's nil if there's neither. The caller removes the sandboxes and the
+	// templates first: a space that still has one stays, and it's Refused. What LetRead allowed another space stays as it is.
+	RemoveSpace(ctx context.Context, p Provider, o Org) error
 
 	// KeepTemplate makes a template. It never changes one: if the space has a different template with that name, it's Refused.
 	KeepTemplate(ctx context.Context, p Provider, space string, t Template) error

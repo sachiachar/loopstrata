@@ -119,11 +119,14 @@ func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == nil:
 		answer(404, words)
-	case len(parts) == 1 && p.others:
+	case len(parts) == 1 && p.others && r.Method == http.MethodGet:
 		answer(200, map[string]any{"realm": parts[0], "bruteForceProtected": false})
-	case len(parts) == 1:
+	case len(parts) == 1 && r.Method == http.MethodGet:
 		answer(200, map[string]any{"id": "an-id", "realm": parts[0], "attributes": map[string]string{mark: p.mark, "other": "x"},
 			"defaultRole": role{ID: idOf("default-roles-" + parts[0])}})
+	case len(parts) == 1 && r.Method == http.MethodDelete:
+		delete(s.realms, parts[0])
+		w.WriteHeader(204)
 	case p.others:
 		answer(403, words)
 	case p.accounts.serve(answer, r, parts[1:]):
@@ -314,6 +317,70 @@ func TestARealmThatIsNotTheOrgsStaysAsItIs(t *testing.T) {
 				t.Error("shows another Org's uid")
 			}
 		})
+	}
+}
+
+// Only the Org's own realm is deleted. One that isn't there is done.
+func TestARealmGoesWithItsOrg(t *testing.T) {
+	s, d, p := start(t)
+	s.realms["globex"] = &place{mark: "77aa11bb-0000"}
+	if _, err := d.KeepOrg(t.Context(), p, acme, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	s.writes = nil
+	for range 2 {
+		if err := d.RemoveOrg(t.Context(), p, acme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(s.writes, []string{"DELETE /admin/realms/acme"}) || s.realms["acme"] != nil || s.realms["globex"] == nil || s.realms[master] == nil {
+		t.Errorf("wrote %v, and there are %v", s.writes, s.realms)
+	}
+}
+
+func TestARealmThatIsNotTheOrgsIsNeverDeleted(t *testing.T) {
+	for name, c := range map[string]struct {
+		org    string
+		there  place
+		uid    types.UID
+		reason string
+	}{
+		"another Org's":                      {"acme", place{mark: "77aa11bb-0000"}, acme.UID, "NotOurs"},
+		"nobody's":                           {"acme", place{}, acme.UID, "NotOurs"},
+		"made by somebody else":              {"acme", place{mark: string(acme.UID), others: true}, acme.UID, "NotOurs"},
+		"nobody's, for an Org without a uid": {"acme", place{}, "", "NotOurs"},
+		"Keycloak's own":                     {master, place{mark: string(acme.UID)}, acme.UID, "Refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d, p := start(t)
+			s.realms[c.org] = &c.there
+			is(t, d.RemoveOrg(t.Context(), p, drivers.Org{Name: c.org, UID: c.uid}), c.reason, false, "")
+			if len(s.writes) > 0 || s.realms[c.org] == nil {
+				t.Errorf("wrote %v", s.writes)
+			}
+		})
+	}
+}
+
+// Another run deleted it first, or Keycloak doesn't do it.
+func TestADeletionThatKeycloakAnswersOtherwise(t *testing.T) {
+	for status, c := range map[int]struct {
+		reason string
+		again  bool
+	}{404: {"", false}, 403: {"Refused", false}, 503: {"NoAnswer", true}} {
+		s, d, p := start(t)
+		s.realms["acme"] = &place{mark: string(acme.UID)}
+		s.instead = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method == http.MethodDelete {
+				http.Error(w, words, status)
+			}
+			return r.Method == http.MethodDelete
+		}
+		if err := d.RemoveOrg(t.Context(), p, acme); c.reason != "" {
+			is(t, err, c.reason, c.again, "")
+		} else if err != nil {
+			t.Errorf("%d: %v", status, err)
+		}
 	}
 }
 

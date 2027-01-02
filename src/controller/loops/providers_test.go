@@ -144,6 +144,13 @@ func (i identity) KeepOrg(ctx context.Context, p drivers.Provider, o drivers.Org
 	return loginDriver{login: i.login}.KeepOrg(ctx, p, o, roles)
 }
 
+func (i identity) RemoveOrg(ctx context.Context, p drivers.Provider, o drivers.Org) error {
+	if err := i.Check(ctx, p); err != nil {
+		return err
+	}
+	return loginDriver{login: i.login}.RemoveOrg(ctx, p, o)
+}
+
 func (identity) SignIn(p drivers.Provider, o drivers.Org, place string) (drivers.SignIn, error) {
 	return loginDriver{}.SignIn(p, o, place)
 }

@@ -290,12 +290,17 @@ func TestAPlaceThatIsNotTheOrgs(t *testing.T) {
 func TestAnOrgMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
-	cluster.Start(t, p.drivers(nil), loops.Org)
 	first := newOrg(t, "org-again", "a")
-	orgReady(t, first)
-	if err := cluster.Git.Delete(t.Context(), first); err != nil {
+	t.Run("first", func(t *testing.T) {
+		cluster.Start(t, p.drivers(nil), loops.Org)
+		orgReady(t, first)
+	})
+	// Somebody removes its finalizer, so nothing is cleaned up.
+	remove(t, first)
+	if err := letGo(first); err != nil {
 		t.Fatal(err)
 	}
+	cluster.Start(t, p.drivers(nil), loops.Org)
 	second := newOrg(t, first.Name, "b")
 	notOurs := func(condition string) {
 		t.Helper()
@@ -470,6 +475,8 @@ func TestAnAuditIsNotJudgedYet(t *testing.T) {
 }
 
 func TestOrgsThatCantShareATraceStore(t *testing.T) {
+	loops.QuickGateways(t, 0) // a deleted Org goes sooner
+	emptied(t)
 	stores(t)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
 	first := traced(t, "org-share-first", "one")
