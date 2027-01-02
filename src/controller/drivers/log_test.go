@@ -31,6 +31,9 @@ func has(t *testing.T, what string, lines []string, words ...string) {
 	}
 }
 
+// A driver's call is only in the debug log, with its answer, its time and the reason if it failed. The usual log has nothing of it.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestACallIsOnlyInTheDebugLog(t *testing.T) {
 	call := func(ctx context.Context) {
 		drivers.Called(ctx, "keycloak", "GET realms/acme", time.Now().Add(-time.Second), 503, drivers.TryAgain("it's busy"))

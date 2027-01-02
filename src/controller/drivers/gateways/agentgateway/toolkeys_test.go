@@ -45,6 +45,8 @@ func policiesOf(t *testing.T, backend *unstructured.Unstructured, tool string) m
 }
 
 // The key and the user's token never mix. A backend outside gets its key, and nothing holds a token for it to fall back on.
+//
+// Rule: SECURITY.md#what-counts
 func TestABackendOutsideGetsItsKeyAndNoToken(t *testing.T) {
 	r := render(t, withSearch(nil))
 	b := find(objectsOf(t, r), "AgentgatewayBackend", acmes)
@@ -77,6 +79,7 @@ func TestABackendOutsideGetsItsKeyAndNoToken(t *testing.T) {
 	}
 }
 
+// A Tool's key can go in another header than `Authorization`, without a prefix.
 func TestAnotherHeaderAndNoPrefix(t *testing.T) {
 	r := render(t, withSearch(func(_ *drivers.Tool, k *drivers.ToolKey) { k.Header, k.Prefix = "x-api-key", "" }))
 	auth := policiesOf(t, find(objectsOf(t, r), "AgentgatewayBackend", acmes), "search")["auth"].(map[string]any)
@@ -95,7 +98,7 @@ func TestAServiceInsideCanHaveAKey(t *testing.T) {
 	}
 }
 
-// Each of these leaves out this Tool, and no other.
+// If a Tool's key can't be used safely, that Tool is left out with the reason, and no other is.
 func TestAToolWhoseKeyCantBeUsedIsLeftOut(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(t *drivers.Tool, k *drivers.ToolKey)
@@ -205,6 +208,9 @@ func TestAKeyAndItsHostChangeTogether(t *testing.T) {
 	}
 }
 
+// When a Tool with a key goes, its copied Secret goes too, and the Org's other Tool stays.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestAKeyGoesWithItsTool(t *testing.T) {
 	kube, log := writes(t, nil)
 	d := newDriver(kube, nil)
@@ -276,6 +282,8 @@ func TestAKeyThatCantBeWritten(t *testing.T) {
 }
 
 // A Secret of somebody else's isn't used and isn't changed.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestASecretOfAnothersStays(t *testing.T) {
 	kube, _ := writes(t, nil)
 	r := render(t, withSearch(nil))

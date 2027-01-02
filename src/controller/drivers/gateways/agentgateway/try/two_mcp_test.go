@@ -32,7 +32,7 @@ import (
 //
 // The Tools have words of their own for themselves and for get_stock, and none for order_stock. The server's words try to steer the agent.
 
-// TestStandInMCP is the server. `standin` in gateway.sh starts it, as the other stand-ins.
+// Not a test: it is the server. `standin` in gateway.sh starts it, as the other stand-ins.
 func TestStandInMCP(t *testing.T) {
 	if role != "standin-stock" {
 		t.Skip("not this stand-in")
@@ -230,7 +230,10 @@ func (w *two) stockGets(s stockTool, org, agent, user, operation string) {
 
 // --- the steps ---
 
-// twoMCP: who may call what, what the server gets, and which words the agent reads.
+// twoMCP: with MCP Tools, each Org's users get only the operations of their role and their agent. No refused call reaches the server.
+// The agent reads the Tool's own words, where it has them.
+//
+// Rule: SECURITY.md#what-counts
 func twoMCP(w *two) {
 	t := w.t
 	for _, org := range orgs {
@@ -365,6 +368,8 @@ func (w *two) watchStock(s stockTool, org, user, operation string) *watch {
 }
 
 // twoMCPTake: a right to an MCP server's tool is taken away while calls go on: from the agent, and in the last round from the role.
+//
+// Rule: SECURITY.md#what-counts
 func twoMCPTake(w *two) {
 	t := w.t
 	const rounds = 3

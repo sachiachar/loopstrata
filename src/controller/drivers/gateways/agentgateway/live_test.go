@@ -66,6 +66,8 @@ func serves(hash string, orgs ...string) http.HandlerFunc {
 	}
 }
 
+// A configuration is live only if each copy says its exact hash, at each Org's route. One copy with an old hash, a part of it or an
+// error is enough for `some`. The problem names no Org.
 func TestEveryCopyMustSayItHasTheConfiguration(t *testing.T) {
 	want := render(t, orgs("tools"))
 	in := orgs("tools")
@@ -185,6 +187,7 @@ func TestTenCopiesAndAHundredOrgs(t *testing.T) {
 	}
 }
 
+// With 40 copies, 16 are asked at the same time, and every one is asked.
 func TestLiveAsksSixteenCopiesAtOnce(t *testing.T) {
 	want := render(t, orgs("tools"))
 	var now, most atomic.Int64
@@ -211,6 +214,7 @@ func TestLiveAsksSixteenCopiesAtOnce(t *testing.T) {
 	}
 }
 
+// A copy that doesn't answer counts as one without the configuration.
 func TestACopyThatDoesntAnswerDoesntHaveIt(t *testing.T) {
 	want := render(t, orgs("tools"))
 	silent := httptest.NewServer(nil)
@@ -298,6 +302,7 @@ func TestOnlyACopyThatEndsIsNotAll(t *testing.T) {
 	}
 }
 
+// With no copy at all, the configuration isn't live.
 func TestNoCopyIsNotAll(t *testing.T) {
 	live, err := copies(t, nil).Live(t.Context(), gateway, render(t, orgs("tools")))
 	if err != nil || live.Has != "some" || len(live.Copies) != 0 {
@@ -353,6 +358,7 @@ func TestAConfigurationWithoutAHashRouteIsRefused(t *testing.T) {
 	}
 }
 
+// A copy's version comes from its image: the tag, or else the digest, or else `unknown`.
 func TestTheVersionOfACopy(t *testing.T) {
 	for image, want := range map[string]string{
 		"cr.agentgateway.dev/agentgateway:v1.8.1": "v1.8.1", "registry.example.net:5000/agentgateway": "unknown",

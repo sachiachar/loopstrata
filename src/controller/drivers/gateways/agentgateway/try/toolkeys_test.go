@@ -196,6 +196,10 @@ func (k keyed) refused(what, org string) {
 	}
 }
 
+// toolKeys: a Tool outside the cluster gets its own key from the gateway, and never the user's token. The key can be changed, and the
+// other Org can't use it.
+//
+// Rule: SECURITY.md#what-counts
 func toolKeys(t *testing.T) {
 	cfg, err := config.GetConfig()
 	if err != nil {

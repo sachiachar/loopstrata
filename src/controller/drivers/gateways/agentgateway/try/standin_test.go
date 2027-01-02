@@ -34,6 +34,7 @@ import (
 //
 // None repeats a token or a key.
 
+// Not a test: the scripts start it in a pod as one of the stand-ins, whose name is in AGENTGATEWAY_TRY.
 func TestStandIn(t *testing.T) {
 	var h http.Handler
 	switch role {

@@ -382,7 +382,7 @@ func scale(t *testing.T) {
 	}
 }
 
-// sizes: how large a prompt and a tool call may be.
+// sizes: how large a prompt and a tool call may be. It only writes down the answers, and no answer makes it fail.
 func sizes(t *testing.T) {
 	r := start(t)
 	if _, ok := r.untilLive(r.deploy(1), 2*time.Minute); !ok {
@@ -409,7 +409,8 @@ func sizes(t *testing.T) {
 	}
 }
 
-// memory: more and more streams at one copy. scale.sh reads the copy's memory at each line NOW.
+// memory: more and more streams at one copy. scale.sh reads the copy's memory at each line NOW. It only measures, and no number makes it
+// fail.
 func memory(t *testing.T) {
 	r := start(t)
 	if _, ok := r.untilLive(r.deploy(1), 2*time.Minute); !ok {

@@ -192,6 +192,9 @@ func is(t *testing.T, err error, reason string, again bool, says string) {
 	}
 }
 
+// An Org gets a realm with its mark, its roles and safe settings in one write. A second run writes nothing.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnOrgGetsItsRealmInOneWrite(t *testing.T) {
 	s, d, p := start(t)
 	if err := d.Check(t.Context(), p); err != nil {
@@ -217,6 +220,8 @@ func TestAnOrgGetsItsRealmInOneWrite(t *testing.T) {
 	}
 }
 
+// The realm has the Org's roles and no others, and Keycloak's own roles stay. It does no harm if somebody else makes or deletes a role
+// at the same time.
 func TestRolesFollowTheOrg(t *testing.T) {
 	s, d, p := start(t)
 	s.realms["acme"] = &place{mark: string(acme.UID), roles: append(builtIn("acme"), "customer", "by/hand", "old")}
@@ -273,6 +278,8 @@ func TestTheDefaultRoleStaysUnderAnyName(t *testing.T) {
 }
 
 // A realm that somebody imported has the roles' ids from the file, and those can be any text.
+//
+// Rule: SECURITY.md#what-counts
 func TestARolesIdNeverLeadsToAnotherRealm(t *testing.T) {
 	for _, bad := range []string{"../../globex", "..", ".", "", "%2e%2e/%2e%2e/globex", "..%2f..%2fglobex", "a/b", "x?y", "x#y", "x;y", `..\..\globex`} {
 		s, d, p := start(t)
@@ -293,6 +300,10 @@ func TestARolesIdNeverLeadsToAnotherRealm(t *testing.T) {
 	}
 }
 
+// A realm with another mark, with none, or without rights over it isn't used or changed. The message doesn't show another Org's uid.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
+// Rule: SECURITY.md#what-counts
 func TestARealmThatIsNotTheOrgsStaysAsItIs(t *testing.T) {
 	for name, c := range map[string]struct {
 		there place
@@ -321,6 +332,9 @@ func TestARealmThatIsNotTheOrgsStaysAsItIs(t *testing.T) {
 }
 
 // Only the Org's own realm is deleted. One that isn't there is done.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestARealmGoesWithItsOrg(t *testing.T) {
 	s, d, p := start(t)
 	s.realms["globex"] = &place{mark: "77aa11bb-0000"}
@@ -338,6 +352,10 @@ func TestARealmGoesWithItsOrg(t *testing.T) {
 	}
 }
 
+// A realm with another mark or none is never deleted, and Keycloak's own realm never is.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestARealmThatIsNotTheOrgsIsNeverDeleted(t *testing.T) {
 	for name, c := range map[string]struct {
 		org    string
@@ -362,7 +380,9 @@ func TestARealmThatIsNotTheOrgsIsNeverDeleted(t *testing.T) {
 	}
 }
 
-// Another run deleted it first, or Keycloak doesn't do it.
+// A realm that's already gone counts as deleted. If Keycloak refuses or doesn't answer, the driver says so.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletionThatKeycloakAnswersOtherwise(t *testing.T) {
 	for status, c := range map[int]struct {
 		reason string
@@ -384,6 +404,7 @@ func TestADeletionThatKeycloakAnswersOtherwise(t *testing.T) {
 	}
 }
 
+// An Org or a role with a name that Keycloak needs for itself is refused before any call.
 func TestNamesThatKeycloakNeedsAreRefused(t *testing.T) {
 	s, d, p := start(t)
 	_, err := d.KeepOrg(t.Context(), p, drivers.Org{Name: "master", UID: "1"}, []string{"a"})
@@ -400,7 +421,10 @@ func TestNamesThatKeycloakNeedsAreRefused(t *testing.T) {
 	}
 }
 
-// Two controllers, or somebody else, between the look and the write.
+// If somebody makes the realm between the driver's look and its write, the driver looks again. It then sees that the realm isn't the
+// Org's.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestARealmThatAppearsInBetween(t *testing.T) {
 	for _, status := range []int{409, 400} { // Keycloak gives both
 		s, d, p := start(t)
@@ -450,6 +474,7 @@ func TestTheWaitEndsWithTheContext(t *testing.T) {
 	}
 }
 
+// The answer to the making of a realm can be lost. The next run then finds the realm as the Org's own, and makes no second one.
 func TestAnAnswerThatIsLost(t *testing.T) {
 	s, d, p := start(t)
 	s.instead = func(w http.ResponseWriter, r *http.Request) bool {
@@ -467,6 +492,8 @@ func TestAnAnswerThatIsLost(t *testing.T) {
 	}
 }
 
+// Each answer of Keycloak, at each step, gives the right reason and a message that helps. No redirect is followed, and the Org gets no
+// realm in its status.
 func TestWhatKeycloakRefuses(t *testing.T) {
 	const token, read, roles, write = "/token", "/admin/realms/acme", "/admin/realms/acme/roles", "/admin/realms"
 	for _, c := range []struct {
@@ -546,6 +573,7 @@ func TestARoleThatCantBeChanged(t *testing.T) {
 	}
 }
 
+// The check also tries the admin API. So a credential that can sign in but has too few rights is found early.
 func TestCheckTriesTheAdminAPI(t *testing.T) {
 	s, d, p := start(t)
 	for status, says := range map[int]string{401: "kc-admin-api", 403: "create-realm", 404: "leaves /admin out"} {
@@ -563,6 +591,9 @@ func TestCheckTriesTheAdminAPI(t *testing.T) {
 	is(t, d.Check(t.Context(), p), "Refused", false, "credential")
 }
 
+// Neither the credential nor a token goes to a host that the Secret doesn't name. The driver uses no proxy.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestNothingGoesToAHostThatTheSecretDoesntName(t *testing.T) {
 	s, d, p := start(t)
 	other := provider(p.URL, "auth.example.net", secret)
@@ -582,6 +613,7 @@ func TestNothingGoesToAHostThatTheSecretDoesntName(t *testing.T) {
 	}
 }
 
+// Keycloak's address can have a path, with and without a slash at the end. An address that can't be read is refused.
 func TestAnAddressWithAPath(t *testing.T) {
 	_, d, p := start(t)
 	for _, path := range []string{"/", "/auth", "/auth/"} {
@@ -596,6 +628,7 @@ func TestAnAddressWithAPath(t *testing.T) {
 	}
 }
 
+// An answer that isn't Keycloak's, has no token or is too long is refused. One that breaks off is tried again.
 func TestWhatIsntKeycloak(t *testing.T) {
 	long := `{"access_token": "` + strings.Repeat("x", longestAnswer) + `"}`
 	for text, says := range map[string]string{"<html>" + words: "isn't Keycloak", "{}": "gives no token", `{"access_token": 5}`: "isn't Keycloak", long: "too long"} {
@@ -645,12 +678,14 @@ func TestAServerThatSpeaksHTTP2Too(t *testing.T) {
 	}
 }
 
+// A certificate that nobody trusts is refused.
 func TestACertificateThatNobodyTrusts(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
 	is(t, New().Check(t.Context(), provider(server.URL, "127.0.0.1", secret)), "Refused", false, "certificate")
 }
 
+// A Keycloak that hangs or is down doesn't hold up the controller. The call ends in time, or at once if the controller stops.
 func TestKeycloakHangsOrIsDown(t *testing.T) {
 	end := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -676,6 +711,7 @@ func TestKeycloakHangsOrIsDown(t *testing.T) {
 	is(t, New().Check(t.Context(), p), "NoAnswer", true, "")
 }
 
+// Several runs at once for three Orgs: each Org ends with its own roles, and with no other's.
 func TestTwoAtOnce(t *testing.T) {
 	s, d, p := start(t)
 	// Each has its own token, and the stand-in takes only the newest. So here it must take any.

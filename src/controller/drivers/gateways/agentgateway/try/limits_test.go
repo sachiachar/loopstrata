@@ -27,6 +27,8 @@ type limited struct {
 	audience string
 }
 
+// limits: two copies of the gateway count together. A user over a limit is refused, and so is an agent or an Org over its budget. Nobody
+// else is.
 func limits(t *testing.T) {
 	cfg, err := config.GetConfig()
 	if err != nil {

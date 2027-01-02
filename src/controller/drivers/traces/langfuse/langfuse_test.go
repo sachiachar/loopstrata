@@ -102,6 +102,10 @@ func fails(t *testing.T, err error, reason string, again bool, says string) {
 	}
 }
 
+// An Org gets the key of its own project, as the header that Langfuse takes. The driver only reads, asks for no real traces, and never
+// prints the key.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAnOrgsProject(t *testing.T) {
 	s, d, p := start(t)
 	if err := d.Check(t.Context(), p); err != nil {
@@ -129,6 +133,7 @@ func TestAnOrgsProject(t *testing.T) {
 	}
 }
 
+// A Langfuse whose address has a path works, with and without a slash at the end.
 func TestALangfuseBehindAPath(t *testing.T) {
 	_, d, p := start(t)
 	for _, end := range []string{"/base", "/base/"} {
@@ -140,6 +145,11 @@ func TestALangfuseBehindAPath(t *testing.T) {
 	}
 }
 
+// A key is refused if its project's id doesn't have the Org's name and uid. This includes an earlier Org with that name. The message
+// doesn't name the other project.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
+// Rule: SECURITY.md#what-counts
 func TestAProjectThatIsntTheOrgs(t *testing.T) {
 	s, d, p := start(t)
 	for _, id := range []string{
@@ -161,6 +171,7 @@ func TestAProjectThatIsntTheOrgs(t *testing.T) {
 	fails(t, err, "NotOurs", false, "")
 }
 
+// A key that's for no project, or for more than one, is refused.
 func TestAKeyThatIsntForOneProject(t *testing.T) {
 	s, d, p := start(t)
 	for _, ids := range [][]string{{}, {"acme-" + uid, "globex"}, {""}} {
@@ -172,6 +183,8 @@ func TestAKeyThatIsntForOneProject(t *testing.T) {
 }
 
 // Only Langfuse's own refusal, for want of the right to read, shows that a key can't read.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestWhatShowsThatAKeyOnlyWrites(t *testing.T) {
 	s, d, p := start(t)
 	s.reads = true
@@ -208,6 +221,8 @@ func TestWhatShowsThatAKeyOnlyWrites(t *testing.T) {
 	}
 }
 
+// Each bad answer of Langfuse gives the right reason. The driver tries again if Langfuse is busy or down, and refuses a wrong address.
+// The Org gets no key if one of the two calls fails.
 func TestWhatLangfuseAnswers(t *testing.T) {
 	s, d, p := start(t)
 	for what, c := range map[string]struct {
@@ -257,6 +272,10 @@ func TestWhatLangfuseAnswers(t *testing.T) {
 	}
 }
 
+// Nothing is sent if the Secret doesn't name Langfuse's host, or if a part of the key is missing. The driver uses no proxy, since no
+// Secret names one.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestTheKeyGoesOnlyWhereItMay(t *testing.T) {
 	s, d, p := start(t)
 	fails(t, d.Check(t.Context(), provider(p.URL, "langfuse.example.net", public, secret)), "HostNotAllowed", false, "127.0.0.1")
@@ -274,6 +293,7 @@ func TestTheKeyGoesOnlyWhereItMay(t *testing.T) {
 	}
 }
 
+// A Langfuse that hangs or is down doesn't hold up the controller. The call ends in time, and is tried again.
 func TestACallEnds(t *testing.T) {
 	s, d, p := start(t)
 	free := make(chan struct{})
@@ -291,6 +311,7 @@ func TestACallEnds(t *testing.T) {
 	fails(t, d.Check(t.Context(), provider(gone.URL, "127.0.0.1", public, secret)), "NoAnswer", true, "no answer")
 }
 
+// A certificate that nobody trusts is refused. With a trusted one, the same server works.
 func TestACertificateThatIsntTrusted(t *testing.T) {
 	server := httptest.NewTLSServer(&standIn{projects: []string{"acme-" + uid}})
 	defer server.Close()
@@ -321,6 +342,7 @@ func TestAKeyOfAnOrganizationThatNamesTheProject(t *testing.T) {
 	}
 }
 
+// A user, a password or a query in the url isn't sent to Langfuse.
 func TestAnAddressWithMoreInIt(t *testing.T) {
 	s, d, p := start(t)
 	u, _ := url.Parse(p.URL)
@@ -335,6 +357,8 @@ func TestAnAddressWithMoreInIt(t *testing.T) {
 }
 
 // With --debug, each call has a line. It has no key, and none of Langfuse's words.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestEachCallIsInTheDebugLog(t *testing.T) {
 	s, d, p := start(t)
 	ctx, lines := testlog.Debug(t.Context())

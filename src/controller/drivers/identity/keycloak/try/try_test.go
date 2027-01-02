@@ -371,6 +371,10 @@ func signIn(t *testing.T, acme *v1alpha1.Org) {
 
 // --- the test ---
 
+// This runs the controller's loops with a real Keycloak. Each Org gets its own realm and roles, and each Agent its own client. Realms
+// and clients of somebody else stay as they are.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestWithARealKeycloak(t *testing.T) {
 	err := keycloak.New().Check(t.Context(), drivers.Provider{URL: address, Credential: drivers.NewCredential(credential("x", "127.0.0.1", controller, secret))})
 	if e, ok := errors.AsType[*drivers.Error](err); !ok || e.Reason != "Refused" || !strings.Contains(e.Message, "certificate") {

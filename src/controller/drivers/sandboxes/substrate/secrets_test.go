@@ -77,6 +77,8 @@ const acmes = `policies:
       loopstrata.org/credential: "true"
 `
 
+// The driver adds an Org to the list of those whose sandboxes may use Secrets. Then it restarts the credential provider once. It says
+// done only when the new pod runs.
 func TestTheListAndTheRestart(t *testing.T) {
 	d := installed(t, "# a comment\npolicies: []\n")
 	is(t, let(t, d, "acme-3f9c21ab", "acme"), "NoAnswer", true)
@@ -156,6 +158,7 @@ func TestALateChangeSettles(t *testing.T) {
 	}
 }
 
+// Six Orgs at once all get into the list, and none is lost.
 func TestSeveralAtOnce(t *testing.T) {
 	d := installed(t, "policies: []\n")
 	var all sync.WaitGroup
@@ -195,6 +198,11 @@ func TestSeveralAtOnce(t *testing.T) {
 	}
 }
 
+// Nothing is changed if another space may already read the Org's namespace, or if the driver can't read the list. An entry of the Org's
+// own that allows too much is made narrow.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
+// Rule: SECURITY.md#what-counts
 func TestOthersEntries(t *testing.T) {
 	theirs := "- atespace: team-a\n  allowedNamespaces: [theirs]\n"
 	for name, c := range map[string]struct{ before, reason string }{
@@ -228,11 +236,14 @@ func TestOthersEntries(t *testing.T) {
 	})
 }
 
+// Without the provider's list in the cluster, the driver refuses and says so.
 func TestNotInstalled(t *testing.T) {
 	is(t, let(t, New(cluster.Controller), "acme-3f9c21ab", "acme"), "Refused", false)
 }
 
 // The provider can read every Secret of the cluster. So the controller, with its own rights, can't turn it into another program.
+//
+// Rule: docs/CONTROLLER.md#what-the-admission-policies-refuse
 func TestTheControllerOnlyRestarts(t *testing.T) {
 	installed(t, "policies: []\n")
 	try := func(change func(*appsv1.Deployment)) error {
@@ -361,6 +372,7 @@ func TestANewOrgLeavesTheOthersReady(t *testing.T) {
 	is(t, let(t, d, "one-11111111", "one"), "NoAnswer", true)
 }
 
+// The restart is done only when the new pod is there, answers, and is the only one.
 func TestWhenItsRestarted(t *testing.T) {
 	d := installed(t, "policies: []\n")
 	is(t, let(t, d, "one-11111111", "one"), "NoAnswer", true)
@@ -446,6 +458,7 @@ func (b between) Patch(ctx context.Context, o client.Object, p client.Patch, opt
 	return b.Client.Patch(ctx, o, p, opts...)
 }
 
+// Somebody can change the list or the provider between the driver's look and its write. Their change stays, and the driver tries again.
 func TestSomebodyWritesMeanwhile(t *testing.T) {
 	d := installed(t, "policies: []\n")
 	const theirs = "policies:\n- allowedNamespaces: [x]\n  atespace: team-a\n"
@@ -470,6 +483,7 @@ func TestSomebodyWritesMeanwhile(t *testing.T) {
 	}
 }
 
+// A ConfigMap without the list is refused, and not filled.
 func TestAnEmptyConfigMap(t *testing.T) {
 	d := installed(t, "policies: []\n")
 	change(t, func(l *corev1.ConfigMap) { l.Data = nil })
@@ -522,6 +536,9 @@ func TestAnOldCopyIsPutBack(t *testing.T) {
 	}
 }
 
+// The change of the list and the restart each have one line in the log. A run with nothing to do has none.
+//
+// Rule: docs/CONTROLLER.md#the-log-of-changes
 func TestTheListsChangesAreInTheLog(t *testing.T) {
 	d := installed(t, "policies: []\n")
 	ctx, lines := testlog.Into(t.Context())

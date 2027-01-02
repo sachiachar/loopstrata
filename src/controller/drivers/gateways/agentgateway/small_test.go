@@ -71,6 +71,11 @@ func files(t *testing.T, s small) map[string]string {
 	return nil
 }
 
+// A small gateway knows only the operations that were approved, and carries its Org's mark. Its NetworkPolicy is written before its
+// pods.
+//
+// Rule: SECURITY.md#what-counts
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestASmallGatewayHasOnlyWhatWasApproved(t *testing.T) {
 	s := smallOf(t, ordersTool(ordersDocument), ordersDocument)
 	var doc struct {
@@ -132,6 +137,7 @@ func TestTheWayWithoutATokenLeadsOnlyToTheName(t *testing.T) {
 	}
 }
 
+// The same input gives the same small gateway, byte for byte. Any change gives one with another name, so one that runs is never changed.
 func TestASmallGatewayIsNeverChanged(t *testing.T) {
 	first := smallOf(t, ordersTool(ordersDocument), ordersDocument)
 	a, _ := json.Marshal(first.objects)
@@ -157,6 +163,10 @@ func TestASmallGatewayIsNeverChanged(t *testing.T) {
 	}
 }
 
+// What a small gateway can't serve safely is refused, with the reason. Examples are another OpenAPI version, another Org's address and a
+// document that nobody approved.
+//
+// Rule: SECURITY.md#what-counts
 func TestWhatASmallGatewayCannotServe(t *testing.T) {
 	in := func(old, new string) func(*drivers.Tool) string {
 		return func(tool *drivers.Tool) string {
@@ -221,6 +231,10 @@ func TestWhatASmallGatewayCannotServe(t *testing.T) {
 	})
 }
 
+// A small gateway's pod runs without root, without a token for Kubernetes and without any Secret. Its NetworkPolicy limits both
+// directions.
+//
+// Rule: docs/CONTROLLER.md#security
 func TestTheSmallGatewaysPods(t *testing.T) {
 	b, _ := json.Marshal(smallOf(t, ordersTool(ordersDocument), ordersDocument).objects)
 	for _, want := range []string{`"automountServiceAccountToken":false`, `"readOnlyRootFilesystem":true`, `"runAsNonRoot":true`, `"drop":["ALL"]`, `"replicas":1`,
@@ -238,6 +252,8 @@ func TestTheSmallGatewaysPods(t *testing.T) {
 
 // TestTheRealSmallGateway runs the driver's own file with agentgateway 1.8.1, from the path in LOOPSTRATA_AGENTGATEWAY, and calls it as the first
 // gateway does. The API is a stand-in that says what it got.
+//
+// Runs with: agentgateway (tests/agentgateway/README.md#openapi-tools)
 func TestTheRealSmallGateway(t *testing.T) {
 	binary := os.Getenv("LOOPSTRATA_AGENTGATEWAY")
 	if binary == "" {

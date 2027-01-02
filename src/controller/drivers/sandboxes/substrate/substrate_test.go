@@ -234,6 +234,9 @@ func is(t *testing.T, err error, reason string, again bool) {
 	}
 }
 
+// An Org gets one space, with part of its uid in the name. An Org that's made again gets another.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestTheSpace(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	for range 2 { // again, with nothing to do
@@ -252,6 +255,9 @@ func TestTheSpace(t *testing.T) {
 }
 
 // The space goes, and its entry in the list. Another Org's stay, and its sandboxes are never held up by a restart.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestTheSpaceGoesWithItsOrg(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	d.kube = installed(t, "policies: []\n").kube
@@ -309,6 +315,7 @@ func TestTheSpaceGoesAndItsListIsBad(t *testing.T) {
 	}
 }
 
+// The answer to the making of a space can be lost. The next run then finds the space, and makes no second one.
 func TestALostAnswer(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	s.set(func() { s.lose = true })
@@ -320,7 +327,7 @@ func TestALostAnswer(t *testing.T) {
 	}
 }
 
-// Another run made it between the look and the create.
+// If another run makes the space between the driver's look and its write, the driver takes it as made.
 func TestTwoAtOnce(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	s.set(func() {
@@ -336,6 +343,7 @@ func TestTwoAtOnce(t *testing.T) {
 	}
 }
 
+// Each error of Substrate gives the right reason, and says whether to try again. None leads to a second space.
 func TestWhatItsAnswersMean(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	if err := d.Check(t.Context(), drivers.Provider{}); err != nil {
@@ -358,6 +366,8 @@ func TestWhatItsAnswersMean(t *testing.T) {
 	}
 }
 
+// The driver talks only to a server with Substrate's name, signed by Substrate's authority. It takes new certificates without a restart,
+// and stops believing an old authority.
 func TestWhoItTrusts(t *testing.T) {
 	t.Run("a server with another name", func(t *testing.T) {
 		s, d, _, _, _ := begin(t, "atenet-router.ate-system.svc")

@@ -81,6 +81,8 @@ func noAnswer(t *testing.T, err error, says string) {
 	}
 }
 
+// Any status below 500 shows that a model service answers, and 500 or more that it doesn't. The driver asks once and follows no
+// redirect.
 func TestAnAnswerBelow500IsEnough(t *testing.T) {
 	asked := 0
 	status := 0
@@ -105,6 +107,10 @@ func TestAnAnswerBelow500IsEnough(t *testing.T) {
 	}
 }
 
+// The check sends no credential, no cookie and nothing else from the url that could be secret. What it got from one call, it doesn't
+// send with the next.
+//
+// Rule: SECURITY.md#what-counts
 func TestItSendsNoCredential(t *testing.T) {
 	var got []*http.Request
 	d := begin(t, "", func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +137,7 @@ func TestItSendsNoCredential(t *testing.T) {
 	}
 }
 
+// The status alone is the answer. A body that never ends doesn't hold up the check.
 func TestItReadsNoBody(t *testing.T) {
 	d := begin(t, "", func(w http.ResponseWriter, r *http.Request) {
 		w.(http.Flusher).Flush()
@@ -155,6 +162,7 @@ func TestItTrustsNoCertificateThatNobodySigned(t *testing.T) {
 	}
 }
 
+// A service that never answers counts as one without an answer once the time is over. The driver then closes the connection.
 func TestASilentServiceLeavesNoConnection(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -184,6 +192,7 @@ func TestASilentServiceLeavesNoConnection(t *testing.T) {
 	}
 }
 
+// The driver `anthropic` calls Anthropic's own address, also if the provider has a url.
 func TestAnthropicHasOneAddress(t *testing.T) {
 	var asked string
 	d := begin(t, "https://models.example.com", func(_ http.ResponseWriter, r *http.Request) { asked = r.Host })
@@ -195,7 +204,7 @@ func TestAnthropicHasOneAddress(t *testing.T) {
 	}
 }
 
-// A person does something else about each of these.
+// Each cause of a missing answer has a message of its own, because a person does something else about each.
 func TestItSaysWhyThereIsNoAnswer(t *testing.T) {
 	fine := func(http.ResponseWriter, *http.Request) {}
 	fails := func(err error) func(*Driver) {
@@ -301,6 +310,7 @@ func TestItLogsNothingThatAServiceSends(t *testing.T) {
 	}
 }
 
+// An early answer, such as 103, isn't the answer. The one after it counts.
 func TestTheAnswerAfterAnEarlyOneCounts(t *testing.T) {
 	d := begin(t, "", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusEarlyHints)
@@ -309,6 +319,7 @@ func TestTheAnswerAfterAnEarlyOneCounts(t *testing.T) {
 	noAnswer(t, d.Check(t.Context(), provider("https://models.example.com")), "503")
 }
 
+// An address that isn't a usable http address is refused. The message doesn't repeat it, since it can hold a secret.
 func TestAnAddressThatCantBeRead(t *testing.T) {
 	for _, address := range []string{"https://models.example.com/%zz" + secret, "https:///" + secret, "ftp://models.example.com/" + secret} {
 		err := OpenAICompatible().Check(t.Context(), provider(address))
@@ -319,6 +330,8 @@ func TestAnAddressThatCantBeRead(t *testing.T) {
 }
 
 // The gateway sends the credential there, so the Secret must name them.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestHostsAreWhereTheGatewaySendsTheCredential(t *testing.T) {
 	oauth := func(to string) drivers.Provider {
 		return drivers.Provider{URL: "https://models.example.com", Config: map[string]any{"auth": "oauth", "tokenUrl": to}}
@@ -360,6 +373,8 @@ func TestAddressIsWhereTheGatewayCalls(t *testing.T) {
 }
 
 // TestRealServices asks each real service once, without a key. It runs only with TRY_MODEL_SERVICES=1: CI must not depend on them.
+//
+// Runs with: Anthropic's and OpenAI's APIs (docs/COMPATIBILITY.md)
 func TestRealServices(t *testing.T) {
 	if os.Getenv("TRY_MODEL_SERVICES") == "" {
 		t.Skip("TRY_MODEL_SERVICES isn't set")
@@ -380,6 +395,8 @@ func TestRealServices(t *testing.T) {
 }
 
 // With --debug, the call has a line. It has the host and the status, and not the path or what the service said.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestTheCallIsInTheDebugLog(t *testing.T) {
 	d := begin(t, "", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)

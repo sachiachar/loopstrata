@@ -73,6 +73,7 @@ Only a change to the controller or to `agent-proxy` needs more: Go, in the versi
 |---|---|
 | Regenerate the CRDs and docs/REFERENCE.md, and check the examples | `uv run python src/schema/generate.py` |
 | Write the cases that Python and Go share, after a change to the checks | `uv run python tests/schema/cases.py` |
+| Write [the list of the tests](docs/TESTS.md), after a change to a test of the controller's drivers | `python3 tests/catalogue.py` |
 | Run the schema's tests | `uv run pytest tests/schema tests/drivers` |
 | Run the console's tests, and the assistant's | `uv run pytest tests/console tests/assistant` |
 | Run the controller's tests, in `src/controller/` | `go test -count=1 -race -timeout 25m ./...` |

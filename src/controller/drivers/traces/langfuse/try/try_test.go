@@ -290,6 +290,10 @@ func keyOf(t *testing.T, org string, want key) *corev1.Secret {
 
 // --- the test ---
 
+// The controller's loops, with a real Langfuse: an Org's key can send a trace and can't read it. Wrong keys are refused, and a Langfuse
+// that stops and comes back is noticed.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestWithARealLangfuse(t *testing.T) {
 	// The API takes http only for a Service in the cluster, so https is in front. In a cluster, the program trusts the system's authorities. Here
 	// this certificate takes their place, and the driver stays as New makes it.

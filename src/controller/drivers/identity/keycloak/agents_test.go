@@ -230,6 +230,9 @@ func (r *place) good(t *testing.T, id string, a drivers.Agent, audiences ...stri
 	}
 }
 
+// An Agent gets a client of its own, with its marks, in one write. A second run changes nothing and gives the same secret.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentGetsAClient(t *testing.T) {
 	s, r, d, p := withRealm(t)
 	got := keep(t, d, p, helper, both, true)
@@ -254,6 +257,10 @@ func TestAnAgentGetsAClient(t *testing.T) {
 	}
 }
 
+// An Agent that's deleted and made again gets a new client and a new secret, and the old client goes. This also holds if both uids start
+// the same.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentThatsMadeAgainGetsAnotherClient(t *testing.T) {
 	_, r, d, p := withRealm(t)
 	old := keep(t, d, p, helper, both, false)
@@ -281,6 +288,9 @@ func TestAnAgentThatsMadeAgainGetsAnotherClient(t *testing.T) {
 	r.good(t, "agent-acme--helper-22222222", like, both...)
 }
 
+// A client without the marks of this Org and this Agent is never used, changed, listed or deleted.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAClientThatIsNotTheAgentsStaysAsItIs(t *testing.T) {
 	for name, marks := range map[string]map[string]string{
 		"no mark":             nil,
@@ -307,6 +317,9 @@ func TestAClientThatIsNotTheAgentsStaysAsItIs(t *testing.T) {
 	}
 }
 
+// A client scope without the Org's mark isn't used or changed, and the Agent gets no client.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAClientScopeThatIsNotTheOrgsStaysAsItIs(t *testing.T) {
 	s, r, d, p := withRealm(t)
 	r.scopes = append(r.scopes, &clientScope{ID: "theirs", Name: "loopstrata-agw-models"})
@@ -317,6 +330,7 @@ func TestAClientScopeThatIsNotTheOrgsStaysAsItIs(t *testing.T) {
 	}
 }
 
+// If a person switched an Agent's client off, the driver doesn't switch it on again.
 func TestAClientThatSomebodySwitchedOffStaysOff(t *testing.T) {
 	s, r, d, p := withRealm(t)
 	keep(t, d, p, helper, both, false)
@@ -328,6 +342,7 @@ func TestAClientThatSomebodySwitchedOffStaysOff(t *testing.T) {
 	}
 }
 
+// The gateways that an Agent's token is for follow the Org's: new ones are added, and old ones taken away.
 func TestTheAudiencesFollow(t *testing.T) {
 	_, r, d, p := withRealm(t)
 	for _, audiences := range [][]string{both, {"agw-models"}, {"shop-models", "shop-tools"}, nil, {"agw-tools"}} {
@@ -336,6 +351,8 @@ func TestTheAudiencesFollow(t *testing.T) {
 	}
 }
 
+// A change by hand that gives an Agent's client more or less than it should have is put back. A client that was public gets a new
+// secret, and an attribute that isn't the driver's stays.
 func TestWhatSomebodyChangedIsPutBack(t *testing.T) {
 	evil := mapper{ID: "evil", Name: "evil", Protocol: "openid-connect", Kind: "oidc-audience-mapper", Config: map[string]string{"included.custom.audience": "other", "access.token.claim": "true"}}
 	for name, change := range map[string]func(*place, *oidcClient){
@@ -377,6 +394,7 @@ func TestWhatSomebodyChangedIsPutBack(t *testing.T) {
 	}
 }
 
+// When a new secret is asked for, the client keeps its name and the old secret is gone.
 func TestANewSecretStopsTheOldOne(t *testing.T) {
 	_, r, d, p := withRealm(t)
 	old := keep(t, d, p, helper, both, false)
@@ -435,6 +453,10 @@ func TestAStopBetweenTwoWrites(t *testing.T) {
 	}
 }
 
+// Only the deleted Agent's client goes. To remove it again does no harm.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentsClientIsRemoved(t *testing.T) {
 	s, r, d, p := withRealm(t)
 	keep(t, d, p, helper, both, false)
@@ -452,6 +474,9 @@ func TestAnAgentsClientIsRemoved(t *testing.T) {
 	}
 }
 
+// The list has every Agent's client of the Org, over several pages, and no client that only looks like one.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestEachAgentOfTheOrgIsListed(t *testing.T) {
 	_, r, d, p := withRealm(t)
 	var want []drivers.Agent
@@ -468,6 +493,10 @@ func TestEachAgentOfTheOrgIsListed(t *testing.T) {
 	}
 }
 
+// Without the Org's own realm, an Agent's name and uid, or an audience that's safe to write, nothing is sent. If the realm is another's
+// by now, nothing is written.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestNoClientIsMadeForWhatCantBeRight(t *testing.T) {
 	s, r, d, p := withRealm(t)
 	calls := len(s.calls)
@@ -496,6 +525,9 @@ func TestNoClientIsMadeForWhatCantBeRight(t *testing.T) {
 	}
 }
 
+// An id from Keycloak that could lead to another realm's address is refused, and nothing is deleted.
+//
+// Rule: SECURITY.md#what-counts
 func TestAClientsIdNeverLeadsToAnotherRealm(t *testing.T) {
 	s, r, d, p := withRealm(t)
 	r.clients = append(r.clients, &oidcClient{ID: "../../globex", ClientID: helperID, Enabled: true, Attributes: map[string]string{mark: string(acme.UID), agentMark: string(helper.UID)}})
@@ -505,6 +537,7 @@ func TestAClientsIdNeverLeadsToAnotherRealm(t *testing.T) {
 	}
 }
 
+// If Keycloak refuses a new client because something has its name, the driver tries again. The message names the account to look for.
 func TestAClientThatKeycloakWontMake(t *testing.T) {
 	s, _, d, p := withRealm(t)
 	s.instead = func(w http.ResponseWriter, r *http.Request) bool {
@@ -518,6 +551,10 @@ func TestAClientThatKeycloakWontMake(t *testing.T) {
 	is(t, err, "NoAnswer", true, "service-account-"+helperID)
 }
 
+// The identity broker gets the exact requests for a user's token and for an Agent's own. There are none for a realm that isn't the
+// Org's, or for an unsafe audience.
+//
+// Rule: docs/DRIVERS.md#token-requests
 func TestTheTokenRequests(t *testing.T) {
 	p := provider("https://login.example.net/auth/", "", secret) // no host: it sends nothing
 	got, err := New().TokenRequests(p, acme, "acme", "agw-models")
@@ -538,6 +575,8 @@ func TestTheTokenRequests(t *testing.T) {
 }
 
 // The log is the record of what the controller did here: a line for each write, and none if there was nothing to do.
+//
+// Rule: docs/CONTROLLER.md#the-log-of-changes
 func TestEachChangeIsInTheLog(t *testing.T) {
 	s, d, p := start(t)
 	ctx, lines := testlog.Debug(t.Context()) // with the line for each call, so that these show no secret either
@@ -584,6 +623,8 @@ func TestEachChangeIsInTheLog(t *testing.T) {
 }
 
 // A write whose answer was lost could have been done, and the next try writes nothing. So the log must say so now. One that's refused did nothing.
+//
+// Rule: docs/CONTROLLER.md#the-log-of-changes
 func TestALostAnswerIsInTheLog(t *testing.T) {
 	for status, want := range map[int]string{0: "perhaps changed a provider", 503: "perhaps changed a provider", 429: "", 403: "", 409: ""} {
 		s, d, p := start(t)

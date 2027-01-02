@@ -32,6 +32,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/assistant/](src/assistant/README.md) | An MCP server for Claude Code, OpenCode and others: it describes, reads and checks resources, and saves nothing. It shares [drafts.py](src/console/drafts.py) with the console | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. Its contact form posts to [a function](site/api/contact.mjs) that Vercel runs, and [tests/site/](tests/site/) tries it. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller, of `agent-proxy`, of the identity broker and of a Platform admin. Tested on a real API server only | Yes |
+| [docs/TESTS.md](docs/TESTS.md) | Generated: every test, what it proves and how it runs, from the comment beside it. So far only the tests of the controller's drivers | **No:** run `python3 tests/catalogue.py` |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller and the proxy's token checks with a real Keycloak, and [tests/langfuse/](tests/langfuse/README.md) with a real Langfuse. [tests/two-customers/](tests/two-customers/README.md) runs the whole controller with all of these products on a real cluster. [tests/reader/](tests/reader/README.md) tries the reader and its NetworkPolicy on a kind cluster | Yes |
 | [changes/](changes/README.md) | The changelog entries for the next release: a file for each pull request. [src/release/changelog.py](src/release/changelog.py) checks them, and moves them into [CHANGELOG.md](CHANGELOG.md) for a release | Yes: add your own file. In CHANGELOG.md, only correct an entry |
@@ -59,6 +60,8 @@ You need [uv](https://docs.astral.sh/uv/). For `src/controller/`, `src/proxy/`, 
 uv run python src/schema/generate.py
 # After a change to references.py or to the cases in test_model.py: write the cases that Go shares.
 uv run python tests/schema/cases.py
+# After a change to a test of the controller's drivers, or to its comment: write docs/TESTS.md. With --check, only report what's wrong.
+python3 tests/catalogue.py
 # The schema's tests, the drivers' and the skills'.
 uv run pytest tests/schema tests/drivers
 # Check the changelog entries in changes/. Run with no option, it shows the next release's entries.
@@ -84,7 +87,7 @@ refuses schemas that the local checks accept.
 
 1. **Nothing about one product goes in the API.** It belongs in that product's driver.
 2. **Refuse, never weaken.** If a driver can't enforce something, the resource that needs it is refused with the reason.
-3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it.
+3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it. Describe each test in a comment beside it: what must be true. [The script](tests/catalogue.py) says which other lines it takes.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
 5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this. [Dependabot's](CONTRIBUTING.md#dependabot) pull requests need no issue.
 6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.

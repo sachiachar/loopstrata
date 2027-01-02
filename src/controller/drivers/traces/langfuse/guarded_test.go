@@ -79,6 +79,10 @@ func behind(t *testing.T) (*standIn, *gateway, *Driver, drivers.Provider) {
 	return s, g, d, provider(server.URL, "127.0.0.1", public, secret)
 }
 
+// A key that can read is accepted if the address in front of Langfuse takes new traces and nothing else. The driver tries each other
+// call, and sends only empty traces and questions for the year 2000.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAKeyThatReadsBehindAGateway(t *testing.T) {
 	_, g, d, p := behind(t)
 	g.seen = func(r *http.Request, body string) {
@@ -102,6 +106,11 @@ func TestAKeyThatReadsBehindAGateway(t *testing.T) {
 	}
 }
 
+// If the address lets even one more kind of call through, the key is refused as `KeyCanRead`. The message names that call. The Org
+// doesn't get the key.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
+// Rule: SECURITY.md#what-counts
 func TestAnAddressThatLetsMoreThrough(t *testing.T) {
 	_, g, d, p := behind(t)
 	here, _ := url.Parse(p.URL)
@@ -138,7 +147,10 @@ func TestAnAddressThatLetsMoreThrough(t *testing.T) {
 	}
 }
 
-// Only a clear no counts as one.
+// Only a clear no, such as 403 or 404, shows that a call is closed. Any other answer counts as open, and a missing answer is tried
+// again.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestWhatAnAddressAnswers(t *testing.T) {
 	s, g, d, p := behind(t)
 	to := g.to
@@ -216,6 +228,9 @@ func TestWhatAnAddressAnswers(t *testing.T) {
 	}
 }
 
+// A key that can only write is accepted without a gateway, and two calls show it. Behind a gateway it's accepted too.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAKeyThatOnlyWritesNeedsNoGateway(t *testing.T) {
 	s, g, d, p := behind(t)
 	s.reads = false

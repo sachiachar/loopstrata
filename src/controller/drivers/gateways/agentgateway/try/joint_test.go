@@ -380,6 +380,7 @@ func (j *joint) each(what string, want int, org, model, by, id string) {
 
 // --- the steps ---
 
+// One step of the joint run: the controller's loops with a real agentgateway and a real Keycloak.
 func TestJoint(t *testing.T) {
 	steps := map[string]func(*joint){"joint-rights": jointRights, "joint-remove": jointRemove, "joint-restart": jointRestart,
 		"joint-left": jointLeft, "joint-cut": jointCut, "joint-heal": jointHeal}
@@ -394,6 +395,10 @@ const soon = 5 * time.Second
 
 func secs(from, to time.Time) string { return fmt.Sprintf("%.1f s", to.Sub(from).Seconds()) }
 
+// jointRights: with the loops and a real Keycloak, each Org's agents reach only the Models that their policy grants. Before an Agent has
+// its client, it reaches nothing.
+//
+// Rule: SECURITY.md#what-counts
 func jointRights(j *joint) {
 	t := j.t
 	// Before the agents have a client, the policies are accepted and give nothing.
@@ -462,6 +467,10 @@ func jointRights(j *joint) {
 	result(t, "70 s without a change", fmt.Sprintf("none of %d objects at the gateway was written", len(before)))
 }
 
+// jointRemove: a Model is taken away from an agent while calls go on, five times. The calls to it are refused before the status says
+// Published, and the other calls never fail.
+//
+// Rule: SECURITY.md#what-counts
 func jointRemove(j *joint) {
 	t := j.t
 	for round := 1; round <= 5; round++ {
@@ -591,7 +600,10 @@ func jointLeft(j *joint) {
 	j.untilDeployed(3 * time.Minute)
 }
 
-// jointCut: joint.sh has cut the copy CUT_POD off from agentgateway's controller.
+// jointCut: joint.sh has cut the copy CUT_POD off from agentgateway's controller. While that copy can still allow a right that's taken
+// away, the status never says Published. The other copy refuses soon.
+//
+// Rule: SECURITY.md#what-counts
 func jointCut(j *joint) {
 	t := j.t
 	victim := os.Getenv("CUT_POD")
@@ -657,7 +669,9 @@ func jointCut(j *joint) {
 	}
 }
 
-// jointHeal: joint.sh has given the copy its network back.
+// jointHeal: joint.sh has given the copy its network back. The status says Published only once no copy allows the right any more.
+//
+// Rule: SECURITY.md#what-counts
 func jointHeal(j *joint) {
 	t := j.t
 	gone := j.watch("acme", "m1", "acme", "agent-acme--a")

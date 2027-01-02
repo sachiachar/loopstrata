@@ -93,6 +93,7 @@ func expressions(o *unstructured.Unstructured) []string {
 	return out
 }
 
+// The same rights give the same configuration and the same hash, in whatever order they come. So nothing is deployed without a change.
 func TestTheSameInputGivesTheSameBytes(t *testing.T) {
 	for _, part := range []string{"models", "tools"} {
 		first := render(t, orgs(part))
@@ -112,6 +113,10 @@ func TestTheSameInputGivesTheSameBytes(t *testing.T) {
 	}
 }
 
+// Every rule checks the token's issuer together with the agent. So an agent with the same name in another Org's realm gets nothing.
+//
+// Rule: docs/DRIVERS.md#an-issuer-for-each-org
+// Rule: SECURITY.md#what-counts
 func TestEachRuleChecksTheIssuerAndTheAgentTogether(t *testing.T) {
 	for _, part := range []string{"models", "tools"} {
 		in := orgs(part)
@@ -148,6 +153,8 @@ func TestEachRuleChecksTheIssuerAndTheAgentTogether(t *testing.T) {
 }
 
 // Two Orgs on one gateway: each Org's objects name nothing of the other's.
+//
+// Rule: SECURITY.md#what-counts
 func TestOneOrgsRulesNameNoOtherOrg(t *testing.T) {
 	for _, part := range []string{"models", "tools"} {
 		for _, o := range objectsOf(t, render(t, orgs(part))) {
@@ -164,6 +171,9 @@ func TestOneOrgsRulesNameNoOtherOrg(t *testing.T) {
 	}
 }
 
+// A tool's operation needs both the agent's grant and a role of the user. One that nobody was granted is in no rule.
+//
+// Rule: SECURITY.md#what-counts
 func TestAToolOperationNeedsTheGrantAndARole(t *testing.T) {
 	objects := objectsOf(t, render(t, orgs("tools")))
 	backend := find(objects, "AgentgatewayBackend", "gateway.tools.acme.all")
@@ -191,6 +201,9 @@ func TestAToolOperationNeedsTheGrantAndARole(t *testing.T) {
 	}
 }
 
+// A right that's taken away isn't in the next configuration, and the hash changes. A Tool that nobody may use has no route.
+//
+// Rule: SECURITY.md#what-counts
 func TestATakenRightIsLeftOutOfTheNextConfiguration(t *testing.T) {
 	before := render(t, orgs("tools"))
 	in := orgs("tools")
@@ -244,6 +257,9 @@ func TestAModelIsCalledInItsOwnFormat(t *testing.T) {
 	}
 }
 
+// The configuration and its hash never show a key. A new version of the Secret gives a new hash, so the new key is deployed.
+//
+// Rule: SECURITY.md#what-counts
 func TestNoSecretIsInTheConfigurationAndANewSecretGivesANewHash(t *testing.T) {
 	r := render(t, orgs("models"))
 	if strings.Contains(string(r.Config)+r.Hash+fmt.Sprintf("%v %+v", r.Left, r.Keys), secretValue) {
@@ -256,6 +272,9 @@ func TestNoSecretIsInTheConfigurationAndANewSecretGivesANewHash(t *testing.T) {
 	}
 }
 
+// Every object carries its owner's mark. No rule has a form that could let a call through by mistake.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestEveryObjectHasItsOwnersMarkAndNoDeny(t *testing.T) {
 	for _, part := range []string{"models", "tools"} {
 		r := render(t, orgs(part))
@@ -538,6 +557,7 @@ func TestLongWordsAreSplitAndNeverDropped(t *testing.T) {
 	}
 }
 
+// A Tool with an https address is called over TLS, at the right port and path.
 func TestAnHTTPSBackendGetsTLS(t *testing.T) {
 	in := orgs("tools")
 	in.Orgs[0].Tools[0].URL = "https://orders.acme.svc/mcp/v2"
@@ -548,6 +568,7 @@ func TestAnHTTPSBackendGetsTLS(t *testing.T) {
 	}
 }
 
+// The driver refuses a part that it doesn't serve, and a provider without an address.
 func TestItRendersOnlyItsParts(t *testing.T) {
 	in := orgs("tools")
 	in.Part = "code"
@@ -561,6 +582,9 @@ func TestItRendersOnlyItsParts(t *testing.T) {
 	}
 }
 
+// The features in the driver's description are those that its code has.
+//
+// Rule: docs/DRIVERS.md#features
 func TestItCanDoWhatItsDescriptionSays(t *testing.T) {
 	d := catalogue.Drivers().Drivers["agentgateway"]
 	if !slices.Equal(d.Features, features) {

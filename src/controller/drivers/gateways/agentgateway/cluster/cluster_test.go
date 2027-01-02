@@ -195,6 +195,8 @@ func reason(err error) string {
 	return fmt.Sprint(err)
 }
 
+// With only the controller's rights, the driver writes two Orgs' routes, rules and keys. The same again changes nothing. What one Org
+// loses goes, and the other Org's objects stay.
 func TestTwoOrgsOnOneGatewayWithTheControllersRights(t *testing.T) {
 	install(t)
 	d := agentgateway.New(cluster.Controller)
@@ -277,6 +279,8 @@ func TestTwoOrgsOnOneGatewayWithTheControllersRights(t *testing.T) {
 }
 
 // An object of the driver's name without its labels stays as it is, and its Org's routes aren't written. Another Org's are.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnObjectOfAnotherOwnerStaysAsItIs(t *testing.T) {
 	install(t)
 	p := provider(80)
@@ -322,6 +326,8 @@ func TestAnObjectOfAnotherOwnerStaysAsItIs(t *testing.T) {
 
 // A Model and an Org deleted and made again under their names have new uids. The objects with the earlier marks are removed, with the
 // controller's own rights, and the next deploy writes them again.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAModelAndAnOrgMadeAgainGetTheirObjects(t *testing.T) {
 	install(t)
 	p := provider(80)
@@ -372,6 +378,10 @@ func object(apiVersion, kind string) *unstructured.Unstructured {
 	return o
 }
 
+// The controller may do what the driver needs in the gateway's namespace, and nothing more. It can't list Secrets, change the Gateway,
+// start pods or write in another namespace.
+//
+// Rule: docs/CONTROLLER.md#security
 func TestTheControllersRightsInTheGatewaysNamespace(t *testing.T) {
 	for _, c := range []struct {
 		verb, group, resource, namespace string
@@ -433,6 +443,8 @@ func put(t *testing.T, apiVersion, kind, name string, spec map[string]any) *unst
 	return o
 }
 
+// The check needs the Gateway, its class, and the exact policy that refuses every call without a route. Each one that's missing or
+// changed has its own message.
 func TestCheckAsksForTheGatewayAndThePolicyThatRefuses(t *testing.T) {
 	install(t)
 	d := agentgateway.New(cluster.Controller)
@@ -524,6 +536,8 @@ func TestLiveAsksEachCopyWithTheControllersRights(t *testing.T) {
 }
 
 // A key goes to the gateway only if its Secret names the gateway's host, and the host that the gateway sends it to.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestNoKeyGoesToAGatewayThatTheSecretDoesntName(t *testing.T) {
 	install(t)
 	p := provider(80)
