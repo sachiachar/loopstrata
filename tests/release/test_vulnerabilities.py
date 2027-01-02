@@ -99,6 +99,25 @@ def test_an_action_is_asked_for_without_its_version(version, events, hit):
     assert bool(v.flaws({part: {"x"}}, ask)) == hit
 
 
+@pytest.mark.parametrize("version, events, known, hit", [
+    ("4.39.7", [{"introduced": "2.26.11"}], "< 3.0.0", False),
+    ("3.0.0", [{"introduced": "2.26.11"}], "< 3.0.0", False),
+    ("2.27.0", [{"introduced": "2.26.11"}], "< 3.0.0", True),
+    ("2.26.10", [{"introduced": "2.26.11"}], "< 3.0.0", False),
+    ("4.39.7", [{"introduced": "2.26.11"}], "<= 2.9.0", True),        # nobody said that a newer one is good
+    ("4.39.7", [{"introduced": "2.26.11"}], "< next", True),
+    ("4.39.7", [{"introduced": "2.26.11"}], "> 1.0.0, < 3.0.0", True),
+    ("4.39.7", [{"introduced": "2.26.11"}], None, True),
+    ("4.39.7", [], "< 3.0.0", True),
+    ("3.5.0", [{"introduced": "3.0.0"}, {"fixed": "3.6.0"}], "< 3.1.0", True),        # the usual field counts first
+    ("3.5.0", [{"introduced": "3.0.0"}, {"last_affected": "3.5.0"}], "< 3.1.0", True),
+])
+def test_the_end_of_a_range_can_be_in_githubs_own_field(version, events, known, hit):
+    flaw = {"affected": [{"package": {"ecosystem": v.ACTIONS, "name": "o/a"}, "ranges": [{"type": "ECOSYSTEM", "events": events}],
+                          "database_specific": {"last_known_affected_version_range": known}}]}
+    assert v.has(flaw, "o/a", version) == hit
+
+
 def test_an_answer_that_is_too_short_is_refused():
     with pytest.raises(v.Refused):
         v.flaws(USED, lambda path, body=None: {"results": []})
