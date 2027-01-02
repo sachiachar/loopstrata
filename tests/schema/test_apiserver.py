@@ -585,7 +585,7 @@ def test_the_script_that_makes_an_orgs_langfuse_key(installed, from_git, tmp_pat
 
     def make():
         return subprocess.run([os.path.join(ROOT, "src/controller/drivers/traces/langfuse/new-key.sh"), "--org", "keyed", "--namespace", "langfuse-acme",
-                               "--url", "https://traces.example.net", "--check-url", "http://web.langfuse-acme.svc:3000"],
+                               "--url", "https://traces.example.net"],
                               capture_output=True, text=True, env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(tmp_path)})
 
     def data(namespace, name):

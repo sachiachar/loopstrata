@@ -30,10 +30,11 @@ This isn't [the decision log](../DRIVERS.md#the-decision-log), where gateways an
 | [0016](0016-shared-counter-for-limits.md) | The gateways count limits together, in a shared counter | Accepted | 29 Dec 2026 |
 | [0017](0017-rewrite-what-passes-the-proxy.md) | `agent-proxy` rewrites each message and each reply, and refuses hidden text | Accepted | 29 Dec 2026 |
 | [0018](0018-namespace-is-the-org.md) | An Org's namespace is the Org | Accepted | 11 Dec 2026 |
-| [0019](0019-prove-that-agents-only-send-traces.md) | The driver proves that agents can only send traces | Accepted | 31 Dec 2026 |
+| [0019](0019-prove-that-agents-only-send-traces.md) | The driver proves that agents can only send traces | Replaced by [0023](0023-one-address-for-a-trace-store.md) | 31 Dec 2026 |
 | [0020](0020-each-org-names-its-trace-store.md) | Each Org names a trace store of its own | Accepted | 30 Dec 2026 |
 | [0021](0021-one-address-for-models-and-for-tools.md) | An agent has one address for models and one for tools, and the broker finds the gateway's | Accepted | 26 Dec 2026 |
 | [0022](0022-one-place-for-all-keys.md) | A person puts every key in one place, and the controller does the rest | Accepted | 1 Jan 2027 |
+| [0023](0023-one-address-for-a-trace-store.md) | The driver checks a trace store at the one address that agents use | Accepted | 2 Jan 2027 |
 
 **0001 to 0013 were written on 17 Dec 2026, after the decisions.** Their reasons come from the documents, commits, issues and pull requests. Where none was found, the file says "Not written down at the time". 0015 was written on 27 Dec, in the same way. 0018 was written on 30 Dec, and its reasons are of that day.
 

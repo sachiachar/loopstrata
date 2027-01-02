@@ -54,6 +54,8 @@ In that run, the trace store was a provider of the Platform. Since [#343](https:
 
 **The first try on that day failed** before it reached Langfuse: a stand-in in the test had no driver for sandboxes any more, since the driver contract had changed.
 
+**These runs had two addresses,** one for agents and one for the driver's checks. Since [#398](https://github.com/sachiachar/loopstrata/issues/398) there's one, and the gateway also lets `GET /api/public/projects` through. The test has changed with it, and hasn't run again with a real Langfuse.
+
 agentgateway ran by itself here, with a file as its configuration. A Gateway with an HTTPRoute wasn't tried.
 
 Not tried: Langfuse's Helm chart. The test's own https server stands in for the certificates.

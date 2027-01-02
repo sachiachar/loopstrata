@@ -3,7 +3,7 @@
 #   control.sh up <project-id>      start Langfuse with this project. Again with another id, Langfuse adds that project
 #   control.sh stop | start         stop Langfuse's web part, or start it again. Its data stays
 #   control.sh key <secret>         start Langfuse again with what new-key.sh made, as NAME=value lines on stdin. In the cluster only
-#   control.sh route closed | open | none   put agentgateway in front of Langfuse, on PORT+1. It lets new traces through, all, or nothing. In the cluster only
+#   control.sh route closed | open | none   put agentgateway in front of Langfuse, on PORT+1. It lets the two calls through that the driver needs, all, or nothing. In the cluster only
 # In containers on this computer (LANGFUSE_WHERE=compose), or in a namespace of the test cluster (cluster).
 # In the cluster, a kubectl port-forward on 127.0.0.1 stands in for the published port. It goes while the web part is stopped.
 set -euo pipefail
@@ -68,7 +68,7 @@ cluster/route)
     # The whole configuration each time, and a new pod: so the change is there when this ends.
     case $project in
     none) routes='' ;;
-    closed) routes='{ matches: [{ method: POST, path: { exact: /api/public/otel/v1/traces } }], backends: [{ host: "web:3000" }] }' ;;
+    closed) routes='{ matches: [{ method: POST, path: { exact: /api/public/otel/v1/traces } }, { method: GET, path: { exact: /api/public/projects } }], backends: [{ host: "web:3000" }] }' ;;
     open) routes='{ matches: [{ path: { pathPrefix: / } }], backends: [{ host: "web:3000" }] }' ;;
     *) echo "route closed, open or none" >&2; exit 1 ;;
     esac

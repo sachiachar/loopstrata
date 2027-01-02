@@ -284,20 +284,8 @@
     },
     "langfuse": {
       "config": {
-        "properties": {
-          "checkUrl": {
-            "maxLength": 2048,
-            "pattern": "^https?://[^\\s]+$",
-            "type": "string"
-          }
-        },
-        "type": "object",
-        "x-kubernetes-validations": [
-          {
-            "message": "checkUrl is https, or http for a Service in the cluster: the key is sent to it",
-            "rule": "!has(self.checkUrl) || self.checkUrl.startsWith('https://') || self.checkUrl.matches('^http://[a-z0-9.-]+[.]svc([.]cluster[.]local)?(:[0-9]+)?(/.*)?$')"
-          }
-        ]
+        "properties": {},
+        "type": "object"
       },
       "features": [],
       "keys": [

@@ -648,7 +648,6 @@ REFERENCES = [
     ("an Org's trace store has a key", lambda ds: spec(ds, "Org", "acme")["traces"].pop("credential"), "Org/acme: traces: needs a credential, a Secret with public-key + secret-key"),
     ("an Org's trace store has only its driver's settings", lambda ds: spec(ds, "Org", "acme")["traces"].update(config={"projet": "x"}), "Org/acme: traces: config.projet: unknown field"),
     ("Orgs don't share a Langfuse", lambda ds: (one_issuer(ds), second_org(ds, traces=SAME_KEY)), "Org/globex: shares its trace store with another Org, and its driver can't keep their traces apart"),
-    ("an Org's trace store gets no key in the clear", lambda ds: spec(ds, "Org", "acme")["traces"].update(config={"checkUrl": "http://langfuse.example.net"}), "Org/acme: traces: config: checkUrl is https, or http for a Service in the cluster"),
     ("conversations need traces", lambda ds: spec(ds, "Org", "acme").pop("traces"), "the Org has no `traces`"),
     ("a code driver has a longest run", lambda ds: spec(ds, "Tool", "code")["backend"]["codeSandbox"].update(timeout="60s"), "stops a run at 30s"),
     ("a Knowledge's settings are its driver's", lambda ds: spec(ds, "Knowledge", "policies")["config"].update(method="semantic"), "needs one of"),

@@ -35,7 +35,7 @@ type Project struct {
 	// could see the traces of all the Org's users.
 	WriteOnly bool
 	// ByAddress says why WriteOnly is true. If it's false, the key itself can't read. If it's true, the key can, but what answers at Address
-	// accepts new traces and nothing else. Somebody can change that at any time, so the loop asks often.
+	// accepts new traces and refuses to show any. Somebody can change that at any time, so the loop asks often.
 	ByAddress bool
 }
 

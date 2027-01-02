@@ -89,7 +89,7 @@ function providerForm(o, part, p, errors, { save, again }, at = "") {
   const choices = o.drivers.filter((d) => d.parts.includes(part)), d = driverOf(o, p);
   const setting = (f) => {
     const id = f.path.join("."), set = (t) => { if (t.value) p.config[id] = t.value; else delete p.config[id]; };
-    const label = { project: "Project", environment: "Environment", batch: "Deploy changes together within", "firewall.prompt": "Firewall on prompts", "firewall.answer": "Firewall on answers", auth: "How the gateway signs in", tokenUrl: "Token address", checkUrl: "Address for the controller's checks", scope: "Scope", audience: "Audience", retain: "Keep records for" }[id] || id;
+    const label = { project: "Project", environment: "Environment", batch: "Deploy changes together within", "firewall.prompt": "Firewall on prompts", "firewall.answer": "Firewall on answers", auth: "How the gateway signs in", tokenUrl: "Token address", scope: "Scope", audience: "Audience", retain: "Keep records for" }[id] || id;
     return field(label, (a) => f.enum ? h("select", { ...a, onchange: again(set) }, f.enum.map((v) => h("option", { value: v, selected: get(p, f) === v }, { "api-key": "With a fixed key", oauth: "With OAuth: a token it renews", none: "No sign-in needed" }[v] || v))) : h("input", { ...a, type: "text", value: get(p, f), spellcheck: false, oninput: save(set) }),
       { hint: f.description, error: errors[at + id], optional: !f.required && !f.enum });
   };
@@ -121,7 +121,7 @@ function providerSpec(o, p) {
 export function hostsOf(o, p, providers) {
   const gateways = driverOf(o, p).parts.includes("model-api") ? providers.filter((x) => driverOf(o, x).parts.includes("models")).map((x) => x.url) : [];
   const host = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
-  return [...new Set([...driverOf(o, p).hosts, ...[p.url, p.config.tokenUrl, p.config.checkUrl, ...gateways].map(host)].filter(Boolean))].join(",");
+  return [...new Set([...driverOf(o, p).hosts, ...[p.url, p.config.tokenUrl, ...gateways].map(host)].filter(Boolean))].join(",");
 }
 
 // The Secrets that must be there first. Keys come from files, so they don't end up in the shell's history.
