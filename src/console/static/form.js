@@ -1,5 +1,6 @@
 // Defining an agent: a form beside what it would do, worked out as you go. Out come one change for each owner.
-import { api, ctx, diff, effects, effectTag, go, h, head, orgName, problems, redraw, to, toAgent, toChange, toOrg } from "./ui.js";
+import { yamlEdit, yamlView } from "./yaml.js";
+import { api, ctx, diff, effectTag, effects, go, h, head, orgName, panes, problems, redraw, to, toAgent, toChange, toOrg } from "./ui.js";
 
 const WORK = [
   ["service", "Answers questions", "Each request stands alone. Always on, shared by everyone who uses it."],
@@ -145,14 +146,24 @@ export async function agentForm(org, { name, from }) {
     trail: [["Agents", to("agents")], !creating && [name, toAgent({ org, name })]].filter(Boolean), actions: [!creating && h("a", { cls: "button", href: toAgent({ org, name }, "yaml") }, "Edit as YAML")] }), h("div", { cls: "beside" }, form, side.el)];
 }
 
+const whence = (r) => r.inGit ? "as it is in git" : "not in git: as the cluster has it";
+
+// A resource to read beside a list or its facts: its YAML, or what its fields mean.
+export const yamlPanes = (r) => panes("yaml", [["YAML", yamlView(r.yaml, `${r.kind} ${r.name}`, whence(r))], ["What its fields mean", fieldList(r)]]);
+
+function fieldList(r) {
+  const field = (f) => [h("dt", {}, h("code", {}, f.path.split(".").flatMap((x, i) => i ? [".", h("wbr"), x] : [x]))), h("dd", {}, f.description, " ", h("span", { cls: "quiet small" }, f.type + (f.required ? ", required" : "")))];
+  const used = r.fields.filter((f) => f.used), others = r.fields.filter((f) => !f.used);
+  return h("div", { cls: "scrolls", tabindex: "0", role: "group", "aria-label": "What the fields mean" }, h("dl", { cls: "fields" }, used.flatMap(field)),
+    others.length > 0 && h("details", {}, h("summary", {}, `${others.length} more that it doesn't use`), h("dl", { cls: "fields" }, others.flatMap(field))));
+}
+
 export async function yamlForm(r) {
-  const text = h("textarea", { cls: "code", rows: Math.min(34, r.yaml.split("\n").length + 3), spellcheck: false, "aria-label": `${r.kind} ${r.name} as YAML`, readonly: !r.inGit, value: r.yaml });
-  if (!r.inGit) return [text, h("p", { cls: "quiet" }, "It isn't kept in git, so it can't be changed here.")];
-  const meaning = h("details", {}, h("summary", {}, `What each field means (${r.fields.length})`),
-    h("dl", {}, r.fields.flatMap((f) => [h("dt", {}, h("code", {}, f.path)), h("dd", {}, f.description, " ", h("span", { cls: "quiet small" }, f.type + (f.required ? ", required" : "")))])));
-  if (ctx.me.live) { text.readOnly = true; return [text, h("p", { cls: "quiet" }, "As it is in git. This console only reads, so change it there."), meaning]; }
+  const label = `${r.kind} ${r.name}`, meaning = h("section", { cls: "panel fill" }, h("h2", {}, "What the fields mean"), fieldList(r));
+  if (ctx.me.live || !r.inGit) return [h("div", { cls: "split even fill" }, yamlView(r.yaml, label, whence(r)), meaning)];
+  const text = h("textarea", { cls: "code", rows: Math.min(34, r.yaml.split("\n").length + 3), spellcheck: false, "aria-label": `${label} as YAML`, value: r.yaml });
   const side = review(() => [{ yaml: text.value }], { title: `Change ${r.kind} ${r.name}`, done: (made) => go(made.length > 1 ? to("changes") : toChange(made[0].id)) });
   text.addEventListener("input", side.changed);
   side.changed(true);
-  return [h("div", { cls: "beside" }, h("div", { cls: "stack" }, text, meaning), side.el)];
+  return [h("div", { cls: "beside" }, h("div", { cls: "stack" }, yamlEdit(text), meaning), side.el)];
 }

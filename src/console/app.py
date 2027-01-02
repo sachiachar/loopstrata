@@ -137,7 +137,9 @@ def build(console, begin):
 
     @route("GET", "/api/activity")
     def activity(p, r):
-        return console.activity(p, r.query_params.get("org") or None)
+        org, most = r.query_params.get("org") or None, 300
+        events = console.activity(p, org, most + 1)
+        return {"events": events[:most], "more": len(events) > most or len(console.repo.log(most + 1)) > most}
 
     @route("GET", "/api/traces")
     def traces(p, r):

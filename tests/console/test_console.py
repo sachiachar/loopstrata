@@ -392,6 +392,51 @@ def test_every_driver_has_a_name_and_its_settings(p):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js isn't installed")
+def test_coloured_yaml_is_still_the_same_text(tmp_path):
+    """The colours leave out no letter of any example, and each kind of piece is found."""
+    root = pathlib.Path(__file__).parents[2]
+    shutil.copytree(root / "src/console/static", tmp_path, dirs_exist_ok=True)
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    (tmp_path / "try.js").write_text('''import { pieces } from "./yaml.js";
+import { readFileSync } from "fs";
+console.log(JSON.stringify(JSON.parse(readFileSync(0)).map(pieces)));''')
+    made = """# a note
+a: { b: read, "c d": "x # y", n: 5 } # why
+url: https://example.net/a#b
+text: |
+  not: a name
+
+  # not a note
+list:
+  - true
+  - it's text, and a comma
+long: "goes
+  on" """
+    texts = [made, *(f.read_text() for f in sorted((root / "examples").rglob("*.yaml")))]
+    ran = subprocess.run(["node", "try.js"], input=json.dumps(texts), cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr
+    seen = json.loads(ran.stdout)
+    assert len(texts) > 5 and ["\n".join("".join(s for _, s in line) for line in lines) for lines in seen] == texts
+    of = lambda kind: [s for line in seen[0] for k, s in line if k == kind]
+    assert of("name") == ["a", "b", '"c d"', "n", "url", "text", "list", "long"] and of("note") == ["# a note", "# why"] and of("value") == ["5", "true"]
+    assert of("text") == ['"x # y"', "  not: a name", "  # not a note", '"goes', '  on"']
+
+
+def test_a_resource_says_which_fields_it_uses(p):
+    used = {f["path"] for f in p.as_("priya").get("/resources/Tool/acme/orders")["fields"] if f["used"]}
+    assert {"description", "backend", "operations", "operations.<name>.effect"} <= used and "backend.codeSandbox" not in used
+
+
+def test_activity_says_when_it_leaves_something_out(p, monkeypatch):
+    d = p.as_("priya").get("/activity")
+    assert d["events"] and d["more"] is False
+    log = p.console.repo.log
+    monkeypatch.setattr(p.console.repo, "log", lambda n: (log(n) * 400)[:n])
+    d = p.get("/activity")
+    assert len(d["events"]) == 300 and d["more"] is True
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js isn't installed")
 def test_the_command_for_a_secret_names_each_host_that_gets_it(p, tmp_path):
     """Set-up's own code, in Node.js. The controller refuses a Secret that leaves one out."""
     shutil.copytree(pathlib.Path(__file__).parents[2] / "src/console/static", tmp_path, dirs_exist_ok=True)
@@ -415,7 +460,7 @@ def test_stopping_an_agent_and_letting_it_run_again(p):
     p.as_("noor").post("/agents/acme/service-agent/stop", {"reason": "x"}, status=403)
     p.as_("sam").post("/agents/acme/service-agent/stop", {"reason": "It promises refunds."})
     p.post("/agents/acme/service-agent/stop", {"reason": "again"}, status=409)
-    assert p.state("service-agent") == "stopped" and p.get("/activity")[0]["kind"] == "stopped"
+    assert p.state("service-agent") == "stopped" and p.get("/activity")["events"][0]["kind"] == "stopped"
     a = p.as_("ana").get("/agents/acme/service-agent")
     assert not a["may"]["resume"]
     p.post("/agents/acme/service-agent/resume", status=403)                     # not what the security owner stopped
@@ -443,7 +488,7 @@ def test_activity_says_who_asked_and_who_approved(p):
     p.as_("ana")
     _, rights = p.post("/changes", {"edits": [{"doc": new_agent(), "new": True}], "title": "Add returns-helper", "reason": "x"})
     p.as_("sam").post(f"/changes/{rights['id']}/merge")
-    e = next(e for e in p.get("/activity") if e["kind"] == "change")
+    e = next(e for e in p.get("/activity")["events"] if e["kind"] == "change")
     assert (e["text"], e["detail"]) == ("Rights for: Add returns-helper", "By Ana, approved by Sam")
 
 

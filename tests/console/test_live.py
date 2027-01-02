@@ -158,15 +158,15 @@ def test_history_survives_a_rename(real, tmp_path):
 # Of the repository, only this cluster's folder counts, and in it only our resources.
 def test_it_reads_one_folder(real):
     assert {d["metadata"]["name"] for d in real.console.repo.tree().docs()} == {d["metadata"]["name"] for d in DOCS}
-    assert "Change a program" not in [e["text"] for e in real.get("/activity")]
+    assert "Change a program" not in [e["text"] for e in real.get("/activity")["events"]]
 
 
 # A commit that reaches main shows up after the next fetch.
 def test_a_new_commit_shows_up(real):
     real.commit("helper: say what it does", {"clusters/one/all.yaml": "---\n".join(to_yaml(d) for d in [*DOCS[:-1], {**AGENT, "spec": {**AGENT["spec"], "card": {"description": "Helps."}}}])})
-    assert real.get("/activity")[0]["text"] != "helper: say what it does"
+    assert real.get("/activity")["events"][0]["text"] != "helper: say what it does"
     real.console.repo.fetch()()
-    assert "helper: say what it does" in [e["text"] for e in real.get("/activity")]
+    assert "helper: say what it does" in [e["text"] for e in real.get("/activity")["events"]]
     assert "Helps." in real.get("/resources/Agent/acme/helper")["yaml"]
 
 
@@ -228,7 +228,7 @@ def test_a_hold_stops_it(real):
     real.items.append(from_the_server(doc("Hold", "enough", {"agent": "helper", "reason": "It invents prices.", "by": "sam@example.com"}, "acme")))
     real.console.cluster.refresh()
     assert real.get("/agents")[0]["explain"] | {"action": None, "who": None} == {"state": "stopped", "title": "Stopped by sam@example.com", "detail": "It invents prices.", "who": None, "action": None}
-    assert "helper was stopped" in [e["text"] for e in real.get("/activity")]
+    assert "helper was stopped" in [e["text"] for e in real.get("/activity")["events"]]
 
 
 # Traces that the console has no key for are said to be unseen. None is made up, and "no requests yet" isn't claimed.

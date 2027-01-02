@@ -14,7 +14,7 @@ button, input, select, textarea { font: inherit; color: var(--ink); }
 [hidden] { display: none !important; }
 
 /* frame */
-#frame { display: grid; grid-template: auto auto 1fr / 208px minmax(0, 1fr); min-height: 100vh; }
+#frame { display: grid; grid-template: auto auto 1fr / 224px minmax(0, 1fr); min-height: 100vh; }
 .simulated { grid-column: 1 / -1; background: var(--orange-tint); color: var(--orange-text); padding: 6px 24px; display: flex; gap: 16px; align-items: center; justify-content: space-between; font-size: 13px; }
 .simulated.live { background: var(--green-tint); color: var(--ink); }
 .simulated.stale { background: var(--red-tint); color: var(--red); }
@@ -417,3 +417,183 @@ details[open] > summary .turn { transform: rotate(90deg); }
   .inside dl { grid-template-columns: 90px minmax(0, 1fr); gap: 6px 12px; }
   .inside dd { margin: 0; }
 }
+
+/* the menu: two groups of links, each with a drawing */
+nav.side { padding: 14px 10px 16px; }
+#frame > nav.side, #frame > main { grid-row: 3; } /* the row that stretches, also when no strip is shown */
+nav.side > div + div { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+nav.side h2 { padding: 4px 12px 6px; }
+nav.side a { justify-content: flex-start; gap: 10px; min-height: 36px; padding: 6px 12px; border-radius: 6px; line-height: 1.3; }
+nav.side a + a { margin-top: 2px; }
+nav.side a[aria-current] { box-shadow: none; }
+nav.side .count { margin-left: auto; }
+.icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+nav.side a:not([aria-current]) .icon { color: var(--quiet); }
+.badge { background: #7FE0BC; color: var(--navy); border-radius: 10px; padding: 1px 10px; font-size: 12px; font-weight: 700; }
+.badge.stale { background: var(--orange); }
+.who { gap: 10px 20px; }
+.who strong { color: #fff; }
+.guide { color: #fff; padding: 6px 0; }
+.guide:hover { color: var(--teal); }
+.trail [aria-current] { color: var(--quiet); margin-left: 6px; }
+
+/* lists in pages */
+.pages { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-top: 14px; }
+.pages .row { gap: 4px; }
+.page { min-width: 36px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 4px; background: none; color: var(--blue-strong); font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums; }
+.page:hover:not(:disabled) { background: var(--blue-tint); }
+.page[aria-current], .page[aria-current]:hover:not(:disabled) { background: var(--blue-strong); color: #fff; }
+.page:disabled { color: var(--quiet); font-weight: 400; cursor: default; }
+main .paged > .scroll { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 6px 20px; }
+main .panel .paged > .scroll { border: 0; padding: 0; }
+.paged > .scroll tbody tr:last-child td { border-bottom: 0; }
+
+/* YAML */
+.yaml { border: 1px solid var(--line); border-radius: 6px; background: var(--paper); overflow: hidden; }
+.yaml-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); background: var(--ground-soft); }
+.button.small { min-height: 28px; padding: 2px 10px; }
+.yaml pre { margin: 0; padding: 12px 0; line-height: 1.65; }
+.yaml pre:focus-visible { outline-offset: -2px; }
+.yaml code { font-size: 13px; color: var(--ink); }
+.yaml-line { display: grid; grid-template-columns: 48px minmax(0, 1fr); }
+.yaml-line:hover { background: var(--ground-soft); }
+.yaml-number::before { content: attr(data-n); display: block; text-align: right; padding-right: 16px; color: var(--quiet); }
+.yaml-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 16px 0 var(--in); text-indent: calc(-1 * var(--in)); }
+.y-name { color: var(--blue-strong); font-weight: 600; }
+.y-text { color: #0B6B4B; }
+.y-value { color: #8A3FA8; }
+.y-note { color: var(--quiet); font-style: italic; }
+.y-mark { color: #5F6B80; }
+.yaml-edit { position: relative; background: #fff; border-radius: 4px; }
+.yaml-edit > pre { position: absolute; inset: 0; margin: 0; padding: 7px 9px; border: 1px solid transparent; overflow: hidden; white-space: pre; line-height: 1.5; tab-size: 2; color: var(--ink); pointer-events: none; }
+.yaml-edit > pre * { font-weight: inherit; font-style: normal; }      /* the same width as the letters in the box */
+.yaml-edit > textarea { position: relative; display: block; background: none; color: transparent; caret-color: var(--ink); }
+.yaml-edit > textarea::selection { background: rgb(29 79 215 / .22); color: transparent; }
+@media (forced-colors: active) { .yaml-edit > pre { display: none; } .yaml-edit > textarea { color: FieldText; } }
+.fields { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); margin-top: 12px; }
+.fields code { overflow-wrap: anywhere; color: var(--blue-strong); }
+.fields + details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* quieter where nothing needs a look */
+.tiles { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.track.calm { flex-wrap: wrap; gap: 4px 18px; }
+.track.calm li { flex: none; height: auto; padding: 0; background: none; color: var(--text); font-weight: 400; }
+.track.calm b { color: var(--green); }
+.mine { display: flex; justify-content: space-between; gap: 12px; }
+td details summary { padding: 0; }
+.settings { grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 6px 16px; }
+
+@media (max-width: 1180px) { .tiles { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } }
+@media (max-width: 820px) {
+  nav.side a { min-height: 44px; }
+  nav.side > div + div { margin-top: 0; padding-top: 0; border-top: 0; }
+  .who .long { display: none; }
+}
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: 1fr 1fr; }
+  .tile.wide { grid-column: 1 / -1; }
+  .tile:last-child { grid-column: auto; }
+  .fields, .settings { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .yaml-line { grid-template-columns: 34px minmax(0, 1fr); }
+  .yaml-number::before { padding-right: 10px; }
+  .page { min-height: 44px; }
+}
+
+/* parts of one box that take turns */
+.pane-head { margin-bottom: 10px; }
+.pane-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.pane-tab { border: 0; border-radius: 4px; background: none; min-height: 32px; padding: 4px 12px; color: var(--text); cursor: pointer; }
+.pane-tab:hover { background: var(--ground); }
+.pane-tab[aria-current] { background: var(--blue-tint); color: var(--blue-deep); font-weight: 700; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* a list or the facts, and beside it the YAML */
+.split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.split > * { margin-top: 0; }
+.asking { margin-top: 24px; }
+.browse p { max-width: none; margin: 2px 0 8px; }
+.picks { list-style: none; margin: 10px 0 0; padding: 0; }
+.picks a { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 7px 10px; border-radius: 4px; text-decoration: none; color: var(--ink); overflow-wrap: anywhere; }
+.picks a:focus-visible { outline-offset: -2px; }
+.picks a:hover { background: var(--ground); }
+.picks a[aria-current] { background: var(--blue-tint); font-weight: 700; }
+.browse.chosen > :first-child, .browse:not(.chosen) > :last-child { display: none; }      /* no room for both: one at a time */
+.talk { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.words-list { display: grid; gap: 12px 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); align-content: start; }
+.words-list dl { grid-template-columns: 90px minmax(0, 1fr); align-content: start; }
+.probe { position: absolute !important; inset: 0 0 auto !important; height: auto !important; display: block !important; visibility: hidden; }
+
+/* A window with room for it shows a whole page at once. The same numbers are in ui.js. */
+@media (min-width: 1100px) and (min-height: 560px) {
+  #frame:has(> main.fit) { height: 100vh; height: 100dvh; }
+  #frame:has(> main.fit) > nav.side { overflow-y: auto; }
+  main.fit { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; max-width: 1900px; overflow-y: auto; min-height: 0; }
+  main.fit > * { flex: none; margin-top: 0; margin-bottom: 0; }
+  .fit .trail { margin-bottom: -10px; }
+  .fit .head > div:first-child { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
+  .fit .head p { margin: 0; max-width: none; }
+  .fit h1 { font-size: 22px; }
+  .fit .fill { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .fit .fill > * { flex: none; }
+  .fit .fill > .fill, .fit .fill > .paged, .fit .fill > .yaml, .fit .fill > .scrolls { flex: 1 1 0; min-height: 0; }
+  .fit .fill > .paged { min-height: 120px; }
+  .fit .scrolls { overflow-y: auto; min-height: 0; }
+  main.fit > .paged { flex: 1 1 0; min-height: 120px; }
+  main.fit > section.scrolls { flex: 0 1 auto; }
+  .fit .paged { position: relative; display: flex; flex-direction: column; overflow: hidden auto; }
+  .fit .paged > * { flex: none; }
+  .fit .pages { margin-top: auto; padding-top: 8px; }
+  .fit .pages .page { min-height: 32px; min-width: 32px; }
+  .fit .panel { padding: 12px 16px; }
+  .fit td { padding-top: 7px; padding-bottom: 7px; }
+  .fit th { padding-top: 5px; padding-bottom: 6px; }
+  .fit .split.fill { display: grid; grid-template-rows: minmax(0, 1fr); }
+  .fit .split > * { min-height: 0; }
+  .fit .split.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fit .split.browse { grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); }
+  .fit .split.steps { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .fit .stack.scrolls { align-content: start; }
+  .fit .browse > :first-child, .fit .browse > :last-child { display: flex; }
+  .fit .back { display: none; }
+  .fit .picks a { padding-top: 5px; padding-bottom: 5px; }
+  .fit .yaml { display: flex; flex-direction: column; }
+  .fit .yaml > pre { flex: 1 1 0; min-height: 0; overflow-y: auto; line-height: 1.5; padding: 8px 0; }
+  .fit .yaml code { font-size: 12.5px; }
+  .fit .yaml-line { grid-template-columns: 38px minmax(0, 1fr); }
+  .fit .yaml-number::before { padding-right: 12px; }
+  .fit .filters, .fit .tabs, .fit .asking { margin: 0; }
+  .fit .tabs a { padding: 6px 0; }
+  .fit .glance { display: flex; flex-wrap: wrap; gap: 8px 32px; }
+  .fit .glance > .note { flex: 1 1 100%; }
+  .fit .about { gap: 8px 16px; grid-template-columns: 110px minmax(0, 1fr); }
+  .fit .settings p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }      /* the whole text is in the YAML beside it */
+  .fit .settings { grid-template-columns: minmax(0, 90px) minmax(0, 1fr); }
+  .fit .tiles { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; gap: 12px; }
+  .fit .tile { padding: 10px 16px; gap: 2px; }
+  .fit .tile strong { font-size: 24px; }
+  .fit .dash { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 12px; }
+  .fit .dash .stack { gap: 12px; }
+  .fit .note { padding: 8px 14px; }
+  .fit .gap { margin: 0; }
+  .fit .split.asking { grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); }
+  .fit .asking .verdict { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .fit .asking .ask { font-size: 14px; display: grid; }
+  .fit .asking .ask { gap: 6px; }
+  .fit .asking .ask label { display: grid; grid-template-columns: 52px minmax(0, 1fr) 10px; }
+  .fit .asking .ask select { min-height: 34px; padding: 4px 8px; }
+  .fit .asking .verdict > strong { font-size: 26px; }
+  .fit .dense td > div, .fit .dense td > div > div, .fit .dense td > div > div > div { display: inline; }      /* one line for a row, where there is room */
+  .fit .dense td .small { margin-left: 10px; }
+  .fit .map .column { gap: 5px; }
+  .fit .map .group { gap: 5px; padding: 6px 8px; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
+  .fit .map .group > :not(h3, .via) { grid-column: 1 / -1; }
+  .fit .map .via { text-align: right; }
+  .fit .map .reach { gap: 8px; }
+  .fit .map .node { min-height: 28px; padding: 2px 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 10px; }
+  .fit .map .base { margin-top: 8px; padding-top: 8px; gap: 4px 20px; }
+  .fit .map .part { display: flex; gap: 6px; align-items: baseline; }
+  .fit .map .part .small { padding: 0; }
+  .fit .map > .row.between { margin-bottom: 4px; }
+  .fit .feed li { padding-bottom: 10px; }
+}
+@media (min-width: 1100px) and (min-height: 740px) { .fit .settings p { -webkit-line-clamp: 9; } }

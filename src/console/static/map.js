@@ -1,6 +1,7 @@
 // An Org as a picture: who asks, its agents, and what they reach through the gateways. Lines are rights.
 import { ctx, effectTag, h, plural, said, state, to, toAgent, toOrg, toResource } from "./ui.js";
 
+const FEW = 5;        // agents that an Org's card names; more are marks
 const MOST = 14;      // agents drawn; the rest are a link away
 const WORK = { service: "Answers questions", session: "Keeps a conversation", task: "Does a job" };
 const PARTS = { history: "History", audit: "Audit record", identity: "Sign-in", knowledge: "Knowledge base", memory: "Memory", code: "Code sandbox", sandboxes: "Sandboxes", state: "Database" };
@@ -89,6 +90,7 @@ export function orgMap(m) {
 // Several Orgs at once: one card each, with a mark for every agent.
 export const orgCards = (orgs, agents, choose) => h("section", { cls: "panel" }, h("h2", {}, "Orgs"), h("div", { cls: "cards" }, orgs.map((o) => {
   const mine = agents.filter((a) => a.org === o.name);
-  return h("button", { type: "button", cls: "orgcard", onclick: () => choose(o.name) }, h("strong", {}, o.displayName), h("span", { cls: "marks", "aria-hidden": "true" }, mine.slice(0, 60).map((a) => h("span", { cls: `state ${a.state}`, title: `${a.name}: ${a.title}` }))),
+  return h("button", { type: "button", cls: "orgcard", onclick: () => choose(o.name) }, h("strong", {}, o.displayName), mine.length <= FEW ? mine.map((a) => h("span", { cls: "mine" }, state(a.state, a.name), h("span", { cls: "small quiet" }, a.title)))
+    : h("span", { cls: "marks", "aria-hidden": "true" }, mine.slice(0, 60).map((a) => h("span", { cls: `state ${a.state}`, title: `${a.name}: ${a.title}` }))),
     h("span", { cls: "small quiet" }, `${plural(mine.length, "agent")}, ${mine.filter((a) => !["live", "releasing"].includes(a.state)).length || "none"} in trouble`), h("span", { cls: "small more" }, "See its map"));
 })));

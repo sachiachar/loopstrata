@@ -139,11 +139,24 @@ Approvals, Loops' runs, notifications and replacing a model everywhere aren't in
 | `live.py` | Reads a real platform: its resources with `kubectl`, and their history from git |
 | `simulator.py` | Stands in for Argo CD, the controller and the cluster |
 | `seed.py`, `people.yaml` | What the simulation starts with |
-| `static/` | The pages: plain JavaScript modules, with nothing to build. `app.js` is the frame, `pages.js` most pages, `map.js` the picture of an Org, `traces.js` what agents did, `setup.js` the setup |
+| `static/` | The pages: plain JavaScript modules, with nothing to build. `app.js` is the frame, `pages.js` most pages, `ui.js` the pieces they share, `form.js` the forms, `yaml.js` YAML in colour, `map.js` the picture of an Org, `traces.js` what agents did, `setup.js` the setup |
 | `static/theme.css`, `logo.svg`, `icon.svg` | The branding: every colour, the typeface and the mark. Change these files to change it. The project's documents show `logo.svg` too |
+
+## Add a page
+
+[Every page fits the window](../../docs/CONSOLE.md#every-page-in-one-window). To keep that:
+
+1. Return `fit: true` with the page's `view`.
+2. Give `table` an `id`, or use `paged`, for a list that can get long. It measures how many rows fit.
+3. Put `fill` on the box that takes the room that's left, and `scrolls` on a box whose text can be long.
+4. Use `panes` for parts that can take turns.
+
+The smallest window for this layout is in two files, `ui.js` and `console.css`. Change both together.
 
 ## Test it
 
 ```sh
 uv run pytest tests/console
 ```
+
+The tests don't open a browser, so they can't see the layout. After a change to a page, look at it at 1440 by 780 and 1280 by 680 pixels, and on a phone's width.

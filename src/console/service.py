@@ -262,15 +262,24 @@ class Console(Drafts):
         notes = [f"{f}: {x}" for f in ("unknown", "withheld", "unenforceable", "missing") for x in o["status"].get(f, [])]
         fields = []
 
-        def walk(s, path, required):
+        spec = next((d["spec"] for d in self.repo.tree().docs() if key(d) == (kind, ns, name)), None)
+
+        def walk(s, path, here):
+            """`here` is what the resource has at this place: one object, or each one of a list."""
+            here = [x for x in here if isinstance(x, dict)]
             for n, c in s.get("properties", {}).items():
                 t = " or ".join(c["enum"]) if "enum" in c else c.get("type", "quantity")
-                fields.append({"path": f"{path}{n}", "type": t, "required": n in s.get("required", []), "description": c.get("description", "").replace("`", "")})
+                fields.append({"path": f"{path}{n}", "type": t, "required": n in s.get("required", []), "used": any(n in x for x in here), "description": c.get("description", "").replace("`", "")})
                 inner = c.get("items") or c.get("additionalProperties") or c
                 if isinstance(inner, dict):
-                    walk(inner, f"{path}{n}{'[]' if 'items' in c else '.<name>' if inner is c.get('additionalProperties') else ''}.", required)
-        walk(checks.KINDS[kind]["spec"], "", False)
-        return {"kind": kind, "org": ns, "name": name, "yaml": text or yaml.safe_dump(o["doc"], sort_keys=False), "inGit": text is not None, "spec": next((d["spec"] for d in self.repo.tree().docs() if key(d) == (kind, ns, name)), None),
+                    below = [x[n] for x in here if n in x]
+                    if "items" in c:
+                        below = [y for x in below if isinstance(x, list) for y in x]
+                    elif inner is c.get("additionalProperties"):
+                        below = [y for x in below if isinstance(x, dict) for y in x.values()]
+                    walk(inner, f"{path}{n}{'[]' if 'items' in c else '.<name>' if inner is c.get('additionalProperties') else ''}.", below)
+        walk(checks.KINDS[kind]["spec"], "", [spec or o["doc"]["spec"]])
+        return {"kind": kind, "org": ns, "name": name, "yaml": text or yaml.safe_dump(o["doc"], sort_keys=False), "inGit": text is not None, "spec": spec,
                 "conditions": o["status"]["conditions"], "notes": notes, "fields": fields, "owner": ROLE_NAMES.get(OWNERS.get(kind), "whoever may stop things"),
                 "summary": checks.KINDS[kind]["summary"].replace("`", ""), "mine": bool(OWNERS.get(kind)) and me.has(OWNERS[kind], self.org_of((kind, ns, name)))}
 
