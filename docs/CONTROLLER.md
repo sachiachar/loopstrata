@@ -1090,7 +1090,7 @@ test user is asking, and answer differently. What protects users is the grants, 
 
 ## Deleting and cleaning up
 
-**An AccessPolicy and an Agent are built,** and tested on an API server with stand-ins for the products. Not tested on a cluster with the real products. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
+**An AccessPolicy, an Agent and a Tool are built,** and tested on an API server with stand-ins for the products. Not tested on a cluster with the real products. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
 
 ```mermaid
 flowchart TD
@@ -1104,15 +1104,14 @@ flowchart TD
     Q -- yes --> G[remove the finalizer.<br/>The resource goes]
 ```
 
-- **Each AccessPolicy and Agent gets the finalizer `loopstrata.org/cleanup`** before its loop makes anything. One from before an upgrade gets it when the new controller starts.
-- **Delete Agents and the AccessPolicy before their Org and the Platform.** An Org has no finalizer yet. Without the Org, nobody knows where the Agent's things are: it goes, and they stay. Without the Platform, the deletion waits.
+- **Each AccessPolicy, Agent and Tool gets the finalizer `loopstrata.org/cleanup`** before its loop makes anything. One from before an upgrade gets it when the new controller starts.
+- **Delete Agents, Tools and the AccessPolicy before their Org and the Platform.** An Org has no finalizer yet. Without the Org, nobody knows where the Agent's things are: it goes, and they stay. Without the Platform, a deletion waits while something is left at a provider.
 - **The controller must run.** If you remove it first, these resources stay until a person removes their finalizer. The same holds after you go back to a version without this.
 - **An object with another [owner mark](#the-owner-mark) stays,** and doesn't hold the deletion.
 
-**An Org, a Tool and the other kinds have no finalizer yet,** so a deleted one is gone at once:
+**An Org and the other kinds have no finalizer yet,** so a deleted one is gone at once:
 - If something else holds it, no loop runs for it. So the controller makes nothing new for it.
 - What was made for an Org stays, with its [owner mark](#the-owner-mark): its namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. Its `routes-<org>` and [its keys](#who-puts-a-key-where) stay too, so delete these by hand. A new Org of the same name gets `NotOurs`, until a person removes them.
-- One thing goes: [the copies of the documents](#the-trimmed-copy) of a Tool that's gone.
 
 [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
 
@@ -1121,11 +1120,12 @@ flowchart TD
 | **An AccessPolicy** | 1. Put a version in `policy-<org>` that grants nothing. `agent-proxy` and the broker's routes follow it at once.<br/>2. Wait until no gateway's record gives an Agent of the Org anything. Gateways that the Org used before count too.<br/>3. Delete `policy-<org>` |
 | **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The broker's routes and the gateways' next deploy leave it out. Two halves don't wait for each other:<br/>- the sandboxes go, then their templates, also those that an earlier Agent of this name left;<br/>- the client goes, then its Secret at the broker, and [the copies of its keys](#the-key-of-an-egressprofile) |
 | **An Org** | 1. Wait until the Org holds none of our resources.<br/>2. Deploy the gateways without it, and wait until that's live.<br/>3. Delete its atespace, and its entry in the credential provider's list.<br/>4. Delete its place at each provider.<br/>5. Delete its namespace.<br/>6. Delete `policy-<org>`, `signin-<org>`, its `live-…` records and its `routes-<org>` |
-| **A Tool or a Knowledge** | Deploy the gateway without it, and wait until that's live. Then delete the dataset. The Tool goes first, so no search meets a missing dataset |
+| **A Tool** | 1. The gateways' next deploy leaves it out. A new version of the policy doesn't wait for it.<br/>2. Wait until no gateway's record has it. Gateways that the Org used before count too.<br/>3. Delete [the copies of its document](#the-trimmed-copy) |
+| **A Knowledge** | Delete its Tool as above. Then delete the dataset, so no search meets a missing dataset |
 
 - **An Org's namespace can hold a customer's own Services,** such as the API behind a Tool. The controller never deletes these without a person's decision. While there's a Pod, a Service or a PersistentVolumeClaim, the Org
   stays, and `NamespaceReady` is `False` with the reason `NamespaceInUse`. The message names up to ten of them.
-- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again. An AccessPolicy says so too when a gateway still has its rights after 15 minutes.
+- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again. An AccessPolicy or a Tool says so too when a gateway still has it after 15 minutes.
 - **If a provider is gone for ever,** a person removes the finalizer. What's left at that provider keeps its [owner mark](#the-owner-mark), so no later Org or Agent gets it.
   A gateway that nobody can reach can keep the old rights. `policy-<org>` then still grants nothing, so a new AccessPolicy doesn't [bring them back](#a-lost-record).
 
@@ -1859,7 +1859,7 @@ flowchart TD
 | `status.found` becomes empty, such as after a refusal. Or the backend isn't `openapi` any more | No copy is the present one. Each is deleted, once no gateway uses it |
 | Somebody deletes the copy | [Nobody gets the Tool's operations](#tool). The loop makes it again when it next reads the document, within about 10 minutes |
 | The controller stops between two of these steps | Two copies can stay until the document is read again. The one with the higher number counts |
-| The Tool is deleted | Its copies are deleted at once, or within about 10 minutes, once no gateway uses them. While there's no Platform, they stay. A Tool that's made again under the same name has another uid, and gets nothing of the first one's |
+| The Tool is deleted | [Its copies are deleted](#deleting-and-cleaning-up) once no gateway uses them, and then the Tool goes. If a person removed its finalizer, that can take about 10 minutes, and needs a Platform. A Tool that's made again under the same name has another uid, and gets nothing of the first one's |
 
 **Tested** on a real API server, with a stand-in for the reader:
 - each row of the second table, but not a change to a `knowledge` backend, nor a cluster without a Platform;

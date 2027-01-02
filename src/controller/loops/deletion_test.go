@@ -17,6 +17,7 @@ import (
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
 	"loopstrata.org/controller/loops"
+	readerpkg "loopstrata.org/controller/reader"
 	"loopstrata.org/controller/testcluster"
 )
 
@@ -310,25 +311,194 @@ func TestADeletedAgentLosesItsKeys(t *testing.T) {
 	}
 }
 
+// --- a Tool ---
+
+var toolLoops = []engine.Loop{loops.Platform, loops.Tool, loops.AccessPolicy, loops.Gateways}
+
+// A deleted Tool leaves the gateway, and stays until no copy has it. Meanwhile a new version of the policy doesn't wait for it. Another Org's Tool
+// of that name goes on.
+func TestADeletedToolStaysUntilNoGatewayHasIt(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	r.gives("one", false)
+	g := newGate()
+	w, other := policyWorld(t, "del-tool", nil), policyWorld(t, "del-tool-other", nil)
+	cluster.Start(t, gatewayDrivers(g, nil), toolLoops...)
+	oneCopy(t, w.tool, "one")
+	oneCopy(t, other.tool, "one")
+	p, theirs := newPolicy(t, w, granting(getOnly)), newPolicy(t, other, granting(getOnly))
+	isPublished(t, p)
+	isPublished(t, theirs)
+	becomes(t, w.tool, "Published", "True", "Published")
+	if !slices.Contains(w.tool.Finalizers, engine.Finalizer) {
+		t.Fatalf("its finalizers are %v", w.tool.Finalizers)
+	}
+
+	g.set(func(g *gate) { g.lag = true })
+	remove(t, w.tool)
+	becomes(t, w.tool, "OperationsFound", "Unknown", "Deleting")
+	if len(w.tool.Status.Found) > 0 {
+		t.Errorf("the status still has the operations %v", w.tool.Status.Found)
+	}
+	before := p.Status.Hash
+	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
+	becomes(t, p, "Enforceable", "True", "Enforceable")
+	if p.Status.Hash == before {
+		t.Error("the new version isn't in force")
+	}
+	for name, a := range p.Status.Agents {
+		if len(a.Tools) > 0 {
+			t.Errorf("the policy's status says that %s has %v", name, a.Tools)
+		}
+	}
+	looksAgain(t, g, 5)
+	if isGone(w.tool) == nil {
+		t.Fatal("it's gone, and the copies still have it")
+	}
+	oneCopy(t, w.tool, "one")
+	g.set(func(g *gate) {
+		g.lag, g.has = false, map[string]string{"models": g.sent["models"], "tools": g.sent["tools"]}
+	})
+	goes(t, w.tool)
+	noCopy(t, w.tool.UID)
+	gives := map[string][]string{"del-tool": {"helper:", "rogue:"}, "del-tool-other": {"helper:orders.get_order"}}
+	liveIs(t, g, gives)
+
+	// A new one of that name gets nothing before the security owner approved it.
+	again := newTool("del-tool", "orders", "https://orders.example.net/openapi.json")
+	put(t, cluster.Git, again)
+	oneCopy(t, again, "one")
+	testcluster.Eventually(t, func() error {
+		if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(again), again); err != nil {
+			return err
+		}
+		if c := conditionOf(again, "Published"); c.Status != "False" {
+			return fmt.Errorf("Published is %+v", c)
+		}
+		return nil
+	})
+	liveIs(t, g, gives)
+}
+
+// While the gateway gives no answer, the Tool stays and names the provider.
+func TestADeletedToolWhoseGatewayIsDown(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	r.gives("one", false)
+	g := newGate()
+	w := policyWorld(t, "del-tool-down", nil)
+	t.Run("live", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(g, nil), toolLoops...)
+		oneCopy(t, w.tool, "one")
+		p := &v1alpha1.AccessPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: w.org.Name}, Spec: granting(getOnly)}
+		if err := cluster.Git.Create(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+		isPublished(t, p)
+	})
+	t.Cleanup(func() {
+		p := &v1alpha1.AccessPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: w.org.Name}}
+		if err := errors.Join(client.IgnoreNotFound(cluster.Git.Delete(context.Background(), p)), client.IgnoreNotFound(letGo(p))); err != nil {
+			t.Error(err)
+		}
+	})
+	g.set(func(g *gate) { g.down = true })
+	remove(t, w.tool)
+	t.Run("down", func(t *testing.T) {
+		cluster.Start(t, gatewayDrivers(g, nil), toolLoops...)
+		if m := becomes(t, w.tool, "OperationsFound", "False", "DeletionBlocked"); !strings.Contains(m, "provider gw") {
+			t.Errorf("it doesn't name the provider: %q", m)
+		}
+	})
+	g.set(func(g *gate) { g.down = false })
+	cluster.Start(t, gatewayDrivers(g, nil), toolLoops...)
+	goes(t, w.tool)
+	liveIs(t, g, map[string][]string{"del-tool-down": {"helper:"}})
+}
+
+// A Tool that no gateway ever had goes too, and so does one in a namespace that isn't an Org.
+func TestADeletedToolThatNobodyUsed(t *testing.T) {
+	loops.QuickGateways(t, 0)
+	gatewayPlatform(t)
+	r := startReader(t)
+	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+	r.gives("one", false)
+	o := gatewayOrg(t, "del-tool-unused", nil)
+	put(t, cluster.Admin, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "del-tool-no-org"}})
+	cluster.Start(t, gatewayDrivers(newGate(), nil), toolLoops...)
+	for _, org := range []string{o.Name, "del-tool-no-org"} {
+		tl := newTool(org, "orders", "https://orders.example.net/openapi.json")
+		put(t, cluster.Git, tl)
+		testcluster.Eventually(t, func() error {
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(tl), tl); err != nil {
+				return err
+			}
+			if len(tl.Status.Conditions) == 0 {
+				return errors.New("no loop judged it yet")
+			}
+			return nil
+		})
+		remove(t, tl)
+		goes(t, tl)
+		noCopy(t, tl.UID)
+	}
+}
+
 // --- a crash ---
 
 // The controller is killed after each write of a deletion. The next one ends it, and nothing is left.
 func TestADeletionCanBeKilledAnywhere(t *testing.T) {
-	for what, least := range map[string]int{"agent": 6, "policy": 6} {
+	for what, least := range map[string]int{"agent": 6, "policy": 6, "tool": 5} {
 		t.Run(what, func(t *testing.T) {
 			run := func(name string, writes int) (killed bool) {
 				t.Run(name, func(t *testing.T) {
-					w := started(t, "del-"+what+"-"+name, nil)
+					w, all := started(t, "del-"+what+"-"+name, nil), agentLoops
+					if what == "tool" {
+						r := startReader(t)
+						r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
+						r.gives("one", false)
+						all = append(slices.Clone(agentLoops), loops.Tool)
+					}
 					p := &v1alpha1.AccessPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: w.org.Name}}
 					t.Run("before", func(t *testing.T) {
-						cluster.Start(t, w.drivers(nil), agentLoops...)
+						cluster.Start(t, w.drivers(nil), all...)
 						w.says(t, "Ready", "True", "Ready", "")
 						isPublished(t, p)
+						if what == "tool" { // without its finalizer, it would be gone at once
+							testcluster.Eventually(t, func() error {
+								if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.tool), w.tool); err != nil {
+									return err
+								}
+								if !slices.Contains(w.tool.Finalizers, engine.Finalizer) {
+									return errors.New("the Tool's loop hasn't run yet")
+								}
+								return nil
+							})
+							becomes(t, w.tool, "Published", "True", "Published")
+						}
 					})
 					end := func() error { return w.nothingLeft(t) }
-					if what == "agent" {
+					switch what {
+					case "agent":
 						remove(t, w.agent)
-					} else {
+					case "tool":
+						remove(t, w.tool)
+						end = func() error {
+							for _, a := range w.gate.live()[w.org.Name] {
+								if strings.Contains(a, "orders.") {
+									return fmt.Errorf("the copies still allow %s", a)
+								}
+							}
+							if n := len(copiesOf(t, w.tool.UID)); n > 0 {
+								return errors.Join(fmt.Errorf("%d copies of its document are left", n), isGone(w.tool))
+							}
+							return isGone(w.tool)
+						}
+					default:
 						remove(t, p)
 						end = func() error {
 							if live := w.gate.live()[w.org.Name]; len(live) > 0 {
@@ -339,7 +509,7 @@ func TestADeletionCanBeKilledAnywhere(t *testing.T) {
 					}
 					f := newFuse(writes)
 					t.Run("first", func(t *testing.T) {
-						via(f.through).Start(t, w.drivers(f), agentLoops...)
+						via(f.through).Start(t, w.drivers(f), all...)
 						testcluster.Eventually(t, func() error {
 							if killed = f.isBurnt(); killed {
 								return nil
@@ -349,7 +519,7 @@ func TestADeletionCanBeKilledAnywhere(t *testing.T) {
 					})
 					if killed {
 						t.Run("next", func(t *testing.T) {
-							cluster.Start(t, w.drivers(nil), agentLoops...)
+							cluster.Start(t, w.drivers(nil), all...)
 							testcluster.Eventually(t, end)
 						})
 					}

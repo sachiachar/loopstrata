@@ -371,14 +371,15 @@ with. `suspended` is the exception: it stops the current run before its next sta
 **Deletion.** Every kind has a finalizer, so the controller undoes what it made before the resource
 goes. Where something still depends on it, the finalizer holds the deletion, and the resource
 stays (marked for deletion, with a condition saying why) until the dependants are gone.
-So far only [an AccessPolicy and an Agent](CONTROLLER.md#deleting-and-cleaning-up) have one:
+So far only [an AccessPolicy, an Agent and a Tool](CONTROLLER.md#deleting-and-cleaning-up) have one:
 
 | Deleting | Held while | Undoes |
 |---|---|---|
 | Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider, but not [its project in Langfuse](CONTROLLER.md#the-key-for-traces). Its [audit records](ARCHITECTURE.md#the-audit-record) stay until their time is over |
 | A provider, from the Platform | An Org or a Model names it (it stays in `status.providers`, with why) | Nothing: a deployed gateway stays, unmanaged |
 | EgressProfile | An Agent uses it | Nothing |
-| Model, Tool | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |
+| Model | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |
+| Tool | A gateway still has it. Once it's gone, the AccessPolicy reports it in `unknown`, and Agents needing it lose `Granted` | Its routes, and the copies of its document |
 | Knowledge | — | Its dataset and its Tool |
 | Memory | An Agent needs it: what people told their agents mustn't vanish unnoticed | Its Tool, and every user's memories in it |
 | AccessPolicy | A gateway still gives an Agent something | Every grant: agents of the Org lose `Granted` |

@@ -223,7 +223,7 @@ func policyGone(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) (s
 		return "nothing is granted any more, and the gateways take the rights away", deployLooks, nil
 	}
 	if len(given) > 0 {
-		said, blocked, err := whyGiven(ctx, k, platform, p, given)
+		said, blocked, err := whyGiven(ctx, k, platform, p.DeletionTimestamp.Time, "the rights", given)
 		if err != nil {
 			return "", 0, err
 		}
@@ -242,6 +242,21 @@ func policyGone(ctx context.Context, k *engine.Kit, p *v1alpha1.AccessPolicy) (s
 // stillGiven is each gateway, with its part, that can still give an Agent of the Org something, as the gateways' records say. It counts the
 // gateways that the Org used before too.
 func stillGiven(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) ([]gateway, error) {
+	return gatewaysWhere(ctx, k, o, func(r *orgRecord, _ string, p *orgPart) bool {
+		gives := func(rules *orgRules) bool {
+			if rules == nil {
+				return false
+			}
+			// The policy counts as well as the rules: heldPolicy could put it in force again.
+			from := decodePolicy(string(r.Policies[rules.Policy]))
+			return len(rules.Rules.Agents) > 0 || from != nil && len(from.Agents) > 0
+		}
+		return p.Replaced || gives(p.Live) || gives(p.Deploying)
+	})
+}
+
+// gatewaysWhere is each gateway, with its part, whose record of the Org is so.
+func gatewaysWhere(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, is func(r *orgRecord, part string, p *orgPart) bool) ([]gateway, error) {
 	list := &corev1.ConfigMapList{}
 	if err := k.Live.List(ctx, list, client.InNamespace(k.Namespace), client.MatchingLabels{engine.OwnerLabel: string(o.UID)}); err != nil {
 		return nil, err
@@ -253,16 +268,8 @@ func stillGiven(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) ([]gateway,
 		if r == nil {
 			continue
 		}
-		gives := func(rules *orgRules) bool {
-			if rules == nil {
-				return false
-			}
-			// The policy counts as well as the rules: heldPolicy could put it in force again.
-			from := decodePolicy(string(r.Policies[rules.Policy]))
-			return len(rules.Rules.Agents) > 0 || from != nil && len(from.Agents) > 0
-		}
 		for _, part := range slices.Sorted(maps.Keys(r.Parts)) {
-			if p := r.Parts[part]; p != nil && (p.Replaced || gives(p.Live) || gives(p.Deploying)) {
+			if p := r.Parts[part]; p != nil && is(r, part, p) {
 				out = append(out, gateway{provider: provider, part: part})
 			}
 		}
@@ -270,8 +277,8 @@ func stillGiven(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) ([]gateway,
 	return out, nil
 }
 
-// whyGiven says why these gateways still give something, and whether a person must help.
-func whyGiven(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, p *v1alpha1.AccessPolicy, given []gateway) (string, bool, error) {
+// whyGiven says why these gateways still give `what`, which was deleted at `since`, and whether a person must help.
+func whyGiven(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, since time.Time, what string, given []gateway) (string, bool, error) {
 	var waits, blocks []string
 	for _, g := range given {
 		at := &orgAt{provider: g.provider, part: g.part}
@@ -283,10 +290,10 @@ func whyGiven(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, p
 		}
 		v := at.waiting(platform)
 		if _, there := platform.Spec.Providers[g.provider]; !there {
-			v = verdict{status.False, "NotFound", "it isn't one of the Platform's providers any more, so nobody can take the rights away there. Put it back"}
+			v = verdict{status.False, "NotFound", "it isn't one of the Platform's providers any more, so nobody can take " + what + " away there. Put it back"}
 		} else if v.status != status.False {
-			v.message = "a copy of the gateway can still give the rights"
-			if now().Sub(p.DeletionTimestamp.Time) >= notLiveAfter { // whatever the cause
+			v.message = "a copy of the gateway can still give " + what
+			if now().Sub(since) >= notLiveAfter { // whatever the cause
 				v.status, v.message = status.False, fmt.Sprintf("%s, %s after the deletion. The Platform's GatewaysDeployed says why", v.message, notLiveAfter)
 			}
 		}
@@ -524,6 +531,7 @@ func accepted(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, p *v1alpha1.A
 	if err := errors.Join(k.Live.List(ctx, agents, client.InNamespace(o.Name)), k.Live.List(ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return nil, nil, nil, err
 	}
+	tools.Items = staying(tools.Items) // so that no version waits for the document of one that goes
 	apis, err := apisOf(ctx, k, o.Name, tools.Items)
 	if err != nil {
 		return nil, nil, nil, err
@@ -831,6 +839,7 @@ func describe(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, r *policyReco
 	if err := errors.Join(k.List(ctx, agents, client.InNamespace(o.Name)), k.List(ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return nil, err
 	}
+	tools.Items = staying(tools.Items)
 	apis, err := apisOf(ctx, k, o.Name, tools.Items)
 	if err != nil {
 		return nil, err

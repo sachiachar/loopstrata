@@ -1384,6 +1384,7 @@ func TestAToolIsPublished(t *testing.T) {
 
 	// Another Tool of the same name.
 	remove(t, w.tool)
+	goes(t, w.tool)
 	again := newTool("ap-tool", "orders", "https://new.example.net/openapi.json")
 	put(t, cluster.Git, again)
 	becomes(t, again, "Published", "False", "NewOwner")
