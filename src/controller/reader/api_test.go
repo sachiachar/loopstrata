@@ -8,6 +8,10 @@ import (
 	"loopstrata.org/controller/drivers"
 )
 
+// A document's copy says for each operation which method and path it calls, and at which server. The policy approves these.
+//
+// Rule: docs/CONTROLLER.md#tool
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
 func TestWhatACopySaysOfItsCalls(t *testing.T) {
 	w := trimWorld(t)
 	a := w.docAt(1, strings.ReplaceAll(orders, `"requestBody": {"$ref": "https://other.example.net/refund.json"}, `, ""), "get_order", "delete_order", "issue_refund")
@@ -27,6 +31,8 @@ func TestWhatACopySaysOfItsCalls(t *testing.T) {
 }
 
 // Only a copy has one server, and one operation for each operationId. In anything else, nobody could tell where a call goes.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
 func TestWhatIsNoCopyHasNoCalls(t *testing.T) {
 	const get = `"/a": {"get": {"operationId": "x"}}`
 	for name, document := range map[string]string{

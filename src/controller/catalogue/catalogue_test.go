@@ -31,6 +31,10 @@ func TestASchemaThatIsNotUnderstoodIsRefused(t *testing.T) {
 	}
 }
 
+// Each driver in the catalogue has its parts, its settings and only known features. A feature that needs a setting counts only with that
+// setting.
+//
+// Rule: docs/DRIVERS.md#features
 func TestEachDriverHasWhatTheChecksRead(t *testing.T) {
 	c := Drivers()
 	if len(c.Drivers) == 0 || len(c.Features) == 0 {
@@ -59,6 +63,8 @@ func TestEachDriverHasWhatTheChecksRead(t *testing.T) {
 	}
 }
 
+// A feature can be taken from a driver for a test, and the catalogue itself stays as it is. A feature or a driver that isn't there is
+// refused.
 func TestWithout(t *testing.T) {
 	less, err := Drivers().Without("substrate", "suspend")
 	if err != nil {
@@ -77,6 +83,10 @@ func TestWithout(t *testing.T) {
 	}
 }
 
+// The catalogue says which keys a provider's Secret must have, for its driver and its way to sign in. An unknown driver or way is
+// refused.
+//
+// Rule: docs/DRIVERS.md#what-each-secret-holds
 func TestKeysOf(t *testing.T) {
 	provider := func(driver, auth string) map[string]any {
 		p := map[string]any{"driver": driver}
@@ -107,6 +117,10 @@ func TestKeysOf(t *testing.T) {
 	}
 }
 
+// Defaults are filled in as the API server does it: at each level, and only where nothing is written. The value that was given isn't
+// changed.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
 func TestWithDefaults(t *testing.T) {
 	var s Schema
 	if err := json.Unmarshal([]byte(`{"type": "object", "properties": {

@@ -152,7 +152,10 @@ func (w *world) readTools(address string, operations ...string) Answer {
 
 func unread(a Answer) bool { return a.Unread && a.Found == nil && a.Refused == "" }
 
-// Every form, with JSON and with events, with one page and with several.
+// The reader finds the tools of a server in each version of the protocol. The list can be in JSON or in events, on one page or on
+// several. It ends the session that it began.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestItFindsTheTools(t *testing.T) {
 	first, second := offers("get_order", "list_orders"), offers("issue_refund", "other")
 	// What a server may send before its answer: a comment, an event without data, a notification, and in the old form a request of its own.
@@ -196,6 +199,8 @@ func TestItFindsTheTools(t *testing.T) {
 }
 
 // Every request of a read goes to the address that was checked, though the name leads elsewhere meanwhile.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestAnMCPServerWhoseAddressChanges(t *testing.T) {
 	w := newWorld(t)
 	s := &mcpServer{t: t, old: "2025-11-25", session: "s", pages: []string{offers("a"), offers("b")}}
@@ -216,6 +221,8 @@ func TestAnMCPServerWhoseAddressChanges(t *testing.T) {
 }
 
 // The rules for addresses are those of a document. Nothing is opened.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestMCPServersThatAreRefused(t *testing.T) {
 	w := newWorld(t)
 	w.dns.set("inside.example.net.", records{addresses: []string{"10.96.0.1"}})
@@ -238,6 +245,9 @@ func TestMCPServersThatAreRefused(t *testing.T) {
 	}
 }
 
+// An MCP server in the Org's own namespace can be read with http.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestAnMCPServerOfTheOrg(t *testing.T) {
 	w := newWorld(t)
 	s := &mcpServer{t: t, pages: []string{offers("get_order")}}
@@ -248,6 +258,8 @@ func TestAnMCPServerOfTheOrg(t *testing.T) {
 }
 
 // Two tools with a name that was asked for are refused, on one page or on two. Others may have one name.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestTwoToolsWithOneName(t *testing.T) {
 	for _, pages := range [][]string{{offers("a", "b", "a")}, {offers("a"), offers("b", "a")}} {
 		w := newWorld(t)
@@ -277,7 +289,10 @@ func only(method string, f func(http.ResponseWriter, string, json.RawMessage) bo
 	return func(w http.ResponseWriter, m string, id json.RawMessage) bool { return m == method && f(w, m, id) }
 }
 
-// What the first answer says of the server's form.
+// The first answer decides if the reader tries the older form of the protocol. It doesn't after a refusal, a server's own fault, or an
+// error that only the new form has.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestTheFormOfTheProtocol(t *testing.T) {
 	fails := func(code int, data string) string {
 		return fmt.Sprintf(`{"jsonrpc": "2.0", "id": ID, "error": {"code": %d, "message": "m"%s}}`, code, data)
@@ -319,7 +334,10 @@ func TestTheFormOfTheProtocol(t *testing.T) {
 	}
 }
 
-// What counts as not read. Each has the tool that's asked for, so only the fault stops it.
+// A list with any fault in its form counts as not read, and the reader asks only once. Each case has the tool that's asked for, so only
+// the fault stops it.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestListsThatCantBeRead(t *testing.T) {
 	const j, e = "application/json", "text/event-stream"
 	good := `{"jsonrpc": "2.0", "id": ID, "result": {"resultType": "complete", "tools": [{"name": "a"}]}}`
@@ -367,7 +385,9 @@ func TestListsThatCantBeRead(t *testing.T) {
 	}
 }
 
-// A fault after the first request, in the old form. The session is ended all the same, if there's one.
+// If a server of the old form fails after the first request, its list counts as not read. A session that began is ended all the same.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestAnOldServerThatFails(t *testing.T) {
 	const j = "application/json"
 	begun := func(version, session string) func(http.ResponseWriter, string, json.RawMessage) bool {
@@ -401,6 +421,9 @@ func TestAnOldServerThatFails(t *testing.T) {
 	}
 }
 
+// A redirect of an MCP server isn't followed, whatever its kind. Nothing inside the cluster is called.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestAListIsNotRedirected(t *testing.T) {
 	for _, status := range []int{301, 302, 303, 307, 308} {
 		w := newWorld(t)
@@ -418,6 +441,8 @@ func TestAListIsNotRedirected(t *testing.T) {
 }
 
 // The limits are for the whole read: its pages, its bytes and its time.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestTheLimitsOfAList(t *testing.T) {
 	list := func(tools, cursor string) string {
 		return `{"jsonrpc": "2.0", "id": ID, "result": {"tools": [` + tools + `], "nextCursor": "` + cursor + `"}}`
@@ -503,6 +528,8 @@ func TestTheLimitsOfAList(t *testing.T) {
 }
 
 // A server that never answers the end of its session delays the answer by a second at most.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestTheEndOfASessionDoesNotWait(t *testing.T) {
 	w := newWorld(t)
 	s := &mcpServer{t: t, old: "2025-11-25", session: "s", pages: []string{offers("a")}}
@@ -524,6 +551,10 @@ func TestTheEndOfASessionDoesNotWait(t *testing.T) {
 
 // --- the program's two sides ---
 
+// The reader answers the controller's question for an MCP server's tools. A question with a field that it doesn't know, such as a token,
+// is refused.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestTheHandlerOfTools(t *testing.T) {
 	w := newWorld(t)
 	w.serve("mcp.example.net.", public, "443", true, (&mcpServer{t: t, pages: []string{offers("x")}}).serve)
@@ -538,6 +569,8 @@ func TestTheHandlerOfTools(t *testing.T) {
 }
 
 // Documents and lists of tools share the five places.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestListsAndDocumentsShareThePlaces(t *testing.T) {
 	w := newWorld(t)
 	release := make(chan struct{})
@@ -561,6 +594,11 @@ func TestListsAndDocumentsShareThePlaces(t *testing.T) {
 	}
 }
 
+// The controller's messages have only words of its own. An answer of the reader with other words, or with a tool that nobody asked for,
+// counts as not read. No message shows the address's query.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
+// Rule: SECURITY.md#what-counts
 func TestTheClientSaysOnlyWhatItKnowsOfTools(t *testing.T) {
 	const cant = "the reader's answer can't be read"
 	for _, c := range []struct{ answer, reason, says string }{

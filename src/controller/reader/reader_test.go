@@ -260,6 +260,9 @@ const public = "93.184.215.14" // an address on the internet
 
 // --- what it reads ---
 
+// The reader finds the operations that were asked for, in JSON and in YAML. One that isn't in the document isn't in the answer.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestItFindsTheOperations(t *testing.T) {
 	w := newWorld(t)
 	w.serve("docs.example.net.", public, "443", true, text(openapi("", "get_order", "list_orders")))
@@ -275,6 +278,8 @@ func TestItFindsTheOperations(t *testing.T) {
 }
 
 // A Service in the Org's own namespace has an address of the cluster.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestItReadsAServiceOfTheOrg(t *testing.T) {
 	w := newWorld(t)
 	w.serve("orders.acme.svc.cluster.local.", "10.96.4.20", "8080", false, text(openapi("", "get_order")))
@@ -288,6 +293,8 @@ func TestItReadsAServiceOfTheOrg(t *testing.T) {
 // --- what it refuses ---
 
 // These are refused by their name. Nothing is looked up, and nothing is opened.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestNamesThatAreRefused(t *testing.T) {
 	w := newWorld(t)
 	for _, address := range []string{
@@ -319,6 +326,8 @@ func TestNamesThatAreRefused(t *testing.T) {
 }
 
 // A public name that leads into the cluster, to a private network or to a metadata service is refused. Nothing is opened.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestNamesThatLeadInsideAreRefused(t *testing.T) {
 	w := newWorld(t, "45.79.0.1/32") // the API server's public address, set at installation
 	for i, ip := range []string{
@@ -358,6 +367,8 @@ func TestNamesThatLeadInsideAreRefused(t *testing.T) {
 }
 
 // A Service of type ExternalName is an alias: DNS answers with a CNAME. It could lead to another Org's Service.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestAServiceThatIsAnAliasIsRefused(t *testing.T) {
 	w := newWorld(t)
 	w.dns.set("orders.acme.svc.cluster.local.", records{alias: "orders.birch.svc.cluster.local.", addresses: []string{"10.96.7.7"}})
@@ -378,6 +389,8 @@ func TestAServiceThatIsAnAliasIsRefused(t *testing.T) {
 }
 
 // The search list of the reader's pod would make `orders.birch` into another Org's Service. The reader asks for the full name only.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestItAsksForTheFullNameOnly(t *testing.T) {
 	w := newWorld(t)
 	w.serve("orders.birch.svc.cluster.local.", "10.96.8.8", "443", true, text(openapi("", "x")))
@@ -395,6 +408,8 @@ func TestItAsksForTheFullNameOnly(t *testing.T) {
 }
 
 // A name whose address changes after the check doesn't reach the new address: the reader connects to the one that it checked.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestANameWhoseAddressChanges(t *testing.T) {
 	w := newWorld(t)
 	w.serve("", public, "443", true, text(openapi("", "x")))
@@ -418,6 +433,8 @@ func TestANameWhoseAddressChanges(t *testing.T) {
 }
 
 // A redirect isn't followed, to a place inside or outside.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestARedirectIsNotFollowed(t *testing.T) {
 	w := newWorld(t)
 	inside := w.serve("", "10.96.0.1", "443", true, text(openapi("", "x")))
@@ -434,6 +451,8 @@ func TestARedirectIsNotFollowed(t *testing.T) {
 }
 
 // Each server that the document names gets the same check as its address.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestTheServersInTheDocument(t *testing.T) {
 	w := newWorld(t)
 	w.dns.set("api.example.net.", records{addresses: []string{public}})
@@ -473,6 +492,8 @@ func TestTheServersInTheDocument(t *testing.T) {
 
 // Too many servers is "not read", and it's found out before they are made: an Org's document mustn't keep one of the five slots for long, or
 // fill the reader's memory.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestTooManyServers(t *testing.T) {
 	w := newWorld(t)
 	enum := make([]string, 100_000) // before the fix, 200 MB of addresses, and minutes
@@ -516,6 +537,8 @@ func TestParseStopsInTime(t *testing.T) {
 }
 
 // What can't be read is only "not read": nothing says what answered.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestWhatCantBeRead(t *testing.T) {
 	w := newWorld(t)
 	w.reader.longest = 500 * time.Millisecond
@@ -562,6 +585,8 @@ func TestWhatCantBeRead(t *testing.T) {
 }
 
 // It sends no credential, uses no proxy of the environment, and follows no reference to another document.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestItSendsNothingElsewhere(t *testing.T) {
 	proxied := make(chan string, 10)
 	proxy := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, q *http.Request) { proxied <- q.Host }))
@@ -605,6 +630,10 @@ func TestItSendsNothingElsewhere(t *testing.T) {
 
 // --- the program's two sides ---
 
+// The reader answers the controller's question for a document. A question that's broken, or has a field that it doesn't know, is
+// refused.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestTheHandler(t *testing.T) {
 	w := newWorld(t)
 	w.serve("docs.example.net.", public, "443", true, text(openapi("", "x")))
@@ -626,6 +655,8 @@ func TestTheHandler(t *testing.T) {
 }
 
 // Five at once in one replica, for all Orgs. The sixth gets an answer at once, and tries again later.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestItReadsFiveAtOnce(t *testing.T) {
 	w := newWorld(t)
 	release := make(chan struct{})
@@ -649,6 +680,11 @@ func TestItReadsFiveAtOnce(t *testing.T) {
 	}
 }
 
+// The controller's messages have only words of its own, and names that it asked for. Any other answer of the reader counts as not read.
+// No message shows the address's query.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
+// Rule: SECURITY.md#what-counts
 func TestTheClientSaysOnlyWhatItKnows(t *testing.T) {
 	for _, c := range []struct {
 		answer, reason, says string
@@ -697,6 +733,9 @@ func TestTheClientSaysOnlyWhatItKnows(t *testing.T) {
 	}
 }
 
+// The reader asks the name servers of its pod, for IPv4 and IPv6, and doesn't use the pod's search list.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestNameservers(t *testing.T) {
 	file := t.TempDir() + "/resolv.conf"
 	conf := "search acme.svc.cluster.local svc.cluster.local cluster.local\nnameserver 10.96.0.10\nnameserver fd00::a\noptions ndots:5\n"

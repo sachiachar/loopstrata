@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// The reader doesn't start without the list of the cluster's own public addresses, or with a wrong one. `none` says that there are none.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestParseRanges(t *testing.T) {
 	got, err := parseRanges(" 45.79.0.1/32, 2001:db8::1/32 ,")
 	if want := []netip.Prefix{netip.MustParsePrefix("45.79.0.1/32"), netip.MustParsePrefix("2001:db8::/32")}; err != nil || !slices.Equal(got, want) {

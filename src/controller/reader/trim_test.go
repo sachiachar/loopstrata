@@ -65,6 +65,8 @@ const orders = `{
 
 // The copy has only the operations asked for, their path's parameters, one server and the components that they reference. It's JSON that the
 // reader wrote: the same document gives the same bytes, whatever the order of its keys or its format.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
 func TestTheTrimmedCopy(t *testing.T) {
 	w := trimWorld(t)
 	a := w.docAt(0, orders, "get_order", "missing")
@@ -131,6 +133,8 @@ info: {version: "1.2", title: Orders}
 }
 
 // Each refusal has a document that must be refused, and one close to it that mustn't. Each asks for x.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
 func TestDocumentsThatAreRefused(t *testing.T) {
 	w := trimWorld(t)
 	doc := func(servers, paths, components string) string {
@@ -278,6 +282,8 @@ func TestDocumentsThatAreRefused(t *testing.T) {
 }
 
 // The copy must fit in a ConfigMap. The document may be larger: what isn't copied doesn't count.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
 func TestATrimmedCopyTooLarge(t *testing.T) {
 	w := trimWorld(t)
 	withText := func(n int, also string) string {
@@ -304,6 +310,8 @@ func TestATrimmedCopyTooLarge(t *testing.T) {
 }
 
 // Numbers are written again in a short form, from JSON as from YAML. A version that YAML reads as a number stays in the copy, as text.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
 func TestNumbersInTheCopy(t *testing.T) {
 	w := trimWorld(t)
 	for i, doc := range []string{
@@ -320,6 +328,9 @@ func TestNumbersInTheCopy(t *testing.T) {
 }
 
 // A server's address takes nothing of the query in the document's own address: that can be a token, and the copy is kept.
+//
+// Rule: docs/CONTROLLER.md#the-trimmed-copy
+// Rule: SECURITY.md#what-counts
 func TestTheCopyHasNoTokenOfTheAddress(t *testing.T) {
 	w := trimWorld(t)
 	for i, servers := range []string{"", `"servers": [{"url": ""}],`, `"servers": [{}],`, `"servers": [{"url": "/"}],`} {
@@ -336,6 +347,8 @@ func TestTheCopyHasNoTokenOfTheAddress(t *testing.T) {
 
 // The controller doesn't trust the reader: somebody who takes it over can answer anything, with a hash that fits. Each answer here has one
 // fault, and the first has none.
+//
+// Rule: docs/CONTROLLER.md#keeping-the-copy
 func TestTheControllerChecksTheCopyAgain(t *testing.T) {
 	const server = "https://api.example.net/v1"
 	good := `{"components":{"parameters":{"P":{"in":"query","name":"p"}},"schemas":{"S":{"example":1.50,"type":"string"}}},` +
@@ -420,6 +433,8 @@ func TestTheControllerChecksTheCopyAgain(t *testing.T) {
 
 // Each check ends soon, whatever a copy has: a loop of the controller waits for it. Here 17,000 parameters of a path all lead into one chain of
 // 5,000, for each of its 8 operations. Without a memory of what was checked, that's 680 million steps.
+//
+// Rule: docs/CONTROLLER.md#keeping-the-copy
 func TestALongCheckEnds(t *testing.T) {
 	const wide, deep = 17000, 5000
 	var parameters []string

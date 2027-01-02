@@ -44,6 +44,10 @@ func allTrue(kind string) map[string]Judged {
 	return all
 }
 
+// In each kind, the first condition that isn't True stops those after it, and Ready sums them up. What nobody judged isn't True, and
+// neither is Ready.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestEveryKind(t *testing.T) {
 	for kind, order := range catalogue.TheModel().Conditions {
 		if order[len(order)-1] != Ready {
@@ -78,6 +82,9 @@ func TestEveryKind(t *testing.T) {
 	}
 }
 
+// If two conditions are False, the first in the kind's order gives Ready its reason. The second waits.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestTheFirstOfTwoStops(t *testing.T) {
 	judged := allTrue("Agent")
 	judged["Recoverable"], judged["Granted"] = Judged{False, "NoHistory", "b"}, Judged{False, "NoRole", "a"}
@@ -86,6 +93,9 @@ func TestTheFirstOfTwoStops(t *testing.T) {
 	expect(t, by["Recoverable"], Unknown, "Waiting", "Waits for the step before it.")
 }
 
+// Ready can have a fault of its own. It never makes up for another condition that isn't True.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestReadyJudged(t *testing.T) {
 	judged := allTrue("Org")
 	judged[Ready] = Judged{False, "NotFound", "a"}
@@ -96,6 +106,9 @@ func TestReadyJudged(t *testing.T) {
 	expect(t, judge(t, Resource{Kind: "Org"}, judged)[Ready], Unknown, "Creating", "b")
 }
 
+// A message that's too long is cut, and never in the middle of a character. So the status always fits.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestALongMessageIsCut(t *testing.T) {
 	for _, message := range []string{strings.Repeat("a", mostMessage), strings.Repeat("a", mostMessage+1), strings.Repeat("é", mostMessage), "a" + strings.Repeat("é", mostMessage)} {
 		judged := allTrue("Knowledge")
@@ -108,12 +121,19 @@ func TestALongMessageIsCut(t *testing.T) {
 	}
 }
 
+// An Agent with a Hold isn't Ready, and the message names each Hold. Its other conditions stay as they are.
+//
+// Rule: docs/CONTROLLER.md#status
+// Rule: docs/CONTROLLER.md#holds
 func TestHeld(t *testing.T) {
 	by := judge(t, Resource{Kind: "Agent", HeldBy: []string{"a", "b"}}, allTrue("Agent"))
 	expect(t, by[Ready], False, "Held", "Stopped by a, b.")
 	expect(t, by["Granted"], True, "Done", "")
 }
 
+// A verdict for an unknown kind or condition, or without a proper status and reason, is refused.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestRefused(t *testing.T) {
 	for _, c := range []struct {
 		kind      string
@@ -132,6 +152,9 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+// A condition's time changes only when its status does. So a status that stays the same isn't written again.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestTheTimeChangesWithTheStatusOnly(t *testing.T) {
 	r := Resource{Kind: "Model", Generation: 1}
 	first, err := Conditions(r, allTrue("Model"), now)

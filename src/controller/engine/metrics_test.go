@@ -42,6 +42,10 @@ func tokenOf(t *testing.T, name string, role string, audiences ...string) string
 	return r.Status.Token
 }
 
+// Only a token with the right to read the controller's metrics, and made for them, gets them. They show what isn't True, a loop that's
+// late and a Hold that hasn't stopped its agent. They never have a token or what a provider or a person wrote.
+//
+// Rule: docs/CONTROLLER.md#who-may-read-the-metrics
 func TestTheMetrics(t *testing.T) {
 	const reader = "loopstrata-metrics-reader" // in policies/controller-rights.yaml
 	// It may read the API server's metrics, and not these.

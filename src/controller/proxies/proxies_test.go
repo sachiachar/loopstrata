@@ -100,6 +100,9 @@ func good(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"replica":"one","age":1,"refusesAll":false,"holds":[],"agents":[{"org":"acme","agent":"helper","uid":"u1","template":"helper--v1-abcdef","sandboxes":[{"name":"helper--v1-abcdef"},{"name":"helper--v1-abcdef-2","failingFor":41}]},{"org":"acme","agent":"new","uid":"u2","sandboxes":[]}]}`))
 }
 
+// A replica of `agent-proxy` says to which sandboxes it sends each Agent's requests. One with an old view doesn't count as knowing it.
+//
+// Rule: docs/AGENT-PROXY.md#the-address-for-the-controller
 func TestWhereAReplicaSends(t *testing.T) {
 	ca := newAuthority(t)
 	c, _ := at(t, ca, ca.gives(t, time.Now().Add(time.Hour), identity), good)
@@ -122,6 +125,9 @@ func TestWhereAReplicaSends(t *testing.T) {
 }
 
 // The token goes to agent-proxy only.
+//
+// Rule: docs/AGENT-PROXY.md#the-address-for-the-controller
+// Rule: SECURITY.md#what-counts
 func TestWhoIsNotAgentProxy(t *testing.T) {
 	ca, soon := newAuthority(t), time.Now().Add(time.Hour)
 	for what, shows := range map[string]tls.Certificate{
@@ -139,6 +145,11 @@ func TestWhoIsNotAgentProxy(t *testing.T) {
 	}
 }
 
+// A refusal, a redirect or an answer that can't be read counts as no answer, and names the replica. The token is never shown, and no
+// second address gets it.
+//
+// Rule: docs/AGENT-PROXY.md#the-address-for-the-controller
+// Rule: SECURITY.md#what-counts
 func TestAnswersThatDoNotCount(t *testing.T) {
 	ca := newAuthority(t)
 	for what, answer := range map[string]http.HandlerFunc{
@@ -162,6 +173,10 @@ func TestAnswersThatDoNotCount(t *testing.T) {
 	}
 }
 
+// Each pod of `agent-proxy` that can still send is asked, also one that isn't ready. If one gives no answer, the whole answer doesn't
+// count.
+//
+// Rule: docs/CONTROLLER.md#holds
 func TestWhichPodsAreAsked(t *testing.T) {
 	ca := newAuthority(t)
 	c, calls := at(t, ca, ca.gives(t, time.Now().Add(time.Hour), identity), good)

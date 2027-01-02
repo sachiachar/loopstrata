@@ -12,6 +12,8 @@ import (
 )
 
 // tests/schema/test_model.py has the same Agent and hash. If this fails, every agent that runs would be released again: a new form gets its own number.
+//
+// Rule: docs/CONTROLLER.md#the-revisions-hash
 func TestARevisionsHashStaysWhatItWas(t *testing.T) {
 	spec := `{"archetype": "service", "image": "registry.example.com/example@sha256:` + strings.Repeat("0", 64) + `", "port": 8080, "resources": {"cpu": "1", "memory": "1Gi"}, "settings": {"model": "gemma"}}`
 	for _, change := range []string{spec,
@@ -39,6 +41,8 @@ func hash(t *testing.T, spec any) string {
 }
 
 // A hash is the same from encoding/json's numbers, from Kubernetes' decoder, which gives int64 and float64, and from the text.
+//
+// Rule: docs/CONTROLLER.md#the-revisions-hash
 func TestTheHashDoesNotDependOnTheDecoder(t *testing.T) {
 	var plain map[string]any
 	in := `{"image": "x", "settings": {"a": 1.0, "b": 0.5, "c": 1e21, "d": [1, -0.0, 1e-7]}}`
@@ -51,6 +55,7 @@ func TestTheHashDoesNotDependOnTheDecoder(t *testing.T) {
 	}
 }
 
+// To make the hash of a spec changes nothing in the spec.
 func TestTheHashLeavesTheSpecAsItWas(t *testing.T) {
 	spec := dict(decode(t, `{"image": "x", "resources": {}}`))
 	hash(t, spec)
@@ -59,6 +64,10 @@ func TestTheHashLeavesTheSpecAsItWas(t *testing.T) {
 	}
 }
 
+// A value has one text only, with its keys in order and its numbers in a fixed form. The hash is made from it. A value that has no such
+// text is refused.
+//
+// Rule: docs/CONTROLLER.md#the-revisions-hash
 func TestCanonical(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"b": 1.0, "a": [1.5, null, true]}`:                               `{"a":[1.5,null,true],"b":1}`,
@@ -78,6 +87,10 @@ func TestCanonical(t *testing.T) {
 	}
 }
 
+// Whatever the JSON is, its fixed form is JSON too, and the fixed form of that is the same.
+//
+// Rule: docs/CONTROLLER.md#the-revisions-hash
+// Rule: docs/VULNERABILITIES.md#flaws-in-our-own-code
 func FuzzCanonical(f *testing.F) {
 	for _, s := range append(slices.Clone(numbers), `{"a": [1.0, "<é>"]}`, `" "`) {
 		f.Add(s)
@@ -100,7 +113,9 @@ func FuzzCanonical(f *testing.F) {
 	})
 }
 
-// The other cases here, with the findings they must give, are for References.
+// The shared examples have the same revision hash in Go as in Python.
+//
+// Rule: docs/CONTROLLER.md#the-revisions-hash
 func TestSharedHashes(t *testing.T) {
 	file := filepath.Join("..", "..", "..", "tests", "fixtures", "cases", "hashes.json")
 	b, err := os.ReadFile(file)
@@ -118,6 +133,10 @@ func TestSharedHashes(t *testing.T) {
 	}
 }
 
+// A driver's settings are refused if a field is unknown, missing or wrong, and the message names it. An address in them must be a right
+// one with https.
+//
+// Rule: docs/CONTROLLER.md#one-set-of-rules-in-two-languages
 func TestConfig(t *testing.T) {
 	ok := func(driver, config string) {
 		t.Helper()
@@ -149,7 +168,8 @@ func TestConfig(t *testing.T) {
 	refused("s3", `null`, "config: needs the type object")
 }
 
-// Keywords that no driver uses in each combination, so that a new driver can rely on them.
+// Each limit that a driver can write for its settings is applied. That includes those that no driver combines yet, so a new driver can
+// rely on them.
 func TestConfigKeywords(t *testing.T) {
 	var s catalogue.Schema
 	if err := json.Unmarshal([]byte(`{"type": "object", "required": ["name"], "maxProperties": 4, "properties": {
@@ -188,6 +208,7 @@ func TestConfigKeywords(t *testing.T) {
 	}
 }
 
+// If a rule for a setting can't be run, the setting is refused. It's never taken as right.
 func TestARuleThatCannotRunRefuses(t *testing.T) {
 	var s catalogue.Schema
 	if err := json.Unmarshal([]byte(`{"type": "object", "properties": {"a": {"type": "string"}}, "x-kubernetes-validations": [{"rule": "self.a == 'x'", "message": "a is x"}]}`), &s); err != nil {
@@ -199,6 +220,8 @@ func TestARuleThatCannotRunRefuses(t *testing.T) {
 }
 
 // A value in a config may be a credential put there by mistake, and what's wrong goes into a status.
+//
+// Rule: SECURITY.md#what-counts
 func TestConfigNeverRepeatsAValue(t *testing.T) {
 	for _, config := range []string{`{"auth": "made-up-secret"}`, `{"auth": "oauth", "tokenUrl": "made-up-secret"}`, `{"scope": "made-up-secret"}`, `"made-up-secret"`} {
 		wrong := Config(catalogue.Drivers().Drivers["openai-compatible"].Config, decode(t, config), "config")
@@ -208,6 +231,11 @@ func TestConfigNeverRepeatsAValue(t *testing.T) {
 	}
 }
 
+// An Org's team may write the address of a public host with https, or of a Service of its own. Another Org's Service, a name inside the
+// cluster and an IP address are refused. So is an address that can be read in two ways.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
+// Rule: SECURITY.md#what-counts
 func TestAddressError(t *testing.T) {
 	for address, want := range map[string]string{
 		"https://docs.example.net/a":                   "",
@@ -255,7 +283,11 @@ func TestAddressError(t *testing.T) {
 	}
 }
 
-// Whatever the text is, an address that's allowed has one of two shapes.
+// Whatever the text is, an address that's allowed is one of two kinds. It's a Service of the Org's own, or it has https and leads
+// outside the cluster.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
+// Rule: docs/VULNERABILITIES.md#flaws-in-our-own-code
 func FuzzAddressError(f *testing.F) {
 	for _, s := range []string{"https://docs.example.net/a?b#c", "http://api.acme.svc:80", "https://a@b.c", `https://a\b.c`, "https://[::1]:1", "https://127.1"} {
 		f.Add(s)
@@ -275,6 +307,10 @@ func FuzzAddressError(f *testing.F) {
 	})
 }
 
+// An agent's rights are its own and those of its sets. A set never gives an operation that can't be undone. An agent that the policy
+// doesn't name has none.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestRightsOf(t *testing.T) {
 	policy := dict(decode(t, `{
 		"sets": {"common": {"tools": ["a.read", "a.delete", "b.read"], "models": ["small"], "egress": ["web"]}},
@@ -307,6 +343,10 @@ func TestRightsOf(t *testing.T) {
 	}
 }
 
+// Each operation has an effect, and acts as the user or as the agent. That's also so for what a Knowledge or a Memory offers. Without a
+// word in the Tool, it acts as the user. Two Orgs' Tools of one name stay apart.
+//
+// Rule: docs/CONTROLLER.md#tool
 func TestOperations(t *testing.T) {
 	docs := []Resource{
 		dict(decode(t, `{"kind": "Tool", "metadata": {"namespace": "acme", "name": "crm"}, "spec": {"operations": {"find": {"effect": "read"}}}}`)),
@@ -334,6 +374,9 @@ func TestOperations(t *testing.T) {
 	}
 }
 
+// An internal profile may name only Services of the Org's own namespace. Each other one is named in the message.
+//
+// Rule: docs/CONTROLLER.md#egressprofile
 func TestOutside(t *testing.T) {
 	profile := dict(decode(t, `{"spec": {"internal": true, "rules": [{"http": {"hosts": ["api.acme.svc", "api.globex.svc"]}}, {"https": {"hosts": ["*.globex.svc"]}}]}}`))
 	want := []string{"http://api.globex.svc is a Service outside the Org's namespace, acme", "https://*.globex.svc is a Service outside the Org's namespace, acme"}
