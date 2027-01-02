@@ -46,7 +46,7 @@ def cluster(tmp_path):
 
 
 def run(cluster, shell=("sh",), **change):
-    options = {"org": "acme", "namespace": "langfuse-acme", "url": "https://traces.acme.example.net/base", "check-url": "http://langfuse-web.langfuse-acme.svc:3000"} | {
+    options = {"org": "acme", "namespace": "langfuse-acme", "url": "https://traces.acme.example.net/base"} | {
         k.replace("_", "-"): v for k, v in change.items()}
     r = subprocess.run([*shell, SCRIPT, *(x for k, v in options.items() if v is not None for x in (f"--{k}", v))], capture_output=True, text=True,
                        env={"PATH": f"{cluster}/bin:{os.environ['PATH']}", "CLUSTER": str(cluster)})
@@ -71,13 +71,13 @@ def test_both_secrets_have_the_same_key(cluster):
     made = secrets(cluster)
     assert set(made) == {"langfuse-acme/langfuse-init", "loopstrata-system/traces-acme"}
     ours, theirs = made["loopstrata-system/traces-acme"], values(made["langfuse-acme/langfuse-init"])
-    assert ours["metadata"]["annotations"] == {"loopstrata.org/hosts": "traces.acme.example.net,langfuse-web.langfuse-acme.svc"}
+    assert ours["metadata"]["annotations"] == {"loopstrata.org/hosts": "traces.acme.example.net"}
     key = values(ours)
     assert theirs == {"LANGFUSE_INIT_ORG_ID": f"acme-{UID}", "LANGFUSE_INIT_PROJECT_ID": f"acme-{UID}",
                       "LANGFUSE_INIT_PROJECT_PUBLIC_KEY": key["public-key"], "LANGFUSE_INIT_PROJECT_SECRET_KEY": key["secret-key"]}
     assert key["public-key"].startswith("pk-lf-") and key["secret-key"].startswith("sk-lf-")
     assert len(key["public-key"]) == len(key["secret-key"]) == 70 and key["public-key"][6:] != key["secret-key"][6:]
-    assert "name: traces-acme" in r.stdout and 'checkUrl: "http://langfuse-web.langfuse-acme.svc:3000"' in r.stdout
+    assert "url: https://traces.acme.example.net/base\n    credential: { name: traces-acme }\n" in r.stdout
 
 
 def test_a_trace_of_the_shell_shows_no_key(cluster):
@@ -132,7 +132,7 @@ def test_without_the_right_nothing_is_made(cluster, where):
     ({"url": "https://user:pass@traces.example.net"}, "has a user in it"),
     ({"url": "https://*.example.net"}, "no host name"),
     ({"url": "https://[::1]:3000"}, "no host name"),
-    ({"check_url": "https://TRACES.acme.example.net.:8443/x"}, "the same host"),
+    ({"check_url": "http://langfuse-web.langfuse-acme.svc:3000"}, "no option --check-url"),
     ({"other": "x"}, "no option --other"),
 ])
 def test_what_it_refuses(cluster, change, says):

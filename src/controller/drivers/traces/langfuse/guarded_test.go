@@ -14,7 +14,7 @@ import (
 	"loopstrata.org/controller/drivers"
 )
 
-// A key that can read, and a gateway in front of Langfuse. Langfuse is at 127.0.0.1, and the gateway at localhost: two hosts for the driver.
+// A key that can read, and a gateway in front of Langfuse. The driver knows only the gateway.
 
 // gateway leads a call on to Langfuse if lets says so, and answers it with 404 if not.
 type gateway struct {
@@ -41,11 +41,12 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.to.ServeHTTP(w, r)
 }
 
-func onlyNewTraces(r *http.Request) bool {
-	return r.Method == http.MethodPost && r.URL.Path == newTraces
+// onlyTheTwo is the rule that the gateway must have.
+func onlyTheTwo(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == newTraces || r.Method == http.MethodGet && r.URL.Path == projects
 }
 
-// behind is a Langfuse whose key can read, behind a gateway that lets only new traces through.
+// behind is a Langfuse whose key can read, behind a gateway that lets only the two calls through.
 func behind(t *testing.T) (*standIn, *gateway, *Driver, drivers.Provider) {
 	t.Helper()
 	s, d, p := start(t)
@@ -72,12 +73,10 @@ func behind(t *testing.T) (*standIn, *gateway, *Driver, drivers.Provider) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &gateway{lets: onlyNewTraces, to: httputil.NewSingleHostReverseProxy(inside)}
+	g := &gateway{lets: onlyTheTwo, to: httputil.NewSingleHostReverseProxy(inside)}
 	server := httptest.NewServer(g)
 	t.Cleanup(server.Close)
-	q := provider(strings.Replace(server.URL, "127.0.0.1", "localhost", 1), "127.0.0.1, localhost", public, secret)
-	q.Config = map[string]any{"checkUrl": p.URL}
-	return s, g, d, q
+	return s, g, d, provider(server.URL, "127.0.0.1", public, secret)
 }
 
 func TestAKeyThatReadsBehindAGateway(t *testing.T) {
@@ -93,24 +92,19 @@ func TestAKeyThatReadsBehindAGateway(t *testing.T) {
 	if err := d.Check(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.calls) > 0 {
-		t.Errorf("it asks the gateway whose project it is: %v", g.calls)
-	}
+	g.calls = nil
 	got, err := d.KeepProject(t.Context(), p, acme)
-	if err != nil || !got.WriteOnly || !got.ByAddress || got.ID != "acme-"+uid || got.Host != "localhost" || !strings.HasPrefix(got.Address, p.URL) {
+	if err != nil || !got.WriteOnly || !got.ByAddress || got.ID != "acme-"+uid || got.Host != "127.0.0.1" || !strings.HasPrefix(got.Address, p.URL) {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	if len(g.calls) != len(others)+2 { // with the empty trace, and the one with another Host
+	if len(g.calls) != len(others)+3 { // with the project, the read, and the empty trace
 		t.Errorf("it tries %v", g.calls)
-	}
-	if hosts := d.Hosts(p); len(hosts) != 1 || hosts[0] != "127.0.0.1" {
-		t.Errorf("its Secret must name %v", hosts)
 	}
 }
 
 func TestAnAddressThatLetsMoreThrough(t *testing.T) {
 	_, g, d, p := behind(t)
-	inside, _ := url.Parse(p.Config["checkUrl"].(string))
+	here, _ := url.Parse(p.URL)
 	is := func(method, path string) func(*http.Request) bool {
 		return func(r *http.Request) bool { return r.Method == method && r.URL.Path == path }
 	}
@@ -120,7 +114,6 @@ func TestAnAddressThatLetsMoreThrough(t *testing.T) {
 	}{
 		"all":                      {func(*http.Request) bool { return true }, "GET " + observations},
 		"reads of traces":          {is("GET", observations), "GET " + observations},
-		"the project":              {is("GET", "/api/public/projects"), "GET /api/public/projects"},
 		"its health":               {is("GET", "/api/public/health"), "GET /api/public/health"},
 		"the older way to send":    {is("POST", "/api/public/ingestion"), "POST /api/public/ingestion"},
 		"MCP, which reads by POST": {is("POST", "/api/public/mcp"), "POST /api/public/mcp"},
@@ -129,10 +122,13 @@ func TestAnAddressThatLetsMoreThrough(t *testing.T) {
 		"that start, with POST": {func(r *http.Request) bool {
 			return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, newTraces)
 		}, "POST " + newTraces + "/../../../ingestion"},
-		"all for Langfuse's name": {func(r *http.Request) bool { return r.Host == inside.Host }, "with checkUrl's host in its Host header"},
+		"what starts as the project": {func(r *http.Request) bool {
+			return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projects)
+		}, "GET " + projects + "/../v2/observations"},
+		"all for every other name": {func(r *http.Request) bool { return r.Host != here.Host }, "with another name in its Host header"},
 	} {
 		t.Run(what, func(t *testing.T) {
-			g.lets = func(r *http.Request) bool { return onlyNewTraces(r) || c.lets(r) }
+			g.lets = func(r *http.Request) bool { return onlyTheTwo(r) || c.lets(r) }
 			got, err := d.KeepProject(t.Context(), p, acme)
 			fails(t, err, "KeyCanRead", false, c.says)
 			if got.Headers != nil || got.WriteOnly {
@@ -153,7 +149,7 @@ func TestWhatAnAddressAnswers(t *testing.T) {
 	} {
 		g.lets = func(*http.Request) bool { return true }
 		g.to = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if onlyNewTraces(r) {
+			if onlyTheTwo(r) {
 				to.ServeHTTP(w, r)
 				return
 			}
@@ -172,7 +168,7 @@ func TestWhatAnAddressAnswers(t *testing.T) {
 
 	// One that's open counts more than one that gives no answer.
 	g.to = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if onlyNewTraces(r) || strings.HasSuffix(r.URL.Path, "/mcp") {
+		if onlyTheTwo(r) || strings.HasSuffix(r.URL.Path, "/mcp") {
 			to.ServeHTTP(w, r)
 			return
 		}
@@ -181,20 +177,42 @@ func TestWhatAnAddressAnswers(t *testing.T) {
 	_, err := d.KeepProject(t.Context(), p, acme)
 	fails(t, err, "KeyCanRead", false, "POST /api/public/mcp")
 
+	// So also if the gateway refuses all the rest, and has no answer for a read only.
+	g.to = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case onlyTheTwo(r) || strings.HasSuffix(r.URL.Path, "/mcp"):
+			to.ServeHTTP(w, r)
+		case strings.HasSuffix(r.URL.Path, "/observations"):
+			w.WriteHeader(503)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	_, err = d.KeepProject(t.Context(), p, acme)
+	fails(t, err, "KeyCanRead", false, "POST /api/public/mcp")
+
 	// A gateway without a route refuses all. That proves nothing.
 	g.to, g.lets, g.calls = to, func(*http.Request) bool { return false }, nil
 	_, err = d.KeepProject(t.Context(), p, acme)
-	fails(t, err, "Refused", false, "doesn't take new traces")
+	fails(t, err, "Refused", false, "must let that call through")
 	if len(g.calls) != 1 {
 		t.Errorf("it goes on: %v", g.calls)
 	}
 
-	// Another's project is refused before the gateway gets a call.
-	g.lets, g.calls, s.projects = onlyNewTraces, nil, []string{"globex-" + uid}
+	// Nor does one that says whose project it is, and takes no traces.
+	g.lets, g.calls = func(r *http.Request) bool { return r.URL.Path == projects }, nil
+	_, err = d.KeepProject(t.Context(), p, acme)
+	fails(t, err, "Refused", false, "doesn't take new traces")
+	if len(g.calls) != 3 {
+		t.Errorf("it goes on: %v", g.calls)
+	}
+
+	// Another's project is refused before anything else is tried.
+	g.lets, g.calls, s.projects = onlyTheTwo, nil, []string{"globex-" + uid}
 	_, err = d.KeepProject(t.Context(), p, acme)
 	fails(t, err, "NotOurs", false, "")
-	if len(g.calls) > 0 {
-		t.Errorf("it calls the gateway: %v", g.calls)
+	if len(g.calls) != 1 {
+		t.Errorf("it goes on: %v", g.calls)
 	}
 }
 
@@ -203,42 +221,12 @@ func TestAKeyThatOnlyWritesNeedsNoGateway(t *testing.T) {
 	s.reads = false
 	g.lets = func(*http.Request) bool { return true }
 	got, err := d.KeepProject(t.Context(), p, acme)
-	if err != nil || !got.WriteOnly || got.ByAddress || len(g.calls) > 0 {
+	if err != nil || !got.WriteOnly || got.ByAddress || len(g.calls) != 2 {
 		t.Errorf("%+v, %v, %v", got, err, g.calls)
 	}
-}
-
-func TestACheckURLThatProvesNothing(t *testing.T) {
-	s, g, d, p := behind(t)
-	was := p.Config["checkUrl"].(string)
-	for what, address := range map[string]string{
-		"the same":     p.URL,
-		"another port": "http://localhost:1",
-		"capitals":     "http://LOCALHOST:1",
-		"a dot":        "http://localhost.:1",
-		"another path": p.URL + "/x",
-	} {
-		p.Config["checkUrl"] = address
-		_, err := d.KeepProject(t.Context(), p, acme)
-		if fails(t, err, "Refused", false, "same host"); len(s.calls)+len(g.calls) > 0 {
-			t.Errorf("%s: it sent the key", what)
-		}
-	}
-	p.Config["checkUrl"] = "http://a b"
-	_, err := d.KeepProject(t.Context(), p, acme)
-	fails(t, err, "Refused", false, "can't be read")
-	if hosts := d.Hosts(p); len(hosts) != 1 || hosts[0] != "" {
-		t.Errorf("a Secret can name %v", hosts)
-	}
-
-	// The Secret must name both hosts.
-	for _, only := range []string{"localhost", "127.0.0.1"} {
-		q := provider(p.URL, only, public, secret)
-		q.Config = map[string]any{"checkUrl": was}
-		g.calls = nil
-		_, err := d.KeepProject(t.Context(), q, acme)
-		if fails(t, err, "HostNotAllowed", false, ""); len(g.calls) > 0 {
-			t.Errorf("with %s only, the gateway got the key", only)
-		}
+	// Behind a gateway, that key is as good: the gateway's refusal hides Langfuse's, and the driver tries the rest.
+	g.lets = onlyTheTwo
+	if got, err := d.KeepProject(t.Context(), p, acme); err != nil || !got.WriteOnly || !got.ByAddress {
+		t.Errorf("%+v, %v", got, err)
 	}
 }

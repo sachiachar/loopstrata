@@ -2,35 +2,36 @@
 # Makes the key of an Org's Langfuse, and puts it in two Secrets. Nobody sees or copies it. Apply the Org first: the project's id has its uid.
 #
 #   new-key.sh --org acme --namespace langfuse-acme \
-#     --url https://traces.acme.example.net --check-url http://langfuse-web.langfuse-acme.svc:3000
+#     --url https://traces.acme.example.net
 #
 # - langfuse-init, in Langfuse's namespace: Langfuse makes the project and the key from it when it starts. Give it to Langfuse with envFrom.
 # - traces-<org>, in loopstrata-system: what the Org's `traces.credential` names.
 #
 # --init-secret and --secret give them other names. To replace a key, give both a new name: this script never changes a Secret.
 #
-# The key can read all traces of the Org. So the url must accept new traces and nothing else. The controller checks that, again and again.
+# The key can read all traces of the Org. So the url must let only two calls through, and refuse all else. The controller checks that, again and again:
+#   POST /api/public/otel/v1/traces   new traces
+#   GET /api/public/projects          whose project the key is for
 # It needs kubectl, openssl, and your right to create Secrets in both namespaces and to read them in Langfuse's.
 set -eu
 set +x # a trace of this script would show the key
 
 stop() { echo "new-key.sh: $*" >&2; exit 1; }
 
-org='' namespace='' url='' check='' init=langfuse-init secret=''
+org='' namespace='' url='' init=langfuse-init secret=''
 while [ $# -gt 0 ]; do
   [ $# -gt 1 ] || stop "$1 needs a value"
   case $1 in
     --org) org=$2 ;;
     --namespace) namespace=$2 ;;
     --url) url=$2 ;;
-    --check-url) check=$2 ;;
     --init-secret) init=$2 ;;
     --secret) secret=$2 ;;
     *) stop "there's no option $1" ;;
   esac
   shift 2
 done
-[ -n "$org" ] && [ -n "$namespace" ] && [ -n "$url" ] && [ -n "$check" ] || stop "give --org, --namespace, --url and --check-url"
+[ -n "$org" ] && [ -n "$namespace" ] && [ -n "$url" ] || stop "give --org, --namespace and --url"
 secret=${secret:-traces-$org}
 for name in "$org" "$namespace" "$init" "$secret"; do
   case $name in *[!a-z0-9.-]* | -* | '') stop "'$name' can't be a name in Kubernetes" ;; esac
@@ -45,9 +46,7 @@ host() {
   case $h in *[!A-Za-z0-9.-]* | '') stop "'$1' has no host name that a Secret can name" ;; esac
   printf %s "${h%.}" | tr '[:upper:]' '[:lower:]'
 }
-outside=$(host "$url")
-inside=$(host "$check")
-[ "$outside" != "$inside" ] || stop "--url and --check-url have the same host. Agents' traces go to that host with the key, so Langfuse's own address needs another one"
+host=$(host "$url")
 
 uid=$(kubectl get orgs.loopstrata.org "$org" -o 'jsonpath={.metadata.uid}') || stop "there's no Org $org to read. Apply it first"
 [ -n "$uid" ] || stop "the Org $org has no uid"
@@ -72,7 +71,7 @@ fi
 # The key goes through a pipe. In an argument, others on this computer could see it. printf is a part of the shell, so it isn't one.
 for_controller() {
   printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"%s","namespace":"loopstrata-system","annotations":{"loopstrata.org/hosts":"%s"}},"data":{"public-key":"%s","secret-key":"%s"}}' \
-    "$secret" "$outside,$inside" "$public" "$private"
+    "$secret" "$host" "$public" "$private"
 }
 for_langfuse() {
   id=$(encoded "$project")
@@ -95,7 +94,6 @@ The key is in two Secrets: $init in $namespace, and $secret in loopstrata-system
     driver: langfuse
     url: $url
     credential: { name: $secret }
-    config: { checkUrl: "$check" }
 
 The Org's TracesReady is True about a minute after both are done.
 EOF

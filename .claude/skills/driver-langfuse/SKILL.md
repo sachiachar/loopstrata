@@ -13,7 +13,7 @@ Module **traces**: [langfuse.py](../../../src/drivers/traces/langfuse.py), and t
 - **The driver also accepts one free server for several Orgs,** each with its own project and key. Then whoever runs or breaks into that server reaches every Org's traces. Use it for tests only. Start Langfuse again with the next Org's id in `LANGFUSE_INIT_ORG_ID` and `LANGFUSE_INIT_PROJECT_ID`: each start adds that project, and keeps the others. [Tested](../../../tests/langfuse/README.md#results) with 4.101.0 on 22 Dec 2026.
 - **The project's id is the owner mark:** `<org>-<uid>`, with the whole uid of the Org. Langfuse takes an id only from `LANGFUSE_INIT_PROJECT_ID`, when it makes the project.
 - **The driver tries to read with the key,** for a day in the year 2000. So a key that can read shows it nobody's traces.
-- **If the key can read, `url` must be a gateway's, and `checkUrl` Langfuse's own.** The driver then tries the gateway. An empty trace must go through, and each call in `others` must be refused with 403, 404, 405 or 421. A new way to read in Langfuse belongs in that list. Try it on a real Langfuse: one that Langfuse refuses by itself proves nothing.
+- **If the key can read, `url` must be a gateway's.** It lets only two calls through: `POST /api/public/otel/v1/traces` and `GET /api/public/projects`. An empty trace must go through, and each call in `others` must be refused with 403, 404, 405 or 421. A new way to read in Langfuse belongs in that list. Try it on a real Langfuse: one that Langfuse refuses by itself proves nothing.
 - **Langfuse's MCP address wants its public name in the `Host` header,** and gives a 403 without it. So a 403 there can be Langfuse's own. Its refusals have a JSON-RPC code, and the driver counts them as open.
 - **It changes nothing in Langfuse.** It reads `/api/public/projects` and `/api/public/v2/observations`. At a gateway, it also sends an empty trace and an empty batch, and Langfuse stores nothing of these (4.101.0, [tested](../../../tests/langfuse/README.md#results)).
 - Agents send OpenTelemetry over HTTP, with its GenAI conventions. Nothing in an agent is Langfuse's own.
@@ -27,21 +27,20 @@ The Org comes first, since the project's id has its uid.
 flowchart LR
     script["new-key.sh"] --> init["Secret langfuse-init"] --> lf["Langfuse"]
     script --> ours["Secret traces-acme"] --> ctl["controller"]
-    ctl -- "checkUrl" --> lf
-    ctl -- "url: is all else refused?" --> gw["gateway:<br/>new traces only"]
+    ctl -- "whose project?<br/>is all else refused?" --> gw["gateway:<br/>two calls only"]
     agents --> gw --> lf
 ```
 
 | | With the script | By hand |
 |---|---|---|
 | **The key** | Can read. Nobody sees it | Has the permissions `Application`, and can't read |
-| **You also need** | A gateway in front of Langfuse, with another host | A user in Langfuse, who makes the key |
-| **What an agent can do with it** | Send traces | Also read prompts, and add scores |
+| **You also need** | A gateway in front of Langfuse | A user in Langfuse, who makes the key |
+| **What an agent can do with it** | Send traces, and read the details of its project | Also read prompts, and add scores |
 
 ### With the script
 
 1. Apply the Org, without `traces` or with those of step 5.
-2. Put a gateway in front of Langfuse that lets only `POST /api/public/otel/v1/traces` through, and answers all else with 404. Agents use its address. The controller needs to reach Langfuse itself too. Agents must not.
+2. Put a gateway in front of Langfuse that lets only `POST /api/public/otel/v1/traces` and `GET /api/public/projects` through, and answers all else with 404. Agents and the controller use its address. Agents must not reach Langfuse itself.
 3. Run [new-key.sh](../../../src/controller/drivers/traces/langfuse/new-key.sh). Its first lines say how. You need the right to create Secrets in both namespaces, and to read them in Langfuse's.
 4. Give Langfuse the Secret `langfuse-init` with `envFrom`, and start it.
 5. Put the `traces` that the script prints in the Org.
@@ -51,12 +50,14 @@ With the Gateway API, such a route is:
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
-metadata: { name: new-traces, namespace: langfuse-acme }
+metadata: { name: traces, namespace: langfuse-acme }
 spec:
   parentRefs: [{ name: traces }]
   hostnames: [traces.acme.example.net]
   rules:
-    - matches: [{ method: POST, path: { type: Exact, value: /api/public/otel/v1/traces } }]
+    - matches:
+        - { method: POST, path: { type: Exact, value: /api/public/otel/v1/traces } }   # new traces
+        - { method: GET, path: { type: Exact, value: /api/public/projects } }          # whose project the key opens
       backendRefs: [{ name: langfuse-web, port: 3000 }]
 ```
 
@@ -72,6 +73,8 @@ spec:
 
 ## Watch out for
 
+- **`GET /api/public/projects` shows a project's `metadata`,** which an admin can fill with any text. An agent that somebody tricks can read it. So put nothing secret there. The call also gives the project's id, name and retention, and the organization's id and name. It gives nothing else (4.107.0, read in its code, and tried on 2 Jan 2027 with a key that can read).
+- **If Langfuse's database is down, its reads fail and the rest answers.** That looks nearly like an open gateway. The driver then says `NoAnswer`, and the key stays. If `health` isn't open, a gateway is there, and one open call is enough for `KeyCanRead`.
 - **A new key can read everything,** unless you choose its permissions. They can't be changed later. 4.85.0 has `Application`, and 4.80.0 doesn't.
 - **Take only a 403 that names `traces:read` as proof that a key can't read.** Langfuse gives a 403 for other reasons too. The older addresses, such as `/api/public/traces`, give every key a 404 unless `LANGFUSE_MIGRATION_V4_WRITE_MODE` is `dual`. If a new version of Langfuse words its refusal differently, each Org becomes `KeyCanRead`: test the driver before you upgrade.
 - **The rights follow the secret key.** Langfuse accepts it with another key's public key.
@@ -90,6 +93,7 @@ spec:
 
 - **Making projects with a licence.** The driver could then make each Org's project by API. The project's `metadata` could hold the mark.
 - The address and the plain headers that an agent needs, such as `x-langfuse-ingestion-version`. They come with the step that builds agents.
+- **The one address for agents and for the checks** has run with stand-ins only. The runs below had a second address for the checks.
 - A Gateway with an HTTPRoute in front of Langfuse, as in the example above. The driver [ran with agentgateway](../../../tests/langfuse/README.md#results) that had the same rule in a file.
 - The key with which METIS reads traces for an Eval. It can't be the driver's.
 - **An Org gets no key for traces before its sandboxes are ready.** [Its loop](../../../src/controller/loops/org.go) goes step by step. So if Substrate doesn't answer, or doesn't know the controller, `TracesReady` stays `Unknown`, `Waiting`.

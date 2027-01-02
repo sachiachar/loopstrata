@@ -175,9 +175,10 @@ func TestAKeyThatIsntForOneProject(t *testing.T) {
 func TestWhatShowsThatAKeyOnlyWrites(t *testing.T) {
 	s, d, p := start(t)
 	s.reads = true
-	if got, err := d.KeepProject(t.Context(), p, acme); err != nil || got.WriteOnly {
-		t.Errorf("a key that can read: %+v, %v", got, err)
-	}
+	_, err := d.KeepProject(t.Context(), p, acme)
+	fails(t, err, "Refused", false, "doesn't take new traces") // the stand-in has no such path
+	// The rest of Langfuse answers as a key that can read gets it. So only that refusal can give the key.
+	rest := func(w http.ResponseWriter) bool { w.WriteHeader(200); _, _ = w.Write([]byte("{}")); return true }
 	for what, c := range map[string]struct {
 		status int
 		body   string
@@ -190,15 +191,19 @@ func TestWhatShowsThatAKeyOnlyWrites(t *testing.T) {
 		"yes, and what it is for": {200, `{"message":"traces:read"}`},
 	} {
 		s.instead = func(w http.ResponseWriter, r *http.Request) bool {
-			if !strings.HasSuffix(r.URL.Path, "/observations") {
+			if r.URL.Path == projects {
 				return false
+			}
+			if !strings.HasSuffix(r.URL.Path, "/observations") {
+				return rest(w)
 			}
 			w.WriteHeader(c.status)
 			_, _ = w.Write([]byte(c.body))
 			return true
 		}
-		if got, err := d.KeepProject(t.Context(), p, acme); err != nil || got.WriteOnly {
-			t.Errorf("%s: %+v, %v", what, got, err)
+		got, err := d.KeepProject(t.Context(), p, acme)
+		if fails(t, err, "KeyCanRead", false, "GET /api/public/health"); got.WriteOnly || got.Headers != nil {
+			t.Errorf("%s: it gives the key", what)
 		}
 	}
 }
@@ -238,14 +243,18 @@ func TestWhatLangfuseAnswers(t *testing.T) {
 	}
 	// Each of the two calls can fail.
 	s.instead = func(w http.ResponseWriter, r *http.Request) bool {
-		if strings.HasSuffix(r.URL.Path, "/observations") {
+		switch {
+		case r.URL.Path == projects:
+			return false
+		case strings.HasSuffix(r.URL.Path, "/observations"): // its database is down, and all else answers
 			w.WriteHeader(502)
-			return true
 		}
-		return false
+		return true
 	}
-	_, err := d.KeepProject(t.Context(), p, acme)
-	fails(t, err, "NoAnswer", true, "502")
+	got, err := d.KeepProject(t.Context(), p, acme)
+	if fails(t, err, "NoAnswer", true, "502"); got.Headers != nil || got.WriteOnly {
+		t.Error("it gives the key")
+	}
 }
 
 func TestTheKeyGoesOnlyWhereItMay(t *testing.T) {

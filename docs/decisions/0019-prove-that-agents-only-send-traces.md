@@ -2,7 +2,7 @@
 
 | Status | Date |
 |---|---|
-| Accepted | 31 Dec 2026 |
+| Replaced by [0023](0023-one-address-for-a-trace-store.md) | 31 Dec 2026 |
 
 ## The problem
 

@@ -633,17 +633,17 @@ flowchart LR
     person(["Platform admin"]) -- "makes the project<br/>and its key,<br/>or runs a script" --> store["trace store"]
     person -- "puts the key in place,<br/>or the script does" --> provider["the Secret that the Org's<br/>traces.credential names"]
     provider --> ctl["controller"]
-    ctl -- "whose project? can the key read?" --> store
-    ctl -- "if it can: is all but<br/>new traces refused?" --> address["the address<br/>that agents use"]
-    address -- "new traces only" --> store
+    ctl -- "whose project? can the key read?<br/>if it can: is all else refused?" --> address["the address<br/>that agents use"]
+    address -- "only new traces, and<br/>whose project it is" --> store
     ctl -- "only if all is right" --> traces["Secret traces,<br/>in the Org's namespace"]
 ```
 
 - **The store is in the Org's `traces`,** and never on the Platform. Its Secret is in the controller's namespace. What's wrong with either is in the Org's `TracesReady`.
 - **The driver says whose project it is, and whether the key can read.** It tries to read, as [issue 37](https://github.com/sachiachar/loopstrata/issues/37) agreed. If it can't tell, the key counts as one that can.
-- **A key that can read needs an address that accepts new traces and nothing else.** The driver must prove that ([decision 0019](decisions/0019-prove-that-agents-only-send-traces.md)). Without the proof, the key goes to no Org: `TracesReady` is `False` with the reason `KeyCanRead`.
-- **`langfuse` proves it with `checkUrl`,** Langfuse's own address, which has another host than `url`. There it asks whose project it is, and tries to read. At `url`, it sends an empty trace, which must be accepted. It then tries [other calls](../src/controller/drivers/traces/langfuse/langfuse.go), such as reads, writes in an older way, and paths with dots. Each must get 403, 404, 405 or 421. Any other answer counts as open, and so does a refusal that Langfuse's MCP address gave itself. No answer is `NoAnswer`.
-- **The proof is a sample.** It can't try each path. So let only the one call through, and don't list what to refuse.
+- **A key that can read needs an address that lets only two calls through:** new traces, and whose project the key opens. The driver must prove that ([decision 0023](decisions/0023-one-address-for-a-trace-store.md)). Without the proof, the key goes to no Org: `TracesReady` is `False` with the reason `KeyCanRead`.
+- **`langfuse` asks everything at the store's `url`,** where agents send their traces too. There it asks whose project it is, and tries to read. If the key can read, or the driver can't tell, it sends an empty trace, which must be accepted. It then tries [other calls](../src/controller/drivers/traces/langfuse/langfuse.go), such as reads, writes in an older way, paths with dots, and another name in the `Host` header. Each must get 403, 404, 405 or 421. Any other answer counts as open, and so does a refusal that Langfuse's MCP address gave itself. No answer is `NoAnswer`, unless another call is open. If only the reads give no answer and the rest of Langfuse is open, that's `NoAnswer` too: its database can be down.
+- **An agent can read the details of its own Org's project,** if somebody tricks it: the id, the name, `metadata`, and for how long traces are kept. Also the id and the name of the organization in Langfuse. So put nothing secret there.
+- **The proof is a sample.** It can't try each path. So let only the two calls through, and don't list what to refuse.
 - **Somebody can open that address later.** So the controller tries again each minute, and not each 10 minutes. If a call gets through, it removes the Secret. Until then, agents could read for about a minute.
 - **[A script](../src/controller/drivers/traces/langfuse/new-key.sh) makes such a key for Langfuse,** and puts it in both Secrets. Nobody sees or copies it. [How to use it](../.claude/skills/driver-langfuse/SKILL.md#set-it-up-for-an-org).
 - **The Secret has a key for each header,** with the header's whole value. The key's name is `<header>.<hash of the store's host>`. It has the Org's mark, and the label that lets the Org's sandboxes use it. The annotation `loopstrata.org/hosts` has the store's host. `loopstrata.org/source` has the driver, the store's Secret and its host. `loopstrata.org/address` says where the agents send traces.
