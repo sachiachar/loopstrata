@@ -75,6 +75,27 @@ func QuickTraces(t testing.TB) {
 	t.Cleanup(func() { tracesLooks = was })
 }
 
+// QuickLeft makes an Org's loop look for what was left each time that it runs, and run often, until the test ends. Call it before the test starts
+// a controller.
+func QuickLeft(t testing.TB) {
+	t.Helper()
+	was := []time.Duration{leftLooks, orgLooks}
+	leftLooks, orgLooks = 300*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { leftLooks, orgLooks = was[0], was[1] })
+}
+
+// IsLeft is isLeft.
+func IsLeft(template string, agents ...*v1alpha1.Agent) bool {
+	by := map[string]*v1alpha1.Agent{}
+	for _, a := range agents {
+		by[a.Name] = a
+	}
+	return isLeft(template, by)
+}
+
+// LeftLooks is how far apart two searches are.
+func LeftLooks() time.Duration { return leftLooks }
+
 // QuickAgents makes the loops for Agents and for the broker's routes look often, until the test ends. Call it before the test starts a controller.
 func QuickAgents(t testing.TB) {
 	t.Helper()

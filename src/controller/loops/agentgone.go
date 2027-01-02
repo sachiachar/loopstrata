@@ -16,7 +16,6 @@ import (
 	"loopstrata.org/controller/api/v1alpha1"
 	"loopstrata.org/controller/drivers"
 	"loopstrata.org/controller/engine"
-	"loopstrata.org/controller/routes"
 )
 
 // cleanUp removes what was made for an Agent that's being deleted: its sandboxes and then their templates, and its client, the client's Secret and
@@ -128,14 +127,8 @@ func (g *agents) removeAccount(ctx context.Context, k *engine.Kit, platform *v1a
 			return named(provider, err)
 		}
 	}
-	there, err := credentialOf(ctx, k, a)
-	if isNotOurs(err) || err == nil && there == nil {
-		return nil
-	} else if err != nil {
+	if err := removeCredential(ctx, k, a); err != nil {
 		return err
-	}
-	if err := k.Delete(ctx, there, client.Preconditions{UID: &there.UID, ResourceVersion: &there.ResourceVersion}); client.IgnoreNotFound(err) != nil {
-		return writtenAtBroker(err, "delete the Secret "+routes.SecretOf(a.Namespace, a.Name))
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -178,6 +178,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <li><strong>An agent that hangs or ends counts as a crash.</strong> Every copy of agent-proxy must say that it doesn't answer. Then its sandbox is made again.</li>
 <li><strong>A deleted agent leaves nothing behind.</strong> Its sandboxes, their templates, its client and its credential go first, and then the Agent. If a product is down, the Agent stays and names it. A deleted tool also stays, until no gateway has it. This was tested with stand-ins for the products only.</li>
 <li><strong>A deleted Org goes last.</strong> It waits for its agents, its tools and its policy. It also waits while the customer runs something of its own in the namespace. Then its sandbox space, its users and its namespace go. Nobody can bring the users back. This was tested with stand-ins only.</li>
+<li><strong>The controller looks for what was left.</strong> A person can force an agent's deletion, and then things stay. Every 10 minutes, the controller looks for sandboxes, templates and accounts that no agent has. An account goes at once. A sandbox goes at the second look, so that it cuts off no request.</li>
 <li><strong>Not built:</strong> Evals, and suspending the sandboxes of an agent that a person stopped. agent-proxy already refuses its requests.</li>
 </ul>
 <h2>How it stays safe when things fail</h2>

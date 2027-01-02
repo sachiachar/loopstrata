@@ -984,8 +984,8 @@ The Agents' loop goes as far as `Ready`, for a `service` without an Eval that bl
 - **A sandbox that crashed three times in 10 minutes** is tried again only every 5 minutes: `Crashing`.
 - **After something was taken away, [new sandboxes](#connections-that-stay-open) take the place of those that run.** `status.revisions.current.replacing` names those that must go.
 - **While [a Hold](#holds) is there, the loop starts nothing,** and `Ready` is `False`. It doesn't suspend the sandboxes that run, except those in `replacing` after 15 minutes. `agent-proxy` refuses their requests.
-- **Sandboxes and templates that an earlier Agent left stay as they are,** until the new Agent is deleted too. They're left only if [a person removed the finalizer](#deleting-and-cleaning-up). The new Agent begins with a higher number.
-- **A Secret that an earlier Agent left is `NotOurs`** for a new Agent of that name, until a person deletes it. [Deleting an Agent](#deleting-and-cleaning-up) removes its Secret.
+- **What an earlier Agent left goes by itself,** [within about 20 minutes](#deleting-and-cleaning-up). It's there only if a person removed the finalizer. The new Agent begins with a higher number.
+- **A Secret that an earlier Agent left is `NotOurs`** for a new Agent of that name. It goes with the earlier Agent's client, within about 10 minutes. If that client is gone already, a person deletes the Secret.
 
 **Not built of a release:**
 - Evals, and so the gate.
@@ -1140,16 +1140,23 @@ flowchart TD
 - **If a provider is gone for ever,** a person removes the finalizer. What's left at that provider keeps its [owner mark](#the-owner-mark), so no later Org or Agent gets it.
   A gateway that nobody can reach can keep the old rights. `policy-<org>` then still grants nothing, so a new AccessPolicy doesn't [bring them back](#a-lost-record).
 
-**What else it removes.** Not built yet. A list of what's there is compared with what status and the present step name:
+**What else it removes.** Things can be left if a person removed an Agent's finalizer, or if an Agent's history forgot an old version. Every 10 minutes, [the Org's loop](../src/controller/loops/leftover.go) searches the Org's places for them:
 
 | Left over | Removed |
 |---|---|
-| A sandbox in an Org's atespace that nothing names | After two lists, 15 seconds apart. In version 1 the controller makes every sandbox |
-| A template | When it isn't the current one, the candidate's or that of the newest revision that served |
-| A client that Loopstrata marked, for an Agent that isn't there | With the Org's loop, every 10 minutes |
-| A dataset whose Knowledge isn't there | The same |
+| A sandbox of an Agent that isn't there, or with a lower number than all in its Agent's status | At the second search in a row that finds it |
+| A template of such an Agent, or with such a number | The same, once no sandbox uses it |
+| A client with the Org's mark, for an Agent that isn't there or has another uid | At once, and first its Secret at the broker |
+| A dataset whose Knowledge isn't there | Not built: no loop has that kind yet |
 
-Before it removes one, the controller reads the Agent or the Knowledge from the API server, and not from its copy in memory. It removes nothing for an Agent that has lost its status.
+- **Two searches are further apart than the longest request.** So no request is cut off that began before the first.
+- **The Agents come from the API server,** and not from the copy in memory. They're read after the product's list. So an Agent that's just being made loses nothing.
+- **If an Agent has lost its status,** all its sandboxes and templates stay. One with a higher number than the status has stays too: somebody can have put an old status back.
+- **A name that isn't `<agent>--v<number>-<hash>` stays.** The controller didn't make it.
+- **If a product fails,** the Org stays `Ready`. The log says why, and the next search tries again.
+- **Not found:** a Secret at the broker whose client is gone already. The controller may not list the Secrets there. A person deletes it.
+
+An Agent's own loop removes [the templates that its newer versions don't need](#agent). All of this was tested with stand-ins only.
 
 ## Gateways
 

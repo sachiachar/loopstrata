@@ -27,8 +27,18 @@ import (
 // docs/CONTROLLER.md#org.
 //
 // An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share a trace store.
-// orgGone removes all of that once the Org is being deleted.
-var Org = engine.ForWithCleanUp("org", org, orgGone, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
+// orgGone removes all of that once the Org is being deleted. leftover.go removes what deleted Agents left in these places.
+func Org(mgr ctrl.Manager, k *engine.Kit) error {
+	left := &leftovers{last: map[types.UID]search{}}
+	run := func(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, error) {
+		return org(ctx, k, o, left)
+	}
+	gone := func(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (string, time.Duration, error) {
+		left.forget(o.UID)
+		return orgGone(ctx, k, o)
+	}
+	return engine.ForWithCleanUp("org", run, gone, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})(mgr, k)
+}
 
 // longestStep ends a step at a provider that hangs. It's short enough that all steps of a run, and the status, fit in the engine's limit.
 const longestStep = 15 * time.Second
@@ -38,7 +48,7 @@ const longestStep = 15 * time.Second
 // that accepts new traces only: if somebody opens the address, the key must go soon.
 var orgLooks, tracesLooks = 10 * time.Minute, time.Minute
 
-func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, error) {
+func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, left *leftovers) (time.Duration, error) {
 	judged, err := k.Check(ctx, o)
 	if err != nil {
 		return 0, err
@@ -76,7 +86,11 @@ func org(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (time.Duration, er
 	if often || judged["TracesReady"].Status == status.False {
 		look = tracesLooks
 	}
-	return look, errors.Join(k.WriteStatus(ctx, o, after, judged), again)
+	if err := k.WriteStatus(ctx, o, after, judged); err != nil {
+		return look, errors.Join(err, again)
+	}
+	left.remove(ctx, k, after, judged) // last, so that the status doesn't wait for it
+	return look, again
 }
 
 // afterVersion1 is the fields that an Org has and version 1 doesn't cover.
