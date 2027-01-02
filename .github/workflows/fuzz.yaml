@@ -1,0 +1,32 @@
+# Runs each fuzz test for 10 minutes each night: random inputs for the functions that read what others write. On a pull request, these tests try only their examples.
+# This log is public. So it says which test failed, and never the input: that can show a way to attack what runs today. docs/VULNERABILITIES.md says how to find it again.
+name: Fuzz tests
+
+on:
+  schedule:
+    - cron: "11 2 * * *"              # each night at 02:11 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [FuzzAddressError, FuzzCanonical, FuzzDocument, FuzzRead, FuzzReply, FuzzTools]
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5         # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - run: python3 -I tests/fuzz.py --hide --minutes 10 ${{ matrix.test }}

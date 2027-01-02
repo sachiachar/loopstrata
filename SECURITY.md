@@ -23,7 +23,7 @@ Fixes go to `main`, and then into the next release. Older releases get none. [CH
 
 ## Known flaws
 
-[VULNERABILITIES.md](docs/VULNERABILITIES.md) lists the public flaws in what Loopstrata is built from, and the fix for each.
+[VULNERABILITIES.md](docs/VULNERABILITIES.md) lists the public flaws in what Loopstrata is built from, and the fix for each. It also says [how we look for flaws in our own code](docs/VULNERABILITIES.md#flaws-in-our-own-code).
 
 ## What counts
 

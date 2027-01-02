@@ -120,7 +120,7 @@ def build(console, begin):
         if data.person not in console.people:
             raise Refused("There's no such person.", 404)
         r = JSONResponse({})
-        r.set_cookie("person", data.person, httponly=True, samesite="strict")
+        r.set_cookie("person", console.people[data.person].id, httponly=True, samesite="strict")
         return r
 
     @route("GET", "/api/me")

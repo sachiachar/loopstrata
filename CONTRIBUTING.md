@@ -78,6 +78,7 @@ Only a change to the controller or to `agent-proxy` needs more: Go, in the versi
 | Run the console's tests, and the assistant's | `uv run pytest tests/console tests/assistant` |
 | Run the controller's tests, in `src/controller/` | `go test -count=1 -race -timeout 25m ./...` |
 | Run the tests of `agent-proxy`, in `src/proxy/`, of the identity broker, in `src/broker/`, or of the request's id, in `src/requestid/` | `go test -count=1 -race ./...` |
+| Run [the fuzz tests](docs/VULNERABILITIES.md#flaws-in-our-own-code), for a minute each | `python3 tests/fuzz.py` |
 | Run all the tests in Python | `uv run pytest` |
 | Run the console | `uv run src/console/serve.py` |
 | Show and check the [changelog entries](#the-changelog) of the next release | `python3 src/release/changelog.py`, and with `--check` |
@@ -123,6 +124,7 @@ For a release, a maintainer brings a branch up to date with `main` and runs `pyt
    When a pull request changes only documents, it runs the tests that read one, and skips the slow ones and those in Go. When it adds only its file in `changes/`, it runs none.
    The workflow always refuses hidden files that aren't in [its list](.github/allowed-files.sh), such as `.vscode/` or `.claude/settings.json`:
    editors and coding agents run some of them when a folder is opened.
+   [CodeQL](docs/VULNERABILITIES.md#flaws-in-our-own-code) scans every pull request too.
 4. Sign off each commit (below).
 5. A maintainer reviews it. [GOVERNANCE.md](GOVERNANCE.md) says which changes need more notice.
 

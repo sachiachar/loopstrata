@@ -26,7 +26,7 @@ let query = "";
 export async function traces(only = "") {
   const d = await api(`/traces${ctx.org ? `?org=${encodeURIComponent(ctx.org)}` : ""}`), rows = h("div");
   const is = { "": () => true, failed: bad, hitch: (t) => t.state === "issue" };
-  if (!is[only]) throw Object.assign(new Error("There's no such page."), { status: 404 });
+  if (!Object.hasOwn(is, only)) throw Object.assign(new Error("There's no such page."), { status: 404 });
   const draw = () => rows.replaceChildren(list(d.traces.filter((t) => is[only](t) && `${t.agent} ${t.question || ""} ${t.by} ${t.why}`.toLowerCase().includes(query.toLowerCase())), false,
     d.traces.length ? "None match. Clear the search, or choose All." : "No requests yet. They appear here as soon as someone uses an agent."));
   draw();

@@ -211,11 +211,13 @@ cd src/controller
 gofmt -l .            # prints nothing
 go vet ./...
 go test -count=1 -race -timeout 25m ./...
-go test ./checks -run '^$' -fuzz FuzzAddressError -fuzztime 1m     # and FuzzCanonical
+python3 ../../tests/fuzz.py FuzzAddressError FuzzCanonical FuzzDocument FuzzTools     # random inputs, for a minute each
 go test -count=1 ./checks -run ReferencesAsPython -v -changes 5000 -seed 1  # 300 changes without the flags
 ```
 
 The tests of `loops/` take about 18 minutes with `-race`, because they wait for real retries and for a Lease to expire. Go stops a package after 10 minutes, so keep `-timeout`. On GitHub, four jobs share them, each with its own API server. [split.py](../../tests/split.py) says which tests are in which job.
+
+[Each fuzz test](../../docs/VULNERABILITIES.md#flaws-in-our-own-code) also runs every night on GitHub, for 10 minutes. `FuzzDocument` and `FuzzTools` try the reader with documents and with the answers of an MCP server.
 
 **Keep a laptop awake while they run,** on macOS with `caffeinate -i go test …`. The loops compare saved times with the clock, and that goes on while the computer sleeps. So a test can see a try that comes too early.
 

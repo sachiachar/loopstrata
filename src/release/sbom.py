@@ -49,7 +49,7 @@ def check(program, name, sbom, root=ROOT):
     if not parts["deb"]:
         raise Refused(f"{name}: no system packages")
     folder = root / "src" / MODULES[program]
-    ours = {n for n, version in parts["golang"] if n.startswith("loopstrata.org/")}
+    ours = {n for n, version in parts["golang"] if n.split("/")[0] == "loopstrata.org"}
     if f"loopstrata.org/{MODULES[program]}" not in ours:
         raise Refused(f"{name}: not the program {program}")
     go = re.search(r"^FROM .*\bgolang:(\d+\.\d+\.\d+)", (folder / "Dockerfile").read_text(), re.M)[1]

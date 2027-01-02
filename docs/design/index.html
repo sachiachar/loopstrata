@@ -142,6 +142,7 @@ pre{margin:18px 0 0;padding:16px;background:var(--soft);border-radius:10px;overf
 <tr><td>What only a running platform knows</td><td>Does the provider answer?</td><td>Controller</td></tr>
 </tbody></table></div>
 <p>A check returns findings. Each has the resource, the condition that becomes <code>False</code>, a reason for programs and a message for people. A message never repeats a setting's value, because it could be a secret.</p>
+<p>The code itself is checked too. CodeQL, GitHub's scanner, reads it on each pull request and once a week. Each night, six tests give random inputs to the functions that read what others write. Both are new: no scan has run on GitHub yet.</p>
 <h2>How Python and Go stay equal</h2>
 <figure data-d="cases"><figcaption>CI and the console use Python. The controller uses Go. Both must find the same faults in every shared case.</figcaption></figure>
 <ul><li>174 shared cases each change a set of complete resources, and list the expected findings.</li><li>A test also makes random changes, and compares what the two languages find.</li><li>A new rule without a case for what it refuses fails a test.</li><li>Go refuses a little more in a few inputs. It never refuses less.</li></ul>
