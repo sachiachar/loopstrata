@@ -578,7 +578,9 @@ spec:
         <li>A test shows that the sandbox holds no key and no token.</li>
         <li>A user of another customer is refused.</li>
         <li>After a right is taken away, no running sandbox keeps it.</li>
+        <li>A user over the limit and a customer over its budget are refused.</li>
       </ul>
+      <p>Masking isn’t in it. With agentgateway, personal data that a user types goes to the model service as it is, until 0.4.0.</p>
       <p>New since 0.2.0, and not in a release yet:</p>
       <ul>
         <li><b>Checked replies:</b> agent-proxy checks the form of each reply and writes it again. It refuses hidden text, in a message and in a reply.</li>
@@ -592,6 +594,8 @@ spec:
         <li>A version that fails its tests doesn’t serve, and the version before it goes on serving.</li>
         <li>A test finds a call in the audit record, and shows that an agent can’t change or delete it.</li>
         <li>A stop ends what is running, and not only what starts next.</li>
+        <li>A card number in a prompt doesn’t reach the model service.</li>
+        <li>A recorded demo shows an agent at work.</li>
       </ul>
       <h3>0.5.0: agents search a customer’s documents</h3>
       <ul>

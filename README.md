@@ -140,9 +140,9 @@ spec:
 |---|---|
 | **You can try it** | The API and its checks, the console, [an MCP server for AI tools](src/assistant/README.md), and the controller with stand-ins |
 | **Ran on a test cluster** | [Two customers with a test agent each](tests/two-customers/README.md#results), from sign-in to a tool. The products were real, and the model and the tools were stand-ins. Later, an agent with a real model [answered users in a short test](docs/AGENT-PROXY.md#the-reply) |
-| **Not yet** | A release that can run an agent, an agent for real work, tests before a release, the audit record, document search, and Loops |
+| **Not yet** | A release that can run an agent, an agent for real work, tests before a release, the audit record, masking with agentgateway, document search, and Loops |
 
-The next release is [0.3.0](ROADMAP.md#030): the first agent runs, and answers a customer's users. [CHANGELOG.md](CHANGELOG.md) has the releases so far, and [changes/](changes/) has what is new in `main`.
+The next release is [0.3.0](ROADMAP.md#030): the first agent runs, and answers a customer's users within limits. [CHANGELOG.md](CHANGELOG.md) has the releases so far, and [changes/](changes/) has what is new in `main`.
 
 ## Documents
 
