@@ -93,8 +93,7 @@ spec:
 
 - **Making projects with a licence.** The driver could then make each Org's project by API. The project's `metadata` could hold the mark.
 - The address and the plain headers that an agent needs, such as `x-langfuse-ingestion-version`. They come with the step that builds agents.
-- **The one address for agents and for the checks** has run with stand-ins only. The runs below had a second address for the checks.
-- A Gateway with an HTTPRoute in front of Langfuse, as in the example above. The driver [ran with agentgateway](../../../tests/langfuse/README.md#results) that had the same rule in a file.
+- **Opening the gateway, since there's one address.** On 2 Jan 2027, the driver [ran on a real cluster](../../../tests/langfuse/README.md#one-address-on-2-january-2027) with a Gateway and an HTTPRoute as in the example above. Nobody opened that gateway, so only stand-ins show that the key then goes. With the second address of before, it ran.
 - The key with which METIS reads traces for an Eval. It can't be the driver's.
 - **An Org gets no key for traces before its sandboxes are ready.** [Its loop](../../../src/controller/loops/org.go) goes step by step. So if Substrate doesn't answer, or doesn't know the controller, `TracesReady` stays `Unknown`, `Waiting`.
 - Not tried: Langfuse's Helm chart, and two servers that share their stores. The driver [ran with a real Langfuse](../../../tests/langfuse/README.md#results) 4.101.0 in a cluster, on 22 Dec 2026, and [with the other products](../../../tests/two-customers/README.md#results) on 25 Dec. There, a project in the same Langfuse for each of two Orgs was tried: each trace came in its own only. Two servers, one for each Org, haven't run with the controller. Its unit tests use a stand-in that answers as that version did.

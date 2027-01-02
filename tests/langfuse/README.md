@@ -54,9 +54,9 @@ In that run, the trace store was a provider of the Platform. Since [#343](https:
 
 **The first try on that day failed** before it reached Langfuse: a stand-in in the test had no driver for sandboxes any more, since the driver contract had changed.
 
-**These runs had two addresses,** one for agents and one for the driver's checks. Since [#398](https://github.com/sachiachar/loopstrata/issues/398) there's one, and the gateway also lets `GET /api/public/projects` through. The test has changed with it, and hasn't run again with a real Langfuse.
+**These runs had two addresses,** one for agents and one for the driver's checks. Since [#398](https://github.com/sachiachar/loopstrata/issues/398) there's one, and the gateway also lets `GET /api/public/projects` through. The test has changed with it, and `run.sh` hasn't run again. [Another run](#one-address-on-2-january-2027) tried the one address.
 
-agentgateway ran by itself here, with a file as its configuration. A Gateway with an HTTPRoute wasn't tried.
+agentgateway ran by itself here, with a file as its configuration.
 
 Not tried: Langfuse's Helm chart. The test's own https server stands in for the certificates.
 
@@ -70,3 +70,17 @@ What Langfuse itself does was tried by hand on 21 Dec 2026, with the same versio
 | The `Application` key reads through Langfuse's MCP endpoint | "Access denied" |
 | The `Application` key adds a score to a trace that it didn't send | Langfuse takes it |
 | A project made by API, without a licence | 403, "not available on your current plan" |
+
+### One address, on 2 January 2027
+
+This was by hand, and not with `run.sh`. An installation on a real cluster got the controller of commit d1c1848, for [#398](https://github.com/sachiachar/loopstrata/issues/398). One Org there has a key that [the script](../../src/controller/drivers/traces/langfuse/new-key.sh) made. Langfuse was 4.107.0. In front of it was agentgateway 1.8.1, with a Gateway and an HTTPRoute [as in the skill](../../.claude/skills/driver-langfuse/SKILL.md#with-the-script). The controller had no way to Langfuse itself.
+
+| Tried | The result |
+|---|---|
+| The Org names one address | `TracesReady`, and the Secret `traces` |
+| An agent with a real model answers one question | 200. Langfuse has one new trace, with the call to the model |
+| With the key, whose project it is, at the gateway | 200. It shows the project's id, name and `metadata`, and the organization's id and name |
+| With the key, at the gateway: two kinds of read, a path with dots, another name in `Host`, and the older way to write | 404 for each |
+| The new controller, while the Org still had `checkUrl` | `ConfigInvalid`, "unknown field", and no Secret. This lasted 85 s, until the Org changed too |
+
+**Not tried in this run:** a gateway that somebody opens, and a question while the Org had no key.
