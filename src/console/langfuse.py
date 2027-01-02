@@ -99,8 +99,8 @@ class Langfuse:
 
     def __init__(self, url, keys):
         at = urllib.parse.urlsplit(url)
-        if at.scheme != "https" and not (at.scheme == "http" and at.hostname in ("127.0.0.1", "localhost", "::1")):
-            raise ValueError(f"{url}: keys are sent only over https, or to this machine.")
+        if at.scheme != "https" and not (at.scheme == "http" and ((at.hostname or "") in ("127.0.0.1", "localhost", "::1") or (at.hostname or "").endswith((".svc", ".svc.cluster.local")))):
+            raise ValueError(f"{url}: keys are sent only over https, to this machine, or to a Service in the same cluster.")
         self.url = url.rstrip("/")
         self._auth = "Basic " + base64.b64encode(f"{keys['public-key']}:{keys['secret-key']}".encode()).decode()
         self._open = urllib.request.build_opener(Straight).open

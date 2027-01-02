@@ -38,6 +38,7 @@ async function enter(person, where) {
 async function signIn() {
   ++turn; clearTimeout(timer);
   const d = await api("/people");
+  if (d.simulated === false) { await api("/sign-in", { person: d.people[0].id }); ctx.me = null; return render(); }      // a real platform: nobody to choose
   frame = null; document.title = `Start · ${NAME}`;
   const begin = (start, then) => async () => { await api("/simulation/start", { start }); forget(); await then(); };
   const choose = (start, then) => () => d.changed ? ask({ title: "Start over?", text: "Everything made since the last start is thrown away.", button: "Start over", danger: true, run: begin(start, then) }) : begin(start, then)();
@@ -58,8 +59,8 @@ function choose(name) { ctx.org = name; frame = null; go(to("home")); }
 
 function buildFrame() {
   const one = ctx.org || ctx.me.orgs[0]?.name;
-  const groups = [["Operate", [["home", "Overview", to("home")], ["agents", "Agents", to("agents")], ["traces", "Traces", to("traces")], ["changes", "Changes", to("changes")], ["activity", "Activity", to("activity")]]],
-    ["Govern", [one && ["rights", "Rights", toOrg(one, "rights")], ["orgs", "Orgs", to("orgs")]]], ["Platform", [["platform", "Platform", to("platform")], ["setup", "Set up", to("setup")], ["resources", "All resources", to("resources")]]], ["Help", [["guide", "Guide", to("guide")]]]];
+  const groups = [["Operate", [["home", "Overview", to("home")], ["agents", "Agents", to("agents")], ["traces", "Traces", to("traces")], !ctx.me.live && ["changes", "Changes", to("changes")], ["activity", "Activity", to("activity")]]],
+    ["Govern", [one && ["rights", "Rights", toOrg(one, "rights")], ["orgs", "Orgs", to("orgs")]]], ["Platform", [["platform", "Platform", to("platform")], !ctx.me.live && ["setup", "Set up", to("setup")], ["resources", "All resources", to("resources")]]], ["Help", [["guide", "Guide", to("guide")]]]];
   const nav = h("nav", { cls: "side", id: "menu", "aria-label": "Console" }, groups.map(([title, links]) => h("div", {}, h("h2", {}, title), links.filter(Boolean).map(([id, label, href]) => h("a", { href, "data-page": id }, label)))));
   const menu = h("button", { cls: "button menu", type: "button", "aria-expanded": "false", "aria-controls": "menu", onclick: () => open(!nav.classList.contains("open")) }, "Menu");
   const open = (on) => { nav.classList.toggle("open", on); menu.setAttribute("aria-expanded", String(on)); menu.firstChild.data = on ? "Close" : "Menu"; };
@@ -70,15 +71,17 @@ function buildFrame() {
   nav.addEventListener("click", (e) => { if (e.target.closest("a")) open(false); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") frame?.open(false); });
   app.replaceChildren(h("div", { id: "frame" }, h("a", { cls: "skip", href: "#main", onclick: (e) => { e.preventDefault(); main.focus(); } }, "Skip to the page"),
-    h("div", { cls: "simulated" }, h("span", {}, "Simulated platform", h("span", { cls: "long" }, ": no agent runs, and nothing outside this machine changes")), h("button", { cls: "plain", type: "button", onclick: simulation }, "Make something go wrong")),
+    ctx.me.live ? h("div", { cls: `simulated live ${ctx.me.live.problem ? "stale" : ""}`, role: ctx.me.live.problem ? "alert" : null }, h("span", {}, ctx.me.live.problem || [`Live: ${ctx.me.live.cluster}`, h("span", { cls: "long" }, ". This console only reads. Changes go through git.")]))
+      : h("div", { cls: "simulated" }, h("span", {}, "Simulated platform", h("span", { cls: "long" }, ": no agent runs, and nothing outside this machine changes")), h("button", { cls: "plain", type: "button", onclick: simulation }, "Make something go wrong")),
     h("header", { cls: "top" }, menu, h("a", { cls: "name", href: to("home"), "aria-label": `${NAME}: overview` }, logo(), h("span", {}, brand())), ctx.me.orgs.length > 0 && h("label", { cls: "row scope" }, h("span", { cls: "quiet" }, "Org"), pick),
-      h("span", { cls: "push row who" }, h("span", {}, ctx.me.name), h("button", { cls: "plain", type: "button", onclick: signIn }, "Switch person"))), nav, main));
+      h("span", { cls: "push row who" }, h("span", {}, ctx.me.name), !ctx.me.live && h("button", { cls: "plain", type: "button", onclick: signIn }, "Switch person"))), nav, main));
 }
 
 const gone = async () => { throw Object.assign(new Error("There's no such page."), { status: 404 }); };
 function page() {
   const [cluster, a, b, c, d] = location.hash.replace(/^#\//, "").split("/").map(decodeURIComponent);
   if (!a || cluster !== CLUSTER || a === "home") return ["home", () => home(choose)];
+  if (ctx.me.live && (["changes", "setup"].includes(a) || ["new", "tool"].includes(c) || location.hash.split("/")[6] === "edit")) return ["", gone];
   if (a === "agents") return ["agents", () => agents(b)];
   if (a === "traces") return ["traces", () => traces(b)];
   if (a === "changes") return ["changes", b ? () => change(b) : changes];

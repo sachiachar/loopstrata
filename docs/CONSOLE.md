@@ -2,8 +2,8 @@
 
 # The web console: scope, experience and operations
 
-**Status: release 1 is built, with stopping and going back from release 2, against a simulated platform** ([src/console/](../src/console/README.md)). The controller it
-would show isn't built, nor is the link to a git host or an identity provider. This says what the console should do,
+**Status: release 1 is built, with stopping and going back from release 2, against a simulated platform** ([src/console/](../src/console/README.md)). It can also [show a real platform](../src/console/README.md#show-a-real-platform), and then
+it only reads. The link to a git host and to an identity provider isn't built. This says what the console should do,
 what it should refuse to do, which gaps in the API it found, and what [was decided](#decisions).
 
 ## The idea in short

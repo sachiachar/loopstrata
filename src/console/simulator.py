@@ -15,6 +15,7 @@ import checks
 import drivers
 import model
 import references
+from cluster import Cluster
 from drafts import lacks
 from traces import Traces
 
@@ -34,14 +35,14 @@ def digest(x):
     return hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-class Simulator:
+class Simulator(Cluster):
     def __init__(self):
+        super().__init__()
         self.lock = threading.RLock()
         self.offset = 0
-        self.objects = {}              # ident: {"doc", "generation", "status"}
         self.agents, self.live, self.deploys = {}, {}, {}
         self.findings = []             # what check_references finds in all of them
-        self.down, self.failing = set(), set()   # providers not answering; agents whose next gate fails
+        self.failing = set()           # agents whose next gate fails
         self.traces, self.watched = Traces(self), False      # agents get requests once someone may watch, not while time is wound on
 
     def now(self):
@@ -72,9 +73,6 @@ class Simulator:
     def check(self):
         """What the controller would find. It gets its resources from an API server, which says when each was made."""
         self.findings = references.check_references([{**o["doc"], "metadata": {**o["doc"]["metadata"], "creationTimestamp": o["created"]}} for k, o in self.objects.items() if k[0] != "Hold"])
-
-    def docs(self):
-        return [o["doc"] for k, o in self.objects.items() if k[0] != "Hold"]
 
     # --- what someone does with kubectl ---
 
@@ -107,9 +105,6 @@ class Simulator:
                 step()
             if self.watched:
                 self.traces.tick()
-
-    def of(self, kind):
-        return [(k, o) for k, o in self.objects.items() if k[0] == kind]
 
     def found(self, ns, kind, name):
         """What's wrong with one resource; `ns` is None for a cluster-wide kind."""
@@ -146,17 +141,6 @@ class Simulator:
             conds.append({"type": t, "status": status, "reason": reason, "message": message, "lastTransitionTime": since})
         o["status"] = {"observedGeneration": o["generation"], "conditions": conds, **{k: v for k, v in fields.items() if v is not None}}
 
-    def platform(self):
-        return self.objects.get(("Platform", None, "default"), {"doc": {"spec": {"providers": {}, "use": {}}}, "status": {}})
-
-    def provider(self, ns, part):
-        org = self.objects.get(("Org", None, ns), {"doc": {"spec": {}}})["doc"]["spec"]
-        return {**self.platform()["doc"]["spec"]["use"], **org.get("use", {})}.get(part)
-
-    def store(self, ns):
-        """What an Org's trace store is called in `down`, or None if it has none. No provider's name has a `/`."""
-        return f"{ns}/traces" if "traces" in self.objects.get(("Org", None, ns), {"doc": {"spec": {}}})["doc"]["spec"] else None
-
     def _platform(self):
         o = self.platform()
         if "generation" not in o:
@@ -185,16 +169,6 @@ class Simulator:
             up = p not in self.down
             self.write(o, {"Available": (up, "Available" if up else "ProviderDown", "" if up else f"{p} not answering.")}, self.found(None, "Model", n))
 
-    def rights(self, ns, agent, spec=None):
-        if spec is None:
-            spec = self.objects.get(("AccessPolicy", ns, "default"), {"doc": {"spec": {}}})["doc"]["spec"]
-        return references.rights_of(spec, agent, self.effect_in(ns))
-
-    def effect_in(self, ns):
-        """What an Org's operations do: the function that the checks take."""
-        about = references.operations([o["doc"] for k, o in self.objects.items() if k[1] == ns])
-        return lambda op: about.get((ns, op), ("", ""))[1]
-
     def _policy(self):
         for (_, ns, _), o in self.of("AccessPolicy"):
             spec, h = o["doc"]["spec"], digest(o["doc"]["spec"])
@@ -212,9 +186,6 @@ class Simulator:
             self.write(o, {"Published": (True if deployed else None, "Deployed" if deployed else "Deploying", "" if deployed else "The gateways are being deployed.")}, mine,
                        hash=self.live.get(ns, {}).get("hash"), withheld=withheld, unknown=unknown, unenforceable=cannot,
                        agents={a: {k: self.rights(ns, a)[k] for k in ("tools", "models", "egress")} for a in spec.get("agents", {})})
-
-    def holds(self, ns, kind, name):
-        return [k[2] for k, o in self.of("Hold") if k[1] == ns and (o["doc"]["spec"].get("org") or o["doc"]["spec"].get(kind) == name)]
 
     def _agent(self):
         for (_, ns, n), o in self.of("Agent"):

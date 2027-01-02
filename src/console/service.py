@@ -159,6 +159,8 @@ class Console(Drafts):
             return is_("failing" if lost else "degraded", outage, detail, "platform-admin", {"text": "See the platform", "page": "platform"})
         if conds["GatewaysReady"]["status"] != "True":
             return is_("releasing", "New rights on their way", conds["GatewaysReady"]["message"])
+        if conds["Ready"]["status"] != "True":
+            return is_("releasing", "Not ready yet", conds["Ready"]["message"])
         return is_("live", "Live" if spec["archetype"] != "task" else "Ready to run")
 
     def summary(self, k):
@@ -184,7 +186,12 @@ class Console(Drafts):
         numbers = {r["hash"]: r["number"] for r in [st["revisions"].get("current"), cand, *st["revisions"].get("history", [])] if r}
         for c in commits:
             doc = c.pop("doc")
-            c["revision"] = numbers.get(checks.revision_hash(doc["spec"])) if doc else None
+            c["hash"] = checks.revision_hash(doc["spec"]) if doc else None
+            c["revision"] = numbers.get(c["hash"])
+        for c, before in zip(commits, [*commits[1:], {"hash": None}]):
+            c["made"] = c["hash"] != before["hash"]      # the others changed something else, or only the file's name
+        for c in commits:
+            del c["hash"]
         rights = self.cluster.rights(ns, name)
         about = references.operations(self.cluster.docs())
         policy = self.cluster.objects.get(("AccessPolicy", ns, "default"), {"doc": {"spec": {}}})["doc"]["spec"]
@@ -360,7 +367,7 @@ class Console(Drafts):
         if not store:
             return {"org": ns, "driver": None, "why": "none"}
         driver = store["driver"]
-        why = "unreadable" if not drivers.DRIVERS.get(driver, {}).get("read_api") else "down" if self.cluster.store(ns) in self.cluster.down else None
+        why = "unreadable" if not drivers.DRIVERS.get(driver, {}).get("read_api") else "down" if self.cluster.store(ns) in self.cluster.down else "nokey" if self.cluster.real and ns not in self.stores else None
         return {"org": ns, "driver": setup.LABELS.get(driver, driver), "why": why}
 
     def may_read(self, me, ns):
@@ -676,4 +683,5 @@ class Console(Drafts):
         order = ["failing", "stopped", "waiting", "degraded", "releasing", "live"]
         return {"needs": needs, "waits": waits, "now": now, "agents": len(agents), "live": sum(a["explain"]["state"] in ("live", "degraded") for a in agents), "states": states,
                 "all": [{"org": a["org"], "name": a["name"], "state": a["explain"]["state"], "title": a["explain"]["title"]} for a in sorted(agents, key=lambda a: (order.index(a["explain"]["state"]), a["org"], a["name"]))], "changes": len(changes), "providers": len(platform["providers"]), "down": sorted(down),
-                "models": len(platform["models"]), "releases": sum(e["kind"] == "live" for e in week), "failed": sum(e["kind"] == "failed" for e in week), "activity": events[:8], "setup": setup.steps(self, me, org)}
+                "models": len(platform["models"]), "releases": sum(e["kind"] == "live" for e in week), "failed": sum(e["kind"] == "failed" for e in week), "activity": events[:8],
+                "setup": {"done": True, "steps": [], "next": None} if self.cluster.real else setup.steps(self, me, org)}      # a real one is set up in git

@@ -18,8 +18,9 @@ const list = (traces, one, empty) => table(["Request", ...(one ? [] : ["Agent"])
   h("div", {}, state(...STATES[t.state]), h("div", { cls: "small quiet" }, t.why || calls(t))), long(t.took)]), empty);
 
 // Why an Org's traces can't be shown, if they can't.
-const missing = (stores, many) => stores.filter((s) => s.why).map((s) => h("div", { cls: `note ${s.why === "down" ? "bad" : "warn"}` }, h("div", {}, h("strong", {}, { none: "Nothing records what agents do", unreadable: `${s.driver} can't be read from here`, down: `${s.driver} isn't answering`, denied: `${s.driver} doesn't accept the console's key`, old: `${s.driver} is too old to be read` }[s.why] + (many ? ` (${orgName(s.org)}).` : ".")),
-  h("p", {}, { none: "Give the Org a trace store, in its field traces, and every request from then on is shown here.", unreadable: "Agents send their traces there. Open it to see them.", down: "Agents keep working, but what they do meanwhile may not be recorded.", denied: "Check its credential with a Platform admin. Agents send with a key of their own, so what they do may still be recorded.", old: "The console reads Langfuse 4 and newer." }[s.why])), h("a", { cls: "button", href: toResource({ kind: "Org", org: null, name: s.org }) }, "See the Org")));
+const missing = (stores, many) => stores.filter((s) => s.why).map((s) => h("div", { cls: `note ${s.why === "down" ? "bad" : "warn"}` }, h("div", {}, h("strong", {}, { none: "Nothing records what agents do", unreadable: `${s.driver} can't be read from here`, down: `${s.driver} isn't answering`, denied: `${s.driver} doesn't accept the console's key`, old: `${s.driver} is too old to be read`, nokey: `The console has no key for ${s.driver}` }[s.why] + (many ? ` (${orgName(s.org)}).` : ".")),
+  h("p", {}, { none: "Give the Org a trace store, in its field traces, and every request from then on is shown here.", unreadable: "Agents send their traces there. Open it to see them.", down: "Agents keep working, but what they do meanwhile may not be recorded.", denied: "Check its credential with a Platform admin. Agents send with a key of their own, so what they do may still be recorded.", old: "The console reads Langfuse 4 and newer.", nokey: "Agents send their traces there, and it may hold many. Open it to see them, or start the console with a key that can read." }[s.why])), h("a", { cls: "button", href: toResource({ kind: "Org", org: null, name: s.org }) }, "See the Org")));
+const unseen = (d) => d.stores.length > 0 && d.stores.every((s) => s.why);      // then "no requests yet" would be a guess
 const hidden = (d) => d.traces.some((t) => t.question === null) && h("p", { cls: "small quiet" }, "What people asked is hidden: only the agent's team and the security owner may read it.");
 
 let query = "";
@@ -28,7 +29,7 @@ export async function traces(only = "") {
   const is = { "": () => true, failed: bad, hitch: (t) => t.state === "issue" };
   if (!Object.hasOwn(is, only)) throw Object.assign(new Error("There's no such page."), { status: 404 });
   const draw = () => rows.replaceChildren(list(d.traces.filter((t) => is[only](t) && `${t.agent} ${t.question || ""} ${t.by} ${t.why}`.toLowerCase().includes(query.toLowerCase())), false,
-    d.traces.length ? "None match. Clear the search, or choose All." : "No requests yet. They appear here as soon as someone uses an agent."));
+    unseen(d) ? "So no request can be shown here." : d.traces.length ? "None match. Clear the search, or choose All." : "No requests yet. They appear here as soon as someone uses an agent."));
   draw();
   return { live: true, data: d, view: [...head("Traces", "Every request to an agent and every run, newest first. Open one to see what the agent did, step by step."), missing(d.stores, d.stores.length > 1),
     h("div", { cls: "row filters" }, h("input", { type: "search", value: query, placeholder: "Find by agent, question or role", "aria-label": "Find a trace", id: "find", oninput: (e) => { query = e.target.value; draw(); } }),
@@ -39,7 +40,7 @@ export async function traces(only = "") {
 // An agent's own traces, for its page.
 export async function tracesOf(a) {
   const d = await api(`/agents/${a.org}/${a.name}/traces`), s = a.spec.schedule;
-  return [missing(d.stores), list(d.traces.slice(0, 30), true, s || a.loops.length ? "No runs yet. It starts by itself when it's due." : "No requests yet. They appear here as soon as someone uses it."), hidden(d)];
+  return [missing(d.stores), list(d.traces.slice(0, 30), true, unseen(d) ? "So no request can be shown here." : s || a.loops.length ? "No runs yet. It starts by itself when it's due." : "No requests yet. They appear here as soon as someone uses it."), hidden(d)];
 }
 
 const said_ = (title, text) => text ? h("div", { cls: "said" }, h("h4", {}, title), h("pre", {}, text)) : null;
