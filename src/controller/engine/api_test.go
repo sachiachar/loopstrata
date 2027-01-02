@@ -103,6 +103,9 @@ func TestTheControllersRights(t *testing.T) {
 		{"get", "", "secrets", "loopstrata-broker", "acme--helper", true},
 		{"create", "", "secrets", "loopstrata-broker", "", true},
 		{"update", "", "secrets", "loopstrata-broker", "acme--helper", true},
+		{"delete", "", "secrets", "loopstrata-broker", "acme--helper", true}, // of an Agent that's deleted
+		{"patch", "loopstrata.org", "agents", "acme", "x", true},             // the finalizer, and policies/git.yaml refuses the rest
+		{"patch", "loopstrata.org", "accesspolicies", "acme", "default", true},
 		{"get", "", "configmaps", "loopstrata-broker", "routes-acme", true},
 		{"create", "", "configmaps", "loopstrata-broker", "", true},
 		{"update", "", "configmaps", "loopstrata-broker", "routes-acme", true},
@@ -115,7 +118,6 @@ func TestTheControllersRights(t *testing.T) {
 		{"update", "loopstrata.org", "agents", "acme", "x", false},
 		{"list", "", "secrets", "loopstrata-broker", "", false},
 		{"watch", "", "secrets", "loopstrata-broker", "", false},
-		{"delete", "", "secrets", "loopstrata-broker", "acme--helper", false},
 		{"list", "", "configmaps", "loopstrata-broker", "", false},
 		{"get", "loopstrata.org", "accesspolicies", "acme", "default", false},
 		{"update", "loopstrata.org", "accesspolicies", "acme", "default", false},
@@ -135,6 +137,9 @@ func TestTheControllersRights(t *testing.T) {
 		{"delete", "", "namespaces", "", "acme", false},
 		{"list", "", "namespaces", "", "", false},
 		{"update", "loopstrata.org", "orgs", "", "acme", false},
+		{"patch", "loopstrata.org", "orgs", "", "acme", false}, // nothing cleans up after these yet
+		{"patch", "loopstrata.org", "tools", "acme", "orders", false},
+		{"delete", "loopstrata.org", "agents", "acme", "x", false},
 		{"update", "loopstrata.org", "platforms", "", "default", false},
 		{"delete", "loopstrata.org", "holds", "acme", "x", false},
 		{"bind", "rbac.authorization.k8s.io", "clusterroles", "", "cluster-admin", false},

@@ -29,9 +29,10 @@ import (
 
 // Agent gives each `service` Agent its client at the identity provider, with the credential in the identity broker's namespace. Then it says
 // whether the agent has its rights, and whether the live gateways and the broker's routes have them too. If so, it starts the agent: release.go.
-// docs/CONTROLLER.md#agent.
+// docs/CONTROLLER.md#agent. Once an Agent is deleted, agentgone.go removes all of this.
 func Agent(mgr ctrl.Manager, k *engine.Kit) error {
-	return agentsWith(newAgents().run)(mgr, k)
+	g := newAgents()
+	return agentsWith(g.run, g.cleanUp)(mgr, k)
 }
 
 func newAgents() *agents {
@@ -40,9 +41,9 @@ func newAgents() *agents {
 }
 
 // agentsWith is the loop with all that wakes it.
-func agentsWith(run func(context.Context, *engine.Kit, *v1alpha1.Agent) (time.Duration, error)) engine.Loop {
+func agentsWith(run func(context.Context, *engine.Kit, *v1alpha1.Agent) (time.Duration, error), cleanUp engine.CleanUp[*v1alpha1.Agent]) engine.Loop {
 	conditions := func(o client.Object) any { return o.(v1alpha1.Object).Head().Conditions }
-	return engine.For("agent", run, &v1alpha1.Platform{},
+	return engine.ForWithCleanUp("agent", run, cleanUp, &v1alpha1.Platform{},
 		engine.Status{Object: &v1alpha1.Org{}, Reads: func(o client.Object) any {
 			return []any{o.(*v1alpha1.Org).Status.Scopes, holds(o.(*v1alpha1.Org), "IdentityReady"), holds(o.(*v1alpha1.Org), "TracesReady")}
 		}},
@@ -411,7 +412,8 @@ func granted(ctx context.Context, k *engine.Kit, world []checks.Resource, o *v1a
 	}
 
 	// A version that isn't judged yet can bring the grant. One that was refused doesn't.
-	open := !judgedNow(&policies.Items[0], "Enforceable")
+	// One that's being deleted never will.
+	open := !judgedNow(&policies.Items[0], "Enforceable") && policies.Items[0].DeletionTimestamp.IsZero()
 	_, inForce, err := policyOf(ctx, k, o)
 	if e, known := errors.AsType[*drivers.Error](err); err != nil && !known {
 		return err

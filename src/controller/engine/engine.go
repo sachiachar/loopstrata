@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -216,9 +217,15 @@ type Loop func(ctrl.Manager, *Kit) error
 // The Platform's status counts as well, since it says which providers answer. A loop that doesn't need that gives a Status that reads nothing of it.
 // For another status that a loop reads, there's Status, and for what another loop wrote elsewhere, Called.
 //
-// A resource that's being deleted isn't run, so nothing new is made for it. Nothing is cleaned up either: no resource has a finalizer before
-// step 9 of docs/CONTROLLER.md#the-order-to-build-it-in. What was made for it stays, with its owner's mark.
+// A resource that's being deleted isn't run, so nothing new is made for it. Nothing is cleaned up either: what was made for it stays, with its
+// owner's mark. ForWithCleanUp is for a kind that cleans up.
 func For[T v1alpha1.Object](name string, run func(context.Context, *Kit, T) (again time.Duration, err error), wokenBy ...client.Object) Loop {
+	return ForWithCleanUp(name, run, nil, wokenBy...)
+}
+
+// ForWithCleanUp is For, and cleanUp undoes what the loop made once the resource is being deleted. At most one loop of a kind has it. Each resource
+// gets a Finalizer before its first run, so none goes before cleanUp is done. docs/CONTROLLER.md#deleting-and-cleaning-up.
+func ForWithCleanUp[T v1alpha1.Object](name string, run func(context.Context, *Kit, T) (again time.Duration, err error), cleanUp CleanUp[T], wokenBy ...client.Object) Loop {
 	return func(mgr ctrl.Manager, k *Kit) error {
 		i := slices.IndexFunc(v1alpha1.Kinds, func(k v1alpha1.Kind) bool { _, ok := k.Object.(T); return ok })
 		kind := v1alpha1.Kinds[i]
@@ -249,14 +256,25 @@ func For[T v1alpha1.Object](name string, run func(context.Context, *Kit, T) (aga
 				}
 				return reconcile.Result{}, err
 			}
+			step := run
 			if !found.GetDeletionTimestamp().IsZero() {
-				k.late.gone(name, r)
-				return reconcile.Result{}, nil
+				if cleanUp == nil || !controllerutil.ContainsFinalizer(found, Finalizer) {
+					k.late.gone(name, r)
+					return reconcile.Result{}, nil
+				}
+				step = cleanUp.step
+			} else if cleanUp != nil {
+				step = func(ctx context.Context, k *Kit, o T) (time.Duration, error) {
+					if err := k.finalizer(ctx, o, controllerutil.AddFinalizer); err != nil {
+						return 0, client.IgnoreNotFound(err)
+					}
+					return run(ctx, k, o)
+				}
 			}
 			k.late.begins(name, r)
 			ctx = ctrl.LoggerInto(ctx, ctrl.LoggerFrom(ctx).WithValues("generation", found.GetGeneration())) // for each line of this run, also a driver's
 			began := time.Now()
-			again, err := run(ctx, k, found)
+			again, err := step(ctx, k, found)
 			if apierrors.IsConflict(err) {
 				// The copy in memory is a moment behind, often because of the loop's own last write. It's no fault, so it isn't logged as one.
 				ctrl.LoggerFrom(ctx).Info("something changed meanwhile, so the loop reads again")

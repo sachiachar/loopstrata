@@ -370,7 +370,8 @@ with. `suspended` is the exception: it stops the current run before its next sta
 
 **Deletion.** Every kind has a finalizer, so the controller undoes what it made before the resource
 goes. Where something still depends on it, the finalizer holds the deletion, and the resource
-stays (marked for deletion, with a condition saying why) until the dependants are gone:
+stays (marked for deletion, with a condition saying why) until the dependants are gone.
+So far only [an AccessPolicy and an Agent](CONTROLLER.md#deleting-and-cleaning-up) have one:
 
 | Deleting | Held while | Undoes |
 |---|---|---|
@@ -380,8 +381,8 @@ stays (marked for deletion, with a condition saying why) until the dependants ar
 | Model, Tool | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |
 | Knowledge | — | Its dataset and its Tool |
 | Memory | An Agent needs it: what people told their agents mustn't vanish unnoticed | Its Tool, and every user's memories in it |
-| AccessPolicy | — | Every grant: agents of the Org lose `Granted` |
-| Agent | — | Its sandboxes, its history and its Secret; disables its identity client. Loops that use it lose `AgentsReady` |
+| AccessPolicy | A gateway still gives an Agent something | Every grant: agents of the Org lose `Granted` |
+| Agent | — | Its sandboxes, its history, its identity client and the client's Secret. Loops that use it lose `AgentsReady` |
 | Eval | An Agent lists it: a gate mustn't vanish unnoticed | Its reports |
 | Hold | — | Nothing: what it stopped goes on |
 | Loop | — | Its current run, before the next stage; its records are kept as long as the `state` driver's `config` says |

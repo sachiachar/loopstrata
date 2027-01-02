@@ -320,7 +320,7 @@ An Agent that is being deleted counts until it's gone, since its sandboxes can s
 
 Every reason of a condition that isn't `True`. `Both` are the shared checks' reasons. `Controller` are those that only the running controller can know.
 
-**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `ConnectionsOpen`, `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. Nothing gives the other reasons of the controller yet.
+**Given now,** on a Platform, an Org, a Model, an EgressProfile, a Tool, an AccessPolicy and an Agent only: what the shared checks find for these kinds, and `KeyCanRead`, `NoAnswer`, `NotApproved`, `NotChecked`, `NotInThisVersion`, `NotOurs`, `Refused` and `Waiting`. The Platform's `GatewaysDeployed`, and `Published` of a Tool and an AccessPolicy, also give `Deploying`, `NotLive`, `WrongPart` and a gateway driver's own reasons. `Published` also gives `DeployFailed`, `KeysMissing` and `TooLarge`. A Tool gives `NewOwner`, and its `OperationsFound` gives `UnsafeDocument` and `TooLarge`. `Enforceable` of an AccessPolicy gives `TooLarge`. `Granted` of an Agent gives `NewOwner`, and its `GatewaysReady` gives what `Published` gives. Its `RevisionReady` gives `ConnectionsOpen`, `Crashing`, `EgressNotApplied`, `RollFailed`, `StartFailed` and what Substrate's driver says. `Ready` gives `Held`. The first condition of an AccessPolicy and an Agent that's being deleted gives `Deleting` and `DeletionBlocked`. Nothing gives the other reasons of the controller yet.
 
 | Reason | Means | Given by |
 |---|---|---|
@@ -357,7 +357,8 @@ Every reason of a condition that isn't `True`. `Both` are the shared checks' rea
 | `WrongPart` | The provider's driver can't be used for that part | Both |
 | `ConnectionsOpen` | A host or a credential was taken away, and [a sandbox that could use it](#connections-that-stay-open) still runs. The condition is `Unknown` | Controller |
 | `Crashing` | The revision's sandbox [crashed three times](#when-the-platforms-part-changes) in 10 minutes | Controller |
-| `DeletionBlocked` | A provider is down, so [the deletion](#deleting-and-cleaning-up) waits | Controller |
+| `Deleting` | It's being deleted, and [the controller cleans up](#deleting-and-cleaning-up). The condition is `Unknown` | Controller |
+| `DeletionBlocked` | [The deletion](#deleting-and-cleaning-up) can't go on, such as when a provider is down. The message names it | Controller |
 | `Deploying` | A gateway's [deploy](#gateways) is under way, or waits for others to share it. The condition is `Unknown` | Controller |
 | `DeployFailed` | This change alone makes [a gateway's deploy](#gateways) fail | Controller |
 | `EgressNotApplied` | A running sandbox has an [older egress policy](#when-a-right-is-taken-away) | Controller |
@@ -519,7 +520,7 @@ They hold no secret. Whoever can write in the controller's namespace can change 
 ## Each kind
 
 What makes each condition true. What deletion undoes is in [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion): every kind has a finalizer, and a deletion that fails is tried
-again. [Deleting and cleaning up](#deleting-and-cleaning-up) has the steps.
+again. [Deleting and cleaning up](#deleting-and-cleaning-up) has the steps, and says which kinds have it so far.
 
 ### The owner mark
 
@@ -876,7 +877,7 @@ flowchart TD
 - **An Agent is recorded even without an identity client.** It gets rights at a gateway only when it has one.
 - **A Tool without an address is recorded with an empty host.** An example is a Tool that a Knowledge publishes.
 - **A record with another Org's uid or mark, or with none, stays as it is.** `Enforceable` is then `False`, with `NotOurs`.
-- **Deleting an AccessPolicy takes no right away yet.** `policy-<org>` stays until [deleting](#deleting-and-cleaning-up) is built. Until then, apply a policy that grants nothing.
+- **Deleting an AccessPolicy takes every right away.** It stays until [no gateway has one any more](#deleting-and-cleaning-up).
 
 #### Waiting for a document
 
@@ -983,8 +984,8 @@ The Agents' loop goes as far as `Ready`, for a `service` without an Eval that bl
 - **A sandbox that crashed three times in 10 minutes** is tried again only every 5 minutes: `Crashing`.
 - **After something was taken away, [new sandboxes](#connections-that-stay-open) take the place of those that run.** `status.revisions.current.replacing` names those that must go.
 - **While [a Hold](#holds) is there, the loop starts nothing,** and `Ready` is `False`. It doesn't suspend the sandboxes that run, except those in `replacing` after 15 minutes. `agent-proxy` refuses their requests.
-- **An earlier Agent's sandboxes and templates stay as they are.** A new Agent of that name begins with a higher number.
-- **The Secret of an earlier Agent stays,** since [nothing is cleaned up yet](#deleting-and-cleaning-up). A new Agent of that name gets `NotOurs`, until a person deletes the Secret.
+- **Sandboxes and templates that an earlier Agent left stay as they are,** until the new Agent is deleted too. They're left only if [a person removed the finalizer](#deleting-and-cleaning-up). The new Agent begins with a higher number.
+- **A Secret that an earlier Agent left is `NotOurs`** for a new Agent of that name, until a person deletes it. [Deleting an Agent](#deleting-and-cleaning-up) removes its Secret.
 
 **Not built of a release:**
 - Evals, and so the gate.
@@ -1089,27 +1090,46 @@ test user is asking, and answer differently. What protects users is the grants, 
 
 ## Deleting and cleaning up
 
-**None of this is built before [step 9](#the-order-to-build-it-in).** Until then:
-- No resource has a finalizer, so a deleted one is gone at once.
+**An AccessPolicy and an Agent are built,** and tested on an API server with stand-ins for the products. Not tested on a cluster with the real products. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
+
+```mermaid
+flowchart TD
+    D[somebody deletes it] --> F[the finalizer keeps it.<br/>The loop makes nothing new]
+    F --> S[take the next step]
+    S --> Q{is all of it gone?}
+    Q -- not yet --> W[first condition Unknown, Deleting]
+    W --> S
+    Q -- a provider is down --> B[first condition False,<br/>DeletionBlocked]
+    B --> S
+    Q -- yes --> G[remove the finalizer.<br/>The resource goes]
+```
+
+- **Each AccessPolicy and Agent gets the finalizer `loopstrata.org/cleanup`** before its loop makes anything. One from before an upgrade gets it when the new controller starts.
+- **Delete Agents and the AccessPolicy before their Org and the Platform.** An Org has no finalizer yet. Without the Org, nobody knows where the Agent's things are: it goes, and they stay. Without the Platform, the deletion waits.
+- **The controller must run.** If you remove it first, these resources stay until a person removes their finalizer. The same holds after you go back to a version without this.
+- **An object with another [owner mark](#the-owner-mark) stays,** and doesn't hold the deletion.
+
+**An Org, a Tool and the other kinds have no finalizer yet,** so a deleted one is gone at once:
 - If something else holds it, no loop runs for it. So the controller makes nothing new for it.
-- What was made for it stays, with its [owner mark](#the-owner-mark): an Org's namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. Its `routes-<org>` and [its keys](#who-puts-a-key-where) stay too, so delete these by hand. A new Org of the same name gets `NotOurs`, until a person removes them.
-- An Agent's client and its Secret in `loopstrata-broker` stay too. A new Agent of the same name gets `NotOurs`, until a person deletes the Secret.
+- What was made for an Org stays, with its [owner mark](#the-owner-mark): its namespace with all that's in it, its place at each provider with its users, its atespace and that one's entry in the credential provider's list. Its `routes-<org>` and [its keys](#who-puts-a-key-where) stay too, so delete these by hand. A new Org of the same name gets `NotOurs`, until a person removes them.
 - One thing goes: [the copies of the documents](#the-trimmed-copy) of a Tool that's gone.
 
 [DATA-MODEL.md](DATA-MODEL.md#changes-and-deletion) says what holds a deletion, and what each one undoes. Each step below can be done twice, so after a crash the controller starts again from the first.
 
 | Deleting | Steps, in order |
 |---|---|
-| **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The controller deletes the sandboxes, then the templates. It deletes the client, and its Secret at the broker. Its rights leave the gateways with the next deploy |
+| **An AccessPolicy** | 1. Put a version in `policy-<org>` that grants nothing. `agent-proxy` and the broker's routes follow it at once.<br/>2. Wait until no gateway's record gives an Agent of the Org anything. Gateways that the Org used before count too.<br/>3. Delete `policy-<org>` |
+| **An Agent** | `agent-proxy` refuses at once, since it sees the deletion too. The broker's routes and the gateways' next deploy leave it out. Two halves don't wait for each other:<br/>- the sandboxes go, then their templates, also those that an earlier Agent of this name left;<br/>- the client goes, then its Secret at the broker, and [the copies of its keys](#the-key-of-an-egressprofile) |
 | **An Org** | 1. Wait until the Org holds none of our resources.<br/>2. Deploy the gateways without it, and wait until that's live.<br/>3. Delete its atespace, and its entry in the credential provider's list.<br/>4. Delete its place at each provider.<br/>5. Delete its namespace.<br/>6. Delete `policy-<org>`, `signin-<org>`, its `live-…` records and its `routes-<org>` |
 | **A Tool or a Knowledge** | Deploy the gateway without it, and wait until that's live. Then delete the dataset. The Tool goes first, so no search meets a missing dataset |
 
 - **An Org's namespace can hold a customer's own Services,** such as the API behind a Tool. The controller never deletes these without a person's decision. While there's a Pod, a Service or a PersistentVolumeClaim, the Org
   stays, and `NamespaceReady` is `False` with the reason `NamespaceInUse`. The message names up to ten of them.
-- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again.
+- **If a provider is down,** the resource stays with the reason `DeletionBlocked`, and the message names the provider. The controller tries again. An AccessPolicy says so too when a gateway still has its rights after 15 minutes.
 - **If a provider is gone for ever,** a person removes the finalizer. What's left at that provider keeps its [owner mark](#the-owner-mark), so no later Org or Agent gets it.
+  A gateway that nobody can reach can keep the old rights. `policy-<org>` then still grants nothing, so a new AccessPolicy doesn't [bring them back](#a-lost-record).
 
-**What else it removes.** A list of what's there is compared with what status and the present step name:
+**What else it removes.** Not built yet. A list of what's there is compared with what status and the present step name:
 
 | Left over | Removed |
 |---|---|
@@ -1530,7 +1550,7 @@ The controller has more rights than any other part of the platform. [API.md](API
 | RoleBindings | Read them, and create them for the ClusterRole `loopstrata-org` only. For that it has the right `bind` on this one role, and can't change it |
 | An Org's namespace, through that role | Create Secrets; get, change and delete the Secrets [`traces`](#the-key-for-traces) and [`egress`](#the-key-of-an-egressprofile), and those of later steps; read ConfigMaps; list Pods, Services and PersistentVolumeClaims; create Events |
 | Its own namespace | Get, create, change and delete Secrets; read and write its ConfigMaps and its Lease; create Events, which the election of a leader writes |
-| The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps. No list or watch of Secrets ([identity-broker-rights.yaml](../policies/identity-broker-rights.yaml)). It can't delete a Secret there yet |
+| The namespace `loopstrata-broker` | Get, create, change and delete Secrets and ConfigMaps. No list or watch of Secrets ([identity-broker-rights.yaml](../policies/identity-broker-rights.yaml)) |
 | The namespace `loopstrata-audit` | Create and change ConfigMaps: each Org's `retain` and `readers`. No Secrets, so it can't read a record |
 | `agent-proxy`'s namespace, `loopstrata-proxy` | List the proxy's pods ([agent-proxy-rights.yaml](../policies/agent-proxy-rights.yaml)) |
 | The namespace `default` | Create Events. Kubernetes keeps the Events of cluster-wide resources there |

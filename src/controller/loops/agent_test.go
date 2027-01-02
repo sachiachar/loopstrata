@@ -291,6 +291,7 @@ func TestAnAgentMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 	w.says(t, "GatewaysReady", "True", "GatewaysReady", "")
 	first, old := w.secret(t), w.agent.UID
 	remove(t, w.agent)
+	goes(t, w.agent)
 	testcluster.Eventually(t, func() error {
 		if r := w.routes(t); r == nil || len(r.Agents) > 0 {
 			return errors.New("the broker still knows the agent that's gone")
@@ -298,16 +299,8 @@ func TestAnAgentMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 		return nil
 	})
 	w.agent = newAgent(t, w.org.Name, "helper", nil)
-	w.says(t, "IdentityReady", "False", "NotOurs", "")
-	if is, _ := w.login.accountOf(w.org.Name, "helper"); is.agent != old || w.secret(t).ResourceVersion != first.ResourceVersion {
-		t.Error("something of the first Agent's changed")
-	}
-	// A person takes the old credential away.
-	if err := cluster.Admin.Delete(t.Context(), first); err != nil {
-		t.Fatal(err)
-	}
 	w.says(t, "Granted", "False", "NewOwner", "an earlier Agent")
-	if is, _ := w.login.accountOf(w.org.Name, "helper"); is.agent != w.agent.UID || is.secret == string(first.Data["secret"]) {
+	if is, _ := w.login.accountOf(w.org.Name, "helper"); is.agent != w.agent.UID || is.agent == old || is.secret == string(first.Data["secret"]) {
 		t.Errorf("it has the client %+v", is.id)
 	}
 	if !slices.Equal(w.agent.Status.MissingGrants, []string{"orders.get_order"}) {
@@ -775,6 +768,9 @@ func TestWhatIsLiveForAnEarlierAgent(t *testing.T) {
 		w.says(t, "GatewaysReady", "True", "GatewaysReady", "")
 	})
 	remove(t, w.agent)
+	if err := letGo(w.agent); err != nil { // a person does this, so nothing is cleaned up
+		t.Fatal(err)
+	}
 	if err := cluster.Admin.Delete(t.Context(), w.secret(t)); err != nil {
 		t.Fatal(err)
 	}

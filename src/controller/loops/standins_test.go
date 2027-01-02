@@ -267,8 +267,20 @@ func (d loginDriver) KeepAgent(ctx context.Context, p drivers.Provider, o driver
 	return drivers.AgentClient{ID: want.id, Audience: "for-" + want.id, Secret: drivers.SecretText(want.secret)}, nil
 }
 
-func (loginDriver) RemoveAgent(context.Context, drivers.Provider, drivers.Org, string, drivers.Agent) error {
-	return drivers.Refused("no loop removes a client yet")
+func (d loginDriver) RemoveAgent(ctx context.Context, _ drivers.Provider, o drivers.Org, place string, a drivers.Agent) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := o.Name + "/" + a.Name
+	there, is := d.accounts[key]
+	switch {
+	case place != "org/"+o.Name:
+		return drivers.Refused("the Org %s has no place of its own yet", o.Name)
+	case !is:
+		return d.ask(ctx, d.fuse)
+	case there.mark != o.UID || there.agent != a.UID:
+		return drivers.NotOurs("client "+key, o.UID)
+	}
+	return d.write(ctx, d.fuse, func() { delete(d.accounts, key) })
 }
 
 func (loginDriver) Agents(context.Context, drivers.Provider, drivers.Org, string) ([]drivers.Agent, error) {

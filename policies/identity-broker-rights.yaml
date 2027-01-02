@@ -38,12 +38,12 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: identity-broke
 subjects: [{ kind: ServiceAccount, name: identity-broker, namespace: loopstrata-broker }]
 ---
 # What the controller may do here: it writes what the broker reads. `create` can't name an object. Never add list or watch of Secrets: one mistake in
-# the program would put every agent's credential in its memory. It deletes no Secret yet: nothing is cleaned up so far.
+# the program would put every agent's credential in its memory. It deletes the Secret of an Agent that is deleted.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: { name: controller, namespace: loopstrata-broker }
 rules:
-  - { apiGroups: [""], resources: [secrets], verbs: [get, create, update] }
+  - { apiGroups: [""], resources: [secrets], verbs: [get, create, update, delete] }
   - { apiGroups: [""], resources: [configmaps], verbs: [get, create, update, delete] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1

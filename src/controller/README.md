@@ -43,7 +43,7 @@ So in a cluster, the program would do only this today:
 **Not here yet:**
 - The loops of the other kinds and the other drivers.
 - Some of [the metrics](../../docs/CONTROLLER.md#what-to-watch).
-- Deleting. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
+- Deleting anything but an Agent and an AccessPolicy. [What happens until then](../../docs/CONTROLLER.md#deleting-and-cleaning-up).
 - Parts of an Agent's release, such as Evals and rolls: [the list](../../docs/CONTROLLER.md#what-is-built-of-an-agent).
 - `NotInThisVersion` in the shared checks, which accept the parts that come after version 1. The loops refuse those themselves.
 
@@ -111,7 +111,7 @@ To see the AccessPolicies' loop alone, run `go test -count=1 -run '(Policy|MadeA
 
 ## Write a loop
 
-A loop is one file in [loops/](loops/), for one kind. `engine.For` makes it, and `All` in [loops.go](loops/loops.go) lists it.
+A loop is one file in [loops/](loops/), for one kind. `engine.For` makes it, and `All` in [loops.go](loops/loops.go) lists it. `engine.ForWithCleanUp` makes one that also [cleans up after a deletion](../../docs/CONTROLLER.md#deleting-and-cleaning-up). Its kind needs the right `patch` in [controller-rights.yaml](../../policies/controller-rights.yaml).
 Short ones to begin from are [model.go](loops/model.go) and [egressprofile.go](loops/egressprofile.go).
 
 | Rule | Because |
