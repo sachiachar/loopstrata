@@ -52,6 +52,7 @@ type two struct {
 	agent map[string]drivers.AgentClient // by the joint run's name for it, agent-<org>--<agent>
 }
 
+// One step of the run with two customers on a real cluster, with a real Keycloak, agentgateway, Langfuse and Substrate.
 func TestTwoCustomers(t *testing.T) {
 	steps := map[string]func(*two){"two-keys": twoKeys, "two-rights": twoRights, "two-traces": twoTraces, "two-stop": twoStop,
 		"two-tools": twoTools, "two-reach": twoReach, "two-bad": twoBad, "two-take": twoTake, "two-first": twoFirst,
@@ -292,6 +293,10 @@ func (w *two) condition(org, name string) {
 	result(w.t, org+"'s "+name, "True, "+at.UTC().Format("15:04:05"))
 }
 
+// twoRights: each Org's users reach only the Models that their agent was granted. A token of the other Org, one for another gateway and
+// one that wasn't exchanged are refused.
+//
+// Rule: SECURITY.md#what-counts
 func twoRights(w *two) {
 	t := w.t
 	for _, org := range orgs {

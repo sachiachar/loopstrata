@@ -2,6 +2,8 @@ package drivers
 
 import "testing"
 
+// An agent loses something if a host, a port or a credential that it has isn't in the new list. More hosts, or the same ones in another
+// order, take nothing away.
 func TestLoses(t *testing.T) {
 	key := func(name string) []Added {
 		return []Added{{Header: "X-Key", Prefix: "Key ", Secret: &SecretKey{"acme", name, "value"}}}

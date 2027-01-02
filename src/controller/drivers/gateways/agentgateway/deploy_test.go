@@ -55,6 +55,7 @@ func changedOnce(t *testing.T, change func(*corev1.Secret)) (client.Client, *cor
 	return kube, read
 }
 
+// The driver removes its own object also if somebody wrote to it after the driver read it.
 func TestItRemovesItsObjectAfterAnotherWrite(t *testing.T) {
 	kube, read := changedOnce(t, func(s *corev1.Secret) { s.Annotations = map[string]string{"written-by": "agentgateway"} })
 	if err := newDriver(kube, nil).remove(t.Context(), read, "to remove it"); err != nil {
@@ -65,6 +66,9 @@ func TestItRemovesItsObjectAfterAnotherWrite(t *testing.T) {
 	}
 }
 
+// If an object became another provider's after the driver read it, the driver doesn't remove it.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestItKeepsAnObjectThatIsNoLongerItsAfterAnotherWrite(t *testing.T) {
 	kube, read := changedOnce(t, func(s *corev1.Secret) { s.Labels[gatewayLabel] = "another" })
 	if err := newDriver(kube, nil).remove(t.Context(), read, "to remove it"); err != nil {
@@ -228,6 +232,8 @@ func TestAKeyThatCantBeRemovedIsRemovedAtTheNextDeploy(t *testing.T) {
 
 // A Model deleted and made again under its name has a new uid. Its objects of the earlier uid are removed, and the next deploy writes them
 // again. An object of that name without the driver's labels is another's, and stays.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAModelMadeAgainGetsItsObjects(t *testing.T) {
 	kube, _ := writes(t, nil)
 	d := newDriver(kube, nil)
@@ -272,6 +278,8 @@ func TestAModelMadeAgainGetsItsObjects(t *testing.T) {
 }
 
 // A right that's taken away goes also when nothing can be written: the removals come before every write.
+//
+// Rule: SECURITY.md#what-counts
 func TestARightThatIsTakenAwayGoesBeforeAnyWrite(t *testing.T) {
 	failing := false
 	var early []string
@@ -473,6 +481,8 @@ func TestACrashReachesTheCaller(t *testing.T) {
 }
 
 // The log is the record of what the controller did here: a line for each write, and none if there was nothing to do.
+//
+// Rule: docs/CONTROLLER.md#the-log-of-changes
 func TestEachChangeIsInTheLog(t *testing.T) {
 	c := newSmallCluster(t)
 	ctx, lines := testlog.Into(t.Context())
@@ -536,6 +546,8 @@ func TestARefusalNamesAnAdmissionPolicyToo(t *testing.T) {
 }
 
 // With --debug, each call to the API server and to a copy has a line. None has a key, or the value of one.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestEachCallIsInTheDebugLog(t *testing.T) {
 	c := newSmallCluster(t)
 	ctx, lines := testlog.Debug(t.Context())

@@ -320,7 +320,9 @@ func (w *two) smallGateways() map[string]*corev1.Pod {
 
 // --- the steps ---
 
-// twoTools: who may call what, and what the API gets.
+// twoTools: with OpenAPI Tools, each Org's users get only the operations of their role and their agent. No refused call reaches the API.
+//
+// Rule: SECURITY.md#what-counts
 func twoTools(w *two) {
 	t := w.t
 	for _, org := range orgs {
@@ -379,6 +381,8 @@ func twoTools(w *two) {
 
 // twoReach: which pods reach a small gateway, and what a small gateway reaches. A pod's network rules are the same for all its containers. So a
 // container that's added to the small gateway's own pod tries it from there.
+//
+// Rule: SECURITY.md#what-counts
 func twoReach(w *two) {
 	t := w.t
 	small := w.smallGateways()
@@ -587,6 +591,8 @@ func twoBad(w *two) {
 }
 
 // twoTake: a right to an operation is taken away while calls go on: from the agent, and in the last round from the role.
+//
+// Rule: SECURITY.md#what-counts
 func twoTake(w *two) {
 	t := w.t
 	const rounds = 5

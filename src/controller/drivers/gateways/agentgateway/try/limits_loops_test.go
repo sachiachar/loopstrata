@@ -68,6 +68,8 @@ var (
 	_ drivers.Sandboxes = noSandboxes{}
 )
 
+// limitsLoops: people write limits in Orgs and AccessPolicies. The controller's own loops bring them to the gateway, and they hold
+// there.
 func limitsLoops(t *testing.T) {
 	cfg, err := config.GetConfig()
 	if err != nil {

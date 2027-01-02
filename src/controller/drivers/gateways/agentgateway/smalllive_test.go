@@ -84,6 +84,8 @@ func (c *smallCluster) create(t *testing.T, objects ...client.Object) {
 	}
 }
 
+// An OpenAPI Tool is live only if each copy of the first gateway reaches the Tool's own small gateway. It must say its exact name. In
+// every other case, the Tool is named as not live, and the other Org's stays live.
 func TestASmallGatewayMustSayItsName(t *testing.T) {
 	both := []string{"uid-of-acme", "uid-of-globex"}
 	r, old := renderSmall(t, openapiOrgs(nil)), renderSmall(t, openapiOrgs(anotherText))

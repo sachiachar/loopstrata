@@ -45,6 +45,7 @@ func serverOf(t *testing.T, backend *unstructured.Unstructured, tool string) map
 	return nil
 }
 
+// All Tools of an Org are at one address. An agent is led only to the Tools that it was granted, and each rule names its Tool.
 func TestAllToolsOfAnOrgHaveOneAddress(t *testing.T) {
 	in := orgs("tools")
 	more(&in, 0, 0, "stock", "get", "count")
@@ -97,6 +98,7 @@ func TestAnOperationWithANameThatModelsRefuseIsLeftOut(t *testing.T) {
 	}
 }
 
+// An Org with more Tools or rules than agentgateway takes loses only what's too many. The other Org keeps its own.
 func TestAnOrgHasAtMostSoManyToolsAndRules(t *testing.T) {
 	left := func(in drivers.Accepted, says string) (out []string, b *unstructured.Unstructured) {
 		r := render(t, in)
@@ -195,6 +197,8 @@ func TestALongRuleIsSplit(t *testing.T) {
 	}
 }
 
+// The addresses that the driver gives for Models and Tools are those where the routes are. A name or an address that could lead
+// elsewhere is refused.
 func TestItSaysWhereModelsAndToolsAre(t *testing.T) {
 	p := gateway
 	p.URL = "https://gateway.example.net:8443/"
@@ -326,6 +330,8 @@ func TestARightThatChangesStaysForThoseWhomBothAllow(t *testing.T) {
 
 func rightsIn(b *unstructured.Unstructured) []right { rights, _ := rightsOf(b); return rights }
 
+// While a right changes, the rule allows only what both the old and the new one allow. A repeated deploy doesn't make it longer, and one
+// that's too long gives nothing.
 func TestBothRights(t *testing.T) {
 	a, b := right{"orders", `"get"`, `x == "a"`}, right{"orders", `"get"`, `x == "b"`}
 	both, ok := a.and(b)

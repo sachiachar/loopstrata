@@ -15,6 +15,8 @@ import (
 )
 
 // Each call has a line, which names the object. What's in the object, and the API server's words, stay out.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestTheKubernetesClientsCallsAreInTheDebugLog(t *testing.T) {
 	kube := kubelog.Calls("substrate", fake.NewClientBuilder().Build())
 	secret := func() *corev1.Secret {

@@ -11,6 +11,9 @@ import (
 
 // Token calls nobody, so these tests need no stand-in.
 
+// The gateways check an Org's tokens with the issuer and the keys of the Org's own realm. This holds for any form of Keycloak's address.
+//
+// Rule: docs/DRIVERS.md#an-issuer-for-each-org
 func TestATokenOfTheOrgsRealm(t *testing.T) {
 	for address, issuer := range map[string]string{
 		"https://login.example.net":       "https://login.example.net/realms/acme",
@@ -32,6 +35,10 @@ func TestATokenOfTheOrgsRealm(t *testing.T) {
 	}
 }
 
+// The driver gives no issuer for a realm that isn't the Org's, whatever the status says.
+//
+// Rule: docs/DRIVERS.md#an-issuer-for-each-org
+// Rule: SECURITY.md#what-counts
 func TestNoTokenForARealmThatIsntTheOrgs(t *testing.T) {
 	p := provider("https://login.example.net", "login.example.net", secret)
 	for _, place := range []string{"", "globex", "master", "../acme", "acme/..", "acme?x=1", "ac me"} {
@@ -46,6 +53,7 @@ func TestNoTokenForARealmThatIsntTheOrgs(t *testing.T) {
 	is(t, err, "Refused", false, "no realm of its own")
 }
 
+// Without an audience, the driver gives no rule to check a token. Such a rule would accept a token that's for another gateway.
 func TestNoTokenWithoutAnAudience(t *testing.T) {
 	got, err := New().Token(provider("https://login.example.net", "", secret), acme, "acme", "")
 	is(t, err, "Refused", false, "without an audience")
@@ -54,6 +62,7 @@ func TestNoTokenWithoutAnAudience(t *testing.T) {
 	}
 }
 
+// An address with a user, a query or anything else that an issuer can't have is refused.
 func TestNoIssuerFromAnAddressThatCantBeOne(t *testing.T) {
 	for _, address := range []string{
 		"", "login.example.net", "ftp://login.example.net", "https://", "https://user:words@login.example.net",
@@ -91,6 +100,10 @@ func evaluate(t *testing.T, expression string, claims map[string]any) (any, erro
 	return out.Value(), nil
 }
 
+// `agent-proxy` gets expressions that find the Org, the user and the roles in a token. They also tell a person from an agent. A claim
+// that's missing never counts as a yes.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
 func TestHowToCheckATokenOfTheOrgsUsers(t *testing.T) {
 	how, err := New().SignIn(drivers.Provider{URL: "https://login.example.net/auth/"}, acme, "acme")
 	if err != nil {
@@ -120,6 +133,10 @@ func TestHowToCheckATokenOfTheOrgsUsers(t *testing.T) {
 	}
 }
 
+// The driver gives no way to check a user's token for a realm that isn't the Org's.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
+// Rule: SECURITY.md#what-counts
 func TestNoSignInForARealmThatIsntTheOrgs(t *testing.T) {
 	for _, place := range []string{"", "globex", "master", "../acme"} {
 		got, err := New().SignIn(drivers.Provider{URL: "https://login.example.net"}, acme, place)

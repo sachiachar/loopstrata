@@ -32,6 +32,8 @@ import (
 // The two that count have the settings of counter.yaml, but for addresses and folders. COUNTER_PROGRAMS is the folder that has the programs agentgateway, ratelimit and valkey-server. tests/agentgateway/README.md says how to get them.
 //
 // agentgateway reads the limits from a file here, and not from Kubernetes: so this doesn't try the Kubernetes objects.
+//
+// Runs with: agentgateway, `ratelimit` and Valkey (tests/agentgateway/README.md#limits-over-two-copies)
 func TestTwoCopiesCountTogether(t *testing.T) {
 	programs := os.Getenv("COUNTER_PROGRAMS")
 	if programs == "" {

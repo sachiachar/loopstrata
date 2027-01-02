@@ -186,7 +186,7 @@ func TestWithoutThePolicyItCantTell(t *testing.T) {
 	}
 }
 
-// A policy can have more than one ancestor, or a status that isn't as expected.
+// A policy whose status is missing, or isn't as expected, counts as not live. The driver never guesses that it is.
 func TestAPolicyWithAnotherStatus(t *testing.T) {
 	for name, status := range map[string]any{
 		"none":           nil,

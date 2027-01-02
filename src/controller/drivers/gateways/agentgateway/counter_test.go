@@ -52,6 +52,10 @@ func limitsIn(t *testing.T, in drivers.Accepted) (drivers.Rendered, map[string]a
 	return r, limits
 }
 
+// Each limit counts for the right Org, Agent and user, at one counter that all copies of the gateway share. If the counter doesn't
+// answer, the call is refused.
+//
+// Rule: docs/decisions/0016-shared-counter-for-limits.md
 func TestAllCopiesCountInOnePlace(t *testing.T) {
 	r, limits := limitsIn(t, limited())
 	if len(r.Left) > 0 {
@@ -88,6 +92,7 @@ func TestAllCopiesCountInOnePlace(t *testing.T) {
 	}
 }
 
+// The gateway asks the counter only for the limits that somebody set.
 func TestOnlyTheLimitsThatAreSetAreAsked(t *testing.T) {
 	names := func(change func(*drivers.Rules)) string {
 		in := limited()
@@ -133,6 +138,7 @@ func TestWithoutACounterLimitsAreRefused(t *testing.T) {
 	}
 }
 
+// If the limits are too long for agentgateway, the Org loses the Model. It's never served without its limits.
 func TestLimitsThatAreTooLongLeaveTheModelOut(t *testing.T) {
 	in := limited()
 	// Their rule still fits, since it has only the clients.
@@ -150,6 +156,7 @@ func TestLimitsThatAreTooLongLeaveTheModelOut(t *testing.T) {
 	}
 }
 
+// A counter needs a namespace apart from the Gateway's, a service and a port.
 func TestACountersSettings(t *testing.T) {
 	for name, c := range map[string]map[string]any{
 		"no namespace":            {"service": "ratelimit", "port": int64(8081)},
@@ -198,6 +205,8 @@ func reaching(t *testing.T, address string) *Driver {
 
 var theCounter = counter{namespace: "loopstrata-counter", service: "ratelimit", port: 8081}
 
+// The check asks the counter two questions, and finds one that doesn't count, doesn't answer or has lost its store. The message has
+// nothing of the store's own words.
 func TestTheCounterIsAsked(t *testing.T) {
 	// The questions, with a limit of 0 and of 1, as Envoy's protocol has them. `1a 02 08 00` is "count 0", and must be there.
 	question := func(limit byte) string {
@@ -248,6 +257,8 @@ func TestTheCounterIsAsked(t *testing.T) {
 }
 
 // With COUNTER_ADDRESS, the same questions go to a real `ratelimit`. COUNTER_WANT is a part of the answer that's expected; empty if all is well.
+//
+// Runs with: `ratelimit` (tests/agentgateway/README.md#limits-over-two-copies)
 func TestARealCounter(t *testing.T) {
 	address := os.Getenv("COUNTER_ADDRESS")
 	if address == "" {

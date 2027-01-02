@@ -146,6 +146,8 @@ func TestSmallGatewaysWithTheControllersRights(t *testing.T) {
 }
 
 // Everything that the driver writes passes, and with one thing changed it doesn't. The controller has every right here, so the policies refuse alone.
+//
+// Rule: docs/CONTROLLER.md#what-the-admission-policies-refuse
 func TestWhatTheControllerMayNotStart(t *testing.T) {
 	_, small := renderSmall(t, openapi("refused"))
 	controller := cluster.Status // the controller's name, with the rights of a cluster admin
@@ -355,6 +357,8 @@ func TestWhatTheControllerMayNotStart(t *testing.T) {
 }
 
 // The controller's own rights there: nothing on Secrets, and pods only to list them.
+//
+// Rule: docs/CONTROLLER.md#security
 func TestTheControllersRightsAtTheSmallGateways(t *testing.T) {
 	s := &corev1.Secret{}
 	if err := cluster.Controller.Get(t.Context(), types.NamespacedName{Namespace: smallNamespace, Name: "x"}, s); !apierrors.IsForbidden(err) {

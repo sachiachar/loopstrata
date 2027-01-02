@@ -239,6 +239,10 @@ func (d did) broken() string {
 
 // --- the steps ---
 
+// twoAgents: a user of each Org asks an agent in a sandbox. It calls a model and a tool as that user. Whoever may not ask gets a
+// refusal, and nothing arrives at the agent.
+//
+// Rule: SECURITY.md#what-counts
 func twoAgents(w *two) {
 	t := w.t
 	for _, org := range orgs {
@@ -424,6 +428,8 @@ var aSecret = regexp.MustCompile(`eyJ[\w-]{8,}\.[\w-]{8,}\.|PRIVATE KEY`)
 
 // twoInside searches the sandbox for every secret that this installation has, and for anything that looks like a token or a private key. It
 // never prints what it finds, only where.
+//
+// Rule: SECURITY.md#what-counts
 func twoInside(w *two) {
 	t := w.t
 	user := w.user("acme", person)
@@ -567,7 +573,7 @@ func (a *asking) untilSays(w *two, what string, most time.Duration) time.Time {
 
 var work = []todo{{"do": "model", "model": "m1"}, {"do": "tool", "name": "orders_get_order"}}
 
-// twoRoll releases a new version while people ask, with a request under way that began before.
+// twoRoll: a new version is released while people ask. No request fails, also one that was under way before.
 func twoRoll(w *two) {
 	t := w.t
 	w.untilServes("acme", "a", 5*time.Minute)
@@ -689,6 +695,8 @@ func (w *two) wants(yes bool) {
 }
 
 // twoTaken: a host is taken away while a connection to it is open. The connection must end too, and other requests go on.
+//
+// Rule: SECURITY.md#what-counts
 func twoTaken(w *two) {
 	t := w.t
 	get := todo{"do": "get", "to": lineAt + "/poll/once"}

@@ -19,6 +19,11 @@ func credential(hosts string) Credential {
 		Data: map[string][]byte{"password": []byte("hunter2"), "empty": {}}})
 }
 
+// A credential's value is given only for a host that its Secret names, in full. A similar name, a wildcard and an address in the place
+// of a name are refused. So is a key that's missing or empty.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
+// Rule: SECURITY.md#what-counts
 func TestAValueGoesOnlyToAHostThatItsSecretNames(t *testing.T) {
 	for _, c := range []struct {
 		hosts, to string
@@ -59,6 +64,9 @@ func TestAValueGoesOnlyToAHostThatItsSecretNames(t *testing.T) {
 	}
 }
 
+// No way to print or log a credential, or a provider that holds one, shows its value.
+//
+// Rule: SECURITY.md#what-counts
 func TestACredentialIsNeverPrinted(t *testing.T) {
 	c := credential("auth.example.net")
 	p := Provider{Name: "login", Credential: c}
@@ -119,6 +127,7 @@ func TestTheGatewaysTypesHaveTheirJSONNames(t *testing.T) {
 type plain struct{ Driver }
 type login struct{ Identity }
 
+// The program says that it has a driver for a part only if that driver can do the part. A driver's name alone isn't enough.
 func TestASetHasADriverForAPart(t *testing.T) {
 	s := Set{"plain": plain{}, "login": login{}}
 	for _, c := range []struct {
@@ -138,12 +147,18 @@ func TestASetHasADriverForAPart(t *testing.T) {
 	}
 }
 
+// A marked name is the Org's name with the first part of its uid. So an Org that's made again gets another name.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAMarkedNameHasPartOfTheUID(t *testing.T) {
 	if got := (Org{"acme", "3f9c21ab-0000-4000-8000-000000000000"}).Marked(); got != "acme-3f9c21ab" {
 		t.Error(got)
 	}
 }
 
+// A secret that a driver gives back is shown as `(a secret)`, in JSON and however it's printed. The code can still read it.
+//
+// Rule: SECURITY.md#what-counts
 func TestASecretTextShowsNothing(t *testing.T) {
 	c := AgentClient{ID: "agent-acme--helper-11111111", Secret: "not-this"}
 	text, err := json.Marshal(c)

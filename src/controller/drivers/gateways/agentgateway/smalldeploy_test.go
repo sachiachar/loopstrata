@@ -187,6 +187,7 @@ func anotherText(d string) string {
 	return strings.Replace(d, `"title":"Orders"`, `"title":"Orders 2"`, 1)
 }
 
+// A new small gateway and its NetworkPolicy are written before the route that sends calls there. The same again writes nothing.
 func TestASmallGatewayComesBeforeItsCalls(t *testing.T) {
 	c := newSmallCluster(t)
 	r := renderSmall(t, openapiOrgs(nil))
@@ -204,6 +205,8 @@ func TestASmallGatewayComesBeforeItsCalls(t *testing.T) {
 	}
 }
 
+// With a new document, calls stay at the old small gateway until the new one is ready. Then they move, and the old one goes. The other
+// Org's isn't touched.
 func TestANewDocumentStartsBeforeItGetsTheCalls(t *testing.T) {
 	c := newSmallCluster(t)
 	before, after := renderSmall(t, openapiOrgs(nil)), renderSmall(t, openapiOrgs(anotherText))
@@ -310,6 +313,8 @@ func TestWhatIsTakenAwayDoesNotWait(t *testing.T) {
 	}
 }
 
+// If the small gateway for a new document doesn't start, the old one doesn't go on serving. The deploy still finishes for everybody
+// else.
 func TestADocumentThatDoesNotStartStopsOnlyItsTool(t *testing.T) {
 	c := newSmallCluster(t)
 	before, after := renderSmall(t, openapiOrgs(nil)), renderSmall(t, openapiOrgs(anotherText))
@@ -325,6 +330,7 @@ func TestADocumentThatDoesNotStartStopsOnlyItsTool(t *testing.T) {
 	}
 }
 
+// A small gateway's NetworkPolicy goes only after its last pod has ended. So no pod runs without one.
 func TestTheNetworkPolicyStaysWhileAPodEnds(t *testing.T) {
 	c := newSmallCluster(t)
 	before, after := renderSmall(t, openapiOrgs(nil)), renderSmall(t, openapiOrgs(anotherText))
@@ -347,6 +353,9 @@ func TestTheNetworkPolicyStaysWhileAPodEnds(t *testing.T) {
 	}
 }
 
+// A Tool that's taken away loses its route first, and its small gateway after that.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestAToolThatIsTakenAwayLosesItsRouteFirst(t *testing.T) {
 	c := newSmallCluster(t)
 	before := renderSmall(t, openapiOrgs(nil))
@@ -424,6 +433,8 @@ func TestASmallGatewayThatCannotBeWritten(t *testing.T) {
 	})
 }
 
+// A change by hand to any object of a small gateway is put back at the next deploy. A default that the API server adds doesn't count as
+// a change.
 func TestWhatSomebodyChangedIsPutBack(t *testing.T) {
 	c := newSmallCluster(t)
 	r := renderSmall(t, openapiOrgs(nil))
@@ -464,6 +475,8 @@ func TestWhatSomebodyChangedIsPutBack(t *testing.T) {
 	}
 }
 
+// Small gateways need a namespace of their own, an image with a digest and a limit for each Org. Without these settings, they aren't
+// served.
 func TestSmallGatewaysNeedTheirOwnNamespace(t *testing.T) {
 	for name, change := range map[string]map[string]any{
 		"none":                      {"namespace": ""},
@@ -561,6 +574,10 @@ func TestAnOrgHasAtMostSoManyOpenAPITools(t *testing.T) {
 	}
 }
 
+// The check refuses a namespace for small gateways that's missing or belongs to an Org. It also finds missing admission policies and
+// rights.
+//
+// Rule: docs/CONTROLLER.md#what-the-admission-policies-refuse
 func TestTheCheckLooksAtTheSmallGatewaysNamespace(t *testing.T) {
 	refuse := ""
 	kube := fake.NewClientBuilder().WithObjects(

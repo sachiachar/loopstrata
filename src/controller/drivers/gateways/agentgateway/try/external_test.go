@@ -80,6 +80,10 @@ func ask(copyIP, path, tok, model string, openai bool) (int, string) {
 	return r.StatusCode, fmt.Sprintf("type=%s%s model=%s", a.Type, a.Object, a.Model)
 }
 
+// external: an agent calls one Model at Anthropic's real API. The key isn't in the configuration or its hash, and the other Org's agent
+// can't use the Model.
+//
+// Rule: SECURITY.md#what-counts
 func external(t *testing.T) {
 	key := os.Getenv("EXTERNAL_KEY")
 	if key == "" {

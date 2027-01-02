@@ -395,6 +395,7 @@ func (r *run) versions() map[string]string {
 
 // --- the steps ---
 
+// One step of a run against a real agentgateway. The scripts name the step in `AGENTGATEWAY_TRY`.
 func TestWithARealAgentgateway(t *testing.T) {
 	switch role {
 	case "rights":
@@ -431,6 +432,8 @@ func TestWithARealAgentgateway(t *testing.T) {
 }
 
 // rights: two Orgs on one gateway, each reaches only what it grants, and forged tokens are refused.
+//
+// Rule: SECURITY.md#what-counts
 func rights(t *testing.T) {
 	r := start(t)
 	result(t, "Check, with the Gateway, the policy loopstrata-deny and the controller's own rights", "passed")
@@ -611,6 +614,8 @@ func rights(t *testing.T) {
 }
 
 // remove: a right is taken away. Every copy must refuse it before Live says all.
+//
+// Rule: SECURITY.md#what-counts
 func remove(t *testing.T) {
 	r := start(t)
 	for round := 1; round <= 5; round++ {
@@ -787,6 +792,8 @@ func move(t *testing.T) {
 }
 
 // cut: run.sh has cut the copy CUT_POD off from agentgateway's controller. A right is taken away: Live must never say all.
+//
+// Rule: SECURITY.md#what-counts
 func cut(t *testing.T) {
 	r := start(t)
 	ips := r.copies()
@@ -833,7 +840,8 @@ func cut(t *testing.T) {
 	}
 }
 
-// heal: run.sh has given the copy its network back. How long until Live says all?
+// heal: run.sh has given the copy its network back. Once Live says all, each copy refuses what was taken away. It writes down how long
+// that took, and doesn't fail if Live never says so.
 func heal(t *testing.T) {
 	r := start(t)
 	want := map[string]drivers.Rendered{}

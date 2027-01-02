@@ -306,6 +306,8 @@ func answered(t *testing.T, d *Driver, s drivers.Start) (bool, error) {
 	return false, nil
 }
 
+// A template has the image, size, port, settings and certificates of its version. It's never changed, so another one under its name is
+// refused. So is a setting that the driver needs for itself.
 func TestATemplate(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	for range 2 {
@@ -362,6 +364,8 @@ func TestATemplate(t *testing.T) {
 	}
 }
 
+// The lists have every page, only the Org's own space, and the right state of each sandbox. If a page fails, there's an error and never
+// a part of the list.
 func TestTheListsHaveEveryPage(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	states := []ateapi.ActorState{ateapi.ActorState_ACTOR_STATE_SUSPENDED, ateapi.ActorState_ACTOR_STATE_RESUMING, ateapi.ActorState_ACTOR_STATE_RUNNING, ateapi.ActorState_ACTOR_STATE_CRASHED,
@@ -396,7 +400,10 @@ func TestTheListsHaveEveryPage(t *testing.T) {
 	is(t, err, "NoAnswer", true)
 }
 
-// Its policy comes before it runs, and the start goes on though the call that asked for it is over.
+// A sandbox's network policy is written before the sandbox runs. The start goes on after the call that asked for it, and no second one
+// begins.
+//
+// Rule: SECURITY.md#what-counts
 func TestAStart(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	short, cancel := context.WithCancel(t.Context())
@@ -425,6 +432,8 @@ func TestAStart(t *testing.T) {
 	}
 }
 
+// Each way that a start can fail gives the right reason, and says whether to try again. Without its network policy, a sandbox never
+// starts.
 func TestAStartThatFails(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -552,6 +561,9 @@ func TestAStartHasItsOwnConnection(t *testing.T) {
 	}
 }
 
+// A removal takes the sandbox and its network policy away, also in the middle of a start. The next start has nothing of the old one.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestARemoval(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	if _, err := d.Start(t.Context(), nobody, "acme-1", begins); err != nil { // it's still starting
@@ -571,6 +583,10 @@ func TestARemoval(t *testing.T) {
 	}
 }
 
+// A sandbox's network policy has exactly the hosts and ports of the list, and names each Secret without its value. No list means that it
+// reaches nothing. Another's change isn't written over.
+//
+// Rule: SECURITY.md#what-counts
 func TestWhatItMayReach(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	is(t, d.Limit(t.Context(), nobody, "acme-1", begins.Name, nil), "NoAnswer", true) // no such sandbox
@@ -625,6 +641,7 @@ func TestWhatItMayReach(t *testing.T) {
 	}
 }
 
+// The driver reads back what a sandbox may reach now. A rule that somebody else wrote is noticed.
 func TestWhatItReachesNow(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	if has, err := d.Reaches(t.Context(), nobody, "acme-1", begins.Name); err != nil || len(has) != 0 {
@@ -655,6 +672,7 @@ func TestWhatItReachesNow(t *testing.T) {
 	}
 }
 
+// A stopped sandbox stays in the list, and can start again. A lost answer is tried again.
 func TestAStop(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	is(t, d.Stop(t.Context(), nobody, "acme-1", begins.Name), "Refused", false) // there's none
@@ -680,6 +698,8 @@ func TestAStop(t *testing.T) {
 }
 
 // The log is the record of what the controller did here: a line for each change, and none if there was nothing to do.
+//
+// Rule: docs/CONTROLLER.md#the-log-of-changes
 func TestEachChangeIsInTheLog(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	ctx, lines := testlog.Into(t.Context())
@@ -727,6 +747,8 @@ func TestEachChangeIsInTheLog(t *testing.T) {
 }
 
 // With --debug, each call to Substrate has a line, also the start, which goes on by itself. None has the value of a setting.
+//
+// Rule: docs/CONTROLLER.md#to-find-a-fault-in-a-driver
 func TestEachCallIsInTheDebugLog(t *testing.T) {
 	s, d, _, _, _ := begin(t, serverName)
 	ctx, lines := testlog.Debug(t.Context())
