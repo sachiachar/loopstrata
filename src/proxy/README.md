@@ -69,7 +69,7 @@ cd src/proxy
 gofmt -l .            # prints nothing
 go vet ./...
 go test -count=1 -race ./...
-go test -run '^$' -fuzz FuzzRead -fuzztime 60s ./message   # made-up messages for a minute. CI doesn't run it
+python3 ../../tests/fuzz.py FuzzRead FuzzReply   # random messages and replies, for a minute each. GitHub runs them each night
 ```
 
 They take about a minute. One waits for the real 30 seconds after which the proxy must refuse.

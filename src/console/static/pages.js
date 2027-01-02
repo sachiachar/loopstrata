@@ -107,7 +107,7 @@ const TABS = [["", "Overview"], ["traces", "Traces"], ["releases", "Releases"], 
 export async function agent(ns, name, tab = "") {
   if (tab === "edit") return { view: await agentForm(ns, { name }) };
   const a = await api(`/agents/${ns}/${name}`), s = a.spec, r = a.status.revisions;
-  const body = {
+  const bodies = {
     "": () => [h("dl", {}, [
       ["Address", a.archetype === "task" ? null : a.status.endpoint], ["Image", !a.servingImage || a.servingImage === a.image ? a.image : [h("div", {}, a.servingImage, h("span", { cls: "quiet" }, ", serving")), h("div", {}, a.image, h("span", { cls: "quiet" }, ", asked for"))]], ["Models", s.needs.models?.map((m) => h("div", {}, m, s.fallback?.[m] && h("span", { cls: "quiet" }, `, or ${s.fallback[m]} if it fails`)))],
       ["Tools", s.needs.tools?.join(", ")], ["Other hosts", s.egress?.join(", ")], ["Open to", s.schedule ? "Nobody: it starts on its schedule" : a.usedBy ? said(a.usedBy) : a.granted ? "Every role of the Org" : "Nobody yet: it has no rights"],
@@ -131,7 +131,8 @@ export async function agent(ns, name, tab = "") {
         x.passRate !== undefined ? `${x.passRate}% (needs ${e.minPass}%)` : "—", x.revision ? `v${x.revision}` : "—", x.finishedAt ? ago(x.finishedAt) : "—"]; }),
     a.archetype === "task" ? "Tasks have no Evals: their runs act as the agent, so there's no test user to keep them to test data." : "Nothing tests this agent, so any revision goes live. Edit it to add an Eval.")],
     yaml: async () => yamlForm(await api(`/resources/Agent/${ns}/${name}`)),
-  }[tab];
+  };
+  const body = Object.hasOwn(bodies, tab) ? bodies[tab] : null;      // the address can have any text, such as "constructor"
   if (!body) throw Object.assign(new Error("There's no such page."), { status: 404 });
   const inside = await body();
   return { live: tab !== "yaml", data: tab === "traces" ? [a, inside.map((x) => x && x.textContent)] : a, view: [

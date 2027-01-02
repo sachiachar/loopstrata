@@ -57,6 +57,12 @@ func (r *Reader) readTools(ctx context.Context, q Question) (Answer, error) {
 	if err != nil {
 		return none, err
 	}
+	return r.toolsAt(ctx, q, at, ip)
+}
+
+// toolsAt is readTools for an address that was checked.
+func (r *Reader) toolsAt(ctx context.Context, q Question, at *url.URL, ip netip.Addr) (Answer, error) {
+	none := Answer{}
 	t := &talk{r: r, at: at, ip: ip, left: largest}
 	names, err := t.tools(ctx)
 	if err != nil {

@@ -42,7 +42,7 @@ jobs:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
           code=true                   # also when the two can't be compared
-          if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml .github/workflows/images.yaml .github/workflows/vulnerabilities.yaml .github/dependabot.yml .github/allowed-files.sh ':!*.md'; then code=false; fi
+          if git diff --exit-code --stat "$BEFORE" HEAD -- src tests policies crds examples pyproject.toml uv.lock .github/workflows/checks.yaml .github/workflows/codeql.yaml .github/workflows/fuzz.yaml .github/workflows/images.yaml .github/workflows/vulnerabilities.yaml .github/dependabot.yml .github/allowed-files.sh ':!*.md'; then code=false; fi
           # Anything else is a document, such as the website or CODEOWNERS, but for the changelog's entries. With code, the job `checks` has these tests too.
           documents=true
           if $code || git diff --exit-code --stat "$BEFORE" HEAD -- . ':!changes/[0-9]*.md'; then documents=false; fi

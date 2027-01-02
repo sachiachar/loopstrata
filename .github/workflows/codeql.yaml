@@ -1,0 +1,60 @@
+# Looks for flaws in our own code with CodeQL, GitHub's scanner. Each finding is in the repository's Security tab, which only maintainers can open. On a pull request,
+# GitHub also shows the new ones there. docs/VULNERABILITIES.md says what to do with one.
+# It runs on every pull request, also one that changes only documents: a rule of main waits for its result, and would wait forever for one that never comes.
+name: Code scanning
+
+on:
+  pull_request:
+  push:
+    branches: [main]                  # a pull request is compared with this result
+  schedule:
+    - cron: "29 4 * * 1"              # each Monday at 04:29 UTC: a new version of CodeQL finds more
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write          # to hand in the findings
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build: autobuild          # CodeQL sees Go code only while it's built
+          - language: python
+            build: none
+          - language: javascript-typescript
+            build: none
+          - language: actions
+            build: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1         # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5         # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c       # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build }}
+          queries: security-extended  # more than the default: it also has the rules that are less often right
+          # go/log-injection: a line break in a text could fake a second line of the log. Our programs write JSON, which has \n for it. tests/github checks that they do.
+          config: |
+            query-filters:
+              - exclude:
+                  id: go/log-injection
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c    # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

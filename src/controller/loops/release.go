@@ -1178,21 +1178,28 @@ func tracingOf(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) (tracing, er
 	return t, nil
 }
 
+// platformReach is the way to one address of the platform's own, with its port if it names one.
+func platformReach(address string, add []drivers.Added) (drivers.Reach, error) {
+	unread := errors.New("an address of the platform's can't be read")
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return drivers.Reach{}, unread
+	}
+	to := drivers.Reach{Hosts: []string{strings.ToLower(u.Hostname())}, Plain: u.Scheme == "http", Add: add}
+	if u.Port() != "" {
+		n, err := strconv.ParseUint(u.Port(), 10, 16)
+		if err != nil || n == 0 { // a larger number would become another port
+			return drivers.Reach{}, unread
+		}
+		to.Ports = []int{int(n)}
+	}
+	return to, nil
+}
+
 // reach is all that the Agent's sandboxes may connect to now: the broker, the trace store, and the profiles that the policy in force grants or
 // the Org has by default. Never what the Agent only asks for.
 func (r *release) reach(ctx context.Context, world []checks.Resource) ([]drivers.Reach, error) {
-	own := func(address string, add []drivers.Added) (drivers.Reach, error) {
-		u, err := url.Parse(address)
-		if err != nil || u.Hostname() == "" {
-			return drivers.Reach{}, fmt.Errorf("an address of the platform's can't be read")
-		}
-		to := drivers.Reach{Hosts: []string{strings.ToLower(u.Hostname())}, Plain: u.Scheme == "http", Add: add}
-		if n, err := strconv.Atoi(u.Port()); err == nil {
-			to.Ports = []int{n}
-		}
-		return to, nil
-	}
-	broker, err := own(r.k.Settings.Broker, []drivers.Added{{Header: "Authorization", Prefix: "Bearer ", Proof: proofFor}})
+	broker, err := platformReach(r.k.Settings.Broker, []drivers.Added{{Header: "Authorization", Prefix: "Bearer ", Proof: proofFor}})
 	if err != nil {
 		return nil, err
 	}
@@ -1202,7 +1209,7 @@ func (r *release) reach(ctx context.Context, world []checks.Resource) ([]drivers
 		for _, h := range r.traces.names() {
 			add = append(add, drivers.Added{Header: h, Secret: &drivers.SecretKey{Namespace: r.o.Name, Name: tracesSecret, Key: r.traces.keys[h]}})
 		}
-		to, err := own(r.traces.address, add)
+		to, err := platformReach(r.traces.address, add)
 		if err != nil {
 			return nil, err
 		}

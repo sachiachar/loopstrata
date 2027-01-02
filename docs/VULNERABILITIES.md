@@ -51,6 +51,25 @@ To run the check yourself: `python3 src/release/vulnerabilities.py`. It needs Py
 
 On 2027-01-01 the scan found no known flaw in the images of 0.2.0 and in the daily images.
 
+## Flaws in our own code
+
+| Who looks | When | What it does |
+|---|---|---|
+| [CodeQL](../.github/workflows/codeql.yaml), GitHub's scanner | On each pull request, after each merge, and each Monday | Reads the code in Go, Python and JavaScript, and the workflows. Its findings are on the repository's *Security* page, for maintainers only |
+| [The fuzz tests](../.github/workflows/fuzz.yaml) | Each night, 10 minutes for each test | Give random inputs to the functions that read what others write. The log says which test failed, and never the input |
+
+Nobody has to start them. A person only answers what they find:
+
+1. **Is it a real vulnerability?** Then follow [SECURITY.md](../SECURITY.md). Say nothing in a public issue or pull request before the fix is out.
+2. **Is it a mistake without danger?** Fix it in a pull request.
+3. **Is it wrong, or only in a test?** Close the finding on GitHub, and write the reason there.
+
+**When a fuzz test fails at night,** run the same test on your own computer, such as `python3 tests/fuzz.py FuzzRead --minutes 10`. It needs Go. It writes the input to `testdata/fuzz/` beside the test. Commit that file with the fix, and not before: each later run of the tests then tries it. The inputs are random, so your run can need more time to find it.
+
+CodeQL leaves out one rule, `go/log-injection`. It looks for a line break that fakes a second line in a log. Our programs write their logs as JSON, where a line break can't do that. [A test](../tests/github/test_scans.py) checks that they do.
+
+To run CodeQL yourself, get [its command line](https://docs.github.com/en/code-security/codeql-cli).
+
 ## What nobody checks yet
 
 - Older releases and older daily images. Only the newest ones are scanned.

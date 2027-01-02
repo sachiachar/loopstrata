@@ -39,6 +39,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/release/images.py](src/release/images.py) | Lists the published images, and says which daily ones may go. [images.yaml](.github/workflows/images.yaml) runs it. [The rules](src/controller/README.md#the-images) | Yes |
 | [src/release/sbom.py](src/release/sbom.py) | Makes and checks the list of parts (SBOM) of each published image. [images.yaml](.github/workflows/images.yaml) runs it, and signs the list. [How to get one](src/controller/README.md#the-images) | Yes |
 | [docs/VULNERABILITIES.md](docs/VULNERABILITIES.md) | Each known flaw in what we build from, and its fix. [src/release/vulnerabilities.py](src/release/vulnerabilities.py) compares it with OSV, and scans our images with [Trivy](src/release/scanner/Dockerfile). [vulnerabilities.yaml](.github/workflows/vulnerabilities.yaml) runs that once a day | Yes: add a row for each public flaw. Never one that isn't public |
+| [tests/fuzz.py](tests/fuzz.py) | Runs [the fuzz tests](docs/VULNERABILITIES.md#flaws-in-our-own-code): random inputs for what reads outside text. [fuzz.yaml](.github/workflows/fuzz.yaml) runs each one at night, so add a new one there. [codeql.yaml](.github/workflows/codeql.yaml) scans our code | Yes. Never commit an input that breaks something before its fix |
 | [.claude/skills/](.claude/skills/) | A skill for each driver and for each type of agent, and how to add one of either | Yes |
 
 ## Skills
