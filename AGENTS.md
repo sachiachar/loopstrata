@@ -90,7 +90,7 @@ refuses schemas that the local checks accept.
 3. **Test every rule,** and above all what it must refuse. A test fails if a rule has no such case, and says where to add it. Describe each test in a comment beside it: what must be true. [The script](tests/catalogue.py) says which other lines it takes.
 4. **Keep it simple.** A new field needs a use that the existing ones can't cover.
 5. **Every change starts from an issue,** also one to a document or the website ([how](CONTRIBUTING.md#from-an-issue-to-a-release)). A new kind or field, or a change to the driver contract, also waits for the decision there. If the user asks for a change directly, do it, and remind them of this. [Dependabot's](CONTRIBUTING.md#dependabot) pull requests need no issue.
-6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory.
+6. **Say what's true.** "Checked" means read in the product's docs or code, "tested" means run. Check versions and product behaviour live, not from memory. Write "done", "merged" or "released" only after you check that it is.
 7. **Change the docs with the code,** in the same change. This includes the [design pages](docs/design/index.html), if the change affects what is built or how it works. Check their text, their diagrams and what they say isn't built or tested.
 8. **Add a changelog entry with every change,** as a new file in [changes/](changes/README.md), named after the branch. Don't add entries to CHANGELOG.md ([how](CONTRIBUTING.md#the-changelog)). [Dependabot's](CONTRIBUTING.md#dependabot) pull requests add none.
 
@@ -122,6 +122,8 @@ for one meaning. Use agent, harness and Loop as [API.md](docs/API.md#agent-harne
 - **Never commit a secret,** or put one in a doc, a test, a log or a commit message. Examples use `example.net` and made-up names.
 - **Don't report a vulnerability in public.** [SECURITY.md](SECURITY.md) says how.
 - **Others may be working in the same folder.** Run `git status` first. Don't revert, overwrite or commit changes that aren't yours.
+- **Look for the same work before you start.** Run `git fetch`, `git worktree list` and `gh pr list`. If `main`, an open pull request or another worktree has the change, stop and tell the person.
+- **Show what a removal will change before you run it.** This holds for each script or command that deletes or migrates something on a running cluster. List every object it will change, and do a dry run. Then wait for the person's approval. A test may remove what it made itself.
 - **Commit, push or open a pull request only when asked.** Each commit needs the person's sign-off (`git commit -s`). It's their statement about the work, so don't add it unless they've agreed.
 - **Open, close or comment on an issue only when asked,** or when the person asked you to work that way. Otherwise, give them the text.
 - **Fill in [the template](.github/pull_request_template.md) for a pull request,** every heading. `gh pr create --body` doesn't add it for you. Tick only what's true, and name the AI tool used.
