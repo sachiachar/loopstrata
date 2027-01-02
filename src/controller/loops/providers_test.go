@@ -170,8 +170,8 @@ func (identity) RemoveAgent(ctx context.Context, p drivers.Provider, o drivers.O
 	return loginDriver{}.RemoveAgent(ctx, p, o, place, a)
 }
 
-func (identity) Agents(ctx context.Context, p drivers.Provider, o drivers.Org, place string) ([]drivers.Agent, error) {
-	return loginDriver{}.Agents(ctx, p, o, place)
+func (i identity) Agents(ctx context.Context, p drivers.Provider, o drivers.Org, place string) ([]drivers.Agent, error) {
+	return loginDriver{login: i.login}.Agents(ctx, p, o, place)
 }
 
 func (identity) TokenRequests(p drivers.Provider, o drivers.Org, place, audience string) (drivers.TokenRequests, error) {

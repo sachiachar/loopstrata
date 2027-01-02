@@ -299,8 +299,18 @@ func (d loginDriver) RemoveAgent(ctx context.Context, _ drivers.Provider, o driv
 	return d.write(ctx, d.fuse, func() { delete(d.accounts, key) })
 }
 
-func (loginDriver) Agents(context.Context, drivers.Provider, drivers.Org, string) ([]drivers.Agent, error) {
-	return nil, drivers.Refused("no loop asks for the clients yet")
+func (d loginDriver) Agents(ctx context.Context, _ drivers.Provider, o drivers.Org, place string) (all []drivers.Agent, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if place != "org/"+o.Name {
+		return nil, drivers.Refused("the Org %s has no place of its own yet", o.Name)
+	}
+	for key, is := range d.accounts {
+		if name, ours := strings.CutPrefix(key, o.Name+"/"); ours && is.mark == o.UID {
+			all = append(all, drivers.Agent{Name: name, UID: is.agent})
+		}
+	}
+	return all, d.ask(ctx, d.fuse)
 }
 
 func (loginDriver) TokenRequests(p drivers.Provider, o drivers.Org, place, audience string) (drivers.TokenRequests, error) {
