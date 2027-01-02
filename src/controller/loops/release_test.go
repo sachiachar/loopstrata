@@ -319,6 +319,53 @@ func TestAnOldCopyOfTheStatus(t *testing.T) {
 	}
 }
 
+// Substrate starts a sandbox apart from the calls. So the loop sees one that has crashed before the driver has said why.
+func TestAReleaseWhoseStartFailsApart(t *testing.T) {
+	for name, c := range map[string]struct {
+		forgets bool
+		says    string
+	}{
+		"rel-apart":   {false, "its image is the usual cause"},
+		"rel-forgets": {true, "ended before it was seen to answer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withProxy(t)
+			w := started(t, name, nil)
+			cluster.Start(t, w.drivers(nil), agentLoops...)
+			v1 := w.serves(t, 1, 1)
+			tries := 0
+			w.ate.set(func() {
+				w.ate.apart, w.ate.forgets = true, c.forgets
+				w.ate.starts = func(string, string) error {
+					tries++
+					return &drivers.Error{Reason: "StartFailed", Message: "its image is the usual cause"}
+				}
+			})
+			w.change(t, func(s *v1alpha1.AgentSpec) { s.Image = image("b") })
+			w.says(t, "RevisionReady", "False", "StartFailed", c.says)
+
+			// It waits longer after each try, and the status doesn't go to and fro.
+			version := w.agent.ResourceVersion
+			time.Sleep(2500 * time.Millisecond)
+			w.ate.set(func() {
+				if tries < 2 || tries > 5 { // at 0, 0.3, 0.9, 2.1 and 4.5 seconds, and a little later. Without the delay, about every 0.2 seconds
+					t.Errorf("%d tries", tries)
+				}
+			})
+			if err := cluster.Admin.Get(t.Context(), client.ObjectKeyFromObject(w.agent), w.agent); err != nil || w.agent.ResourceVersion != version {
+				t.Errorf("the status changed: %+v, %v", w.agent.Status, err)
+			}
+			if r := w.agent.Status.Revisions; *r.Current.Number != 1 || !slices.Equal(r.Current.Sandboxes, []string{v1}) || w.box(v1).runs != 1 {
+				t.Errorf("version 1 doesn't serve as before: %+v", r)
+			}
+
+			// The cause goes, and the same version starts.
+			w.ate.set(func() { w.ate.starts = nil })
+			w.serves(t, 2, 1)
+		})
+	}
+}
+
 func TestAReleaseThatDoesNotStart(t *testing.T) {
 	p := withProxy(t)
 	w := started(t, "rel-bad", nil)

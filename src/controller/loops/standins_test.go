@@ -301,6 +301,8 @@ type ate struct {
 	stuck     bool                           // it writes no limits
 	sticks    bool                           // it stops no sandbox
 	starts    func(space, name string) error // says how a start ends. notYet for one that goes on. Without it, each one answers
+	apart     bool                           // a start fails between two calls, as Substrate's do: the sandbox is seen as crashed before Start says why
+	forgets   bool                           // and Start never says why
 }
 
 // box is a sandbox.
@@ -309,6 +311,8 @@ type box struct {
 	only  []drivers.Reach
 	runs  int // how often it was started
 	stops int // how often it was suspended
+
+	late []error // what the next calls of Start answer, after a start that failed apart. A nil says that it's still on its way
 }
 
 var notYet = errors.New("it goes on")
@@ -470,6 +474,10 @@ func (d ateDriver) Start(ctx context.Context, _ drivers.Provider, space string, 
 	switch {
 	case b.Template != s.Template:
 		return false, drivers.Refused("the sandbox %s is of another template", s.Name)
+	case len(b.late) > 0:
+		err := b.late[0]
+		b.late = b.late[1:]
+		return false, err
 	case b.State == drivers.Crashed:
 		return false, &drivers.Error{Reason: "Crashed", Message: "the sandbox " + s.Name + " has crashed"}
 	}
@@ -486,6 +494,12 @@ func (d ateDriver) Start(ctx context.Context, _ drivers.Provider, space string, 
 			return false, nil
 		} else if err != nil {
 			b.State = drivers.Crashed
+			if d.apart {
+				if !d.forgets {
+					b.late = []error{nil, err}
+				}
+				return false, nil
+			}
 			return false, err
 		}
 	}
