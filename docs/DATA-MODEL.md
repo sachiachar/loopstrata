@@ -371,11 +371,11 @@ with. `suspended` is the exception: it stops the current run before its next sta
 **Deletion.** Every kind has a finalizer, so the controller undoes what it made before the resource
 goes. Where something still depends on it, the finalizer holds the deletion, and the resource
 stays (marked for deletion, with a condition saying why) until the dependants are gone.
-So far only [an AccessPolicy, an Agent and a Tool](CONTROLLER.md#deleting-and-cleaning-up) have one:
+So far only [an AccessPolicy, an Agent, a Tool and an Org](CONTROLLER.md#deleting-and-cleaning-up) have one:
 
 | Deleting | Held while | Undoes |
 |---|---|---|
-| Org | It has Tools, Knowledge, Memories, Agents, Evals or Loops, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, and its place at each provider, but not [its project in Langfuse](CONTROLLER.md#the-key-for-traces). Its [audit records](ARCHITECTURE.md#the-audit-record) stay until their time is over |
+| Org | It has an AccessPolicy, Tools, Knowledge, Memories, Agents, Evals, Holds or Loops. Or a gateway still has it, or its namespace has [a customer's own Services](CONTROLLER.md#deleting-and-cleaning-up) | Its namespace, its atespace, and its place at the identity provider with its users, but not [its project in Langfuse](CONTROLLER.md#the-key-for-traces). Its [audit records](ARCHITECTURE.md#the-audit-record) stay until their time is over |
 | A provider, from the Platform | An Org or a Model names it (it stays in `status.providers`, with why) | Nothing: a deployed gateway stays, unmanaged |
 | EgressProfile | An Agent uses it | Nothing |
 | Model | — (the AccessPolicy reports it in `unknown`; Agents needing it lose `Granted`) | Its routes, on the next gateway deploy |

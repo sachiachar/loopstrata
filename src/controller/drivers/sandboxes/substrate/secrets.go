@@ -185,6 +185,40 @@ func (d *Driver) LetRead(ctx context.Context, _ drivers.Provider, space, namespa
 	return d.inForce(ctx, there, now, space, found.Annotations[series], at)
 }
 
+// forget takes the space's entries off the list. The provider isn't restarted for that: the atespace is gone, and no other ever gets its name. The
+// next restart, which another Org's LetRead does, brings the shorter list.
+func (d *Driver) forget(ctx context.Context, space string) error {
+	found := &corev1.ConfigMap{}
+	if err := d.kube.Get(ctx, types.NamespacedName{Namespace: system, Name: list}, found); apierrors.IsNotFound(err) {
+		return nil
+	} else if err != nil {
+		return kube(err, "to read the ConfigMap "+list)
+	}
+	text, has := found.Data[listFile]
+	now, ok := parse(text)
+	if !has || !ok {
+		return drivers.Refused("Substrate's credential provider can't read %s in the ConfigMap %s. It was left as it is. Correct it by hand", listFile, list)
+	}
+	others := slices.DeleteFunc(slices.Clone(now.Policies), func(g grant) bool { return g.Atespace == space })
+	if len(others) == len(now.Policies) {
+		return nil
+	}
+	wait := d.share
+	if found.Annotations[sum] != hash(text) || found.Annotations[series] == "" { // another's change, as in LetRead
+		wait = d.settle
+		found.Annotations = with(found.Annotations, series, rand.Text()[:10])
+	}
+	written, err := yaml.Marshal(grants{Policies: others})
+	if err != nil {
+		return err // a bug
+	}
+	found.Data[listFile] = string(written)
+	at, sound := dueAt(found, d.share)
+	found.Annotations = with(found.Annotations, due, nextRestart(at, sound, wait, d.settle).UTC().Format(time.RFC3339Nano))
+	found.Annotations = with(found.Annotations, sum, hash(found.Data[listFile]))
+	return wrote(ctx, d.kube.Update(ctx, found), "to change the ConfigMap "+list)
+}
+
 // nextRestart is when the provider may restart after a change. at is the time that's set already, if sound says that it makes sense.
 //
 // If a change waits already, this one goes with it. But a pod that starts at once could still get the list without this one, from the

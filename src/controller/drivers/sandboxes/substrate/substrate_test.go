@@ -106,6 +106,26 @@ func (s *standIn) CreateAtespace(ctx context.Context, r *ateapi.CreateAtespaceRe
 	return r.GetAtespace(), nil
 }
 
+// DeleteAtespace refuses one that has an actor or a template, as Substrate does.
+func (s *standIn) DeleteAtespace(ctx context.Context, r *ateapi.DeleteAtespaceRequest) (*ateapi.Atespace, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name := r.GetAtespace().GetName()
+	if err := s.begin(ctx, "delete", name); err != nil {
+		return nil, err
+	}
+	if !s.spaces[name] {
+		return nil, status.Error(codes.NotFound, "secret words")
+	}
+	for in := range s.actors {
+		if strings.HasPrefix(in, name+"/") {
+			return nil, status.Error(codes.FailedPrecondition, "secret words")
+		}
+	}
+	delete(s.spaces, name)
+	return &ateapi.Atespace{}, nil
+}
+
 // authority signs certificates, as Substrate's own signers do.
 type authority struct {
 	cert *x509.Certificate
@@ -228,6 +248,64 @@ func TestTheSpace(t *testing.T) {
 	// The same name, and another uid: an Org that was made again gets another space.
 	if space, err := d.KeepSpace(t.Context(), drivers.Provider{}, drivers.Org{Name: "acme", UID: "77aa11bb-1111"}); err != nil || space != "acme-77aa11bb" {
 		t.Error(space, err)
+	}
+}
+
+// The space goes, and its entry in the list. Another Org's stay, and its sandboxes are never held up by a restart.
+func TestTheSpaceGoesWithItsOrg(t *testing.T) {
+	s, d, _, _, _ := begin(t, serverName)
+	d.kube = installed(t, "policies: []\n").kube
+	d.share, d.settle = 0, 0
+	one, two := drivers.Org{Name: "one", UID: "11111111-1111"}, drivers.Org{Name: "two", UID: "11111111-2222"}
+	for _, o := range []drivers.Org{one, two} {
+		if _, err := d.KeepSpace(t.Context(), nobody, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready(t, d, one.Name, two.Name)
+	had := restarts(t)
+
+	s.set(func() { s.actors[one.Marked()+"/left"] = &ateapi.Actor{} })
+	is(t, d.RemoveSpace(t.Context(), nobody, one), "Refused", false)
+	if !s.spaces[one.Marked()] || !strings.Contains(text(t), one.Marked()) {
+		t.Error("it wasn't empty, and something of it is gone")
+	}
+	s.set(func() { clear(s.actors) })
+	d.share = time.Minute
+	for range 2 {
+		if err := d.RemoveSpace(t.Context(), nobody, one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.spaces[one.Marked()] || !s.spaces[two.Marked()] {
+		t.Errorf("there are %v", s.spaces)
+	}
+	if now := text(t); strings.Contains(now, one.Marked()) || !strings.Contains(now, two.Marked()) {
+		t.Errorf("the list is\n%s", now)
+	}
+	if err := let(t, d, two.Marked(), two.Name); err != nil {
+		t.Errorf("the other Org: %v", err)
+	}
+	if n := restarts(t) - had; n != 0 {
+		t.Errorf("restarted %d times", n)
+	}
+}
+
+// What can't be read is left as it is. Without a list, there's nothing to take off it.
+func TestTheSpaceGoesAndItsListIsBad(t *testing.T) {
+	_, d, _, _, _ := begin(t, serverName)
+	d.kube = cluster.Controller
+	if err := d.RemoveSpace(t.Context(), nobody, acme); err != nil {
+		t.Errorf("no list: %v", err)
+	}
+	for _, bad := range []string{"{", "policies:\n- atespace: " + acme.Marked() + "\n  expires: never\n"} {
+		t.Run("", func(t *testing.T) {
+			installed(t, bad)
+			is(t, d.RemoveSpace(t.Context(), nobody, acme), "Refused", false)
+			if text(t) != bad {
+				t.Error("it was changed")
+			}
+		})
 	}
 }
 

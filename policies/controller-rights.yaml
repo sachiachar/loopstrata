@@ -25,11 +25,11 @@ rules:
   # An Org and an Agent are read again just before anything is made for them.
   - { apiGroups: [loopstrata.org], resources: [agents, orgs], verbs: [get] }
   # The finalizer, for the kinds whose loop cleans up. policies/git.yaml refuses any change of what the resource says.
-  - { apiGroups: [loopstrata.org], resources: [accesspolicies, agents, tools], verbs: [patch] }
+  - { apiGroups: [loopstrata.org], resources: [accesspolicies, agents, orgs, tools], verbs: [patch] }
   # The kinds that have a loop.
   - { apiGroups: [loopstrata.org], resources: [accesspolicies/status, agents/status, egressprofiles/status, models/status, orgs/status, platforms/status, tools/status], verbs: [update] }
   # An Org's namespace, and the controller's own rights in it. policies/controller.yaml refuses every other namespace and role.
-  - { apiGroups: [""], resources: [namespaces], verbs: [get, create] }
+  - { apiGroups: [""], resources: [namespaces], verbs: [get, create, delete] }
   - { apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings], verbs: [get, create] }
   # Kubernetes lets nobody give a right that they don't have. `bind` is the exception, for this one role. The controller can't change the role.
   - { apiGroups: [rbac.authorization.k8s.io], resources: [clusterroles], resourceNames: [loopstrata-org], verbs: [bind] }
@@ -52,6 +52,8 @@ rules:
   # `create` can't name a Secret: Kubernetes doesn't know the name yet when it checks this.
   - { apiGroups: [""], resources: [secrets], verbs: [create] }
   - { apiGroups: [""], resources: [secrets], resourceNames: [traces, egress], verbs: [get, update, delete] }
+  # Before an Org's namespace is deleted: does the customer still run something of its own there?
+  - { apiGroups: [""], resources: [pods, services, persistentvolumeclaims], verbs: [list] }
   # The Events of its Agents. Only new ones: `patch` would let it change what others said.
   - { apiGroups: [""], resources: [events], verbs: [create] }
 ---

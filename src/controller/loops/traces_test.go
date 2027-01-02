@@ -156,6 +156,8 @@ func TestAnOrgGetsTheKeyForItsTraces(t *testing.T) {
 
 // No agent gets a key that shows more than it should. What was there before goes too: it could be that key.
 func TestAKeyThatNoAgentMayUse(t *testing.T) {
+	loops.QuickGateways(t, 0) // a deleted Org goes sooner
+	emptied(t)
 	for what, c := range map[string]struct {
 		change func(*tracing)
 		reason string
@@ -231,6 +233,8 @@ func TestAKeyThatIsTakenAwayWaitsForNothing(t *testing.T) {
 
 // The key of the store before doesn't stay while the new one isn't right.
 func TestAnotherStoreThatIsntRight(t *testing.T) {
+	loops.QuickGateways(t, 0) // a deleted Org goes sooner
+	emptied(t)
 	stores(t)
 	p := newProducts()
 	cluster.Start(t, p.drivers(nil), loops.Org)

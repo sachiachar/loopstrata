@@ -189,6 +189,22 @@ func (d loginDriver) KeepOrg(ctx context.Context, _ drivers.Provider, o drivers.
 	return "org/" + o.Name, nil // its own name for it, so that nobody can work it out
 }
 
+func (d loginDriver) RemoveOrg(ctx context.Context, _ drivers.Provider, o drivers.Org) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return err
+	}
+	there, ok := d.places[o.Name]
+	if !ok {
+		return nil
+	}
+	if there.mark != o.UID {
+		return drivers.NotOurs("organization "+o.Name, o.UID)
+	}
+	return d.write(ctx, d.fuse, func() { delete(d.places, o.Name) })
+}
+
 // Token calls nobody, as Keycloak's driver doesn't. Only the place that KeepOrg gave the Org has an issuer.
 func (loginDriver) Token(_ drivers.Provider, o drivers.Org, place, audience string) (drivers.Token, error) {
 	if place != "org/"+o.Name {
@@ -416,6 +432,29 @@ func (d ateDriver) LetRead(ctx context.Context, _ drivers.Provider, space, names
 		return drivers.TryAgain("the credential provider restarts soon, to read the list")
 	}
 	return d.write(ctx, d.fuse, func() { d.inForce, d.changed, d.restarts = maps.Clone(d.readers), time.Time{}, d.restarts+1 })
+}
+
+// RemoveSpace refuses a space that isn't empty, as Substrate does. Nothing is restarted.
+func (d ateDriver) RemoveSpace(ctx context.Context, _ drivers.Provider, o drivers.Org) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ask(ctx, d.fuse); err != nil {
+		return err
+	}
+	for _, in := range slices.Concat(slices.Collect(maps.Keys(d.boxes)), slices.Collect(maps.Keys(d.templates))) {
+		if strings.HasPrefix(in, o.Marked()+"/") {
+			return drivers.Refused("there's still something in the space %s", o.Marked())
+		}
+	}
+	if d.spaces[o.Marked()] {
+		if err := d.write(ctx, d.fuse, func() { delete(d.spaces, o.Marked()) }); err != nil {
+			return err
+		}
+	}
+	if its := (reader{o.Marked(), o.Name}); d.readers[its] {
+		return d.write(ctx, d.fuse, func() { delete(d.readers, its) })
+	}
+	return nil
 }
 
 func (d ateDriver) KeepTemplate(ctx context.Context, _ drivers.Provider, space string, t drivers.Template) error {

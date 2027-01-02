@@ -92,6 +92,23 @@ func (d *Driver) KeepSpace(ctx context.Context, _ drivers.Provider, o drivers.Or
 	return space, nil
 }
 
+// RemoveSpace deletes the Org's atespace, and then its entry in the credential provider's list. Substrate deletes only an empty one.
+func (d *Driver) RemoveSpace(ctx context.Context, _ drivers.Provider, o drivers.Org) error {
+	space, full := o.Marked(), false
+	err := d.change(ctx, func(ctx context.Context, api ateapi.ControlClient) (bool, error) {
+		_, err := api.DeleteAtespace(ctx, &ateapi.DeleteAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: space}})
+		full = status.Code(err) == codes.FailedPrecondition
+		return done(err, codes.NotFound)
+	}, "to delete the Org's atespace", space)
+	if full {
+		return drivers.Refused("Substrate doesn't delete the atespace %s, since something is still in it: look for actors, templates, tags and volumes there", space)
+	}
+	if err != nil {
+		return err
+	}
+	return d.forget(ctx, space)
+}
+
 // change is call, for one that changes something: it also writes the log line.
 //
 //	do     makes the call, and says whether it changed anything. What's there already, or gone already, is no error and no change

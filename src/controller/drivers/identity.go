@@ -16,6 +16,7 @@ import (
 //	KeepAgent                   each agent gets its account there, which is called a client
 //	SignIn, TokenRequests       how others use the place, as data: agent-proxy and the identity broker know no product
 //	Agents, RemoveAgent         the client of an agent that's gone is found and deleted
+//	RemoveOrg                   the Org is gone, and its place with it
 //
 // A gateway needs to know the Org's tokens too. That's Tokens, in gateway.go.
 type Identity interface {
@@ -30,6 +31,11 @@ type Identity interface {
 	// A place with another mark, or none, stays as it is: NotOurs. So the place and its mark must be made in one write. After a stop between
 	// two writes, there would be a place that's nobody's.
 	KeepOrg(ctx context.Context, p Provider, o Org, roles []string) (place string, err error)
+
+	// RemoveOrg deletes an Org's place, with all its users, roles and clients. Nobody can undo that. It's nil if there's none.
+	//
+	// A place with another mark, or none, stays as it is, as in KeepOrg: NotOurs. So the driver reads the mark just before it deletes.
+	RemoveOrg(ctx context.Context, p Provider, o Org) error
 
 	// SignIn says how `agent-proxy` checks a token of the Org's users.
 	//

@@ -27,7 +27,8 @@ import (
 // docs/CONTROLLER.md#org.
 //
 // An EgressProfile wakes it because `defaultEgress` names some, and another Org because two can't share a trace store.
-var Org = engine.For("org", org, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
+// orgGone removes all of that once the Org is being deleted.
+var Org = engine.ForWithCleanUp("org", org, orgGone, &v1alpha1.Platform{}, &v1alpha1.EgressProfile{}, &v1alpha1.Org{})
 
 // longestStep ends a step at a provider that hangs. It's short enough that all steps of a run, and the status, fit in the engine's limit.
 const longestStep = 15 * time.Second
@@ -224,12 +225,17 @@ func namespace(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) error {
 		return drivers.TryAgain("%s is being deleted. The controller makes it again once it's gone", what)
 	}
 
+	return binding(ctx, k, o)
+}
+
+// binding keeps the controller's own rights in the Org's namespace.
+func binding(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) error {
 	want := &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "loopstrata", Namespace: o.Name},
 		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "loopstrata-org"},
 		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: "controller", Namespace: k.Namespace}},
 	}
-	what = "RoleBinding loopstrata in " + what
+	what := "RoleBinding loopstrata in namespace " + o.Name
 	found := &rbacv1.RoleBinding{}
 	if err := k.Live.Get(ctx, client.ObjectKeyFromObject(want), found); apierrors.IsNotFound(err) {
 		return made(ctx, what, k.Create(ctx, want))
