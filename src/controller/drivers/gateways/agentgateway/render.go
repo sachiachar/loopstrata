@@ -385,13 +385,14 @@ func allow(expressions ...string) map[string]any {
 	return map[string]any{"action": "Allow", "policy": map[string]any{"matchExpressions": e}}
 }
 
-// route is an HTTPRoute that sends one path to a backend, or nowhere if there's none.
+// route is an HTTPRoute that sends one path to a backend, or nowhere if there's none. It has each field that the API server would fill in: group and
+// kind of the parent, and the weight. Without them, put would see a difference each time, and write a route that hasn't changed.
 func route(gateway, path, pathType string, backend string) map[string]any {
 	rule := map[string]any{"matches": []any{map[string]any{"path": map[string]any{"type": pathType, "value": path}}}}
 	if backend != "" {
-		rule["backendRefs"] = []any{map[string]any{"group": "agentgateway.dev", "kind": "AgentgatewayBackend", "name": backend}}
+		rule["backendRefs"] = []any{map[string]any{"group": "agentgateway.dev", "kind": "AgentgatewayBackend", "name": backend, "weight": int64(1)}}
 	}
-	return map[string]any{"parentRefs": []any{map[string]any{"name": gateway}}, "rules": []any{rule}}
+	return map[string]any{"parentRefs": []any{map[string]any{"group": gwGroup, "kind": "Gateway", "name": gateway}}, "rules": []any{rule}}
 }
 
 // targets is what a policy is for.

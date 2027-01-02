@@ -60,7 +60,7 @@ func TestAllCopiesCountInOnePlace(t *testing.T) {
 	// Each limit: what's counted, in what, and how many. The reader's are as high as can be, since it shares the route.
 	const who = `default({"agent-acme--reader": "agent-uid-2", "agent-acme--service-agent": "agent-uid"}[jwt.azp], "none")`
 	want := `{"global": {
-		"backendRef": {"name": "ratelimit", "namespace": "loopstrata-counter", "port": 8081}, "domain": "loopstrata", "failureMode": "FailClosed", "descriptors": [
+		"backendRef": {"group": "", "kind": "Service", "name": "ratelimit", "namespace": "loopstrata-counter", "port": 8081}, "domain": "loopstrata", "failureMode": "FailClosed", "descriptors": [
 		{"unit": "Requests", "entries": [{"name": "limit", "expression": "\"user-requests\""}, {"name": "org", "expression": "\"uid-of-acme\""}, {"name": "agent", "expression": WHO}, {"name": "user", "expression": "default(jwt.sub, \"nobody\")"}],
 			"limitOverride": "{\"unit\": \"minute\", \"requestsPerUnit\": default({\"agent-acme--reader\": 4294967295, \"agent-acme--service-agent\": 20}[jwt.azp], 0)}"},
 		{"unit": "Tokens", "entries": [{"name": "limit", "expression": "\"user-tokens\""}, {"name": "org", "expression": "\"uid-of-acme\""}, {"name": "agent", "expression": WHO}, {"name": "user", "expression": "default(jwt.sub, \"nobody\")"}],

@@ -120,7 +120,7 @@ func TestTheWayWithoutATokenLeadsOnlyToTheName(t *testing.T) {
 			"AgentgatewayBackend": `{"static":{"host":"` + acme + `.loopstrata-gateways-openapi.svc.cluster.local","port":3001}}`,
 			"AgentgatewayPolicy": `{"targetRefs":[{"group":"gateway.networking.k8s.io","kind":"HTTPRoute","name":"gateway.tools.acme.orders.live"}],` +
 				`"traffic":{"authorization":{"action":"Allow","policy":{"matchExpressions":["true"]}}}}`,
-			"HTTPRoute": `{"parentRefs":[{"name":"gateway"}],"rules":[{"backendRefs":[{"group":"agentgateway.dev","kind":"AgentgatewayBackend","name":"gateway.tools.acme.orders.live"}],` +
+			"HTTPRoute": `{"parentRefs":[{"group":"gateway.networking.k8s.io","kind":"Gateway","name":"gateway"}],"rules":[{"backendRefs":[{"group":"agentgateway.dev","kind":"AgentgatewayBackend","name":"gateway.tools.acme.orders.live","weight":1}],` +
 				`"matches":[{"path":{"type":"Exact","value":"/.loopstrata/small/` + acme + `"}}]}]}`,
 		}[o.GetKind()]
 		if string(spec) != want {
