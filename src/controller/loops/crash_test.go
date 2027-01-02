@@ -151,8 +151,11 @@ func TestTheOrgsLoopCanBeKilledAnywhere(t *testing.T) {
 	}
 }
 
-// For a moment, the copy in memory has an Org that's gone, or the one before of the same name. A namespace with its mark would keep the new
-// one out for ever. With the spec before, a new role would be removed.
+// The copy in memory can be old. So the Org is read again first, and nothing is made for one that's gone, going, made again or changed.
+// Otherwise a namespace with the first Org's mark would keep the second one out for ever. With the spec before, a new role would be
+// removed.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestNothingIsMadeForAnOrgThatIsGoneOrChanged(t *testing.T) {
 	orgPlatform(t, nil)
 	replace := func(r *http.Response, old, with string) {
@@ -211,7 +214,10 @@ func refused(r *http.Request, code int) *http.Response {
 	return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}
 }
 
-// The API server says no, in words that can be another program's. Nobody but the log gets those.
+// If the API server refuses a write or a read, the Org's status says which one. The API server's own words can be another program's, so
+// they go only to the log.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestWhatTheAPIServerRefuses(t *testing.T) {
 	orgPlatform(t, nil)
 	for what, c := range map[string]struct {

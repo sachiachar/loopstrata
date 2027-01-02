@@ -7,6 +7,9 @@ import (
 	"loopstrata.org/controller/api/v1alpha1"
 )
 
+// Each change of an Agent's versions gives one Event at most, and a retry gives none. A sandbox that stopped by itself gives a warning.
+//
+// Rule: docs/CONTROLLER.md#events
 func TestTheEventsOfARelease(t *testing.T) {
 	type (
 		current   = v1alpha1.AgentStatusRevisionsCurrent

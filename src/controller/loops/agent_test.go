@@ -144,6 +144,10 @@ func (w office) says(t *testing.T, condition, is, reason, words string) {
 
 // --- the tests ---
 
+// An Agent gets a client of its own at the identity provider. The broker gets its credential in a Secret, and a record with the
+// addresses and audiences of the Org's gateways. To look again asks nothing and writes nothing.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestAnAgentGetsItsClientAndItsRoutes(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	modelPlatform(t)
@@ -202,6 +206,8 @@ func TestAnAgentGetsItsClientAndItsRoutes(t *testing.T) {
 }
 
 // The broker's Secret must have what the identity provider has. A lost one is made again with a new secret: nobody can read the old one.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestACredentialThatIsLostOrChanged(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -254,6 +260,8 @@ func TestACredentialThatIsLostOrChanged(t *testing.T) {
 }
 
 // A Secret with another mark, or none, is neither used nor changed, and the identity provider is asked for nothing.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestACredentialThatIsNotTheAgents(t *testing.T) {
 	for what, labels := range map[string]map[string]string{"another": {"loopstrata.org/owner": "somebody"}, "none": nil} {
 		t.Run(what, func(t *testing.T) {
@@ -282,6 +290,8 @@ func TestACredentialThatIsNotTheAgents(t *testing.T) {
 }
 
 // An Agent that's made again gets nothing of the first: not its credential, and not its rights.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -310,6 +320,11 @@ func TestAnAgentMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 	w.says(t, "GatewaysReady", "True", "GatewaysReady", "")
 }
 
+// An Agent is Granted only if the policy in force gives all that it asks for. Else its status names what's missing. An Agent that loses
+// a right keeps its client. A Tool that's made again isn't the one that was approved.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
+// Rule: docs/CONTROLLER.md#when-a-right-is-taken-away
 func TestWhatAnAgentIsGranted(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -378,6 +393,8 @@ func TestAnAgentWhosePolicyIsNotJudgedYet(t *testing.T) {
 }
 
 // Other archetypes come later, so nothing is made for them.
+//
+// Rule: docs/CONTROLLER.md#what-version-1-covers
 func TestAnAgentThatIsNoServiceGetsNothing(t *testing.T) {
 	for _, archetype := range []string{"session", "task"} {
 		t.Run(archetype, func(t *testing.T) {
@@ -395,6 +412,8 @@ func TestAnAgentThatIsNoServiceGetsNothing(t *testing.T) {
 }
 
 // While the identity provider is down, a new Agent waits, and one that has a client keeps it.
+//
+// Rule: docs/CONTROLLER.md#when-something-is-down
 func TestAnAgentWhileTheIdentityProviderIsDown(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -458,7 +477,10 @@ func TestAnAgentWhoseOperationNoRoleMayUse(t *testing.T) {
 // silent is a gateway's driver that can't say where the gateway is.
 type silent struct{ drivers.Gateway }
 
-// What the gateways or the broker's record lack, the Agent's GatewaysReady says.
+// GatewaysReady says what an Agent lacks: an address of the gateway, an address with https, or a deploy that the gateway takes. The
+// broker's record leaves out only the addresses that are wrong or not known.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestWhyAnAgentIsNotGatewaysReady(t *testing.T) {
 	models := func(s *v1alpha1.AgentSpec) { s.Needs = &v1alpha1.AgentNeeds{Models: []string{"gw-model"}} }
 	spec := v1alpha1.AccessPolicySpec{Agents: map[string]v1alpha1.AgentGrant{"helper": {Models: []string{"gw-model"}}}}
@@ -520,6 +542,9 @@ func TestAnAgentWithoutTheBrokersNamespace(t *testing.T) {
 }
 
 // The broker must not go on with a record that's no longer true, and another's record stays as it is.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestTheBrokersRecordFollowsTheOrg(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -706,6 +731,8 @@ func TestAnAgentWaitsForItsOrg(t *testing.T) {
 }
 
 // When its Secret turns out to be another's, the gateways and the broker must not know the Agent by that client any more.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentWhoseCredentialBecomesAnothers(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -733,7 +760,8 @@ func TestAnAgentWhoseCredentialBecomesAnothers(t *testing.T) {
 	}
 }
 
-// A person can change a client at the identity provider. No watch shows that, so the loop asks again after a while.
+// If a person changes an agent's client at the identity provider, no watch shows it. So the loop asks again after a while, and puts the
+// client right with the same secret.
 func TestAClientThatIsChangedByHand(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -757,6 +785,8 @@ func TestAClientThatIsChangedByHand(t *testing.T) {
 }
 
 // What's live for an earlier Agent of this name isn't this one's: neither its rules at the gateway, nor the Models in the broker's record.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestWhatIsLiveForAnEarlierAgent(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	modelPlatform(t)
@@ -795,7 +825,10 @@ func TestWhatIsLiveForAnEarlierAgent(t *testing.T) {
 	w.says(t, "GatewaysReady", "True", "GatewaysReady", "")
 }
 
-// The gateways can have all that an Agent needs while the broker's record doesn't have the Agent yet.
+// An Agent isn't GatewaysReady until the broker's record has it with the right audience. It doesn't matter that the gateways have all
+// that it needs.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestAnAgentThatTheBrokersRecordLacks(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -828,6 +861,8 @@ func TestAnAgentThatTheBrokersRecordLacks(t *testing.T) {
 }
 
 // The broker serves no agent that's being deleted, refuses an Org with an audit, and gets no address of the Tools that it can't use.
+//
+// Rule: docs/CONTROLLER.md#what-the-controller-does-for-the-identity-broker
 func TestWhatTheBrokersRecordSays(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)

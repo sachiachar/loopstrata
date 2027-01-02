@@ -226,7 +226,7 @@ The tests of `loops/` take about 18 minutes with `-race`, because they wait for 
 - the chance in the waiting times;
 - that `/readyz` waits until every resource was read.
 
-**Describe each test in a comment beside it:** say what must be true. For the drivers, [catalogue.py](../../tests/catalogue.py) makes [the list of the tests](../../docs/TESTS.md) from these comments. The other folders follow.
+**Describe each test in a comment beside it:** say what must be true. For the drivers and the loops, [catalogue.py](../../tests/catalogue.py) makes [the list of the tests](../../docs/TESTS.md) from these comments. The other folders follow.
 
 Keep `-count=1`. Go's cache doesn't see a change in Python or in the shared cases, which are outside the module. Without it, the answer can be `ok (cached)` for checks that differ.
 

@@ -147,6 +147,8 @@ func service80(org, name string) *corev1.Service {
 
 // A deleted Org waits until it holds nothing of ours. Then all that was made for it goes, and nothing of another Org. One that's made again under
 // its name begins with nothing.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedOrgLeavesNothing(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	loops.QuickAgents(t)
@@ -202,6 +204,8 @@ func TestADeletedOrgLeavesNothing(t *testing.T) {
 }
 
 // What the customer runs in the namespace holds the deletion before anything is deleted at a product.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedOrgWhoseNamespaceIsInUse(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	orgPlatform(t, nil)
@@ -236,6 +240,8 @@ func TestADeletedOrgWhoseNamespaceIsInUse(t *testing.T) {
 }
 
 // A gateway that still has the Org holds its deletion, and with it the users that the rights were for.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedOrgStaysUntilNoGatewayHasIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	loops.QuickAgents(t)
@@ -274,6 +280,8 @@ func TestADeletedOrgStaysUntilNoGatewayHasIt(t *testing.T) {
 }
 
 // While a provider is down, the Org stays and names it. The users go last, so they stay too.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedOrgWhoseProviderIsDown(t *testing.T) {
 	for what, c := range map[string]struct {
 		down  func(products, bool)
@@ -306,6 +314,9 @@ func TestADeletedOrgWhoseProviderIsDown(t *testing.T) {
 }
 
 // What has another mark, or none, stays as it is and doesn't hold the Org.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestADeletedOrgAndWhatIsNotIts(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	orgPlatform(t, nil)
@@ -338,6 +349,8 @@ func TestADeletedOrgAndWhatIsNotIts(t *testing.T) {
 }
 
 // An Org that never got a place doesn't wait for a provider that isn't there. One that has a place does.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedOrgWithoutAPlatform(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	emptied(t)
@@ -370,6 +383,8 @@ func TestADeletedOrgWithoutAPlatform(t *testing.T) {
 }
 
 // The controller is killed after each write of a deletion. The next one ends it, and nothing is left: also no sandbox that an Agent left.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestAnOrgsDeletionCanBeKilledAnywhere(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	emptied(t)

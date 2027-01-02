@@ -16,6 +16,7 @@ import (
 	"loopstrata.org/controller/proxies"
 )
 
+// The version's number is read only from a name that the controller gives to this Agent's templates. Any other name has none.
 func TestTheNumberInATemplatesName(t *testing.T) {
 	for name, want := range map[string]int64{"a--v1-abcdef": 1, "a--v12-abcdef-3": 12, "a--v0-abcdef": 0, "a--v-1-abcdef": 0, "a--v1": 0, "a--vx-abcdef": 0, "a-b--v1-abcdef": 0, "b--v1-abcdef": 0, "": 0} {
 		if got := numberOf("a", name); got != want {
@@ -25,6 +26,8 @@ func TestTheNumberInATemplatesName(t *testing.T) {
 }
 
 // Two names of one Service are one host. If they had two credentials, the driver would write both for each name.
+//
+// Rule: docs/CONTROLLER.md#the-key-of-an-egressprofile
 func TestAServiceWithTwoNames(t *testing.T) {
 	rule := func(host, secret string) *v1alpha1.EgressProfile {
 		r := v1alpha1.EgressProfileRule{HTTP: &v1alpha1.Destination{Hosts: []string{host}}}
@@ -45,6 +48,8 @@ func TestAServiceWithTwoNames(t *testing.T) {
 	}
 }
 
+// Only a limited number of sandboxes start at once. A start that ended, or that takes too long, gives its place back. After each failure
+// the next try waits longer, up to a limit.
 func TestPlacesForStarts(t *testing.T) {
 	was := now
 	defer func() { now = was }()
@@ -81,7 +86,10 @@ func TestPlacesForStarts(t *testing.T) {
 	}
 }
 
-// The oldest revision can't leave the history while its sandboxes are there: nobody would know whose they are.
+// The oldest revision can't leave the history while its sandboxes are there: nobody would know whose they are. So the next version
+// doesn't start until they're gone.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestTheOldestRevisionWaitsForItsSandboxes(t *testing.T) {
 	revs := &v1alpha1.AgentStatusRevisions{Current: &v1alpha1.AgentStatusRevisionsCurrent{Number: new(int64(11))}}
 	for n := range int64(mostHistory) {
@@ -106,7 +114,10 @@ type says []proxies.State
 
 func (s *says) Ask(context.Context) ([]proxies.State, error) { return *s, nil }
 
-// The time for the longest request counts from when all replicas agree. If one goes back, requests can go to the old version again.
+// An old sandbox may go only after all replicas of the proxy agreed for the time of the longest request. If one goes back, that time
+// begins again.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestTheLongestRequestBeginsAgain(t *testing.T) {
 	was := now
 	defer func() { now = was }()
@@ -146,6 +157,7 @@ func TestTheLongestRequestBeginsAgain(t *testing.T) {
 	used("a minute later", false)
 }
 
+// Three crashes in ten minutes count as crashing, and the next start waits. The same crash counts once, and old ones don't count.
 func TestCrashes(t *testing.T) {
 	was := now
 	defer func() { now = was }()
@@ -180,7 +192,10 @@ func TestCrashes(t *testing.T) {
 	crash(false)
 }
 
-// A sandbox made again has the name of the one before. A replica that missed the time between them can speak of the old one.
+// A sandbox made again has the name of the one before. So a failure counts only if it began after this one was listed, or has lasted a
+// minute since then.
+//
+// Rule: docs/AGENT-PROXY.md#health-checks-of-agents
 func TestAFailureOfTheSandboxBefore(t *testing.T) {
 	was := now
 	defer func() { now = was }()
@@ -205,6 +220,7 @@ func TestAFailureOfTheSandboxBefore(t *testing.T) {
 	}
 }
 
+// A sandbox's place is the number at the end of its name. The first one has no number.
 func TestPlaces(t *testing.T) {
 	for name, want := range map[string]int{"a--v1-abcdef": 1, "a--v1-abcdef-2": 2, "a--v1-abcdef-12": 12} {
 		if got := place("a--v1-abcdef", name); got != want {
@@ -214,6 +230,8 @@ func TestPlaces(t *testing.T) {
 }
 
 // A policy that was accepted for an earlier Agent of this name grants this one nothing.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestProfilesOfAnEarlierAgent(t *testing.T) {
 	o, a := &v1alpha1.Org{}, &v1alpha1.Agent{}
 	o.Spec.DefaultEgress = []string{"usual"}
@@ -270,7 +288,10 @@ func TestASandboxThatServesAgain(t *testing.T) {
 	}
 }
 
-// What this program remembers when a sandbox isn't there to be asked, and what it does without a memory.
+// Only less than at the last look counts as taken away. After that, the quiet time runs in full, also in a new controller. Another look
+// doesn't begin it again, and another loss does.
+//
+// Rule: docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer
 func TestTheLastLook(t *testing.T) {
 	was := now
 	defer func() { now = was }()
@@ -298,6 +319,9 @@ func TestTheLastLook(t *testing.T) {
 	}
 }
 
+// The sandboxes that run come first, and then free names. One that must go isn't chosen, unless all are asked for.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestTargets(t *testing.T) {
 	const x = "a--v1-abcdef"
 	c := &v1alpha1.AgentStatusRevisionsCurrent{Template: x}
@@ -325,7 +349,10 @@ func TestTargets(t *testing.T) {
 	}
 }
 
-// Only the platform's own addresses are left out, and no profile looks like one.
+// The rights of a sandbox are all that it may reach, except for the broker and the trace store. A profile that looks like one of these
+// still counts.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestRights(t *testing.T) {
 	secret := func(name, key string) []drivers.Added {
 		return []drivers.Added{{Header: "Authorization", Secret: &drivers.SecretKey{Namespace: "acme", Name: name, Key: key}}}

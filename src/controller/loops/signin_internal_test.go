@@ -14,7 +14,9 @@ import (
 	"loopstrata.org/controller/testcluster"
 )
 
-// What agent-proxy reads of policy-<org> is in this file too. Its tests read the same one.
+// The policy record has the format that `agent-proxy` reads. The tests of both programs use the same file.
+//
+// Rule: docs/CONTROLLER.md#what-it-stores
 func TestTheFormatOfThePolicyRecord(t *testing.T) {
 	want, err := os.ReadFile(filepath.Join(testcluster.Root(), "tests", "fixtures", "policy-record.json"))
 	if err != nil {
@@ -39,6 +41,8 @@ func TestTheFormatOfThePolicyRecord(t *testing.T) {
 
 // agent-proxy reads this record, and it's another program. The file is what both must agree on: change it only with `format`, or with a field
 // that the proxy can do without.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
 func TestTheFormatOfTheSignInRecord(t *testing.T) {
 	want, err := os.ReadFile(filepath.Join(testcluster.Root(), "tests", "fixtures", "signin-record.json"))
 	if err != nil {

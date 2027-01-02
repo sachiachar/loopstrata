@@ -108,6 +108,11 @@ func marked(o *v1alpha1.Org) string { return drivers.Org{Name: o.Name, UID: o.UI
 
 // --- the tests ---
 
+// An Org gets a namespace, with the controller's rights there. It also gets a place at the identity provider with its roles, and one for
+// its sandboxes. Each place has the Org's mark. To look again writes nothing and restarts nothing.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
+// Rule: docs/CONTROLLER.md#org
 func TestAnOrgGetsItsPlaces(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -142,6 +147,7 @@ func TestAnOrgGetsItsPlaces(t *testing.T) {
 	}
 }
 
+// Orgs that come together share one restart of Substrate. Each Org's Secrets can be read only by its own sandboxes.
 func TestOrgsShareARestart(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -161,6 +167,10 @@ func TestOrgsShareARestart(t *testing.T) {
 	}
 }
 
+// A namespace without the Org's mark is neither used nor changed, and the controller takes no rights there. Nothing else is made for the
+// Org, and its status says which uid is expected.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestANamespaceThatIsNotTheOrgsIsLeftAsItIs(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -187,6 +197,8 @@ func TestANamespaceThatIsNotTheOrgsIsLeftAsItIs(t *testing.T) {
 }
 
 // A cluster admin can take the admission policy away and change the mark. The controller then stops using the namespace.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAMarkThatIsChangedByHand(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -234,6 +246,8 @@ func TestAMarkThatIsChangedByHand(t *testing.T) {
 	orgReady(t, o)
 }
 
+// If somebody adds a user to the controller's RoleBinding, the Org isn't ready any more. Once that RoleBinding is removed, the
+// controller makes it again.
 func TestARoleBindingThatIsNotTheControllers(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -256,6 +270,10 @@ func TestARoleBindingThatIsNotTheControllers(t *testing.T) {
 	orgReady(t, o)
 }
 
+// A place at the identity provider with another mark, or none, is neither used nor changed. That's also so if it loses the mark later:
+// then the status doesn't have it any more.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAPlaceThatIsNotTheOrgs(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -287,6 +305,10 @@ func TestAPlaceThatIsNotTheOrgs(t *testing.T) {
 	}
 }
 
+// An Org that's made again under a name gets nothing of the first one: no namespace, place, sign-in record or Secret. It waits until a
+// person has removed each, and never shows the first one's uid.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnOrgMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -337,6 +359,7 @@ func TestAnOrgMadeAgainGetsNothingOfTheFirst(t *testing.T) {
 	}
 }
 
+// The roles at the identity provider are always those of the Org. One that's added, renamed or removed follows.
 func TestRolesFollowTheOrg(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -390,6 +413,10 @@ func TestADriverSaysWhenToLookAgain(t *testing.T) {
 	}
 }
 
+// A provider can go down when half is made, never answer, or crash. The status says so and keeps what was found, and the Org becomes
+// ready by itself later.
+//
+// Rule: docs/CONTROLLER.md#when-something-is-down
 func TestAProviderGoesDownInTheMiddle(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -422,6 +449,9 @@ func TestAProviderGoesDownInTheMiddle(t *testing.T) {
 	orgReady(t, o)
 }
 
+// An Org that asks for something which comes after version 1 is refused, and the message names the field. Nothing is made for it.
+//
+// Rule: docs/CONTROLLER.md#what-version-1-covers
 func TestWhatComesAfterVersion1IsRefused(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -448,6 +478,7 @@ func TestWhatComesAfterVersion1IsRefused(t *testing.T) {
 	}
 }
 
+// Without a Platform nothing is made for an Org, and it says so. The Platform wakes it.
 func TestWithoutAPlatformNothingIsMade(t *testing.T) {
 	p := newProducts()
 	cluster.Start(t, p.drivers(nil), loops.Org)
@@ -461,6 +492,8 @@ func TestWithoutAPlatformNothingIsMade(t *testing.T) {
 }
 
 // What no step judges yet is never True, and neither is Ready.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestAnAuditIsNotJudgedYet(t *testing.T) {
 	orgPlatform(t, func(p *v1alpha1.Platform) {
 		p.Spec.Providers["records"] = v1alpha1.Provider{Driver: "s3", URL: "https://storage.example.net/x", Credential: &v1alpha1.Secret{Name: "records"}, Config: map[string]any{"region": "r"}}
@@ -474,6 +507,10 @@ func TestAnAuditIsNotJudgedYet(t *testing.T) {
 	orgIs(t, audited, "Ready", "Unknown", "NotChecked")
 }
 
+// Two Orgs can't share a trace store that doesn't keep their traces apart. Neither is then ready for traces, and the second gets no key.
+// When one goes, the other is ready again.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestOrgsThatCantShareATraceStore(t *testing.T) {
 	loops.QuickGateways(t, 0) // a deleted Org goes sooner
 	emptied(t)
@@ -493,7 +530,10 @@ func TestOrgsThatCantShareATraceStore(t *testing.T) {
 	orgIs(t, first, "TracesReady", "True", "TracesReady")
 }
 
-// More Orgs use it than the loop can run at once, so they'd hold up the one that doesn't.
+// A provider that never answers stops only the Orgs that use it. That's also so if they're more than the loop can run at once. When it
+// answers again, they become ready by themselves.
+//
+// Rule: docs/CONTROLLER.md#when-something-is-down
 func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 	p := acme(t, func(p *v1alpha1.Platform) {
 		own := p.Spec.Providers["login"]
@@ -529,6 +569,10 @@ func TestAProviderThatHangsStopsOnlyItsOrgs(t *testing.T) {
 	}
 }
 
+// An Org's own provider replaces the Platform's. It's refused if it's missing, does another part, or has a credential for another host.
+// A gateway that accepts one issuer can't serve two Orgs.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestWhichProviderAnOrgUses(t *testing.T) {
 	orgPlatform(t, func(p *v1alpha1.Platform) {
 		p.Spec.Providers["own"] = p.Spec.Providers["login"]
@@ -575,6 +619,7 @@ func TestAnOrgWithoutADriver(t *testing.T) {
 	orgIs(t, newOrg(t, "org-driverless", "a"), "IdentityReady", "False", "DriverNotFound")
 }
 
+// An Org whose default profile is missing isn't ready. It becomes ready by itself when the profile is there.
 func TestAnEgressProfileWakesTheOrgsThatWaitForIt(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -587,6 +632,8 @@ func TestAnEgressProfileWakesTheOrgsThatWaitForIt(t *testing.T) {
 }
 
 // A namespace that a person deletes is made again, with the mark of the same Org.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestANamespaceThatIsBeingDeleted(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)

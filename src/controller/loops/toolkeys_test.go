@@ -32,6 +32,8 @@ func keyFor(t *testing.T, namespace, org, name string) *corev1.Secret {
 }
 
 // A Tool gets a key only from a Secret in the controller's namespace that names its Org. Without one, the Tool isn't published, and all else goes on.
+//
+// Rule: docs/CONTROLLER.md#the-key-of-a-tool
 func TestTheKeyOfATool(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)

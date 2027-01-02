@@ -114,6 +114,10 @@ func remove(t *testing.T, o client.Object) {
 
 // --- the tests ---
 
+// A new policy is in force at once, and Published only when each copy of the gateway has it. Its record has the uids and the operations
+// that were accepted. A set gives nothing that can't be undone, and the status says what it withheld.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestAPolicyIsAcceptedAndPublished(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -179,6 +183,9 @@ func TestAPolicyIsAcceptedAndPublished(t *testing.T) {
 
 // An Agent or a Tool that's deleted and made again gets no right of the first one: neither in the record nor at the gateway. The security owner
 // grants it by changing the policy.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentOrAToolMadeAgainGetsNothing(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -247,6 +254,8 @@ func TestAnAgentOrAToolMadeAgainGetsNothing(t *testing.T) {
 }
 
 // A name that leads nowhere when the policy is accepted gets nothing when somebody uses it later.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestANameThatAppearsLaterGetsNothing(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -349,6 +358,8 @@ func (b *heldBody) Read(p []byte) (int, error) {
 
 // The copy in memory can be a moment old. A version that names an Agent or a Tool which is at the API server, and not yet in that copy, still
 // records it: the loop asks the API server. Otherwise it would get nothing until the policy changes, as Argo CD's waves have it.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestANameThatTheCopyInMemoryLacksIsRecorded(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -410,6 +421,8 @@ func effect(tl *v1alpha1.Tool, op, is string) {
 
 // A Tool's owner writes the effect of each operation, and a set grants by it. So a grant holds only for the effect that was accepted: a change
 // of it, or a new operation, gives nobody anything until the security owner changes the policy.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestAnEffectIsAsThePolicyAcceptedIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -531,6 +544,8 @@ func TestAnEffectIsAsThePolicyAcceptedIt(t *testing.T) {
 
 // A Tool's actsAs decides whose data a call reaches: the user's, or what one key reaches for every user. So a grant holds only for the actsAs
 // that was accepted. If its owner changes it, nobody gets any of the Tool's operations until the security owner changes the policy.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestAToolActsAsThePolicyAcceptedIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -647,6 +662,8 @@ func TestAToolActsAsThePolicyAcceptedIt(t *testing.T) {
 }
 
 // The gateway's driver has no limits for each user. So a policy that asks for one is refused, all of it, and the one before stays in force.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
 func TestARefusedPolicyLeavesTheOneBeforeInForce(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -697,6 +714,10 @@ func TestARefusedPolicyLeavesTheOneBeforeInForce(t *testing.T) {
 	unchanged(t, before)
 }
 
+// A policy that doesn't fit in its record is refused with `TooLarge`. So is one that only grows too large when its sets are written out
+// for each agent. The record before stays as it is. The status names a limited number of unknown names, so it always fits.
+//
+// Rule: docs/CONTROLLER.md#what-the-messages-say
 func TestAPolicyThatIsTooLarge(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -758,6 +779,8 @@ func TestAPolicyThatIsTooLarge(t *testing.T) {
 }
 
 // A record that isn't the Org's stays as it is. A name can be used again, and an earlier Org's record isn't the new one's.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestARecordThatIsNotTheOrgs(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -796,6 +819,8 @@ func TestARecordThatIsNotTheOrgs(t *testing.T) {
 
 // policy-<org> is lost while no controller runs. The next one makes it again from the gateway's record, byte for byte, and only then judges the
 // present policy. So an agent that was made again meanwhile still gets nothing.
+//
+// Rule: docs/CONTROLLER.md#a-lost-record
 func TestALostRecordIsRestored(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(*v1alpha1.AccessPolicySpec)
@@ -871,6 +896,9 @@ func heldRecord(t *testing.T, org, provider, owner, uid, ref, policy string) {
 
 // A lost record is made again only from a record that's the Org's own, in its label, in it and in the policy that it holds. An earlier Org of
 // the same name could else give the new one its rights. If two gateways went live with different policies last, nobody knows which is newer.
+//
+// Rule: docs/CONTROLLER.md#a-lost-record
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestALostRecordComesOnlyFromTheOrgsOwn(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -925,6 +953,8 @@ func TestALostRecordComesOnlyFromTheOrgsOwn(t *testing.T) {
 // The same spec can be accepted twice, with other uids or another actsAs: a record went live, and a later one with the same spec is still being
 // deployed. Nobody knows which was accepted last, so a lost record is made again from those with the present spec only if they're the same.
 // Otherwise the older one could give back what the later one took away.
+//
+// Rule: docs/CONTROLLER.md#a-lost-record
 func TestALostRecordWithThePresentSpec(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -994,7 +1024,10 @@ func TestALostRecordWithThePresentSpec(t *testing.T) {
 	}
 }
 
-// The controller is killed after it made a lost record again, and before it accepts the policy that's there now.
+// A lost record is made again before the policy that's there now is accepted. So a controller that's killed between the two leaves the
+// old record, and the next one accepts the new policy.
+//
+// Rule: docs/CONTROLLER.md#a-lost-record
 func TestALostRecordAndANewPolicy(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1070,6 +1103,8 @@ func TestAPolicyThatTheDriverLeavesOut(t *testing.T) {
 
 // What an Org's team writes can grow after the policy was accepted, here a Tool's address. The record at the gateway then has no room for the
 // rules. Only that Org waits: another Org's change and removal go live.
+//
+// Rule: docs/CONTROLLER.md#what-an-org-gets-at-a-gateway
 func TestAPolicyWhoseRulesGrowTooLarge(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1125,7 +1160,10 @@ func publishedSays(t *testing.T, p *v1alpha1.AccessPolicy, is, reason, words str
 	})
 }
 
-// The other verdicts of Published, each from what the gateways' records and the Org say.
+// Published says why a policy isn't live yet. Examples are an earlier Org's record, a missing place at the identity provider, and a
+// deploy that's late. It also says when it's only a guess.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestWhyAPolicyIsNotPublished(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	platform := gatewayPlatform(t)
@@ -1248,7 +1286,10 @@ func TestAPolicyThatTheGatewayRefuses(t *testing.T) {
 	liveIs(t, g, map[string][]string{"ap-fails": {"helper:orders.get_order,orders.issue_refund"}})
 }
 
-// No record will come for these, so Published says why.
+// This program may be unable to deploy to the Org's gateway, or to say how it knows the Org's tokens. Then no record comes. So Published
+// is `False`, and says why.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestAPolicyThatNoGatewayTakes(t *testing.T) {
 	for name, c := range map[string]struct {
 		use    *v1alpha1.OrgUse
@@ -1278,6 +1319,8 @@ func TestAPolicyThatNoGatewayTakes(t *testing.T) {
 }
 
 // A Tool is Published only as the security owner approved it, and as each copy of the gateway has it.
+//
+// Rule: docs/CONTROLLER.md#tool
 func TestAToolIsPublished(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1508,6 +1551,9 @@ func TestAPolicyOutsideAnOrg(t *testing.T) {
 
 // An Org's team can change its document at any time. So a grant holds only for the server, the method and the path that were accepted: else an
 // approved `read` could become a DELETE, with nobody asked. The policy record stays as it was until the policy changes.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
+// Rule: docs/CONTROLLER.md#tool
 func TestACallIsAsThePolicyAcceptedIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1629,6 +1675,8 @@ func TestACallIsAsThePolicyAcceptedIt(t *testing.T) {
 }
 
 // A version that names a Tool whose document isn't read yet waits for it, a minute at most. The version before stays in force meanwhile.
+//
+// Rule: docs/CONTROLLER.md#waiting-for-a-document
 func TestAPolicyWaitsForADocument(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)

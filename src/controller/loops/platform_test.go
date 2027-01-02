@@ -16,6 +16,11 @@ import (
 	"loopstrata.org/controller/testcluster"
 )
 
+// A Platform is Reachable when each provider answers, and its status has a state for each. What nobody judged yet isn't `True`. Each
+// provider gets only its own credential, and a model service gets none.
+//
+// Rule: docs/CONTROLLER.md#status
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestAPlatformIsJudgedAsFarAsThisStepCan(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
@@ -53,6 +58,7 @@ func TestAPlatformIsJudgedAsFarAsThisStepCan(t *testing.T) {
 	}
 }
 
+// If this program doesn't have a driver, the Platform says which one. No provider then counts as ready.
 func TestAProgramWithoutDriversSaysSo(t *testing.T) {
 	p := acme(t, nil)
 	cluster.Start(t, drivers.Set{}, loops.Platform)
@@ -67,6 +73,7 @@ func TestAProgramWithoutDriversSaysSo(t *testing.T) {
 	}
 }
 
+// A provider's driver must be able to do the part that it's used for. Otherwise it's refused, and the message names the part.
 func TestADriverMustDoThePartItIsUsedFor(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
@@ -77,6 +84,11 @@ func TestADriverMustDoThePartItIsUsedFor(t *testing.T) {
 	}
 }
 
+// Each provider that fails is named with its own reason, and the others stay ready. Only the Model that uses a bad one isn't Available.
+// No status has a credential or a product's own words.
+//
+// Rule: docs/CONTROLLER.md#when-something-is-down
+// Rule: SECURITY.md#what-counts
 func TestOneBadProviderStopsOnlyWhatUsesIt(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
@@ -104,6 +116,10 @@ func TestOneBadProviderStopsOnlyWhatUsesIt(t *testing.T) {
 	}
 }
 
+// A provider that's down is asked again, less and less often. Nothing is written while nothing changes. When it's back, the Platform and
+// its Models become ready by themselves.
+//
+// Rule: docs/CONTROLLER.md#when-something-is-down
 func TestAProviderThatComesBackIsSeenSoon(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
@@ -137,7 +153,8 @@ func TestAProviderThatComesBackIsSeenSoon(t *testing.T) {
 	becomes(t, m, "Ready", "True", "Ready")
 }
 
-// Only a person can change a wrong setting. Until then, nobody is asked more often than usual.
+// Only a person can change a wrong setting. So while one is there, no provider is asked more often than usual, also if another is down.
+// The status still says which one is down.
 func TestAWrongSettingAndAProviderThatIsDown(t *testing.T) {
 	p := acme(t, func(p *v1alpha1.Platform) { onProvider("audit-records", func(p *v1alpha1.Provider) { p.URL = "" })(p) })
 	n, set := acmes()
@@ -156,6 +173,9 @@ func TestAWrongSettingAndAProviderThatIsDown(t *testing.T) {
 }
 
 // Whoever can change an address must not get a credential with it.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
+// Rule: SECURITY.md#what-counts
 func TestACredentialGoesOnlyWhereItsSecretSays(t *testing.T) {
 	p := acme(t, hosted)
 	n, set := acmes()
@@ -198,6 +218,9 @@ func TestACredentialGoesOnlyWhereItsSecretSays(t *testing.T) {
 }
 
 // The credential itself refuses too, when a driver sends it somewhere that it didn't tell of.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
+// Rule: SECURITY.md#what-counts
 func TestADriverCantSendACredentialElsewhere(t *testing.T) {
 	p := acme(t, nil)
 	n, set := acmes()
@@ -209,6 +232,10 @@ func TestADriverCantSendACredentialElsewhere(t *testing.T) {
 	}
 }
 
+// The Secret of a provider is read again at each look. So a missing key or a missing host is noticed, and a Secret that's put right
+// works again.
+//
+// Rule: docs/CONTROLLER.md#where-a-secret-may-be-sent
 func TestASecretIsReadEachTime(t *testing.T) {
 	p := acme(t, nil)
 	_, set := acmes()
@@ -230,6 +257,9 @@ func TestASecretIsReadEachTime(t *testing.T) {
 	becomes(t, p, "Reachable", "True", "Reachable")
 }
 
+// Some parts come after version 1. A Platform that uses one is refused with `NotInThisVersion`, and the message names the part.
+//
+// Rule: docs/CONTROLLER.md#what-version-1-covers
 func TestAPlatformHasOnlyThePartsOfVersion1(t *testing.T) {
 	p := acme(t, nil)
 	_, set := acmes()

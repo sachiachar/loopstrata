@@ -638,6 +638,10 @@ func (w world) grant(t *testing.T, given map[string][]string) {
 
 // --- the tests ---
 
+// The gateway gets the rights that the policies give. The records then say what's live, with no secret, and belong to the Org. To look
+// again deploys nothing, and neither does a change that the configuration doesn't have.
+//
+// Rule: docs/CONTROLLER.md#gateways
 func TestAGatewayIsDeployedAndGoesLive(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -708,6 +712,8 @@ func goNames(v any, path string) []string {
 }
 
 // The records live-<org>--<provider> and live--<provider> have the format that docs/CONTROLLER.md#what-it-stores gives.
+//
+// Rule: docs/CONTROLLER.md#what-it-stores
 func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -756,6 +762,9 @@ func TestTheGatewaysRecordsHaveAFixedFormat(t *testing.T) {
 	}
 }
 
+// GatewaysDeployed is `Unknown` until each copy of the gateway has the new configuration, and says how many have it.
+//
+// Rule: docs/CONTROLLER.md#gateways
 func TestGatewaysDeployedIsUnknownWhileACopyLags(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -775,6 +784,8 @@ func TestGatewaysDeployedIsUnknownWhileACopyLags(t *testing.T) {
 
 // One deploy at a time. Changes that come together share one, and those that come during a deploy go into the next. It's another matter for a
 // change that takes a right away: TestARemovalReplacesAnOpenDeploy.
+//
+// Rule: docs/CONTROLLER.md#gateways
 func TestOneDeployAtATime(t *testing.T) {
 	loops.QuickGateways(t, 2*time.Second)
 	gatewayPlatform(t)
@@ -881,6 +892,8 @@ func TestOneOrgsBadChangeHoldsBackNoOther(t *testing.T) {
 }
 
 // A change that the gateway can't render is left out too, and still takes away what it takes away.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestARefusedChangeStillTakesRightsAway(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -900,6 +913,9 @@ func TestARefusedChangeStillTakesRightsAway(t *testing.T) {
 	}
 }
 
+// If the gateway has a configuration that the controller didn't deploy, the controller deploys its own again.
+//
+// Rule: docs/CONTROLLER.md#gateways
 func TestAConfigurationThatNobodyDeployedIsReplaced(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -930,7 +946,10 @@ func twoDeploys(t *testing.T, g *gate, name string) (first string) {
 	return first
 }
 
-// Issue 156: a copy that has the configuration before this one is behind. Another deploy would only give each copy more work.
+// A copy of the gateway can still have the configuration before this one. The controller waits for it and names it in the status.
+// Nothing new is deployed: that would only give each copy more work. See issue 156.
+//
+// Rule: docs/CONTROLLER.md#gateways
 func TestACopyThatIsBehindCausesNoDeploy(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Minute, 10*time.Minute)
@@ -958,7 +977,10 @@ func TestACopyThatIsBehindCausesNoDeploy(t *testing.T) {
 	deploysAre(t, g, 3)
 }
 
-// Somebody can put an earlier configuration of the controller's back, with the rights that it had. Waiting doesn't help then.
+// If somebody puts an earlier configuration back at the gateway, it would bring back old rights. So the controller waits a minute, and
+// then deploys its own again.
+//
+// Rule: docs/CONTROLLER.md#gateways
 func TestAnEarlierConfigurationThatIsPutBackIsReplaced(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Minute, 10*time.Minute)
@@ -973,6 +995,8 @@ func TestAnEarlierConfigurationThatIsPutBackIsReplaced(t *testing.T) {
 }
 
 // Without a policy record of its own, an Org gets no rights. An Agent or a Tool that isn't the one that was accepted gets none either.
+//
+// Rule: docs/CONTROLLER.md#what-an-org-gets-at-a-gateway
 func TestOnlyWhatWasAcceptedIsRendered(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1058,6 +1082,8 @@ func identityClient(t *testing.T, a *v1alpha1.Agent, client string) {
 }
 
 // Each piece that isn't the one that was accepted is left out. Each case starts from an Org with rights, so the check sees them go.
+//
+// Rule: docs/CONTROLLER.md#what-an-org-gets-at-a-gateway
 func TestWhatIsLeftOut(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1327,6 +1353,8 @@ func TestTheGatewayGetsTheAddressThatTheModelServicesDriverKnows(t *testing.T) {
 }
 
 // An Org whose identity driver can't say how a gateway knows its tokens gets no rights. The condition says why, and names no Org.
+//
+// Rule: docs/CONTROLLER.md#what-an-org-gets-at-a-gateway
 func TestAnIdentityDriverWithoutToken(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -1719,6 +1747,8 @@ func TestALateDeployWhoseInputChanged(t *testing.T) {
 
 // An Org that's made again, with the name of one that's gone, gets none of the first one's record. While that record is there, the new Org
 // gets no rights, and the record isn't changed. It goes once a deploy without the first Org is live in each part.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnOrgMadeAgainGetsNothingOfTheFirstAtTheGateway(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -2263,6 +2293,8 @@ func audiencesAre(t *testing.T, g *gate, models, tools string) {
 
 // The audience of a gateway's tokens is its provider's `audience`, or its name if there's none, and the part. So a token for one works at no
 // other. A change of it is deployed at once, and gives nobody more.
+//
+// Rule: docs/CONTROLLER.md#the-audience-of-a-gateway
 func TestTheAudienceOfAGatewaysTokens(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t, withGw2, func(p *v1alpha1.Platform) { p.Spec.Use.Models, p.Spec.Use.Tools = "gw2", "gw2" })
@@ -2296,6 +2328,8 @@ func TestTheAudienceOfAGatewaysTokens(t *testing.T) {
 
 // Two gateways get one audience. The one that has it live keeps its Orgs' rights, and still loses those that are taken away. The other gives
 // nobody any, until one of them gets another audience.
+//
+// Rule: docs/CONTROLLER.md#the-audience-of-a-gateway
 func TestTwoGatewaysWithOneAudience(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t, withGw2)

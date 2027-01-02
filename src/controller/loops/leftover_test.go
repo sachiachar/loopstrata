@@ -82,6 +82,10 @@ func numbered(name string, numbers ...int64) *v1alpha1.Agent {
 
 // --- the tests ---
 
+// A template counts as left only if its Agent is gone, or if an earlier Agent of that name had it. If the status could be old or lost,
+// it isn't touched. Neither is a name that the controller doesn't write.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestWhatIsLeft(t *testing.T) {
 	leaving := numbered("helper", 5)
 	leaving.DeletionTimestamp = new(metav1.Now())
@@ -118,6 +122,9 @@ func TestWhatIsLeft(t *testing.T) {
 }
 
 // What Agents that are gone left goes. What's another's, or of an Agent that's there, stays.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestWhatAgentsLeftGoes(t *testing.T) {
 	loops.QuickLeft(t)
 	orgPlatform(t, nil)
@@ -181,6 +188,8 @@ func TestWhatAgentsLeftGoes(t *testing.T) {
 }
 
 // One search removes no sandbox: a last request can still be under way there. A client that nobody has goes at once.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestASandboxGoesOnlyAtTheSecondSearch(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -238,6 +247,8 @@ func TestWhatIsLeftWhileAProductIsDown(t *testing.T) {
 }
 
 // A person removes an Agent's finalizer, and makes it again. The new one waits for nobody: what the first one left goes by itself.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestAnAgentMadeAgainWithoutCleanUp(t *testing.T) {
 	loops.QuickLeft(t)
 	loops.QuickGateways(t, 0)

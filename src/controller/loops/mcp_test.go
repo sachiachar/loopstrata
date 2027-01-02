@@ -22,6 +22,11 @@ func at(address string) func(*v1alpha1.Tool) {
 	}
 }
 
+// An MCP Tool has the operations that its server offers, and its status names one that's missing. If the list can't be read, what was
+// found stays. After a refusal or a new address, nothing stays. No message shows a secret in the address. The reader isn't asked for
+// another Org's server.
+//
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestAnMCPToolFindsItsOperations(t *testing.T) {
 	acme(t, hosted)
 	toolOrg(t, "mcp-found")
@@ -88,6 +93,9 @@ func TestAnMCPToolFindsItsOperations(t *testing.T) {
 }
 
 // The security owner approves an MCP server's whole address, and the names of its tools. All else gives nobody anything, until the policy changes.
+//
+// Rule: docs/CONTROLLER.md#accesspolicy
+// Rule: docs/CONTROLLER.md#the-tools-of-an-mcp-server
 func TestAnMCPToolIsAsThePolicyAcceptedIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)

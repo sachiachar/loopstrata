@@ -147,6 +147,11 @@ func noCopy(t *testing.T, tool types.UID) {
 	})
 }
 
+// A Tool has one copy of its document, named by what's in it, that nobody can change. It stays while the document can't be read. Another
+// document replaces it. A copy that fails the controller's own check is never kept. No copy stays once the document is refused, or its
+// address changes and can't be read.
+//
+// Rule: docs/CONTROLLER.md#keeping-the-copy
 func TestACopyIsKept(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "copies-kept")
@@ -313,6 +318,9 @@ func TestACopyIsKept(t *testing.T) {
 }
 
 // Two Tools with the same document have a copy each. When one goes, only its own goes, and what has another mark or none stays.
+//
+// Rule: docs/CONTROLLER.md#keeping-the-copy
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestTheCopiesOfAToolThatIsGone(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	acme(t, nil)
@@ -362,6 +370,8 @@ func TestTheCopiesOfAToolThatIsGone(t *testing.T) {
 }
 
 // A ConfigMap under a copy's name without the Tool's mark is neither used nor changed, and the Tool says so.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestACopyWithAnotherMark(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "copies-mark")
@@ -387,6 +397,8 @@ func TestACopyWithAnotherMark(t *testing.T) {
 }
 
 // The copy is there before the status says what was found. Here no copy can be written, so the status says nothing new.
+//
+// Rule: docs/CONTROLLER.md#keeping-the-copy
 func TestTheCopyComesBeforeTheStatus(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "copies-first")
@@ -495,6 +507,8 @@ func liveDocument(g *gate, org string) (drivers.Tool, string) {
 
 // A gateway's driver gets the checked document, and the calls that were approved. While a gateway may use an earlier copy, it stays, and counts
 // for nothing else.
+//
+// Rule: docs/CONTROLLER.md#keeping-the-copy
 func TestADocumentAtTheGateway(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -649,6 +663,8 @@ func TestADocumentAtTheGateway(t *testing.T) {
 
 // One Org's Tool doesn't go live. Then the other Org's changes and removals still do. Nobody reaches the Tool, also not as it was before, and
 // neither it nor its policy is Published.
+//
+// Rule: docs/CONTROLLER.md#a-tool-that-doesnt-go-live
 func TestAToolThatDoesNotGoLive(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Hour, time.Hour) // nothing is sent again meanwhile: TestAToolThatIsDownIsDeployedAgain
@@ -786,6 +802,8 @@ func TestAToolThatDoesNotGoLive(t *testing.T) {
 }
 
 // While a Tool isn't live, the same configuration is sent again, later and later. Nobody else notices: no record changes, and what's Published stays so.
+//
+// Rule: docs/CONTROLLER.md#a-tool-that-doesnt-go-live
 func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Minute, 4*time.Minute)
@@ -868,6 +886,8 @@ func TestAToolThatIsDownIsDeployedAgain(t *testing.T) {
 
 // The issuer of one Org gives no keys, so the gateway refuses each of its tokens. The Org's policy isn't Published, and says why. The other Org's changes
 // and removals still go live. Once the keys are there, the policy is Published without another deploy.
+//
+// Rule: docs/CONTROLLER.md#a-tool-that-doesnt-go-live
 func TestAModelOfAnOrgWithoutKeysDoesNotGoLive(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	loops.SlowRetries(t, time.Hour, time.Hour)
