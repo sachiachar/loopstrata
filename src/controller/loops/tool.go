@@ -27,12 +27,13 @@ import (
 // address, so the reader opens it, and not the controller. The loop sends the reader no credential. It asks every 10 minutes, sooner after a fault, and
 // when the spec of the Tool, an Org or the Platform changes. `Published` needs the policy in force and the gateways' records. Those wake no
 // loop, so that one looks every 30 s, and every 10 s during a deploy.
-// The third deletes the copies of documents whose Tool is gone. It runs for the Platform, since such a Tool has no loop any more.
+// The first also cleans up after a deleted Tool: see toolGone. The third deletes the copies of documents whose Tool is gone all the same, such as
+// when a person removed its finalizer. It runs for the Platform, since such a Tool has no loop any more.
 //
 // Only a Tool with an `openapi` or `mcp` backend can be Published. A Tool that a Knowledge publishes needs no approval, and nobody judges it yet.
 var Tool engine.Loop = func(mgr ctrl.Manager, k *engine.Kit) error {
 	return errors.Join(
-		engine.For("tool", tool, specOnly, &v1alpha1.Org{})(mgr, k),
+		engine.ForWithCleanUp("tool", tool, toolGone, specOnly, &v1alpha1.Org{})(mgr, k),
 		engine.For("tool-published", publishedTool, &v1alpha1.Platform{}, &v1alpha1.Org{}, &v1alpha1.AccessPolicy{})(mgr, k),
 		engine.For("tool-gone", goneTools, &v1alpha1.Tool{})(mgr, k))
 }

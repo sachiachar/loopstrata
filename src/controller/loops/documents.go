@@ -197,8 +197,8 @@ func retireCopy(ctx context.Context, k *engine.Kit, c *metav1.PartialObjectMetad
 	return k.Update(ctx, cm)
 }
 
-// goneTools deletes the copies of Tools that are gone. A Tool has no finalizer before step 9 of the build order, so nothing else would. A Tool
-// that's made again under its name has another uid, and gets nothing of the first one's.
+// goneTools deletes the copies of Tools that are gone. toolGone does so before a Tool goes. This is for one whose finalizer a person removed, or
+// that never had it. A Tool that's made again under its name has another uid, and gets nothing of the first one's.
 func goneTools(ctx context.Context, k *engine.Kit, _ *v1alpha1.Platform) (time.Duration, error) {
 	// The copies are read first. Each one's Tool was there before it, so a Tool that isn't in the later list is gone, and not new.
 	copies, err := copiesOf(ctx, k)

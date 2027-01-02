@@ -1043,6 +1043,7 @@ func (r *round) accept(m *member) error {
 	if err := errors.Join(r.k.List(r.ctx, agents, client.InNamespace(o.Name)), r.k.List(r.ctx, tools, client.InNamespace(o.Name))); err != nil {
 		return err
 	}
+	tools.Items = staying(tools.Items)
 	apis, err := apisOf(r.ctx, r.k, o.Name, tools.Items)
 	if err != nil {
 		return err

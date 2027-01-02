@@ -314,6 +314,7 @@ func TestACopyIsKept(t *testing.T) {
 
 // Two Tools with the same document have a copy each. When one goes, only its own goes, and what has another mark or none stays.
 func TestTheCopiesOfAToolThatIsGone(t *testing.T) {
+	loops.QuickGateways(t, 0)
 	acme(t, nil)
 	toolOrg(t, "copies-gone")
 	r := startReader(t)
@@ -342,6 +343,7 @@ func TestTheCopiesOfAToolThatIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	noCopy(t, first)
+	testcluster.Eventually(t, func() error { return isGone(goes) })
 
 	// Made again under its name, it's another Tool.
 	again := newTool("copies-gone", "goes", address)
@@ -622,13 +624,18 @@ func TestADocumentAtTheGateway(t *testing.T) {
 		noCopy(t, w.tool.UID)
 	})
 
-	t.Run("the Tool is deleted: its copy goes when no gateway has it", func(t *testing.T) {
+	t.Run("a person lets a deleted Tool go: its copy goes when no gateway has it", func(t *testing.T) {
 		r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})
 		wakeThroughOrg(t, "ap-docs")
 		uses(t, "three", "DELETE")
 		becomes(t, w.tool, "Published", "True", "Published")
 		lag(true)
 		if err := cluster.Git.Delete(t.Context(), w.tool); err != nil {
+			t.Fatal(err)
+		}
+		becomes(t, w.tool, "OperationsFound", "Unknown", "Deleting")
+		has(t, map[string]bool{"three": true})
+		if err := letGo(w.tool); err != nil {
 			t.Fatal(err)
 		}
 		has(t, map[string]bool{"three": false})
