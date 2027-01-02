@@ -3,6 +3,7 @@ package main
 
 import (
 	"flag"
+	"io"
 	"log/slog"
 	"os"
 
@@ -34,10 +35,6 @@ func compiledIn(kube client.Client) drivers.Set {
 }
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
-	klog.SetSlogLogger(log) // what the Kubernetes client logs
-
 	var s engine.Settings
 	flag.StringVar(&s.Namespace, "namespace", "loopstrata-system", "the controller's own namespace. The admission policies expect this one")
 	flag.StringVar(&s.HealthAddress, "health-address", ":8081", "where /healthz and /readyz are")
@@ -46,13 +43,28 @@ func main() {
 	flag.StringVar(&s.Broker, "identity-broker", "", "the identity broker's address, with https. Required")
 	flag.StringVar(&s.AgentProxy, "agent-proxy", "", "the host at which people reach agent-proxy. Required")
 	flag.DurationVar(&s.LongestRequest, "longest-request", engine.MostRequest, "how long agent-proxy lets a request take, 5m at most")
+	debug := flag.Bool("debug", false, "also log each call to a product, each step of a driver and each run of a loop, with the time it took")
 	flag.Parse()
+
+	log := logger(os.Stderr, *debug)
+	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
+	klog.SetSlogLogger(log) // what the Kubernetes client logs
 
 	// When this returns, the Lease may be another's. So nothing comes after it.
 	if err := run(s); err != nil {
 		log.Error("the controller stops", "error", err)
 		os.Exit(1)
 	}
+}
+
+// logger writes each line as JSON. With debug, it shows one level more, which is the drivers' calls. It never shows the levels after that one:
+// there, the Kubernetes client writes whole objects, Secrets too.
+func logger(to io.Writer, debug bool) *slog.Logger {
+	level := slog.LevelInfo
+	if debug {
+		level-- // logr's V(1)
+	}
+	return slog.New(slog.NewJSONHandler(to, &slog.HandlerOptions{Level: level}))
 }
 
 func run(s engine.Settings) error {

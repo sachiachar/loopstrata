@@ -104,6 +104,7 @@ func (r *renderer) limits(o drivers.Rules, agents []agent) (map[string]any, bool
 	}}, fits
 }
 
+// entry is one part of what's counted: a name, and an expression that gives its value.
 func entry(name, expression string) map[string]any {
 	return map[string]any{"name": name, "expression": expression}
 }
@@ -186,8 +187,10 @@ func ask(ctx context.Context, conn *grpc.ClientConn, limit uint64) (code uint64,
 // plainBytes gives gRPC the message as it is.
 type plainBytes struct{}
 
+// Name is the format's name in the request, as if the message were encoded as usual.
 func (plainBytes) Name() string { return "proto" }
 
+// Marshal gives the bytes that it gets.
 func (plainBytes) Marshal(v any) ([]byte, error) {
 	b, ok := v.([]byte)
 	if !ok {
@@ -196,6 +199,7 @@ func (plainBytes) Marshal(v any) ([]byte, error) {
 	return b, nil
 }
 
+// Unmarshal does too.
 func (plainBytes) Unmarshal(data []byte, v any) error {
 	b, ok := v.(*[]byte)
 	if !ok {

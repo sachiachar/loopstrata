@@ -21,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/testlog"
 )
 
 // secret is in all that the stand-in gets and sends where it must not show up.
@@ -52,7 +53,7 @@ func begin(t *testing.T, address string, answer http.HandlerFunc) *Driver {
 		}
 		s.Close()
 	})
-	d := newDriver(address)
+	d := newDriver("openai-compatible", address)
 	d.tls.RootCAs = s.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	d.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, network, s.Listener.Addr().String())
@@ -375,5 +376,22 @@ func TestRealServices(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		t.Logf("%s: error %v, after %s", name, err, time.Since(began).Round(time.Millisecond))
+	}
+}
+
+// With --debug, the call has a line. It has the host and the status, and not the path or what the service said.
+func TestTheCallIsInTheDebugLog(t *testing.T) {
+	d := begin(t, "", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, secret)
+	})
+	ctx, lines := testlog.Debug(t.Context())
+	_ = d.Check(ctx, provider("https://models.example.com/v1"))
+	text := strings.Join(lines(), "\n")
+	if len(lines()) != 1 || !strings.Contains(text, `"driver":"openai-compatible","call":"GET models.example.com","answer":503`) || !strings.Contains(text, "NoAnswer") {
+		t.Error(text)
+	}
+	if strings.Contains(text, secret) || strings.Contains(text, "/v1") {
+		t.Error("it shows too much: " + text)
 	}
 }

@@ -1948,6 +1948,26 @@ An Event is a short note on a resource. `kubectl describe` shows it. Kubernetes 
 - What the controller writes for itself in the cluster, such as its records, isn't in this log.
 - **Keep these logs:** they're the record of what the controller did with its rights. Nothing keeps them yet.
 
+#### To find a fault in a driver
+
+Each line of a run has the same `reconcileID`, and also the loop (`controller`), the resource and its `generation`. Find one line about the fault, then search for its `reconcileID`. That shows the whole run in order.
+
+| Message | Means | Shown |
+|---|---|---|
+| `a driver's step failed` | What a loop asked of a driver wasn't done. `step` says what, `reason` and `message` say why, and `again` says if the controller tries again by itself | Always |
+| `a driver crashed` | A fault in the driver's code. `stack` says where | Always |
+| `a driver did its step` | The step went well | With `--debug` |
+| `a driver's step isn't ready yet` | The step waits for something, such as new pods. Nothing failed | With `--debug` |
+| `called a provider` | One call to a product, or to the API server for a driver. `call` says which, and `answer` is its status or code | With `--debug` |
+| `the run ended well` | `again` says when the loop runs again by itself | With `--debug` |
+
+- `took` is the time. So these lines also show what is slow.
+- **A call with an answer such as 404 can be normal:** a driver looks before it makes something. Look at the step to see if it failed.
+- **No line has a secret,** the content of an object, or a product's own words. An error that isn't the driver's own has no text in the log.
+- **`--debug` shows one level more, and no other can be chosen.** At higher levels, the Kubernetes client logs whole objects, Secrets too.
+- `--debug` writes many lines. Use it to find a fault, and then take it out.
+- These lines are in the controller's own log. The controller sends no OpenTelemetry traces.
+
 #### Who may read the metrics
 
 `/metrics` is at `--metrics-address`, over TLS, on each replica. A reader needs all of these:
@@ -2114,6 +2134,7 @@ Set at installation. Everything else is in the resources.
 | The controller's namespace, `--namespace`. [The admission policies](#what-the-admission-policies-refuse) expect the default | `loopstrata-system` |
 | Where the controller answers health checks, `--health-address` | `:8081` |
 | Where it answers [`/metrics`](#who-may-read-the-metrics), `--metrics-address`. Empty for nowhere | `:9090` |
+| More lines in the log, `--debug`: [each call, each step and each run](#to-find-a-fault-in-a-driver) | Off |
 | The reader's address, `--reader` | `http://reader.loopstrata-system.svc.cluster.local:8080` |
 | More ranges that a public name may not lead to, the reader's `--also-refuse`: the API server's public address, the nodes' public addresses, and the cluster's other ranges that aren't private. `none` if there are none. The `except` lists of [the reader's NetworkPolicy](../src/controller/deployment.yaml) must have the same ranges | None: required. The reader doesn't start without it |
 | Where the reader answers the controller, the reader's `--address` | `:8080` |

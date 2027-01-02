@@ -18,8 +18,12 @@ const HostsAnnotation = "loopstrata.org/hosts"
 // written by the Platform's admins, and name any Secret there. All else, an Org's team can write: it gets only what has its Org's name.
 const OrgAnnotation = "loopstrata.org/org"
 
-// Credential is a Secret's values. It gives one only for a host that the Secret names: whoever can change an address can't have a credential
-// sent there. Printed or logged, it shows nothing.
+// Credential is the values of a Secret. To get one, a driver must say where it will send it, and the Secret must name that host:
+//
+//	key, err := p.Credential.Value("api-key", address)
+//
+// Why: an address is in a resource, and other people can change that than those who gave the key. Nobody gets a key by changing an address.
+// Printed or logged, a Credential shows nothing.
 type Credential struct {
 	secret string
 	// value is a function, since fmt prints all else that it finds: in another struct's unexported field, it doesn't call Format.
@@ -27,6 +31,7 @@ type Credential struct {
 	hosts []string
 }
 
+// NewCredential reads a Secret: its values, and the hosts in its annotation.
 func NewCredential(s *corev1.Secret) Credential {
 	c := Credential{secret: s.Name, value: func(key string) []byte { return s.Data[key] }}
 	for h := range strings.SplitSeq(s.Annotations[HostsAnnotation], ",") {
@@ -63,6 +68,7 @@ func (c Credential) Value(key string, to *url.URL) (string, error) {
 	return string(c.value(key)), nil
 }
 
+// Format is what fmt calls, for every verb. So no log line or error can have a value by mistake.
 func (Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "(a credential)") }
 
 // MarshalJSON gives the Secret's name and hosts, and never a value. A record or a hash can then hold a Credential.

@@ -130,12 +130,17 @@ func CheckIn(world []checks.Resource, of v1alpha1.Object) (Judged, []checks.Find
 }
 
 // Ask calls a driver, for a time at most. One that takes longer, or crashes, gave no answer: a mistake in one driver must not stop the others.
-func Ask(ctx context.Context, atMost time.Duration, call func(context.Context) error) (err error) {
+//
+// step says what the call is for, such as `delete the sandbox helper-1`. A step that fails gets a log line, and with --debug each step gets one.
+// Like every line of a driver, it has no secret and nothing that a person said.
+func Ask(ctx context.Context, atMost time.Duration, step string, call func(context.Context) error) (err error) {
+	began, whole := time.Now(), ctx
+	defer func() { drivers.Ended(whole, step, began, err) }() // the last to run, so it sees the error that the caller gets
 	ctx, cancel := context.WithTimeout(ctx, atMost)
 	defer cancel()
 	defer func() {
 		if recover() != nil { // what it says isn't logged: it could have a credential in it
-			ctrl.LoggerFrom(ctx).Info("a driver crashed", "stack", string(debug.Stack()))
+			ctrl.LoggerFrom(ctx).Info("a driver crashed", "step", step, "stack", string(debug.Stack()))
 			err = drivers.TryAgain("the driver crashed")
 		}
 	}()
@@ -257,7 +262,7 @@ func (k *Kit) provider(ctx context.Context, name, what string, p v1alpha1.Provid
 		return none, wrong("CredentialMissing", "Secret %s needs %s", secret.Name, strings.Join(asked, " or "))
 	}
 	var hosts []string
-	if err := Ask(ctx, longestRun, func(context.Context) error { hosts = driver.Hosts(out); return nil }); err != nil {
+	if err := Ask(ctx, longestRun, "find out where the key of the provider "+out.Name+" goes", func(context.Context) error { hosts = driver.Hosts(out); return nil }); err != nil {
 		return none, err
 	}
 	if p.URL != "" {

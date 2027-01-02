@@ -1,6 +1,7 @@
 package agentgateway
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -24,12 +26,14 @@ import (
 const copiesAtOnce = 16
 
 // Live asks each copy of the gateway, at its own address, which configuration it uses: once for each Org, at the Org's route that answers
-// with the hash. Without any Org, there's one such route, which is no Org's. Kubernetes' status isn't asked. When agentgateway 1.8.1 lost its controller for a minute, it said each copy had the newest
-// rules, and was ready, while one copy allowed what those rules took away for 14 minutes.
+// with the hash. Without any Org, there's one such route, which is no Org's.
+//
+// Kubernetes' status isn't asked. When agentgateway 1.8.1 lost its controller for a minute, the status said that each copy had the newest rules, and
+// was ready, while one copy allowed what those rules took away for 14 minutes.
 //
 // A copy has the configuration only if every Org's route there answers with its hash. A copy that doesn't answer, or is cut off from the
-// controller, doesn't. So Live says `all` only when each copy that takes calls said so itself. Then it names each
-// Model and Tool whose tokens the copies can't check yet (keyslive.go), and asks the small gateways, through each copy (smalllive.go).
+// controller, doesn't. So Live says `all` only when each copy that takes calls said so itself. Then it names each Model and Tool whose tokens the
+// copies can't check yet (keyslive.go), and asks the small gateways, through each copy (smalllive.go).
 func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rendered) (drivers.Live, error) {
 	s, err := settingsOf(p)
 	if err != nil {
@@ -39,35 +43,76 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 	if err := json.Unmarshal(want.Config, &objects); err != nil {
 		return drivers.Live{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration isn't one that this driver rendered"}
 	}
-	var paths []string
-	for _, o := range objects {
-		if o.GetKind() == "HTTPRoute" && o.GetLabels()[probeLabel] == "true" && o.GetLabels()[smallLabel] == "" {
-			if v, _, _ := unstructured.NestedSlice(o.Object, "spec", "rules"); len(v) == 1 {
-				if m, _, _ := unstructured.NestedSlice(v[0].(map[string]any), "matches"); len(m) == 1 {
-					if at, _, _ := unstructured.NestedString(m[0].(map[string]any), "path", "value"); path(at) {
-						paths = append(paths, at)
-					}
-				}
-			}
-		}
-	}
+	paths := hashPaths(objects)
 	if len(paths) == 0 {
 		return drivers.Live{}, &drivers.Error{Reason: "NotSupported", Message: "the configuration has no route that tells its hash, so this driver didn't render it"}
 	}
 
+	// 1. Ask each copy.
+	copies, addresses, err := d.askCopies(ctx, s, paths)
+	if err != nil {
+		return drivers.Live{}, err
+	}
+	out := drivers.Live{Has: "some", Copies: copies}
+	if len(copies) == 0 || slices.ContainsFunc(copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }) {
+		return out, nil
+	}
+
+	// 2. Each has the configuration. What of it doesn't work yet?
+	out.Has = "all"
+	policies, err := d.policies(ctx, s, p.Name, want.Part)
+	if err != nil {
+		return drivers.Live{}, err
+	}
+	if out.Left, err = unready(s, objects, policies); err != nil {
+		return drivers.Live{}, err
+	}
+	small, err := d.silent(ctx, s, p.Name, objects, policies, addresses)
+	if err != nil {
+		return drivers.Live{}, err
+	}
+	out.Left = append(out.Left, small...)
+	slices.SortFunc(out.Left, func(a, b drivers.Left) int { return strings.Compare(a.What, b.What) })
+	return out, nil
+}
+
+// hashPaths is the path of each route that answers with the configuration's hash.
+func hashPaths(objects []*unstructured.Unstructured) (paths []string) {
+	for _, o := range objects {
+		if o.GetKind() != "HTTPRoute" || o.GetLabels()[probeLabel] != "true" || o.GetLabels()[smallLabel] != "" {
+			continue
+		}
+		rules, _, _ := unstructured.NestedSlice(o.Object, "spec", "rules")
+		if len(rules) != 1 {
+			continue
+		}
+		matches, _, _ := unstructured.NestedSlice(rules[0].(map[string]any), "matches")
+		if len(matches) != 1 {
+			continue
+		}
+		if at, _, _ := unstructured.NestedString(matches[0].(map[string]any), "path", "value"); path(at) {
+			paths = append(paths, at)
+		}
+	}
+	return paths
+}
+
+// askCopies finds the copies of the gateway that take calls, and asks each which configuration it uses. It gives the copies by name, and the
+// addresses of the same copies, in any order. A copy without an address has an empty one.
+func (d *Driver) askCopies(ctx context.Context, s settings, paths []string) (copies []drivers.Copy, addresses []string, err error) {
 	pods := &corev1.PodList{}
 	lctx, cancel := context.WithTimeout(ctx, longestCall)
 	err = d.kube.List(lctx, pods, client.InNamespace(s.namespace), client.MatchingLabels{copyLabel: s.gateway})
 	cancel()
 	if err != nil {
-		return drivers.Live{}, asked(err, "to list the copies of the gateway")
+		return nil, nil, asked(err, "to list the copies of the gateway")
 	}
-	out := drivers.Live{Has: "some"}
 	var all sync.WaitGroup
 	room := make(chan struct{}, copiesAtOnce)
-	found := make([]drivers.Copy, len(pods.Items)) // so that each answer has a place of its own
-	at := make([]string, len(pods.Items))          // where each answers
-	closed := make([]bool, len(pods.Items))        // it ends, and takes no new call
+	// Each pod has a place of its own in these three, since several are asked at the same time.
+	found := make([]drivers.Copy, len(pods.Items))
+	at := make([]string, len(pods.Items))   // where it answers
+	closed := make([]bool, len(pods.Items)) // it ends, and takes no new call
 	for i, pod := range pods.Items {
 		switch pod.Status.Phase {
 		case corev1.PodPending, corev1.PodSucceeded, corev1.PodFailed:
@@ -76,48 +121,30 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 		// Any other phase must answer, Unknown above all: its node lost the API server, and the copy can still serve the agents that reach it.
 		c := &found[i]
 		c.Name, c.Version = pod.Name, version(pod)
-		switch ip := pod.Status.PodIP; {
-		case net.ParseIP(ip) == nil:
+		ip := pod.Status.PodIP
+		if net.ParseIP(ip) == nil {
 			c.Problem = "it has no address yet"
-		default:
-			at[i] = net.JoinHostPort(ip, strconv.Itoa(s.port))
-			room <- struct{}{}
-			all.Go(func() {
-				defer func() { <-room }()
-				var refused bool
-				c.Hash, c.Problem, refused = d.ask(ctx, at[i], paths)
-				// A copy that's told to stop closes its port after `shutdown.min`, and then only finishes its open calls, for minutes. Those go on in
-				// every copy when a right is taken away. Only a refused connection shows that it takes no new call: one that's cut off gives no answer.
-				closed[i] = refused && pod.DeletionTimestamp != nil
-			})
+			continue
 		}
+		at[i] = net.JoinHostPort(ip, strconv.Itoa(s.port))
+		room <- struct{}{}
+		all.Go(func() {
+			defer func() { <-room }()
+			var refused bool
+			c.Hash, c.Problem, refused = d.ask(ctx, at[i], paths)
+			// A copy that's told to stop closes its port after `shutdown.min`, and then only finishes its open calls, for minutes. Those go on in
+			// every copy when a right is taken away. Only a refused connection shows that it takes no new call: one that's cut off gives no answer.
+			closed[i] = refused && pod.DeletionTimestamp != nil
+		})
 	}
 	all.Wait()
-	var copies []string
 	for i, c := range found {
 		if c.Name != "" && !closed[i] { // it takes calls
-			out.Copies = append(out.Copies, c)
-			copies = append(copies, at[i])
+			copies, addresses = append(copies, c), append(addresses, at[i])
 		}
 	}
-	slices.SortFunc(out.Copies, func(a, b drivers.Copy) int { return strings.Compare(a.Name, b.Name) })
-	if len(out.Copies) > 0 && !slices.ContainsFunc(out.Copies, func(c drivers.Copy) bool { return c.Hash != want.Hash }) {
-		out.Has = "all"
-		policies, err := d.policies(ctx, s, p.Name, want.Part)
-		if err != nil {
-			return drivers.Live{}, err
-		}
-		if out.Left, err = unready(s, objects, policies); err != nil {
-			return drivers.Live{}, err
-		}
-		small, err := d.silent(ctx, s, p.Name, objects, policies, copies)
-		if err != nil {
-			return drivers.Live{}, err
-		}
-		out.Left = append(out.Left, small...)
-		slices.SortFunc(out.Left, func(a, b drivers.Left) int { return strings.Compare(a.What, b.What) })
-	}
-	return out, nil
+	slices.SortFunc(copies, func(a, b drivers.Copy) int { return strings.Compare(a.Name, b.Name) })
+	return copies, addresses, nil
 }
 
 // ask asks one copy at each path, and stops at the first that shows it lacks the configuration: a copy that doesn't answer takes the time of
@@ -126,6 +153,11 @@ func (d *Driver) Live(ctx context.Context, p drivers.Provider, want drivers.Rend
 //
 // All these questions go over one connection, which is closed at the end. The next call of Live makes a new one: an old one could reach a copy that's gone.
 func (d *Driver) ask(ctx context.Context, address string, paths []string) (hash, problem string, refused bool) {
+	began := time.Now()
+	defer func() {
+		// The answer is the hash of the configuration that the copy has, or why it told none.
+		drivers.Called(ctx, "agentgateway", "ask the copy at "+address+" for its configuration", began, cmp.Or(hash, problem), nil)
+	}()
 	t := d.probe.Transport.(*http.Transport).Clone()
 	t.DisableKeepAlives, t.MaxConnsPerHost = false, 1
 	defer t.CloseIdleConnections()

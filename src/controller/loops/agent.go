@@ -266,7 +266,7 @@ func (g *agents) account(ctx context.Context, k *engine.Kit, platform *v1alpha1.
 	whose, who := drivers.Org{Name: o.Name, UID: o.UID}, drivers.Agent{Name: a.Name, UID: a.UID}
 	var made drivers.AgentClient
 	hosts := map[string]bool{}
-	if err := engine.Ask(ctx, longestStep, func(ctx context.Context) (err error) {
+	if err := engine.Ask(ctx, longestStep, "keep the Agent's account", func(ctx context.Context) (err error) {
 		if made, err = d.KeepAgent(ctx, p, whose, place, who, audiences, there == nil); err != nil {
 			return err
 		}

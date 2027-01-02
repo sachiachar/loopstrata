@@ -110,6 +110,8 @@ safely, and every `remove` undoes it.
 
 **A driver writes [a log line](CONTROLLER.md#the-log-of-changes) for each change that it makes,** with `drivers.Changed`. It writes none if there was nothing to do.
 
+**A driver also writes [a debug line](CONTROLLER.md#to-find-a-fault-in-a-driver) for each call,** with `drivers.Called`. One function of the driver makes all its calls, and writes the line there. For the Kubernetes API, `kubelog.Calls` does it. Neither line has a secret or a product's own words.
+
 **Every object that a driver makes carries [its owner's mark](CONTROLLER.md#the-owner-mark),** the uid of its Org, and of its Agent if it has one. The driver reports the mark of an object that exists already. It
 never takes over, changes or removes an object with another mark or none. If the product can't keep a mark, the driver puts part of the uid in the object's name.
 
@@ -251,8 +253,9 @@ Both are [proposals](CONTROLLER.md#proposals-to-settle).
    and `src/schema/generate.py` adds it to the catalogue. With it goes a skill, `.claude/skills/driver-<name>/SKILL.md`: what goes wrong with the product, and what isn't checked.
    [The add-driver skill](../.claude/skills/add-driver/SKILL.md) has every step, for people and coding agents. A provider that serves two modules has a file in each,
    with only what concerns that module: together they're one driver, as `substrate` is.
-2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far only `identity`, `sandboxes` and the gateways have
-   an interface ([drivers.go](../src/controller/drivers/drivers.go), [gateway.go](../src/controller/drivers/gateway.go)), and only [some drivers](#drivers) are begun.
+2. **Write it:** a Go package with the part's operations, `src/controller/drivers/<module>/<provider>/`. So far `identity`, `sandboxes`,
+   `traces`, the services for `models` and the gateways have an interface, each in a file of its own. [drivers.go](../src/controller/drivers/drivers.go) lists them, and has the rules for every driver. Only [some drivers](#drivers) are begun.
+   Read [the one for model services](../src/controller/drivers/modelservices/modelservices.go) first: it's the smallest.
    The gateways' types are provisional: [issue 33](https://github.com/sachiachar/loopstrata/issues/33) agreed only the three steps. Nobody has confirmed how a gateway checks a token, `Token.Agent` and `Token.Roles`. An identity driver gives that `Token` for each Org and gateway through the optional interface `Tokens`, which is provisional too. It gets [the gateway's audience](CONTROLLER.md#the-audience-of-a-gateway) from the loop. Without it, no Org of that provider gets rights at a gateway. A model service needs no code of its own if [the shared check](../src/controller/drivers/modelservices/modelservices.go) fits it. The controller is
    built with its drivers and their descriptions ([CONTROLLER.md](CONTROLLER.md#where-the-code-goes)). Using one made elsewhere means building the controller's image with it, and adding
    its description.

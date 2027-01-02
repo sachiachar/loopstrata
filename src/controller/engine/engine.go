@@ -255,6 +255,7 @@ func For[T v1alpha1.Object](name string, run func(context.Context, *Kit, T) (aga
 			}
 			k.late.begins(name, r)
 			ctx = ctrl.LoggerInto(ctx, ctrl.LoggerFrom(ctx).WithValues("generation", found.GetGeneration())) // for each line of this run, also a driver's
+			began := time.Now()
 			again, err := run(ctx, k, found)
 			if apierrors.IsConflict(err) {
 				// The copy in memory is a moment behind, often because of the loop's own last write. It's no fault, so it isn't logged as one.
@@ -272,6 +273,7 @@ func For[T v1alpha1.Object](name string, run func(context.Context, *Kit, T) (aga
 			}
 			again = later(again)
 			k.late.well(name, r, again)
+			ctrl.LoggerFrom(ctx).V(1).Info("the run ended well", "took", time.Since(began).String(), "again", again.String())
 			return reconcile.Result{RequeueAfter: again}, nil
 		}))
 	}

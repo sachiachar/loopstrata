@@ -76,6 +76,7 @@ func (r *renderer) toolKey(k toolKey) {
 	r.add(agw, "AgentgatewayBackend", k.secret, k.key.Owner, map[string]string{keyLabel: "true"}, map[string]any{"static": map[string]any{"host": k.host, "port": int64(k.port)}})
 }
 
+// isKey says whether an object is a backend that only stands for a Tool's key.
 func isKey(o *unstructured.Unstructured) bool { return o.GetLabels()[keyLabel] != "" }
 
 // keyAt is the Secret that a server of an Org's backend gets its key from, or nothing.

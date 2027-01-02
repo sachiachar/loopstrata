@@ -1286,7 +1286,7 @@ func (r *round) token(m *member) (drivers.Token, bool, error) {
 		return stays(err)
 	}
 	var t drivers.Token
-	if err := engine.Ask(r.ctx, askGateway, func(context.Context) (err error) {
+	if err := engine.Ask(r.ctx, askGateway, "find out which tokens the gateway accepts from the Org "+o.Name, func(context.Context) (err error) {
 		t, err = d.Token(p, drivers.Org{Name: o.Name, UID: o.UID}, place, checks.Audience(r.provider, r.platform.Spec.Providers[r.provider].Audience, r.part))
 		return err
 	}); err != nil {
@@ -1744,7 +1744,7 @@ func (r *round) granted(orgs []drivers.Rules) ([]drivers.Model, error) {
 		if service, ok := r.k.Drivers[about.Driver].(drivers.ModelService); ok {
 			open := p
 			open.Credential = drivers.Credential{}
-			if err := engine.Ask(r.ctx, askGateway, func(context.Context) error { address = service.Address(open); return nil }); err != nil {
+			if err := engine.Ask(r.ctx, askGateway, "find the address of the model service "+m.Spec.Provider, func(context.Context) error { address = service.Address(open); return nil }); err != nil {
 				return nil, err
 			}
 		}
@@ -1768,7 +1768,7 @@ func (r *round) granted(orgs []drivers.Rules) ([]drivers.Model, error) {
 
 func (r *round) render(in drivers.Accepted) (drivers.Rendered, error) {
 	var out drivers.Rendered
-	err := engine.Ask(r.ctx, askGateway, func(context.Context) (err error) { out, err = r.driver.Render(r.p, in); return err })
+	err := engine.Ask(r.ctx, askGateway, "make the rules of the gateway "+r.provider+" for "+r.part, func(context.Context) (err error) { out, err = r.driver.Render(r.p, in); return err })
 	return out, err
 }
 
@@ -1951,7 +1951,7 @@ func (r *round) repair(want drivers.Rendered, down []drivers.Left) {
 	if try == 0 {
 		return
 	}
-	err := engine.Ask(r.ctx, askGateway, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, want) })
+	err := engine.Ask(r.ctx, askGateway, "deploy to the gateway "+r.provider+" again, for "+r.part, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, want) })
 	log := ctrl.LoggerFrom(r.ctx).WithValues("provider", r.provider, "part", r.part, "hash", want.Hash, "down", len(down), "try", try)
 	if err != nil {
 		log.Info("the configuration was sent again for what isn't live, and the gateway didn't take it", "message", asError(err).Message)
@@ -2006,11 +2006,11 @@ func (r *round) copies(want drivers.Rendered) (live drivers.Live, answered bool,
 		ctx, stop := context.WithCancel(context.WithoutCancel(r.ctx))
 		q = &question{hash: want.Hash, done: make(chan struct{}), stop: stop}
 		g.asked[key] = q
-		driver, p := r.driver, r.p
+		driver, p, step := r.driver, r.p, "ask what is live at the gateway "+r.provider+", for "+r.part
 		go func() {
 			defer stop()
 			defer close(q.done)
-			q.err = engine.Ask(ctx, askGateway, func(ctx context.Context) (err error) { q.live, err = driver.Live(ctx, p, want); return err })
+			q.err = engine.Ask(ctx, askGateway, step, func(ctx context.Context) (err error) { q.live, err = driver.Live(ctx, p, want); return err })
 		}()
 	}
 	g.mu.Unlock()
@@ -2092,7 +2092,7 @@ func (r *round) deploy(rendered drivers.Rendered, note string) (verdict, time.Du
 
 // send gives the driver the configuration. Trying again soon helps only if the driver says so: otherwise the configuration fails.
 func (r *round) send(rendered drivers.Rendered, note string) (verdict, time.Duration, error) {
-	err := engine.Ask(r.ctx, askGateway, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, rendered) })
+	err := engine.Ask(r.ctx, askGateway, "deploy to the gateway "+r.provider+", for "+r.part, func(ctx context.Context) error { return r.driver.Deploy(ctx, r.p, rendered) })
 	if err == nil {
 		r.state().Deploying.Sent = true
 		if err := r.writeGateway(); err != nil {

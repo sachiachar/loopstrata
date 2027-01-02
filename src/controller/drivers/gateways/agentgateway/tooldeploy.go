@@ -130,13 +130,43 @@ func (d *Driver) takeAway(ctx context.Context, s settings, want, there *unstruct
 	if there == nil || marked(there.GetLabels(), want.GetLabels(), "") != nil {
 		return there, nil, nil // nobody uses it yet, or put says whose it is
 	}
+	// 1. What may stay?
 	was, all := rightsOf(there)
-	is := map[string][]right{}
-	next, _ := rightsOf(want)
-	for _, r := range next {
-		is[r.tool+"."+r.name] = append(is[r.tool+"."+r.name], r)
+	kept, moves := d.keptRights(ctx, s, want, there, was, deployments)
+	wait = slices.Sorted(maps.Keys(moves))
+	if all && slices.Equal(kept, was) {
+		return there, wait, nil
 	}
+	// 2. Write the backend with less.
+	less := there.DeepCopy()
+	less.SetLabels(want.GetLabels())
+	setRights(less, kept)
+	if rules, _, _ := unstructured.NestedSlice(less.Object, rulesAt...); len(rules) > mostExpressions {
+		setRights(less, slices.DeleteFunc(kept, func(r right) bool { return !slices.Contains(was, r) }))
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(s.smallsOf(want))), func(n string) bool { return !s.smallsOf(there)[n] }) {
+		less = want // it waits for nothing, so one write does all
+	}
+	if err := d.put(ctx, less, there); err != nil {
+		return there, wait, err
+	}
+	// 3. Read it again: the next write needs the newest version.
+	now = object(agw, "AgentgatewayBackend")
+	gctx, cancel := context.WithTimeout(ctx, longestCall)
+	defer cancel()
+	if err := d.kube.Get(gctx, client.ObjectKeyFromObject(want), now); apierrors.IsNotFound(err) {
+		return nil, wait, nil
+	} else if err != nil {
+		return there, wait, asked(err, "to read the AgentgatewayBackend "+want.GetName())
+	}
+	return now, wait, nil
+}
+
+// keptRights is the rights of a backend that stay while the new one is on its way: those that both give. was is what it gives now. moves is the new
+// small gateways that a Tool with such a right moves to.
+func (d *Driver) keptRights(ctx context.Context, s settings, want, there *unstructured.Unstructured, was []right, deployments map[string]*unstructured.Unstructured) (kept []right, moves map[string]bool) {
 	from, to := serversOf(there), serversOf(want)
+	// The Tools whose calls go to the same place, or to a small gateway that makes the same calls.
 	stays := map[string]bool{}
 	for tool, server := range from {
 		old, next := s.smallOf(server), s.smallOf(to[tool])
@@ -148,8 +178,12 @@ func (d *Driver) takeAway(ctx context.Context, s settings, want, there *unstruct
 			stays[tool] = true
 		}
 	}
-	var kept []right
-	moves := map[string]bool{}
+	is := map[string][]right{} // what the new backend gives, by Tool and operation
+	next, _ := rightsOf(want)
+	for _, r := range next {
+		is[r.tool+"."+r.name] = append(is[r.tool+"."+r.name], r)
+	}
+	moves = map[string]bool{}
 	for _, r := range was {
 		if !stays[r.tool] {
 			continue
@@ -165,31 +199,7 @@ func (d *Driver) takeAway(ctx context.Context, s settings, want, there *unstruct
 			}
 		}
 	}
-	wait = slices.Sorted(maps.Keys(moves))
-	if all && slices.Equal(kept, was) {
-		return there, wait, nil
-	}
-	less := there.DeepCopy()
-	less.SetLabels(want.GetLabels())
-	setRights(less, kept)
-	if rules, _, _ := unstructured.NestedSlice(less.Object, rulesAt...); len(rules) > mostExpressions {
-		setRights(less, slices.DeleteFunc(kept, func(r right) bool { return !slices.Contains(was, r) }))
-	}
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(s.smallsOf(want))), func(n string) bool { return !s.smallsOf(there)[n] }) {
-		less = want // it waits for nothing, so one write does all
-	}
-	if err := d.put(ctx, less, there); err != nil {
-		return there, wait, err
-	}
-	now = object(agw, "AgentgatewayBackend")
-	gctx, cancel := context.WithTimeout(ctx, longestCall)
-	defer cancel()
-	if err := d.kube.Get(gctx, client.ObjectKeyFromObject(want), now); apierrors.IsNotFound(err) {
-		return nil, wait, nil
-	} else if err != nil {
-		return there, wait, asked(err, "to read the AgentgatewayBackend "+want.GetName())
-	}
-	return now, wait, nil
+	return kept, moves
 }
 
 // callsStay says whether each call that an old small gateway makes is one that the new one makes too.

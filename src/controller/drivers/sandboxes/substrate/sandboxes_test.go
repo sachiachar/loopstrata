@@ -725,3 +725,29 @@ func TestEachChangeIsInTheLog(t *testing.T) {
 		t.Error(text)
 	}
 }
+
+// With --debug, each call to Substrate has a line, also the start, which goes on by itself. None has the value of a setting.
+func TestEachCallIsInTheDebugLog(t *testing.T) {
+	s, d, _, _, _ := begin(t, serverName)
+	ctx, lines := testlog.Debug(t.Context())
+	template := drivers.Template{Name: begins.Template, Image: "x", Port: 8080, Ready: "/readyz", Within: time.Second, Env: map[string]string{"A": "a value that isn't logged"}}
+	if err := d.KeepTemplate(ctx, nobody, "acme-1", template); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Start(ctx, nobody, "acme-1", begins); err != nil {
+		t.Fatal(err)
+	}
+	s.answers <- nil
+	testcluster.Eventually(t, func() error {
+		text := strings.Join(lines(), "\n")
+		for _, want := range []string{`"call":"make a template"`, `"call":"read a sandbox","answer":"NotFound"`, `"call":"start the sandbox acme-1/` + begins.Name + `","answer":"OK"`} {
+			if !strings.Contains(text, want) {
+				return errors.New("no " + want + " in\n" + text)
+			}
+		}
+		return nil
+	})
+	if text := strings.Join(lines(), "\n"); strings.Contains(text, "isn't logged") {
+		t.Error(text)
+	}
+}

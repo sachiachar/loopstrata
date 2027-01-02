@@ -176,7 +176,7 @@ func setUp(ctx context.Context, k *engine.Kit, o *v1alpha1.Org, judged engine.Ju
 			return nil, false, nil
 		}
 		var scope string
-		err := engine.Ask(ctx, longestStep, func(ctx context.Context) (err error) { scope, err = step.keep(ctx); return err })
+		err := engine.Ask(ctx, longestStep, "keep the Org's part of "+step.part+" ready", func(ctx context.Context) (err error) { scope, err = step.keep(ctx); return err })
 		again := judged.Judge(step.condition, err)
 		// The name of what was found before stays while a provider is down: to stop the Org's sandboxes, one must find them. Whoever makes
 		// something new there looks at the condition first.

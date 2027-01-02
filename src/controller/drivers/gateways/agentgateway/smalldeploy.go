@@ -1,5 +1,10 @@
 package agentgateway
 
+// This file writes the small gateways, and removes old ones. small.go says what they are.
+//
+// A small gateway never changes: another document gives one with another name. So a change of a Tool starts a new one beside the old one, moves the
+// calls, and only then removes the old one. waits has the times between these steps.
+
 import (
 	"cmp"
 	"context"
@@ -23,6 +28,7 @@ import (
 var smallKinds = []struct{ apiVersion, kind string }{
 	{"networking.k8s.io/v1", "NetworkPolicy"}, {"v1", "ConfigMap"}, {"v1", "Service"}, {"apps/v1", "Deployment"}}
 
+// isSmall says whether an object is one of a small gateway's own.
 func isSmall(o *unstructured.Unstructured) bool {
 	return slices.ContainsFunc(smallKinds, func(k struct{ apiVersion, kind string }) bool {
 		return k.kind == o.GetKind() && k.apiVersion == o.GetAPIVersion()

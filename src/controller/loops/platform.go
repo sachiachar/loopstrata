@@ -175,7 +175,7 @@ func try(ctx context.Context, k *engine.Kit, platform *v1alpha1.Platform, name s
 	if servesModels(driver) {
 		p.Credential = drivers.Credential{} // a model gateway signs in to it, and the controller doesn't
 	}
-	return "Reachable", engine.Ask(ctx, longestCheck, func(ctx context.Context) error { return k.Drivers[driver].Check(ctx, p) })
+	return "Reachable", engine.Ask(ctx, longestCheck, "check the provider "+name, func(ctx context.Context) error { return k.Drivers[driver].Check(ctx, p) })
 }
 
 // provider is one of the Platform's providers, if all that it needs is there. The Secret of a service that serves models must also name the

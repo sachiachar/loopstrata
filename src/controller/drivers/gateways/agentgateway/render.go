@@ -1,5 +1,23 @@
 package agentgateway
 
+// This file makes the gateway's configuration: Render, and what it needs. It calls nobody, so the same input always gives the same bytes.
+//
+//	Render                     the whole configuration, and its hash
+//	  run                      each Org in turn, and then the Models that they use
+//	    org                    how to know the Org's tokens
+//	    probe                  the route that answers with the hash, for Live
+//	    modelRoutes            one route for each Model that the Org may use
+//	    tools                  one address for all of the Org's Tools
+//	      toolTarget           where a Tool's calls go
+//	      toolRules            who may call each operation
+//	      guardrails           what agents read about the Tools
+//	    modelBackend           the service of each Model
+//
+// What can't be enforced is left out, with leave. To leave something out takes a right away, and never gives one.
+//
+// The rules are written in CEL, a small language for conditions. What goes into an expression is checked first (quoted, plain, claim): a name must
+// never end a string and add a condition of its own.
+
 import (
 	"bytes"
 	"crypto/sha256"
@@ -111,6 +129,7 @@ func hashOf(objects []byte, versions []string) string {
 	return "1-" + hex.EncodeToString(sum.Sum(nil))[:16]
 }
 
+// renderer is one call of Render: what it has made so far.
 type renderer struct {
 	s                       settings
 	provider, part, gateway string
@@ -123,16 +142,18 @@ type renderer struct {
 	versions []string // `<secret>=<version>`, for the configuration's hash
 }
 
+// leave notes what's left out, and why.
 func (r *renderer) leave(what, reason, format string, args ...any) {
 	r.left = append(r.left, drivers.Left{What: what, Reason: reason, Message: fmt.Sprintf(format, args...)})
 }
 
+// run makes all objects, and puts them in order.
 func (r *renderer) run(in drivers.Accepted) error {
 	models := map[string]drivers.Model{}
 	if r.part == "models" {
 		models = r.models(in.Models)
 	}
-	used := map[string]bool{}
+	used := map[string]bool{} // the Models that an Org has a route to
 	orgs := slices.Clone(in.Orgs)
 	slices.SortFunc(orgs, func(a, b drivers.Rules) int { return strings.Compare(a.Org.Name, b.Org.Name) })
 	for i, o := range orgs {
@@ -148,6 +169,7 @@ func (r *renderer) run(in drivers.Accepted) error {
 			continue
 		}
 		r.probe(o.Org)
+		// The Org's routes show a hash of its own part, so that a change of one Org changes no rule of another's.
 		from, versions := len(r.objects), []string(nil)
 		if r.headers = nil; r.part == "models" {
 			versions = r.modelRoutes(o, who, models, used)
@@ -183,10 +205,13 @@ func (r *renderer) run(in drivers.Accepted) error {
 // rank is the order in which Deploy writes the kinds. It removes in the other order.
 var rank = map[string]int{"NetworkPolicy": -4, "ConfigMap": -3, "Service": -2, "Deployment": -1, "AgentgatewayBackend": 0, "AgentgatewayPolicy": 1, "HTTPRoute": 2}
 
+// name is an object's name.
 func name(o map[string]any) string { return o["metadata"].(map[string]any)["name"].(string) }
 
+// encode is all objects as JSON.
 func (r *renderer) encode() ([]byte, error) { return encode(r.objects) }
 
+// encode writes objects as JSON, without escapes for HTML.
 func encode(objects []map[string]any) ([]byte, error) {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
@@ -204,6 +229,7 @@ func (r *renderer) named(parts ...string) string {
 	return strings.Join(append([]string{r.provider, r.part}, parts...), ".")
 }
 
+// add makes one object, with the driver's labels: whose it is, and for which provider and part.
 func (r *renderer) add(apiVersion, kind, name string, owner types.UID, labels map[string]string, spec map[string]any) {
 	l := map[string]any{ownerLabel: string(owner), gatewayLabel: r.provider, partLabel: r.part, managedBy: "loopstrata"}
 	for k, v := range labels {
@@ -229,6 +255,7 @@ func quoted(s string) (string, bool) {
 	return `"` + s + `"`, true
 }
 
+// list is a list in CEL.
 func list(quoted []string) string { return "[" + strings.Join(quoted, ", ") + "]" }
 
 // org checks an Org's Token, and gives the part of each expression that says whose token it is: its issuer.
@@ -304,6 +331,7 @@ func (r *renderer) agents(o drivers.Rules) []agent {
 	return out
 }
 
+// agent is an agent's rights, and its client as a string for CEL.
 type agent struct {
 	drivers.Rights
 	client string
@@ -357,6 +385,7 @@ func allow(expressions ...string) map[string]any {
 	return map[string]any{"action": "Allow", "policy": map[string]any{"matchExpressions": e}}
 }
 
+// route is an HTTPRoute that sends one path to a backend, or nowhere if there's none.
 func route(gateway, path, pathType string, backend string) map[string]any {
 	rule := map[string]any{"matches": []any{map[string]any{"path": map[string]any{"type": pathType, "value": path}}}}
 	if backend != "" {
@@ -365,6 +394,7 @@ func route(gateway, path, pathType string, backend string) map[string]any {
 	return map[string]any{"parentRefs": []any{map[string]any{"name": gateway}}, "rules": []any{rule}}
 }
 
+// targets is what a policy is for.
 func targets(kind, group, name string) []any {
 	return []any{map[string]any{"group": group, "kind": kind, "name": name}}
 }
@@ -379,6 +409,7 @@ func (r *renderer) probe(o drivers.Org) {
 // last Org's rights are gone. It's no Org's, so its owner mark is noOrg.
 func (r *renderer) emptyProbe() { r.hashAt(r.named(), noOrg, "/.loopstrata/"+r.part) }
 
+// hashAt makes a route that answers with the hash by itself, to anyone. Render puts the hash in once it's known.
 func (r *renderer) hashAt(n string, owner types.UID, path string) {
 	answer := map[string]any{"status": int64(200), "body": ""}
 	r.answers = append(r.answers, answer)
@@ -516,6 +547,7 @@ func (r *renderer) modelBackend(m drivers.Model) {
 	r.add(agw, "AgentgatewayBackend", n, m.UID, nil, spec)
 }
 
+// port is an address's port, or the usual one of http or https.
 func port(u *url.URL) int {
 	if p, err := strconv.Atoi(u.Port()); err == nil {
 		return p
@@ -529,79 +561,113 @@ func port(u *url.URL) int {
 // tools gives the Org one address for all of its Tools, with one backend: each Tool is a target there. A call needs the issuer and an agent of the
 // Org's on the route. At the backend it needs the agent's grant of that operation of that Tool, and a role that may use it, all together.
 func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
-	agents := r.agents(o)
 	given := slices.Clone(o.Tools)
 	slices.SortFunc(given, func(a, b drivers.Tool) int { return strings.Compare(a.Name, b.Name) })
-	own := 0 // the Tools that have a small gateway
-	var servers []any
-	var conditions, rules, clients []string
-	var said []spoken
-	keys := map[string]toolKey{} // by the Tool's name
 	words, _ := guardrails(nil)
+	all := &toolSet{o: o, issuer: issuer, agents: r.agents(o), keys: map[string]toolKey{}, words: words}
 	for i, t := range given {
-		what := "Tool " + o.Org.Name + "/" + t.Name
 		if (i > 0 && t.Name == given[i-1].Name) || (i+1 < len(given) && t.Name == given[i+1].Name) {
-			r.leave(what, "NotSupported", "the Tool is given twice, so neither is rendered")
+			r.leave("Tool "+o.Org.Name+"/"+t.Name, "NotSupported", "the Tool is given twice, so neither is rendered")
 			continue
 		}
-		target, small, ok := r.toolTarget(o.Org, t, what, in)
-		if !ok {
-			continue
-		}
-		its, grantees := r.toolRules(o, issuer, t, what, agents)
-		if len(its) == 0 {
-			continue
-		}
-		condition := who(issuer, o.Token, grantees)
-		if len(condition) > mostExpression || slices.ContainsFunc(its, func(x string) bool { return len(x) > mostExpression }) {
-			r.leave(what, "NotSupported", "too many agents may use it: their rule has more than the %d characters that agentgateway takes", mostExpression)
-			continue
-		}
-		if len(rules)+len(its) > mostExpressions {
-			r.leave(what, "NotSupported", "the Org's Tools need more than the %d rules that agentgateway takes. The first Tools by name are served", mostExpressions)
-			continue
-		}
-		if len(servers) == mostTargets {
-			r.leave(what, "NotSupported", "agentgateway serves at most %d Tools of an Org, the first by name", mostTargets)
-			continue
-		}
-		with := append(slices.Clone(said), spoken{t, "jwt." + o.Token.Agent + " in " + list(slices.Compact(slices.Sorted(slices.Values(grantees))))})
-		more, fits := guardrails(with)
-		if !fits {
-			r.leave(what, "NotSupported", "the descriptions of the Org's Tools are longer than agentgateway takes, together or one of them. The first Tools by name are served")
-			continue
-		}
-		if small.name != "" {
-			if own++; own > r.s.toolsPerOrg {
-				r.leave(what, "NotSupported", "the provider serves at most %d openapi Tools of an Org, the first by name. Its setting is openapi.toolsPerOrg", r.s.toolsPerOrg)
-				continue
-			}
-			r.objects = append(r.objects, small.objects...)
-			r.smallProbe(o.Org, r.named(o.Org.Name, t.Name, "live"), small)
-		}
-		static := map[string]any{"host": target.host, "port": int64(target.port), "path": target.path, "protocol": "StreamableHTTP"}
-		policies := map[string]any{"auth": target.auth()}
-		if target.tls {
-			policies["tls"] = map[string]any{} // the certificate must be of a public authority, and for this host
-		}
-		static["policies"] = policies
-		if target.key != nil {
-			keys[t.Name] = *target.key
-		}
-		servers = append(servers, map[string]any{"name": t.Name, "static": static})
-		conditions, rules, clients = append(conditions, condition), append(rules, its...), append(clients, grantees...)
-		said, words = with, more
+		r.addTool(all, t, in)
 	}
-	if len(servers) == 0 {
+	if len(all.servers) == 0 {
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(keys)) {
-		r.toolKey(keys[name])
+	for _, name := range slices.Sorted(maps.Keys(all.keys)) {
+		r.toolKey(all.keys[name])
 	}
+	r.toolObjects(all)
+}
+
+// toolSet is an Org's Tools that will be served, as far as they're looked at. They share one backend, and agentgateway limits how much one may
+// hold. So each Tool is added to what's there already, and one that doesn't fit any more is left out.
+type toolSet struct {
+	o      drivers.Rules
+	issuer string
+	agents []agent
+
+	servers    []any              // where each Tool's calls go
+	conditions []string           // who may see each server, in the same order
+	rules      []string           // who may call each operation
+	clients    []string           // the agents that may use one Tool at least
+	said       []spoken           // the Tools' own words
+	words      map[string]any     // the same, as agentgateway takes them
+	keys       map[string]toolKey // by the Tool's name
+	small      int                // how many have a small gateway
+}
+
+// addTool adds one Tool to the set, or leaves it out with the reason. It changes the set only once everything fits.
+func (r *renderer) addTool(all *toolSet, t drivers.Tool, in drivers.Accepted) {
+	o, what := all.o, "Tool "+all.o.Org.Name+"/"+t.Name
+	// 1. Where do its calls go, and who may make them?
+	target, small, ok := r.toolTarget(o.Org, t, what, in)
+	if !ok {
+		return
+	}
+	its, grantees := r.toolRules(o, all.issuer, t, what, all.agents)
+	if len(its) == 0 {
+		return // nobody may use it
+	}
+
+	// 2. Does it fit beside the Tools that are there already?
+	condition := who(all.issuer, o.Token, grantees)
+	if len(condition) > mostExpression || slices.ContainsFunc(its, func(x string) bool { return len(x) > mostExpression }) {
+		r.leave(what, "NotSupported", "too many agents may use it: their rule has more than the %d characters that agentgateway takes", mostExpression)
+		return
+	}
+	if len(all.rules)+len(its) > mostExpressions {
+		r.leave(what, "NotSupported", "the Org's Tools need more than the %d rules that agentgateway takes. The first Tools by name are served", mostExpressions)
+		return
+	}
+	if len(all.servers) == mostTargets {
+		r.leave(what, "NotSupported", "agentgateway serves at most %d Tools of an Org, the first by name", mostTargets)
+		return
+	}
+	granted := "jwt." + o.Token.Agent + " in " + list(slices.Compact(slices.Sorted(slices.Values(grantees))))
+	said := append(slices.Clone(all.said), spoken{t, granted})
+	words, fits := guardrails(said)
+	if !fits {
+		r.leave(what, "NotSupported", "the descriptions of the Org's Tools are longer than agentgateway takes, together or one of them. The first Tools by name are served")
+		return
+	}
+	if small.name != "" {
+		if all.small++; all.small > r.s.toolsPerOrg {
+			r.leave(what, "NotSupported", "the provider serves at most %d openapi Tools of an Org, the first by name. Its setting is openapi.toolsPerOrg", r.s.toolsPerOrg)
+			return
+		}
+		r.objects = append(r.objects, small.objects...)
+		r.smallProbe(o.Org, r.named(o.Org.Name, t.Name, "live"), small)
+	}
+
+	// 3. It's served.
+	if target.key != nil {
+		all.keys[t.Name] = *target.key
+	}
+	all.servers = append(all.servers, map[string]any{"name": t.Name, "static": target.server()})
+	all.conditions = append(all.conditions, condition)
+	all.rules = append(all.rules, its...)
+	all.clients = append(all.clients, grantees...)
+	all.said, all.words = said, words
+}
+
+// server is a target in agentgateway's form.
+func (t target) server() map[string]any {
+	policies := map[string]any{"auth": t.auth()}
+	if t.tls {
+		policies["tls"] = map[string]any{} // the certificate must be of a public authority, and for this host
+	}
+	return map[string]any{"host": t.host, "port": int64(t.port), "path": t.path, "protocol": "StreamableHTTP", "policies": policies}
+}
+
+// toolObjects makes the three objects of an Org's Tools: one backend, one policy and one route, all with the same name.
+func (r *renderer) toolObjects(all *toolSet) {
+	o := all.o
 	// The gateway asks only the servers of Tools that the agent was granted. agentgateway refuses a condition where there's only one server.
-	if len(servers) > 1 {
-		for i, c := range conditions {
-			servers[i].(map[string]any)["condition"] = c
+	if len(all.servers) > 1 {
+		for i, c := range all.conditions {
+			all.servers[i].(map[string]any)["condition"] = c
 		}
 	}
 	n := r.named(o.Org.Name, allTools)
@@ -610,29 +676,36 @@ func (r *renderer) tools(o drivers.Rules, issuer string, in drivers.Accepted) {
 			"sessionRouting": "Stateless",
 			"prefixMode":     "Always",   // `<tool>_<name>`, also for an Org with one Tool: a second one must not change the first one's names
 			"failureMode":    "FailOpen", // a server that fails is left out of a list, and the other Tools go on
-			"targets":        servers,
+			"targets":        all.servers,
 		},
 		"policies": map[string]any{
 			// No `auth` here: each target says for itself what it gets. One here would hold for each target whose own agentgateway can't use, so a
 			// user's token could go to a server outside.
-			"mcp": map[string]any{"authorization": allow(rules...), "guardrails": words},
+			"mcp": map[string]any{"authorization": allow(all.rules...), "guardrails": all.words},
 		},
 	})
 	r.add(agw, "AgentgatewayPolicy", n, o.Org.UID, nil, map[string]any{
 		"targetRefs": targets("HTTPRoute", gwGroup, n),
-		"traffic":    r.check(o, whoAll(issuer, o.Token, clients)...),
+		"traffic":    r.check(o, whoAll(all.issuer, o.Token, all.clients)...),
 	})
-	// The identity broker says which request is a tool call. An agent can't: the broker passes on no such header of a call.
-	to := route(r.s.gateway, toolsPath(o.Org.Name), "Exact", n)
-	other := to["rules"].([]any)[0].(map[string]any)
+	r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, toolsRoute(r.s.gateway, o.Org.Name, n))
+}
+
+// toolsRoute is the route to an Org's Tools. It has two rules for the same path, which differ in their time limits: a tool's call may take long, and
+// any other request, such as a list, may not.
+//
+// The identity broker says which request is a tool call. An agent can't: the broker passes on no such header of a call.
+func toolsRoute(gateway, org, backend string) map[string]any {
+	route := route(gateway, toolsPath(org), "Exact", backend)
+	other := route["rules"].([]any)[0].(map[string]any)
 	call := maps.Clone(other)
-	call["matches"] = []any{map[string]any{"path": map[string]any{"type": "Exact", "value": toolsPath(o.Org.Name)},
+	call["matches"] = []any{map[string]any{"path": map[string]any{"type": "Exact", "value": toolsPath(org)},
 		"headers": []any{map[string]any{"type": "Exact", "name": drivers.ToolCallHeader, "value": "true"}}}}
 	// A request can take three steps at a Tool: agentgateway may open a session first. backendRequest limits each step, and request all of them.
 	call["timeouts"] = map[string]any{"request": longestTool, "backendRequest": longestTool}
 	other["timeouts"] = map[string]any{"request": longestList, "backendRequest": longestStep}
-	to["rules"] = []any{call, other}
-	r.add(gwAPI, "HTTPRoute", n, o.Org.UID, nil, to)
+	route["rules"] = []any{call, other}
+	return route
 }
 
 // toolRules is the rules of a Tool's operations, and the clients of the agents that are granted one. Operations that the same agents and roles may
@@ -815,6 +888,7 @@ func (r *renderer) usable(t drivers.Tool, what string) bool {
 	return false
 }
 
+// target is where the first gateway sends a Tool's calls.
 type target struct {
 	host, path string
 	port       int

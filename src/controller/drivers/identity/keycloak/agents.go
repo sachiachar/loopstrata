@@ -1,5 +1,16 @@
 package keycloak
 
+// This file keeps the client of each Agent: its account in the Org's realm.
+//
+// A client gets a token for a gateway by asking for a client scope. That's Keycloak's word for a named set of claims. So there are two kinds of
+// objects here:
+//
+//	client `agent-<org>--<agent>-<part of the uid>`   one for each Agent. It may ask for the scopes of its Org's gateways, and for no others
+//	client scope `loopstrata-<audience>`              one for each gateway. It puts the gateway's audience in the token
+//
+// A part of the uid is in the client's name. So an Agent that's deleted and made again has a client with another name, and a rule for the old
+// one never holds for the new one.
+
 import (
 	"context"
 	"fmt"
@@ -54,6 +65,7 @@ type clientSettings struct {
 
 var tokensOnly = clientSettings{Authenticator: "client-secret", ServiceAccount: true, FullScope: true}
 
+// clientScope is a client scope, with its mappers: what it puts in a token.
 type clientScope struct {
 	ID         string            `json:"id,omitempty"`
 	Name       string            `json:"name"`
@@ -111,8 +123,10 @@ func scopeOf(audience string) (string, error) {
 // never means this one. No Org or Agent has `--` in its name.
 func clientID(o drivers.Org, a drivers.Agent) string { return agentsOf(o) + marked(a) }
 
+// agentsOf is how the names of all the Org's clients start.
 func agentsOf(o drivers.Org) string { return "agent-" + o.Name + "--" }
 
+// marked is an Agent's name with part of its uid.
 func marked(a drivers.Agent) string { return drivers.Org(a).Marked() }
 
 // agent is whose client it is, if it's one that the driver made for an Agent of this Org.
@@ -126,9 +140,12 @@ func (c oidcClient) agent(o drivers.Org) (a drivers.Agent, ours bool) {
 	return a, ok && a.Name != ""
 }
 
-// KeepAgent gives an Agent a client of its own in the Org's realm. A stop between two writes leaves a client that can do less, and never more.
+// KeepAgent gives an Agent a client of its own in the Org's realm.
+//
+// The order of the steps matters. A stop between two writes leaves a client that can do less than it should, and never more.
 func (d *Driver) KeepAgent(ctx context.Context, p drivers.Provider, o drivers.Org, place string, a drivers.Agent, audiences []string, renew bool) (drivers.AgentClient, error) {
 	var none drivers.AgentClient
+	// Look at the input before anything is written.
 	if a.Name == "" || a.UID == "" {
 		return none, drivers.Refused("an Agent without a name or a uid gets no client")
 	}
@@ -137,56 +154,83 @@ func (d *Driver) KeepAgent(ctx context.Context, p drivers.Provider, o drivers.Or
 			return none, err
 		}
 	}
+
+	// 1. Sign in. The realm must still be the Org's.
 	s, err := d.inRealm(ctx, p, o, place)
 	if err != nil {
 		return none, err
 	}
-	there, err := s.clients(ctx, o, agentsOf(o)+a.Name+"-")
+	// 2. Find the Agent's client, and delete those of earlier Agents with its name.
+	mine, err := s.findClient(ctx, o, a)
 	if err != nil {
 		return none, err
 	}
 	id := clientID(o, a)
-	var mine *oidcClient
-	for _, c := range there {
-		switch whose, ours := c.agent(o); {
-		case ours && whose == a:
-			mine = &c
-		case ours && whose.Name == a.Name:
-			// An earlier Agent's. Its secret stops now.
-			if err := s.removeClient(ctx, o, c); err != nil {
-				return none, err
-			}
-		case c.ClientID == id:
-			return none, notOurClient(id, o, a)
-		}
-	}
 	if mine != nil && !mine.Enabled {
 		return none, drivers.Refused("somebody switched off the client %s in Keycloak, and the controller doesn't switch it on again: do that there, or delete the client to get a new one", id)
 	}
+	// 3. Each gateway needs its client scope before a client can have it.
 	scopes, wanted, err := s.keepScopes(ctx, o, audiences)
 	if err != nil {
 		return none, err
 	}
+	// 4. Make the client if there's none.
 	if mine == nil {
-		renew = false // it's new
+		renew = false // its secret is new too
 		if mine, err = s.makeClient(ctx, o, a, wanted); err != nil {
 			return none, err
 		}
 	}
+	// 5. Correct what somebody changed.
 	if err := s.keepClient(ctx, o, *mine, scopes, wanted); err != nil {
 		return none, err
 	}
-	if renew || mine.Secret == "" { // a client that somebody made public for a while has lost its secret
-		var got struct{ Value string }
-		if _, err := s.admin(ctx, http.MethodPost, "to renew the secret of client "+id, nil, &got, "realms", o.Name, "clients", mine.ID, "client-secret"); err != nil {
-			return none, err
+	// 6. Get its secret.
+	secret, err := s.secretOf(ctx, o, *mine, renew)
+	if err != nil {
+		return none, err
+	}
+	return drivers.AgentClient{ID: id, Audience: id, Secret: drivers.SecretText(secret)}, nil
+}
+
+// findClient gives the Agent's client, or nil if there's none. It deletes each client of an earlier Agent with the same name: its secret stops now.
+// A client that has the Agent's name for one, and not its marks, is NotOurs.
+func (s session) findClient(ctx context.Context, o drivers.Org, a drivers.Agent) (mine *oidcClient, err error) {
+	there, err := s.clients(ctx, o, agentsOf(o)+a.Name+"-")
+	if err != nil {
+		return nil, err
+	}
+	id := clientID(o, a)
+	for _, c := range there {
+		switch whose, ours := c.agent(o); {
+		case ours && whose == a:
+			mine = &c
+		case ours && whose.Name == a.Name: // the same name and another uid: an earlier Agent's
+			if err := s.removeClient(ctx, o, c); err != nil {
+				return nil, err
+			}
+		case c.ClientID == id:
+			return nil, notOurClient(id, o, a)
 		}
-		mine.Secret = got.Value
 	}
-	if mine.Secret == "" {
-		return none, drivers.Refused("Keycloak gives no secret for client %s", id)
+	return mine, nil
+}
+
+// secretOf gives a client's secret. It makes a new one if that's asked for, or if there's none: a client that somebody made public for a while has
+// lost its secret.
+func (s session) secretOf(ctx context.Context, o drivers.Org, c oidcClient, renew bool) (string, error) {
+	secret := c.Secret
+	if renew || secret == "" {
+		var got struct{ Value string }
+		if _, err := s.admin(ctx, http.MethodPost, "to renew the secret of client "+c.ClientID, nil, &got, "realms", o.Name, "clients", c.ID, "client-secret"); err != nil {
+			return "", err
+		}
+		secret = got.Value
 	}
-	return drivers.AgentClient{ID: id, Audience: id, Secret: drivers.SecretText(mine.Secret)}, nil
+	if secret == "" {
+		return "", drivers.Refused("Keycloak gives no secret for client %s", c.ClientID)
+	}
+	return secret, nil
 }
 
 // RemoveAgent deletes the Agent's client, and with it the client's secret. Tokens that it got are good until they end.
@@ -231,6 +275,7 @@ func (d *Driver) Agents(ctx context.Context, p drivers.Provider, o drivers.Org, 
 	return all, nil
 }
 
+// notOurClient is NotOurs for a client. It names both marks, since a client has two.
 func notOurClient(id string, o drivers.Org, a drivers.Agent) error {
 	return &drivers.Error{Reason: "NotOurs", Message: fmt.Sprintf("the client %s in realm %s has another owner, or none. It was left as it is. Its attribute %s must be %s, and %s must be %s",
 		id, o.Name, mark, o.UID, agentMark, a.UID)}
@@ -296,6 +341,7 @@ func (s session) makeClient(ctx context.Context, o drivers.Org, a drivers.Agent,
 	return nil, drivers.TryAgain("Keycloak doesn't show client %s yet", id)
 }
 
+// removeClient deletes a client. One that's gone already is no error.
 func (s session) removeClient(ctx context.Context, o drivers.Org, c oidcClient) error {
 	status, err := s.admin(ctx, http.MethodDelete, "to remove client "+c.ClientID, nil, nil, "realms", o.Name, "clients", c.ID)
 	if status == http.StatusNotFound { // gone meanwhile
@@ -304,24 +350,17 @@ func (s session) removeClient(ctx context.Context, o drivers.Org, c oidcClient) 
 	return err
 }
 
-// keepScopes makes a client scope for each audience, with the Org's mark. Asked for, it puts that audience in a token. It gives the ids of all
-// the realm's client scopes, by their names, and the names of those for these audiences.
+// keepScopes makes a client scope for each audience, with the Org's mark. It gives two things:
+//
+//	ids      the ids of all the realm's client scopes, by their names. Keycloak links a scope to a client by its id
+//	wanted   the names of the scopes for these audiences
 func (s session) keepScopes(ctx context.Context, o drivers.Org, audiences []string) (ids map[string]string, wanted []string, err error) {
-	read := func() (map[string]clientScope, error) {
-		var there []clientScope
-		_, err := s.admin(ctx, http.MethodGet, "to read the client scopes of realm "+o.Name, nil, &there, "realms", o.Name, "client-scopes")
-		byName := map[string]clientScope{}
-		for _, c := range there {
-			byName[c.Name] = c
-		}
-		return byName, err
-	}
-	there, err := read()
+	there, err := s.scopes(ctx, o)
 	if err != nil {
 		return nil, nil, err
 	}
 	made := false
-	wanted = []string{} // Keycloak would give a client without a list the realm's own
+	wanted = []string{} // not nil: Keycloak would give a client without a list the realm's own
 	for _, audience := range slices.Compact(slices.Sorted(slices.Values(audiences))) {
 		name, err := scopeOf(audience)
 		if err != nil {
@@ -329,27 +368,21 @@ func (s session) keepScopes(ctx context.Context, o drivers.Org, audiences []stri
 		}
 		wanted = append(wanted, name)
 		old, ok := there[name]
-		if ok && old.Attributes[mark] != string(o.UID) {
+		switch {
+		case ok && old.Attributes[mark] != string(o.UID):
 			return nil, nil, drivers.NotOurs("client scope "+name+" in realm "+o.Name, o.UID)
-		}
-		if ok {
-			if err := s.keepMappers(ctx, o, "client scope "+name, old.Mappers, mappersFor(audience), "client-scopes", old.ID); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		status, err := s.admin(ctx, http.MethodPost, "to make client scope "+name, clientScope{Name: name, Protocol: "openid-connect",
-			Attributes: map[string]string{mark: string(o.UID), "include.in.token.scope": "false"}, Mappers: mappersFor(audience)}, nil, "realms", o.Name, "client-scopes")
-		if status == http.StatusConflict {
-			return nil, nil, drivers.TryAgain("somebody makes client scope %s just now: the controller looks again whose it is", name)
+		case ok:
+			err = s.keepMappers(ctx, o, "client scope "+name, old.Mappers, mappersFor(audience), "client-scopes", old.ID)
+		default:
+			made = true
+			err = s.makeScope(ctx, o, name, audience)
 		}
 		if err != nil {
 			return nil, nil, err
 		}
-		made = true
 	}
-	if made {
-		if there, err = read(); err != nil {
+	if made { // read them again, for the ids of the new ones
+		if there, err = s.scopes(ctx, o); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -360,11 +393,34 @@ func (s session) keepScopes(ctx context.Context, o drivers.Org, audiences []stri
 	return ids, wanted, nil
 }
 
-// keepClient takes away what the client shouldn't have, and then gives it what's missing. For a client that's as it should be, it writes nothing.
+// scopes is the realm's client scopes, by their names.
+func (s session) scopes(ctx context.Context, o drivers.Org) (map[string]clientScope, error) {
+	var there []clientScope
+	_, err := s.admin(ctx, http.MethodGet, "to read the client scopes of realm "+o.Name, nil, &there, "realms", o.Name, "client-scopes")
+	byName := map[string]clientScope{}
+	for _, c := range there {
+		byName[c.Name] = c
+	}
+	return byName, err
+}
+
+// makeScope makes the client scope of one audience, with its mark and its mappers, in one write.
+func (s session) makeScope(ctx context.Context, o drivers.Org, name, audience string) error {
+	status, err := s.admin(ctx, http.MethodPost, "to make client scope "+name, clientScope{Name: name, Protocol: "openid-connect",
+		Attributes: map[string]string{mark: string(o.UID), "include.in.token.scope": "false"}, Mappers: mappersFor(audience)}, nil, "realms", o.Name, "client-scopes")
+	if status == http.StatusConflict {
+		return drivers.TryAgain("somebody makes client scope %s just now: the controller looks again whose it is", name)
+	}
+	return err
+}
+
+// keepClient takes away what the client shouldn't have, and only then gives it what's missing. For a client that's as it should be, it writes
+// nothing. ids and wanted are what keepScopes gave.
 func (s session) keepClient(ctx context.Context, o drivers.Org, c oidcClient, ids map[string]string, wanted []string) error {
 	if err := s.keepMappers(ctx, o, "client "+c.ClientID, c.Mappers, nil, "clients", c.ID); err != nil {
 		return err
 	}
+	// link gives the client a scope with PUT, or takes it away with DELETE.
 	link := func(method, kind, scope string) error {
 		id, ok := ids[scope]
 		if !ok {
@@ -373,6 +429,7 @@ func (s session) keepClient(ctx context.Context, o drivers.Org, c oidcClient, id
 		_, err := s.admin(ctx, method, "to change the client scopes of client "+c.ClientID, nil, nil, "realms", o.Name, "clients", c.ID, kind, id)
 		return err
 	}
+	// Take away: a default scope is in every token, also if nobody asks for it.
 	for _, scope := range c.DefaultScopes {
 		if scope != ownScope {
 			if err := link(http.MethodDelete, "default-client-scopes", scope); err != nil {
@@ -387,6 +444,7 @@ func (s session) keepClient(ctx context.Context, o drivers.Org, c oidcClient, id
 			}
 		}
 	}
+	// Put the settings back, if somebody changed them.
 	if c.clientSettings != tokensOnly || c.Attributes[exchange] != "true" {
 		// Without a list, Keycloak leaves the client's scopes and its other attributes as they are.
 		if _, err := s.admin(ctx, http.MethodPut, "to change client "+c.ClientID, struct {
@@ -396,6 +454,7 @@ func (s session) keepClient(ctx context.Context, o drivers.Org, c oidcClient, id
 			return err
 		}
 	}
+	// Give: the client may ask for these.
 	for _, scope := range wanted {
 		if !slices.Contains(c.OptionalScopes, scope) {
 			if err := link(http.MethodPut, "optional-client-scopes", scope); err != nil {

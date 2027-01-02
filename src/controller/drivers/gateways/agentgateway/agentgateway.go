@@ -1,9 +1,38 @@
 // Package agentgateway is the driver for agentgateway, the gateway for models and MCP tools. docs/DRIVERS.md has the contract, and the
 // skill driver-agentgateway what to set up and what to watch out for. It's written against agentgateway 1.8.1.
 //
-// It writes the gateway's rules as Kubernetes resources, in the namespace of its Gateway (render.go, deploy.go). Then it asks each copy of
-// the gateway which rules it uses (live.go): Kubernetes said a copy had the newest rules while that copy still allowed what they removed.
-// The loop that calls it, and decides when, isn't built: issue 63.
+// # How it works
+//
+// agentgateway reads its rules from Kubernetes resources. So the driver writes resources, in the namespace of the Gateway, and never calls the gateway
+// to change something. The gateways' loop (loops/gateways.go) decides when, and calls three steps:
+//
+//	Render   makes the resources from the accepted rules. It calls nobody
+//	Deploy   writes them with the API server. What takes a right away goes first
+//	Live     asks each copy of the gateway which rules it uses
+//
+// Live asks the copies themselves, and not Kubernetes: that said a copy had the newest rules while the copy still allowed what they removed.
+//
+// # What it makes
+//
+//	AgentgatewayBackend   where calls go: a model service, or all Tools of an Org
+//	AgentgatewayPolicy    who may call: it checks the token, the agent and the role
+//	HTTPRoute             the address that agents call. It joins the two
+//	Secret                a copy of a key, which the gateway adds to the calls
+//
+// An `openapi` Tool also gets a gateway of its own, which is called a small gateway here. The one that agents call is then the first gateway:
+//
+//	agent  ->  first gateway (checks everything)  ->  small gateway (turns a tool call into a call of the API)  ->  the API
+//
+// # Where to look
+//
+//	                      Render          Deploy           Live
+//	Models and Tools      render.go       deploy.go        live.go, keyslive.go
+//	limits                counter.go
+//	the keys of Tools     toolkeys.go     toolkeys.go
+//	an Org's shared backend               tooldeploy.go
+//	small gateways        small.go        smalldeploy.go   smalllive.go
+//
+// This file has the settings and Check. addresses.go says where agents find a Model or the Tools.
 package agentgateway
 
 import (
@@ -23,12 +52,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"loopstrata.org/controller/drivers"
+	"loopstrata.org/controller/drivers/kubelog"
 )
 
 const (
 	// longestCall ends one call to the API server, or to one copy of the gateway.
 	longestCall = 4 * time.Second
 
+	// The API groups of agentgateway's kinds and of the Gateway API's.
 	agw     = "agentgateway.dev/v1alpha1"
 	gwAPI   = "gateway.networking.k8s.io/v1"
 	gwGroup = "gateway.networking.k8s.io"
@@ -74,6 +105,7 @@ func New(kube client.Client) *Driver {
 	return newDriver(kube, (&net.Dialer{Timeout: longestCall}).DialContext)
 }
 
+// newDriver is New with another way to open a connection, for the tests.
 func newDriver(kube client.Client, dial func(ctx context.Context, network, address string) (net.Conn, error)) *Driver {
 	t := &http.Transport{
 		Proxy:                  nil, // a copy's address is in the cluster, and no proxy may stand in between
@@ -83,7 +115,7 @@ func newDriver(kube client.Client, dial func(ctx context.Context, network, addre
 	}
 	t.Protocols = new(http.Protocols)
 	t.Protocols.SetHTTP1(true)
-	return &Driver{kube: kube, dial: dial, waits: usualWaits, probe: &http.Client{Transport: t, Timeout: longestCall,
+	return &Driver{kube: kubelog.Calls("agentgateway", kube), dial: dial, waits: usualWaits, probe: &http.Client{Transport: t, Timeout: longestCall,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -100,6 +132,7 @@ type settings struct {
 	toolsPerOrg        int           // the most openapi Tools of one Org. It isn't in small: a small gateway's name is made of that
 }
 
+// settingsOf reads the provider's config, and refuses what can't work. `counter` and `openapi` are optional.
 func settingsOf(p drivers.Provider) (settings, error) {
 	s := settings{namespace: text(p.Config["namespace"]), gateway: text(p.Config["gateway"]), port: whole(p.Config["port"])}
 	if !plain(s.namespace) || !plain(s.gateway) || s.port < 1 || s.port > 65535 {
@@ -121,11 +154,13 @@ func settingsOf(p drivers.Provider) (settings, error) {
 	return s, nil
 }
 
+// text is a setting that's a string, or nothing.
 func text(v any) string {
 	s, _ := v.(string)
 	return s
 }
 
+// whole is a setting that's a whole number, or 0. JSON and YAML give numbers in different types.
 func whole(v any) int {
 	switch n := v.(type) {
 	case int:
@@ -221,6 +256,7 @@ func denySpec(gateway string) map[string]any {
 	}
 }
 
+// object is an empty object of a kind, to read one into.
 func object(apiVersion, kind string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetAPIVersion(apiVersion)

@@ -46,7 +46,7 @@ func takeSignInAway(ctx context.Context, k *engine.Kit, o *v1alpha1.Org) error {
 	about := platform.Spec.Providers[name]
 	if d, ok := k.Drivers[about.Driver].(drivers.Identity); ok {
 		var want drivers.SignIn
-		err := engine.Ask(ctx, longestStep, func(context.Context) (err error) {
+		err := engine.Ask(ctx, longestStep, "find out where the Org's users sign in", func(context.Context) (err error) {
 			want, err = d.SignIn(drivers.Provider{Name: name, URL: about.URL, Config: about.Config}, whose, o.Status.Scopes["identity"])
 			return err
 		})
