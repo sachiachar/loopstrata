@@ -1,5 +1,5 @@
 // Package cluster tests the driver on a real API server, with the controller's own rights and the admission policies. agentgateway isn't
-// there: its kinds and those of the Gateway API are stand-ins, which take any spec. So this shows what the controller may do, and what the
+// there: its kinds and those of the Gateway API are stand-ins, which take any spec and fill in the defaults in filled. So this shows what the controller may do, and what the
 // driver writes and removes, and not what agentgateway accepts. tests/agentgateway/README.md has the run with the real product.
 package cluster
 
@@ -46,7 +46,55 @@ var kinds = []struct{ group, version, kind, plural string }{
 
 var installed sync.Once
 
-// install puts stand-ins for agentgateway's kinds in place, which take any spec.
+// filled is what the real kinds fill in where the driver writes something: read on 2 January 2027 from the Gateway API 1.7.0 and agentgateway's
+// kinds on a cluster. Each path leads to an object, and `[]` is each item of a list.
+var filled = map[string]map[string]map[string]any{
+	"HTTPRoute": {
+		"spec.parentRefs[]":                {"group": "gateway.networking.k8s.io", "kind": "Gateway"},
+		"spec.rules[].backendRefs[]":       {"group": "", "kind": "Service", "weight": int64(1)},
+		"spec.rules[].matches[].path":      {"type": "PathPrefix", "value": "/"},
+		"spec.rules[].matches[].headers[]": {"type": "Exact"},
+	},
+	"AgentgatewayPolicy": {
+		"spec.traffic.rateLimit.global.backendRef":                          {"group": "", "kind": "Service"},
+		"spec.traffic.jwtAuthentication.providers[].jwks.remote.backendRef": {"group": "", "kind": "Service"},
+	},
+}
+
+// open is the schema of an object that takes anything.
+func open() map[string]any {
+	return map[string]any{"type": "object", "x-kubernetes-preserve-unknown-fields": true, "properties": map[string]any{}}
+}
+
+// schemaOf is the schema of a kind: it takes any spec, and has the defaults in filled.
+func schemaOf(kind string) map[string]any {
+	root := open()
+	for path, defaults := range filled[kind] {
+		at := root
+		for name := range strings.SplitSeq(path, ".") {
+			name, list := strings.CutSuffix(name, "[]")
+			fields := at["properties"].(map[string]any)
+			if fields[name] == nil && list {
+				fields[name] = map[string]any{"type": "array", "items": open()}
+			} else if fields[name] == nil {
+				fields[name] = open()
+			}
+			if at = fields[name].(map[string]any); list {
+				at = at["items"].(map[string]any)
+			}
+		}
+		for name, value := range defaults {
+			is := "string"
+			if _, number := value.(int64); number {
+				is = "integer"
+			}
+			at["properties"].(map[string]any)[name] = map[string]any{"type": is, "default": value}
+		}
+	}
+	return root
+}
+
+// install puts stand-ins for agentgateway's kinds in place.
 func install(t *testing.T) {
 	t.Helper()
 	installed.Do(func() {
@@ -59,7 +107,7 @@ func install(t *testing.T) {
 					"group": k.group, "scope": "Namespaced",
 					"names": map[string]any{"kind": k.kind, "plural": k.plural, "singular": strings.ToLower(k.kind), "listKind": k.kind + "List"},
 					"versions": []any{map[string]any{"name": k.version, "served": true, "storage": true, "subresources": map[string]any{"status": map[string]any{}},
-						"schema": map[string]any{"openAPIV3Schema": map[string]any{"type": "object", "x-kubernetes-preserve-unknown-fields": true}}}},
+						"schema": map[string]any{"openAPIV3Schema": schemaOf(k.kind)}}},
 				},
 			}}
 			if err := cluster.Admin.Create(t.Context(), crd); err != nil && !apierrors.IsAlreadyExists(err) {

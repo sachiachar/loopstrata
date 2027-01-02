@@ -97,7 +97,8 @@ func (r *renderer) limits(o drivers.Rules, agents []agent) (map[string]any, bool
 		return nil, true
 	}
 	return map[string]any{"global": map[string]any{
-		"backendRef":  map[string]any{"name": r.s.counter.service, "namespace": r.s.counter.namespace, "port": int64(r.s.counter.port)},
+		// group and kind are what the API server would fill in: as for route, put would else see a difference each time.
+		"backendRef":  map[string]any{"group": "", "kind": "Service", "name": r.s.counter.service, "namespace": r.s.counter.namespace, "port": int64(r.s.counter.port)},
 		"domain":      counterDomain,
 		"failureMode": "FailClosed", // a counter that doesn't answer refuses the call
 		"descriptors": descriptors,
