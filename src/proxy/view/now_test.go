@@ -61,6 +61,27 @@ func anOrg(name string, auditReady string) *v1alpha1.Org {
 	return o
 }
 
+func audited(o *v1alpha1.Org) *v1alpha1.Org {
+	o.Spec.Audit = &v1alpha1.OrgAudit{Record: "calls", Retain: "720h", Readers: []string{"auditor"}}
+	return o
+}
+
+// waiting is an Org where the condition that's named isn't True. The controller makes each one after it Unknown, whatever it is.
+func waiting(at string) *v1alpha1.Org {
+	o, is := anOrg("acme", "Unknown"), "True"
+	o.Status.Conditions = nil
+	for _, c := range []string{"NamespaceReady", "IdentityReady", "SandboxesReady", "TracesReady", "AuditReady", "Ready"} {
+		if c == at {
+			is = "False"
+		}
+		o.Status.Conditions = append(o.Status.Conditions, status.Condition{Type: c, Status: is})
+		if c == at {
+			is = "Unknown"
+		}
+	}
+	return o
+}
+
 func anAgent(org, name string) *v1alpha1.Agent {
 	return &v1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: org, Name: name}}
 }
@@ -97,9 +118,14 @@ func TestWhatStopsAnAgent(t *testing.T) {
 		"its Org's deletion":                {[]metav1.Object{leaving(anOrg("acme", "True")), helper}, NotReady, ""},
 		"no Agent":                          {[]metav1.Object{acme, anAgent("birch", "helper")}, NotReady, ""},
 		"no Org":                            {[]metav1.Object{helper}, NotReady, ""},
-		"an audit that isn't ready":         {[]metav1.Object{anOrg("acme", "False"), helper}, NotReady, ""},
-		"an audit that nobody judged":       {[]metav1.Object{anOrg("acme", "Unknown"), helper}, NotReady, ""},
-		"an Org without a status":           {[]metav1.Object{&v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}, helper}, NotReady, ""},
+		"an audit that's ready":             {[]metav1.Object{audited(anOrg("acme", "True")), helper}, "", ""},
+		"an audit that isn't ready":         {[]metav1.Object{audited(anOrg("acme", "False")), helper}, NotReady, ""},
+		"an audit that nobody judged":       {[]metav1.Object{audited(anOrg("acme", "Unknown")), helper}, NotReady, ""},
+		"an audit, and no status":           {[]metav1.Object{audited(&v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}), helper}, NotReady, ""},
+		"an audit behind a trace store":     {[]metav1.Object{audited(waiting("TracesReady")), helper}, NotReady, ""},
+		"a trace store that's down":         {[]metav1.Object{waiting("TracesReady"), helper}, "", ""},
+		"an identity provider that's down":  {[]metav1.Object{waiting("IdentityReady"), helper}, "", ""},
+		"a trace store, and a Hold":         {[]metav1.Object{waiting("TracesReady"), helper, aHold("acme", "h", v1alpha1.HoldSpec{Agent: "helper"})}, Held, "h"},
 	} {
 		look(t, made(t, c.objects...), func(n Now) {
 			r := n.Stopped("acme", "helper")

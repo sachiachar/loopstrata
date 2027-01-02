@@ -260,7 +260,8 @@ type place struct {
 
 func newPlace(t *testing.T, name string) *place {
 	t.Helper()
-	p := &place{name: name, org: &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: []string{"support"}}}, records: map[string]*corev1.ConfigMap{}}
+	p := &place{name: name, org: &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.OrgSpec{Roles: []string{"support"},
+		Audit: &v1alpha1.OrgAudit{Record: "calls", Retain: "720h", Readers: []string{"support"}}}}, records: map[string]*corev1.ConfigMap{}}
 	create(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}})
 	create(t, p.org)
 	p.org.Status.Conditions = []status.Condition{{Type: "AuditReady", Status: "True", Reason: "Ready", LastTransitionTime: "2026-12-25T00:00:00Z"}}

@@ -57,7 +57,7 @@ sequenceDiagram
 2. **Token.** It takes the Org and the agent from the address, and checks [the token](#tokens) for them. It never takes the Org from the message.
 3. **Limits.** It counts the request against [the limits](#limits), also if it's refused later. So a user without a role can't flood it.
 4. **Role.** It finds [who may use the agent](#who-may-use-an-agent).
-5. **Hold.** It refuses if a Hold stops the agent or its Org, or if one of them is being deleted. It also refuses if the Org isn't `AuditReady`. This comes after the role, since the answer has the Hold's reason.
+5. **Hold.** It refuses if a Hold stops the agent or its Org, or if one of them is being deleted. It also refuses an Org with an `audit` that isn't `AuditReady`. Without an `audit`, it doesn't look at that condition. This comes after the role, since the answer has the Hold's reason.
 6. **Message.** It reads all of it, up to the size limit, before it sends anything. It [checks it, and writes it again](#the-message). It gives the request a new trace's id, and takes none from the client.
 7. **Record.** Without an answer from the audit service within [its time](#streaming-and-time), it refuses.
 8. **Sandbox.** It [chooses one](#choosing-a-sandbox), opens a tunnel to it, and asks it `/healthz` there.
@@ -77,7 +77,7 @@ Steps 6 to 8 can take a minute. Meanwhile the view can get old, or a Hold can ap
 | It looks for | If not |
 |---|---|
 | A view that's at most 30 seconds old | `NotReady` |
-| No Hold that stops this request, no deletion of the Agent or its Org, and an Org that's `AuditReady` | `Held`, `NotReady` |
+| No Hold that stops this request, no deletion of the Agent or its Org, and an Org that's `AuditReady` if it has an `audit` | `Held`, `NotReady` |
 | The same Agent's uid, and a policy that still allows this user. A health check has no user | `NotGranted`, `RoleMissing` |
 | The same `signin-<org>` as at step 2 | `NotReady` |
 | The sandbox still in [the list to choose from](#choosing-a-sandbox) | Choose again |

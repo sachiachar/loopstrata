@@ -715,6 +715,19 @@ func TestWhatStopsAMessage(t *testing.T) {
 			t.Error("the card:", a)
 		}
 	})
+	// The agents don't need the trace store, and a user's token is checked with the keys that the proxy has. docs/CONTROLLER.md#when-something-is-down
+	for _, down := range []string{"TracesReady", "IdentityReady"} {
+		t.Run("an Org that isn't "+down, func(t *testing.T) {
+			p := newPlace(t, nil)
+			p.org.Status.Conditions = []status.Condition{{Type: down, Status: "False", Reason: "NoAnswer", LastTransitionTime: "2026-12-25T00:00:00Z"},
+				{Type: "AuditReady", Status: "Unknown", Reason: "Waiting", LastTransitionTime: "2026-12-25T00:00:00Z"}}
+			must(t, admin.Status().Update(t.Context(), p.org))
+			p.sees("the conditions", func(n view.Now) bool { return n.Org(p.name).Status.Conditions[0].Type == down })
+			if a := p.send(p.token(nil)); a.status != 200 {
+				t.Error("it refuses:", a)
+			}
+		})
+	}
 	t.Run("another archetype", func(t *testing.T) {
 		refuses(newPlace(t, func(_ *v1alpha1.Org, a *v1alpha1.Agent) { a.Spec.Archetype = "session" }), 503, notReady, "archetype")
 	})

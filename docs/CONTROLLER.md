@@ -588,7 +588,7 @@ With several gateways, `False` comes before `Unknown`, and `Unknown` before `Tru
 | `IdentityReady` | The identity provider has its organization, with its mark, and its roles. The record [`signin-<org>`](#how-a-users-token-is-checked) is written |
 | `SandboxesReady` | It has an atespace, and that may read the namespace's labelled Secrets |
 | `TracesReady` | The trace store has [the Org's project](#the-key-for-traces), agents can only send traces with its key, and that key is in the Secret `traces`. True at once without a trace store |
-| `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. True at once without an `audit`. While it's `False`, `agent-proxy` refuses the Org's requests |
+| `AuditReady` | The [audit service](ARCHITECTURE.md#the-audit-record) has the Org's settings, and has written and read back a test record. Without an `audit`, it's `True` once those before it are. While it isn't `True`, `agent-proxy` refuses the requests of an Org with an `audit` |
 
 - **The security owner approves each change to an Org's `use`, `traces`, `defaultEgress` and `audit`,** as for the Platform. `use` and `traces` decide where the Org's data goes.
   `defaultEgress` gives profiles to all its agents without a grant in the AccessPolicy. A new Org needs this approval too.
