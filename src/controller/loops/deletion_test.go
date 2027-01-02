@@ -65,6 +65,8 @@ func grantsNothing(t *testing.T, org string) {
 // --- an AccessPolicy ---
 
 // A deleted policy takes each right away at once. It stays until no copy of the gateway has one. Another Org keeps its rights.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedPolicyTakesItsRightsAway(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -108,6 +110,8 @@ func TestADeletedPolicyTakesItsRightsAway(t *testing.T) {
 
 // While the gateway gives no answer, the policy stays and says which provider it waits for. If a person lets it go all the same, a new policy
 // doesn't bring the old rights back, also not one that can't be enforced.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedPolicyWhoseGatewayIsDown(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -145,6 +149,9 @@ func TestADeletedPolicyWhoseGatewayIsDown(t *testing.T) {
 }
 
 // A record with another mark isn't the Org's. It stays, and doesn't hold the policy.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestADeletedPolicyAndARecordThatIsNotTheOrgs(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -160,6 +167,9 @@ func TestADeletedPolicyAndARecordThatIsNotTheOrgs(t *testing.T) {
 	unchanged(t, foreign)
 }
 
+// A policy in a namespace that isn't an Org's can be deleted. It waits for nothing.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedPolicyOutsideAnOrg(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -199,6 +209,8 @@ func (w office) nothingLeft(t *testing.T) error {
 }
 
 // A deleted Agent leaves nothing behind, and nothing of another Agent goes. One that's made again under its name works once the policy changed.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedAgentLeavesNothing(t *testing.T) {
 	w := started(t, "del-agent", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
 	two := "helper-two--v1-abcdef"
@@ -233,6 +245,8 @@ func TestADeletedAgentLeavesNothing(t *testing.T) {
 }
 
 // While a provider is down, the Agent stays and names it. What's at the other provider goes all the same.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedAgentWhoseProviderIsDown(t *testing.T) {
 	for what, c := range map[string]struct {
 		down  func(office, bool)
@@ -270,6 +284,9 @@ func TestADeletedAgentWhoseProviderIsDown(t *testing.T) {
 }
 
 // A client and a Secret with another mark stay as they are, and don't hold the Agent.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestADeletedAgentAndWhatIsNotIts(t *testing.T) {
 	w := started(t, "del-others", nil)
 	w.login.set(func() {
@@ -290,6 +307,8 @@ func TestADeletedAgentAndWhatIsNotIts(t *testing.T) {
 }
 
 // The copies of the keys that an Agent's profiles add go from its Org's Secret.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedAgentLosesItsKeys(t *testing.T) {
 	w, profile, _ := reaching(t, "del-keys", 1)
 	letIn(t, "del-keys")
@@ -317,6 +336,8 @@ var toolLoops = []engine.Loop{loops.Platform, loops.Tool, loops.AccessPolicy, lo
 
 // A deleted Tool leaves the gateway, and stays until no copy has it. Meanwhile a new version of the policy doesn't wait for it. Another Org's Tool
 // of that name goes on.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedToolStaysUntilNoGatewayHasIt(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -383,6 +404,8 @@ func TestADeletedToolStaysUntilNoGatewayHasIt(t *testing.T) {
 }
 
 // While the gateway gives no answer, the Tool stays and names the provider.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedToolWhoseGatewayIsDown(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -421,6 +444,8 @@ func TestADeletedToolWhoseGatewayIsDown(t *testing.T) {
 }
 
 // A Tool that no gateway ever had goes too, and so does one in a namespace that isn't an Org.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletedToolThatNobodyUsed(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -451,6 +476,8 @@ func TestADeletedToolThatNobodyUsed(t *testing.T) {
 // --- a crash ---
 
 // The controller is killed after each write of a deletion. The next one ends it, and nothing is left.
+//
+// Rule: docs/CONTROLLER.md#deleting-and-cleaning-up
 func TestADeletionCanBeKilledAnywhere(t *testing.T) {
 	for what, least := range map[string]int{"agent": 6, "policy": 6, "tool": 5} {
 		t.Run(what, func(t *testing.T) {

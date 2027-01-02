@@ -161,6 +161,10 @@ func started(t *testing.T, name string, change func(*v1alpha1.AgentSpec)) office
 
 // --- the tests ---
 
+// An Agent gets as many sandboxes as it asks for, from a template with its image, settings and limits. They reach only the broker.
+// Nothing is written while nothing changes, and one more replica is no new version.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestAnAgentIsStarted(t *testing.T) {
 	w := started(t, "rel-new", func(s *v1alpha1.AgentSpec) {
 		s.Replicas, s.Port, s.Settings = 2, 9000, map[string]any{"tone": "kind"}
@@ -203,6 +207,10 @@ func TestAnAgentIsStarted(t *testing.T) {
 // broker is what each sandbox may reach.
 var broker = drivers.Reach{Hosts: []string{"broker.example.net"}, Add: []drivers.Added{{Header: "Authorization", Prefix: "Bearer ", Proof: "loopstrata-broker"}}}
 
+// The old version serves until the new one answers. Its sandbox goes only when no replica of the proxy can send there, and the longest
+// request is over. A return to an old version keeps its number and its template.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestARelease(t *testing.T) {
 	p := withProxy(t)
 	w := started(t, "rel-next", nil)
@@ -277,6 +285,8 @@ func TestARelease(t *testing.T) {
 }
 
 // The switch waits for all of the new version's sandboxes. One alone would get the requests of two.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestAReleaseWaitsForAllItsSandboxes(t *testing.T) {
 	w := started(t, "rel-all", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
 	cluster.Start(t, w.drivers(nil), agentLoops...)
@@ -319,7 +329,10 @@ func TestAnOldCopyOfTheStatus(t *testing.T) {
 	}
 }
 
-// Substrate starts a sandbox apart from the calls. So the loop sees one that has crashed before the driver has said why.
+// Substrate starts a sandbox apart from the calls, so its start can fail later. The status then says why, or that it ended before it
+// answered. Each try waits longer, the old version goes on, and the new one starts once the cause is gone.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestAReleaseWhoseStartFailsApart(t *testing.T) {
 	for name, c := range map[string]struct {
 		forgets bool
@@ -366,6 +379,10 @@ func TestAReleaseWhoseStartFailsApart(t *testing.T) {
 	}
 }
 
+// If a new version doesn't start, the old one goes on, and the status says why. Another change gives it up, and its number isn't used
+// for another version.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestAReleaseThatDoesNotStart(t *testing.T) {
 	p := withProxy(t)
 	w := started(t, "rel-bad", nil)
@@ -418,6 +435,10 @@ func TestAReleaseThatDoesNotStart(t *testing.T) {
 	}
 }
 
+// A sandbox that crashed gets no more requests and is made again under its name, with its limits. So are sandboxes and a template that
+// somebody deleted.
+//
+// Rule: docs/CONTROLLER.md#sandboxes-of-a-service
 func TestASandboxThatCrashes(t *testing.T) {
 	w := started(t, "rel-crash", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
 	cluster.Start(t, w.drivers(nil), agentLoops...)
@@ -442,7 +463,10 @@ func TestASandboxThatCrashes(t *testing.T) {
 	})
 }
 
-// The agent in a sandbox ends or hangs, and Substrate says that the sandbox runs. agent-proxy notices it.
+// An agent can end or hang while Substrate says that its sandbox runs. The sandbox is made again only when every replica of the proxy
+// gets no answer from it. If one reaches it, or can't say, it stays.
+//
+// Rule: docs/AGENT-PROXY.md#health-checks-of-agents
 func TestAnAgentThatDoesNotAnswer(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -484,7 +508,9 @@ func TestAnAgentThatDoesNotAnswer(t *testing.T) {
 	w.serves(t, 1, 2)
 }
 
-// A sandbox that works and crashes, again and again.
+// A sandbox that crashes three times in ten minutes waits before it starts again, and the status says so. The other sandboxes go on.
+//
+// Rule: docs/CONTROLLER.md#sandboxes-of-a-service
 func TestASandboxThatCrashesTooOften(t *testing.T) {
 	forward := loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -510,6 +536,10 @@ func TestASandboxThatCrashesTooOften(t *testing.T) {
 	w.serves(t, 1, 2)
 }
 
+// With fewer replicas, those that serve are kept before one that crashed. A sandbox that's too many goes only when the proxy can't send
+// there any more.
+//
+// Rule: docs/CONTROLLER.md#sandboxes-of-a-service
 func TestFewerReplicas(t *testing.T) {
 	p := withProxy(t)
 	w := started(t, "rel-fewer", func(s *v1alpha1.AgentSpec) { s.Replicas = 3 })
@@ -563,6 +593,10 @@ func newBroker(t *testing.T, address string) {
 	t.Cleanup(func() { cluster.Broker = "" })
 }
 
+// When the platform's part changes, new sandboxes replace the old ones under the same version number. The old ones serve until all the
+// new ones answer, and go when the proxy can't send there.
+//
+// Rule: docs/CONTROLLER.md#when-the-platforms-part-changes
 func TestARoll(t *testing.T) {
 	p := withProxy(t)
 	w := started(t, "rel-roll", func(s *v1alpha1.AgentSpec) { s.Replicas = 2 })
@@ -613,6 +647,10 @@ func TestARoll(t *testing.T) {
 	})
 }
 
+// If the new sandboxes of a roll don't start, the old ones go on, and the status says `RollFailed`. When the change is taken back, what
+// the roll left goes.
+//
+// Rule: docs/CONTROLLER.md#when-the-platforms-part-changes
 func TestARollThatDoesNotStart(t *testing.T) {
 	w := started(t, "rel-rollbad", nil)
 	var old string
@@ -647,6 +685,8 @@ func TestARollThatDoesNotStart(t *testing.T) {
 }
 
 // Nothing rolls while a Hold is there, or while the Agent isn't Granted.
+//
+// Rule: docs/CONTROLLER.md#when-the-platforms-part-changes
 func TestARollThatWaits(t *testing.T) {
 	w := started(t, "rel-rollwait", nil)
 	var old string
@@ -681,6 +721,11 @@ func TestARollThatWaits(t *testing.T) {
 	w.eventually(t, "it's rolled", func(r v1alpha1.AgentStatusRevisions) bool { return r.Current.Template != old && len(w.boxes()) == 1 })
 }
 
+// A sandbox reaches the broker, the trace store, and the hosts of its profiles. A profile counts only if it's both asked for and
+// granted. If two profiles have different credentials for one host, it isn't reached. Each change reaches the sandboxes that run.
+//
+// Rule: docs/CONTROLLER.md#the-key-of-an-egressprofile
+// Rule: docs/CONTROLLER.md#when-a-right-is-taken-away
 func TestWhatASandboxMayReach(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -805,7 +850,10 @@ func mustGo(r v1alpha1.AgentStatusRevisions) (names []string) {
 	return names
 }
 
-// What was taken away can still be open in the sandboxes that run. So new ones take their place.
+// A right that's taken away can still be open in a sandbox that runs. So new sandboxes without it take over, and the old ones go when
+// the proxy can't send there. A right that's added replaces nothing.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestSandboxesAreReplaced(t *testing.T) {
 	p := withProxy(t)
 	w, profile, policy := reaching(t, "rel-open", 2)
@@ -858,7 +906,10 @@ func TestSandboxesAreReplaced(t *testing.T) {
 	}
 }
 
-// If it's still Granted, RevisionReady says it. And nothing of the Agent starts for some time.
+// After a host is taken away, no sandbox of the Agent starts for some time, also not after a crash. Substrate's gateway could still use
+// the old policy for it. RevisionReady says so.
+//
+// Rule: docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer
 func TestNothingStartsWhileThePolicyCanBeOld(t *testing.T) {
 	loops.LongestQuiet(t, 3*time.Second)
 	w, profile, _ := reaching(t, "rel-quiet", 1)
@@ -880,6 +931,8 @@ func TestNothingStartsWhileThePolicyCanBeOld(t *testing.T) {
 }
 
 // A new controller doesn't know when the policy changed. It waits the full time again.
+//
+// Rule: docs/CONTROLLER.md#the-old-policy-lasts-a-little-longer
 func TestItIsQuietAgainAfterARestart(t *testing.T) {
 	loops.LongestQuiet(t, 3*time.Second)
 	w, profile, _ := reaching(t, "rel-again2", 1)
@@ -903,6 +956,8 @@ func TestItIsQuietAgainAfterARestart(t *testing.T) {
 }
 
 // A new version takes over while sandboxes of the one before must go. They aren't forgotten, though the proxy never answers.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestAReleaseKeepsWhatMustGo(t *testing.T) {
 	loops.LongestOpen(t, 5*time.Second)
 	p := withProxy(t)
@@ -930,7 +985,10 @@ func TestAReleaseKeepsWhatMustGo(t *testing.T) {
 	})
 }
 
-// Nothing can take their place in time. One after the other is suspended, which ends its connections, and starts again.
+// If no new sandbox starts in time, the old ones are suspended one after the other, and start again. That ends their connections, and
+// one always serves.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestSandboxesThatNothingReplaces(t *testing.T) {
 	loops.LongestOpen(t, 2*time.Second)
 	w, profile, _ := reaching(t, "rel-overdue", 2)
@@ -955,7 +1013,9 @@ func TestSandboxesThatNothingReplaces(t *testing.T) {
 	w.says(t, "Ready", "True", "Ready", "")
 }
 
-// One that can't be suspended is deleted.
+// A sandbox that must go and can't be suspended is deleted.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestASandboxThatCannotBeStopped(t *testing.T) {
 	loops.LongestOpen(t, 2*time.Second)
 	w, profile, _ := reaching(t, "rel-sticks", 1)
@@ -974,6 +1034,8 @@ func TestASandboxThatCannotBeStopped(t *testing.T) {
 }
 
 // The new ones serve, and a replica of the proxy never says that it sends there. The old ones don't stay for ever.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestTheProxyIsNotAskedForEver(t *testing.T) {
 	loops.LongestOpen(t, 3*time.Second)
 	p := withProxy(t)
@@ -990,7 +1052,10 @@ func TestTheProxyIsNotAskedForEver(t *testing.T) {
 	}
 }
 
-// A new version that starts has no user yet. Its sandboxes are made again, and it goes on.
+// If a host is taken away while a new version starts, its sandboxes are made again at once. They have no user yet. The release then goes
+// on.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestACandidateLosesAHost(t *testing.T) {
 	w, profile, _ := reaching(t, "rel-cand", 2)
 	cluster.Start(t, w.drivers(nil), agentLoops...)
@@ -1020,7 +1085,11 @@ func TestACandidateLosesAHost(t *testing.T) {
 	})
 }
 
-// While a Hold is there, nothing takes their place. They're suspended in the end, and start again when it's gone.
+// While a Hold is there, no new sandbox takes the place of one that must go. So each is suspended in the end, and starts again without
+// the lost host when the Hold is gone.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
+// Rule: docs/CONTROLLER.md#holds
 func TestAHoldAndOpenConnections(t *testing.T) {
 	loops.LongestOpen(t, 2*time.Second)
 	w, profile, _ := reaching(t, "rel-holdopen", 2)
@@ -1043,6 +1112,8 @@ func TestAHoldAndOpenConnections(t *testing.T) {
 }
 
 // A killed controller forgets no sandbox that can have an old connection.
+//
+// Rule: docs/CONTROLLER.md#connections-that-stay-open
 func TestAReplacementCanBeKilledAnywhere(t *testing.T) {
 	profiles := map[string]*v1alpha1.EgressProfile{}
 	killedAnywhereIn(t, "openkill", 8, func(t *testing.T, name string) office {
@@ -1057,6 +1128,8 @@ func TestAReplacementCanBeKilledAnywhere(t *testing.T) {
 }
 
 // If Substrate doesn't answer, a sandbox can still reach what was taken away, and the status says so.
+//
+// Rule: docs/CONTROLLER.md#when-a-right-is-taken-away
 func TestALimitThatIsNotApplied(t *testing.T) {
 	w := started(t, "rel-limit", nil)
 	cluster.Start(t, w.drivers(nil), agentLoops...)
@@ -1070,6 +1143,10 @@ func TestALimitThatIsNotApplied(t *testing.T) {
 	w.says(t, "Granted", "False", "NotGranted", "may still reach what was taken away")
 }
 
+// While a Hold is there, no sandbox starts and no version is released, also after a crash. A Hold for another agent changes nothing.
+// When it's gone, the new version starts.
+//
+// Rule: docs/CONTROLLER.md#holds
 func TestAHoldStartsNothing(t *testing.T) {
 	w := started(t, "rel-hold", nil)
 	cluster.Start(t, w.drivers(nil), agentLoops...)
@@ -1097,6 +1174,7 @@ func TestAHoldStartsNothing(t *testing.T) {
 	w.says(t, "Ready", "True", "Ready", "")
 }
 
+// This version can't run an Eval that must pass first. So the new version is refused, and the old one goes on.
 func TestAnEvalThatBlocks(t *testing.T) {
 	w := started(t, "rel-eval", nil)
 	put(t, cluster.Git, &v1alpha1.Eval{ObjectMeta: metav1.ObjectMeta{Name: "golden", Namespace: "rel-eval"}, Spec: v1alpha1.EvalSpec{Description: "a test", Users: []v1alpha1.EvalUser{{Name: "tester", Role: "customer", Credential: v1alpha1.SecretKey{Name: "tester", Key: "password"}}}, Cases: &v1alpha1.EvalCases{ConfigMap: "golden"}}})
@@ -1112,6 +1190,8 @@ func TestAnEvalThatBlocks(t *testing.T) {
 }
 
 // An earlier Agent's sandboxes and templates are left alone, and their number isn't used again.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestAnAgentMadeAgainStartsItsOwn(t *testing.T) {
 	w := started(t, "rel-again", nil)
 	old := "helper--v7-abcdef"
@@ -1130,6 +1210,8 @@ func TestAnAgentMadeAgainStartsItsOwn(t *testing.T) {
 }
 
 // The controller is killed after each write of a release. The next one ends it, and the end is the same.
+//
+// Rule: docs/CONTROLLER.md#releasing
 func TestAReleaseCanBeKilledAnywhere(t *testing.T) {
 	killedAnywhere(t, "rkill", 10, func(t *testing.T, w office) { w.change(t, func(s *v1alpha1.AgentSpec) { s.Image = image("b") }) }, func(w office) bool {
 		r := w.agent.Status.Revisions
@@ -1137,6 +1219,9 @@ func TestAReleaseCanBeKilledAnywhere(t *testing.T) {
 	})
 }
 
+// The controller is killed after each write of a roll. The next one ends it, with one template and the same version number.
+//
+// Rule: docs/CONTROLLER.md#when-the-platforms-part-changes
 func TestARollCanBeKilledAnywhere(t *testing.T) {
 	killedAnywhere(t, "rollkill", 6, func(t *testing.T, w office) { newBroker(t, "https://other.example.net") }, func(w office) bool {
 		r := w.agent.Status.Revisions

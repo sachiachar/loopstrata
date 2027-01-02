@@ -32,7 +32,7 @@ The product is called Loopstrata, and its API group `loopstrata.org`.
 | [src/assistant/](src/assistant/README.md) | An MCP server for Claude Code, OpenCode and others: it describes, reads and checks resources, and saves nothing. It shares [drafts.py](src/console/drafts.py) with the console | Yes |
 | [site/](site/) | The website, loopstrata.org: one page, with no build step. Its contact form posts to [a function](site/api/contact.mjs) that Vercel runs, and [tests/site/](tests/site/) tries it. It says what's built, so keep it and [llms.txt](site/llms.txt), its summary for AI tools, in step with [ROADMAP.md](ROADMAP.md). Its YAML is checked too | Yes |
 | [policies/](policies/) | Admission policies: what RBAC can't limit. Also the rights of the controller, of `agent-proxy`, of the identity broker and of a Platform admin. Tested on a real API server only | Yes |
-| [docs/TESTS.md](docs/TESTS.md) | Generated: every test, what it proves and how it runs, from the comment beside it. So far only the tests of the controller's drivers | **No:** run `python3 tests/catalogue.py` |
+| [docs/TESTS.md](docs/TESTS.md) | Generated: every test, what it proves and how it runs, from the comment beside it. So far only the tests of the controller's drivers and loops | **No:** run `python3 tests/catalogue.py` |
 | [tests/fixtures/cases/](tests/fixtures/cases/) | Generated: the cases that the checks in Python and in Go share | **No:** run `uv run python tests/schema/cases.py` |
 | [tests/](tests/) | The tests, in the same folders as `src/`, and the data they share, [tests/fixtures/](tests/fixtures/). Go's tests are beside its code instead. [tests/broker/](tests/broker/README.md) is a program in Go that tries [the identity broker](docs/IDENTITY-BROKER.md) on a real cluster. [tests/keycloak/](tests/keycloak/README.md) runs the controller and the proxy's token checks with a real Keycloak, and [tests/langfuse/](tests/langfuse/README.md) with a real Langfuse. [tests/two-customers/](tests/two-customers/README.md) runs the whole controller with all of these products on a real cluster. [tests/reader/](tests/reader/README.md) tries the reader and its NetworkPolicy on a kind cluster | Yes |
 | [changes/](changes/README.md) | The changelog entries for the next release: a file for each pull request. [src/release/changelog.py](src/release/changelog.py) checks them, and moves them into [CHANGELOG.md](CHANGELOG.md) for a release | Yes: add your own file. In CHANGELOG.md, only correct an entry |
@@ -60,7 +60,7 @@ You need [uv](https://docs.astral.sh/uv/). For `src/controller/`, `src/proxy/`, 
 uv run python src/schema/generate.py
 # After a change to references.py or to the cases in test_model.py: write the cases that Go shares.
 uv run python tests/schema/cases.py
-# After a change to a test of the controller's drivers, or to its comment: write docs/TESTS.md. With --check, only report what's wrong.
+# After a change to a test of the controller's drivers or loops, or to its comment: write docs/TESTS.md. With --check, only report what's wrong.
 python3 tests/catalogue.py
 # The schema's tests, the drivers' and the skills'.
 uv run pytest tests/schema tests/drivers

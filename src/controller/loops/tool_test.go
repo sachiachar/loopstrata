@@ -164,6 +164,12 @@ func wakeThroughOrg(t *testing.T, org string) {
 	edit(t, &v1alpha1.Org{ObjectMeta: metav1.ObjectMeta{Name: org}}, func(o *v1alpha1.Org) { o.Spec.DisplayName += "x" })
 }
 
+// A Tool has the operations that its document has, and its status names one that's missing. If the document or the reader can't be
+// reached, what was found stays. If the address changed too, or a server is refused, nothing stays. The reader gets no credential, and
+// no message shows a secret in the address.
+//
+// Rule: docs/CONTROLLER.md#tool
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestAToolFindsItsOperations(t *testing.T) {
 	acme(t, hosted)
 	toolOrg(t, "tools-found")
@@ -260,7 +266,10 @@ func TestAToolFindsItsOperations(t *testing.T) {
 	})
 }
 
-// The controller refuses these by their name, as CI does, and doesn't ask the reader.
+// An address inside the cluster, of another Org or of a metadata service is refused by its name, as in CI. So is one with a password.
+// The reader isn't asked.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestAToolsAddressIsCheckedFirst(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "tools-checked")
@@ -289,6 +298,8 @@ func TestAToolsAddressIsCheckedFirst(t *testing.T) {
 }
 
 // The reader refuses what only it can see: where a name leads.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestTheReaderRefusesAnAddress(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "tools-refused")
@@ -304,6 +315,8 @@ func TestTheReaderRefusesAnAddress(t *testing.T) {
 }
 
 // The reader refuses a document that no gateway can serve safely. What was found before isn't published any more.
+//
+// Rule: docs/CONTROLLER.md#reading-what-an-org-points-to
 func TestTheReaderRefusesADocument(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "tools-unsafe")
@@ -338,6 +351,9 @@ func TestTheReaderRefusesADocument(t *testing.T) {
 	}
 }
 
+// A Tool with a code sandbox comes after version 1. It's refused, and the reader isn't asked.
+//
+// Rule: docs/CONTROLLER.md#what-version-1-covers
 func TestAToolOfVersion1Only(t *testing.T) {
 	acme(t, nil)
 	toolOrg(t, "tools-later")
@@ -353,6 +369,7 @@ func TestAToolOfVersion1Only(t *testing.T) {
 	}
 }
 
+// A Tool waits for the Platform, and then for its Org, and says which one is missing. It goes on by itself.
 func TestAToolWaitsForThePlatformAndItsOrg(t *testing.T) {
 	r := startReader(t)
 	r.says(readerpkg.Answer{Found: []string{"get_order", "refunds.issue"}})

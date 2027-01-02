@@ -17,7 +17,10 @@ import (
 	"loopstrata.org/controller/testcluster"
 )
 
-// With the controller's own rights, as the Org's loop binds them.
+// A start, a switch and a replaced sandbox each give one Event on the Agent, however often the loop runs. The controller writes them
+// with its own rights, as the Org's loop binds them.
+//
+// Rule: docs/CONTROLLER.md#events
 func TestAnAgentsEvents(t *testing.T) {
 	w := started(t, "rel-events", nil)
 	put(t, cluster.Admin, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "loopstrata", Namespace: "rel-events"}, RoleRef: testcluster.OrgRole,

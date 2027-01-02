@@ -188,7 +188,9 @@ func tells(t *testing.T, o v1alpha1.Object, name, condition, text string) {
 
 // --- the test ---
 
-// The whole of step 2a: two replicas with all the loops of the program, and examples/acme. Only the products are stand-ins.
+// Two replicas with all the loops of the program set up examples/acme. Each resource gets to the state that it should have. That's also
+// so after two providers were down, and after the leader lost its connection. Only the products are stand-ins.
+//
 // `go test -run TheWhole -v ./loops` prints what each resource says at each point.
 func TestTheWhole(t *testing.T) {
 	n, set := acmes()

@@ -58,10 +58,16 @@ def test_what_is_wrong_is_found(tmp_path, old, new, says):
     assert len(entries) == 1 and (says in "\n".join(wrong) if says else wrong == [])
 
 
-def test_a_folder_that_is_not_in_parts_is_found(tmp_path):
+def test_a_file_that_is_not_in_parts_is_found(tmp_path):
     made(tmp_path, GOOD)
+    made(tmp_path, "package x\n\nfunc TestMain(m *testing.M) {\n}\n", name="a/new/main_test.go")        # it has no test
     _, wrong = made(tmp_path, GOOD, name="a/new/y_test.go")
-    assert wrong == ["a/new/ has tests, and isn't in PARTS of tests/catalogue.py"]
+    assert wrong == ["a/new/y_test.go has tests, and isn't in PARTS of tests/catalogue.py"]
+    parts = [("a/", "Part", ""), ("a/new/y_test.go", "Another part", "")]
+    entries, wrong = catalogue.read(tmp_path, parts, ["a/"])
+    assert wrong == [] and [e["part"] for e in entries] == ["Part", "Another part"]
+    _, wrong = catalogue.read(tmp_path, parts + [("a/gone_test.go", "Part", "")], ["a/"])
+    assert wrong == ["a/gone_test.go is in PARTS of tests/catalogue.py, and has no tests"]
 
 
 def test_how_a_test_runs(tmp_path):

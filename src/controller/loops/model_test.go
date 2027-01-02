@@ -14,6 +14,10 @@ func newModel(name, provider string) *v1alpha1.Model {
 	return &v1alpha1.Model{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.ModelSpec{Provider: provider}}
 }
 
+// A Model is Available only if its provider is in the Platform and serves models. Otherwise it says why, and it becomes Ready once the
+// provider is right.
+//
+// Rule: docs/CONTROLLER.md#model
 func TestAModelNeedsAProviderThatServesIt(t *testing.T) {
 	nobody, wrong := newModel("needs-nobody", "nobody"), newModel("needs-wrong", "login")
 	put(t, cluster.Git, nobody)
@@ -28,7 +32,10 @@ func TestAModelNeedsAProviderThatServesIt(t *testing.T) {
 	becomes(t, nobody, "Ready", "True", "Ready")
 }
 
-// Nobody has asked the provider, so nothing says that it answers.
+// A Model is `Unknown` until the Platform's loop has asked its provider, with the settings of now. An answer for the settings before
+// doesn't count.
+//
+// Rule: docs/CONTROLLER.md#status
 func TestAModelWaitsForThePlatformsLoop(t *testing.T) {
 	p := acme(t, nil)
 	m := newModel("waits", "in-house")

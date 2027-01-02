@@ -64,6 +64,8 @@ func copies(t *testing.T, org string) map[string]string {
 }
 
 // An agent gets a key for a host only from a Secret in the controller's namespace that names its Org and that host.
+//
+// Rule: docs/CONTROLLER.md#the-key-of-an-egressprofile
 func TestTheKeyOfAnEgressProfile(t *testing.T) {
 	w, profile, policy := reaching(t, "egress-key", 1)
 	letIn(t, "egress-key")
@@ -186,6 +188,9 @@ func TestTheKeyOfAnEgressProfile(t *testing.T) {
 }
 
 // A team's own Secret of the copy's name stays as it is, and no agent gets a key from it.
+//
+// Rule: docs/CONTROLLER.md#the-key-of-an-egressprofile
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestATeamsOwnSecretForEgress(t *testing.T) {
 	w, profile, _ := reaching(t, "egress-theirs", 1)
 	letIn(t, "egress-theirs")
@@ -209,6 +214,8 @@ func TestATeamsOwnSecretForEgress(t *testing.T) {
 }
 
 // The last Agent of an Org wakes no other Agent when it goes. So the Org's loop takes its key away.
+//
+// Rule: docs/CONTROLLER.md#the-key-of-an-egressprofile
 func TestTheKeysOfAgentsThatAreGone(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)

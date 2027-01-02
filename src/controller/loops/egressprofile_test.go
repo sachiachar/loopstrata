@@ -20,6 +20,10 @@ func newProfile(name string, hosts ...string) *v1alpha1.EgressProfile {
 		Spec: v1alpha1.EgressProfileSpec{Rules: []v1alpha1.EgressProfileRule{{HTTPS: &v1alpha1.Destination{Hosts: hosts}}}}}
 }
 
+// A profile may name public hosts only. The API server refuses IP addresses, names inside the cluster and metadata services. A profile
+// may name a Service only if it says that it's internal.
+//
+// Rule: docs/CONTROLLER.md#egressprofile
 func TestAProfileNamesHostsOutsideTheCluster(t *testing.T) {
 	acme(t, nil)
 	cluster.Start(t, nil, loops.EgressProfile)
@@ -42,6 +46,7 @@ func TestAProfileNamesHostsOutsideTheCluster(t *testing.T) {
 	becomes(t, internal, "Ready", "True", "Ready")
 }
 
+// Without a Platform a profile isn't Valid, and says so. It becomes Ready by itself when the Platform is there.
 func TestAProfileWaitsForThePlatform(t *testing.T) {
 	e := newProfile("early", "api.example.net")
 	put(t, cluster.Git, e)
@@ -51,6 +56,10 @@ func TestAProfileWaitsForThePlatform(t *testing.T) {
 	becomes(t, e, "Ready", "True", "Ready")
 }
 
+// A profile's status has the number of Agents that use it, also those that get it from their Org's default. The number follows each
+// change.
+//
+// Rule: docs/CONTROLLER.md#egressprofile
 func TestAProfileCountsTheAgentsThatUseIt(t *testing.T) {
 	acme(t, nil)
 	e := newProfile("counted", "api.example.net")

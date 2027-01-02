@@ -75,6 +75,10 @@ func holds(t *testing.T, o *v1alpha1.Org, store string) *corev1.Secret {
 	return s
 }
 
+// An Org gets the key of its trace store in a Secret that says which host may get it. If somebody changes or deletes the Secret, it's
+// put right. Another store brings another key, and without a store no key stays.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAnOrgGetsTheKeyForItsTraces(t *testing.T) {
 	stores(t)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -155,6 +159,8 @@ func TestAnOrgGetsTheKeyForItsTraces(t *testing.T) {
 }
 
 // No agent gets a key that shows more than it should. What was there before goes too: it could be that key.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAKeyThatNoAgentMayUse(t *testing.T) {
 	loops.QuickGateways(t, 0) // a deleted Org goes sooner
 	emptied(t)
@@ -210,6 +216,8 @@ func gone(t *testing.T, o *v1alpha1.Org) {
 }
 
 // What's taken away goes at once, also while another provider is down, or while the Org isn't right for another reason.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAKeyThatIsTakenAwayWaitsForNothing(t *testing.T) {
 	stores(t)
 	p := newProducts()
@@ -232,6 +240,8 @@ func TestAKeyThatIsTakenAwayWaitsForNothing(t *testing.T) {
 }
 
 // The key of the store before doesn't stay while the new one isn't right.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAnotherStoreThatIsntRight(t *testing.T) {
 	loops.QuickGateways(t, 0) // a deleted Org goes sooner
 	emptied(t)
@@ -263,6 +273,8 @@ func TestAnotherStoreThatIsntRight(t *testing.T) {
 }
 
 // The Org comes first, and then its key. Nothing in the cluster wakes the loop for that, so it looks again by itself.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAKeyThatComesAfterTheOrg(t *testing.T) {
 	orgPlatform(t, nil)
 	loops.QuickTraces(t)
@@ -276,6 +288,8 @@ func TestAKeyThatComesAfterTheOrg(t *testing.T) {
 
 // A key that can read, behind an address that takes new traces only. Nothing tells us when somebody opens that address, so the loop looks again
 // by itself, and takes the key away.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAnAddressThatIsOpenedLater(t *testing.T) {
 	stores(t)
 	loops.QuickTraces(t)
@@ -296,6 +310,8 @@ func TestAnAddressThatIsOpenedLater(t *testing.T) {
 }
 
 // The Platform knows nothing of an Org's trace store, so its settings are judged here. While they're wrong, the Org has no key.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestATraceStoreWithWrongSettings(t *testing.T) {
 	stores(t)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -326,6 +342,8 @@ func TestATraceStoreWithWrongSettings(t *testing.T) {
 }
 
 // A Platform admin takes the key back: no Org keeps a copy.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
 func TestAKeyThatThePlatformTakesBack(t *testing.T) {
 	stores(t)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -343,6 +361,9 @@ func TestAKeyThatThePlatformTakesBack(t *testing.T) {
 }
 
 // While the store is down, what was found before stays: the agents that run go on sending.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
+// Rule: docs/CONTROLLER.md#when-something-is-down
 func TestATraceStoreThatIsDown(t *testing.T) {
 	stores(t)
 	p := newProducts()
@@ -361,6 +382,9 @@ func TestATraceStoreThatIsDown(t *testing.T) {
 }
 
 // An Org's team can have a Secret of that name. It stays as it is, also if the Org uses no store.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestASecretOfTheTeamsOwn(t *testing.T) {
 	stores(t)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -411,6 +435,9 @@ func TestTheControllersRightsInAnOrgsNamespace(t *testing.T) {
 }
 
 // The API server's own words about a Secret can hold what's in it. No status shows them, and a right that's late is waited for.
+//
+// Rule: docs/CONTROLLER.md#the-key-for-traces
+// Rule: SECURITY.md#what-counts
 func TestTheAPIServerRefusesTheSecret(t *testing.T) {
 	stores(t)
 	refuse := make(chan struct{})

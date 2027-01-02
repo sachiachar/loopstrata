@@ -17,6 +17,8 @@ import (
 func cutsOff(g *gate) { g.set(func(g *gate) { g.cut = g.has["tools"] }) }
 
 // One copy is cut off, so a deploy can't become live. A right that's taken away then doesn't wait for that deploy: the healthy copy loses it.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestARemovalReplacesAnOpenDeploy(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -54,6 +56,8 @@ func TestARemovalReplacesAnOpenDeploy(t *testing.T) {
 }
 
 // The loop sees the change at once, and doesn't wait for others.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestARemovalDoesNotWaitForTheBatch(t *testing.T) {
 	forward := loops.QuickGateways(t, time.Hour)
 	gatewayPlatform(t)
@@ -71,6 +75,8 @@ func TestARemovalDoesNotWaitForTheBatch(t *testing.T) {
 
 // A policy goes back to the one that's live, while a deploy of another is open. The healthy copy has more than the policy gives, so the policy
 // isn't Published until each copy has lost that.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestAPolicyThatGoesBackIsNotPublishedTooEarly(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -97,6 +103,8 @@ func TestAPolicyThatGoesBackIsNotPublishedTooEarly(t *testing.T) {
 
 // Each thing that can be taken away wakes the loop, and goes at once. Nothing else would: the loop looks again only after an hour, and a change
 // that adds rights waits for as long.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestWhatIsTakenAwayWakesTheLoop(t *testing.T) {
 	const get = "orders.get_order"
 	for i, c := range []struct {
@@ -160,6 +168,8 @@ func TestAPolicyThatWaitedWakesTheLoop(t *testing.T) {
 
 // A Model that's gone is taken away at once. The record of the gateway names the Models that are live, since no Org's record shows that one is gone.
 // A Model whose service gives no answer isn't taken away by anybody, so it goes with the next batch.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestAModelThatIsGoneGoesAtOnce(t *testing.T) {
 	forward := loops.QuickGateways(t, time.Hour)
 	m := modelPlatform(t)
@@ -200,6 +210,8 @@ func TestAModelThatIsGoneGoesAtOnce(t *testing.T) {
 
 // A Tool whose document can't be read for a while stays live, from the copy that was checked before: docs/CONTROLLER.md#tool. Changes don't wait
 // here, so what the loop would take away with a later batch goes at its next look.
+//
+// Rule: docs/CONTROLLER.md#a-document-that-cant-be-read-any-more
 func TestAToolWhoseDocumentCannotBeReadStaysLive(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)
@@ -297,6 +309,8 @@ func TestAToolWhoseDocumentCannotBeReadStaysLive(t *testing.T) {
 }
 
 // One Org changes its policy without end, and each change takes a right away. Another Org's change still goes live, and is seen to be.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestAnOrgThatNeverStopsHoldsBackNoOther(t *testing.T) {
 	loops.QuickGateways(t, time.Second)
 	loops.RemovalGap(t, time.Second)
@@ -327,6 +341,8 @@ func TestAnOrgThatNeverStopsHoldsBackNoOther(t *testing.T) {
 }
 
 // The copies take long to say what they have. A right that's taken away meanwhile doesn't wait for their answer.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestARemovalDoesNotWaitForAnAnswer(t *testing.T) {
 	loops.QuickGateways(t, 0)
 	gatewayPlatform(t)

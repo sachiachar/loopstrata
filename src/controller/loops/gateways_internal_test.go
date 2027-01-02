@@ -62,6 +62,8 @@ func TestARecordKeepsTwoPoliciesAtMost(t *testing.T) {
 
 // An Org's rules that don't fit in its record are refused, and only what they take away stays. If that doesn't fit either, the Org gets nothing at
 // the gateway. In both cases the record can be written, and another Org gets its rules in full.
+//
+// Rule: docs/CONTROLLER.md#what-an-org-gets-at-a-gateway
 func TestAnOrgWhoseRulesDoNotFit(t *testing.T) {
 	const url = "https://orders.example.net/"
 	rules := func(org string, long int, ops ...string) drivers.Rules {
@@ -137,6 +139,8 @@ func TestWhatStaysOfAToolsDescriptions(t *testing.T) {
 }
 
 // A lower limit takes away, so it goes in at once. A higher one, or none, gives something, so the live one stays until the change goes in.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestALowerLimitTakesAway(t *testing.T) {
 	rules := func(org, requests, user, agent int) drivers.Rules {
 		return normal(drivers.Rules{Org: drivers.Org{Name: "acme"}, Token: drivers.Token{Issuer: "https://auth.example.net"}, TokensPerDay: org, Agents: []drivers.Rights{
@@ -170,6 +174,7 @@ func TestALowerLimitTakesAway(t *testing.T) {
 	}
 }
 
+// An agent's own limits for each user replace the Org's as a whole. Without its own, the Org's count. A budget is added to either.
 func TestAnAgentsLimits(t *testing.T) {
 	org := &v1alpha1.Rate{RequestsPerMinute: 20, ModelTokensPerDay: 7}
 	for grant, want := range map[string]drivers.Limits{
@@ -194,6 +199,8 @@ func TestAnAgentsLimits(t *testing.T) {
 
 // While an Org's change is left out, only what it takes away is deployed. A call that goes elsewhere now is taken away too, and the others keep the
 // document that's live.
+//
+// Rule: docs/CONTROLLER.md#a-right-thats-taken-away-at-a-gateway
 func TestWhatStaysOfAToolWithADocument(t *testing.T) {
 	get, refund, other := drivers.Call{Method: "GET", Path: "/orders"}, drivers.Call{Method: "POST", Path: "/refunds"}, drivers.Call{Method: "DELETE", Path: "/orders"}
 	const server = "https://api.example.net/v1"
@@ -248,6 +255,8 @@ func TestWhatStaysOfAToolWithADocument(t *testing.T) {
 }
 
 // If a copy is gone, or isn't what its hash says, the gateway doesn't get that Tool. The Org's other Tools, and the other Orgs, get theirs.
+//
+// Rule: docs/CONTROLLER.md#what-an-org-gets-at-a-gateway
 func TestADocumentThatIsLost(t *testing.T) {
 	const text = `{"openapi":"3.1.0"}`
 	sum := sha256.Sum256([]byte(text))
@@ -340,6 +349,8 @@ func TestADocumentThatIsLost(t *testing.T) {
 
 // A gateway can say only of a Tool or a Model in the configuration that it doesn't go live. One that the driver left out isn't in it, and a gateway that
 // can't tell what it has says nothing of them.
+//
+// Rule: docs/CONTROLLER.md#a-tool-that-doesnt-go-live
 func TestWhatDoesNotGoLive(t *testing.T) {
 	rules := func(org, hash string, out ...left) *orgRules {
 		return &orgRules{Hash: hash, Left: out, Rules: drivers.Rules{Org: drivers.Org{Name: org}, Tools: []drivers.Tool{{Name: "orders"}, {Name: "stock"}},

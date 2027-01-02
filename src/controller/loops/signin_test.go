@@ -58,6 +58,10 @@ func signInWith(t *testing.T, how func(*v1alpha1.Provider)) {
 	})
 }
 
+// `agent-proxy` gets a record of how to check the Org's tokens: its issuer, with the Org's uid, and no secret. If somebody changes or
+// deletes it, the right one comes back.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
 func TestAnOrgGetsTheRecordOfHowToCheckItsTokens(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -97,6 +101,8 @@ func TestAnOrgGetsTheRecordOfHowToCheckItsTokens(t *testing.T) {
 }
 
 // While the provider is down, the Org's users go on. But the record of a provider that the Org uses no more goes, and waits for nothing.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
 func TestARecordOfAnotherProviderGoes(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -131,6 +137,11 @@ func TestARecordOfAnotherProviderGoes(t *testing.T) {
 	}
 }
 
+// If an Org's place at the identity provider is another's, there's no sign-in record. So no user of that place gets in. The record also
+// goes if the place becomes another's later.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestNoRecordForAPlaceThatIsNotTheOrgs(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
@@ -152,6 +163,9 @@ func TestNoRecordForAPlaceThatIsNotTheOrgs(t *testing.T) {
 	}
 }
 
+// A sign-in record with another mark, or none, isn't changed. The Org says that it isn't its own.
+//
+// Rule: docs/CONTROLLER.md#the-owner-mark
 func TestARecordThatIsNotTheControllersIsLeftAsItIs(t *testing.T) {
 	orgPlatform(t, nil)
 	cluster.Start(t, newProducts().drivers(nil), loops.Org)
@@ -167,6 +181,8 @@ func TestARecordThatIsNotTheControllersIsLeftAsItIs(t *testing.T) {
 }
 
 // If the API server doesn't remove the record of a place that's another's, the controller tries again soon.
+//
+// Rule: docs/CONTROLLER.md#how-a-users-token-is-checked
 func TestTheAPIServerRefusesTheRecord(t *testing.T) {
 	orgPlatform(t, nil)
 	p := newProducts()
