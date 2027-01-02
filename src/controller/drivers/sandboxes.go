@@ -62,7 +62,8 @@ type Sandboxes interface {
 	//	Crashed               it has crashed, and isn't started again: Remove it first
 	//	Refused               the sandbox is of another template
 	//
-	// A start that failed gives its error once. The next call begins a new start.
+	// A start that failed gives its error once. The next call begins a new start. Sandboxes can already say Crashed before that error was given.
+	// So the caller asks Start for it first, and then calls Remove, which forgets it.
 	Start(ctx context.Context, p Provider, space string, s Start) (answers bool, err error)
 
 	// Reaches says what a sandbox may reach now: what it was last limited to, also if it has crashed. The list is empty if the sandbox reaches

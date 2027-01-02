@@ -151,6 +151,14 @@ func (s *starts) begin(key string) bool {
 	return true
 }
 
+// starting says whether a start of this sandbox has a place, and nobody has seen yet how it ended.
+func (s *starts) starting(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, is := s.under[key]
+	return is
+}
+
 // ended gives the place back. `why` is nil if the start didn't fail.
 func (s *starts) ended(key string, why error, answers bool) {
 	s.mu.Lock()
@@ -932,6 +940,25 @@ func (r *release) haveTemplate(ctx context.Context, number int64, name, hash str
 	return nil
 }
 
+// ask calls the driver's Start once.
+func (r *release) ask(ctx context.Context, name, template string) (answers bool, err error) {
+	err = engine.Ask(ctx, longestStep, "start the sandbox "+name, func(ctx context.Context) (err error) {
+		answers, err = r.d.Start(ctx, r.p, r.space, drivers.Start{Name: name, Template: template, Only: r.only, Within: longestStart})
+		return err
+	})
+	return answers && err == nil, err
+}
+
+// whyNotStarted asks the driver why a start of ours ended in a crash. A start goes on between the calls of Start, so the sandbox can be seen as
+// crashed before the driver has said why, and Remove would make it forget that. It's nil if the driver doesn't know yet.
+func (r *release) whyNotStarted(ctx context.Context, name, template string) error {
+	_, err := r.ask(ctx, name, template)
+	if e, is := errors.AsType[*drivers.Error](err); is && e.Reason == "Crashed" { // the driver has nothing more to say
+		return &drivers.Error{Reason: "StartFailed", Message: "the agent in the sandbox " + name + " ended before it was seen to answer"}
+	}
+	return err
+}
+
 // start does the next step of one sandbox's start.
 func (r *release) start(ctx context.Context, name, template string) (answers bool, why error) {
 	key := r.space + "/" + name
@@ -941,6 +968,13 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 	}
 	switch state := r.there[name].State; {
 	case state == drivers.Crashed:
+		if r.g.starts.starting(key) {
+			why := r.whyNotStarted(ctx, name, template)
+			if why == nil {
+				return false, last.why // the driver still asks: the next run looks again
+			}
+			r.g.starts.ended(key, why, false)
+		}
 		r.g.starts.crashed(key, name)
 		return false, cmp.Or(r.remove(ctx, name), r.g.starts.last(key).why)
 	case state == drivers.Leaving, state != drivers.Running && now().Before(last.next):
@@ -949,11 +983,8 @@ func (r *release) start(ctx context.Context, name, template string) (answers boo
 		r.notes = append(r.notes, fmt.Sprintf("%s waits for a place: %d sandboxes start at the same time at most", name, startsAtOnce))
 		return false, last.why
 	}
-	err := engine.Ask(ctx, longestStep, "start the sandbox "+name, func(ctx context.Context) (err error) {
-		answers, err = r.d.Start(ctx, r.p, r.space, drivers.Start{Name: name, Template: template, Only: r.only, Within: longestStart})
-		return err
-	})
-	if answers = answers && err == nil; answers || err != nil {
+	answers, err := r.ask(ctx, name, template)
+	if answers || err != nil {
 		r.g.starts.ended(key, err, answers)
 	}
 	if answers {
