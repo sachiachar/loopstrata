@@ -18,7 +18,7 @@ Each release is [a milestone on GitHub](https://github.com/sachiachar/loopstrata
 |---|---|---|
 | [0.1.0](#010) | People can read the design and try it | Released on 17 December 2026 |
 | [0.2.0](#020) | A customer is set up fully, with its own sign-in, gateways, tools and rights | Released on 27 December 2026 |
-| [0.3.0](#030) | The first agent runs, and answers a customer's users | Open |
+| [0.3.0](#030) | The first agent runs, and answers a customer's users within limits | Open |
 | [0.4.0](#040) | Agents are tested before they serve, recorded for an audit, and can be stopped at once | Planned |
 | [0.5.0](#050) | Agents search a customer's own documents | Planned |
 | [1.0.0](#100) | A platform team can install, run, upgrade and remove Loopstrata without help | Planned |
@@ -71,23 +71,26 @@ Other documents call release 1.0.0 *version 1*, and the parts of *Later* v2, v3 
 
 ### 0.3.0
 
-**Goal:** the first agent runs, and answers a customer's users.
+**Goal:** the first agent runs, and answers a customer's users within limits.
 
 **Goals**
 1. A team releases an agent from any image that meets [the agent contract](docs/AGENT-GUIDE.md). The customer's users can talk to it.
 2. The agent acts only as the user who signed in. It holds no model key, API key or user's token: the [identity broker](docs/IDENTITY-BROKER.md) adds the token outside the sandbox.
 3. A new version of an agent replaces the old one, and no request fails.
+4. The gateways hold each user to a limit, and each customer to a budget of model tokens for each day.
 
 **Done when**
 - An image with no Loopstrata code in it answers a signed-in user.
 - A test shows that the sandbox holds no key and no token.
 - A user of another customer is refused.
 - A release, a crash and a right that's taken away each have a test. After a right is taken away, no running sandbox keeps it.
+- A user over the limit and a customer over its budget are refused, by the real agentgateway.
 
 **Adds:** agents that answer requests, the identity broker, the proxy in front of each agent, and versions of an agent.
 Also limits and daily budgets in agentgateway's driver. They're built, with [a shared counter](docs/decisions/0016-shared-counter-for-limits.md). They [ran on a cluster](tests/agentgateway/README.md#limits-on-a-cluster) with the driver alone, and [with the controller's loops](tests/agentgateway/README.md#limits-from-orgs-and-accesspolicies). The example customer, Acme, uses agentgateway too.
 
 **Not in it:** tests before a release, the audit record, documents, and work that runs for a long time. Answers come whole, not streamed.
+Masking isn't in it either: **with agentgateway, personal data that a user types goes to the model service as it is.** It comes in [0.4.0](#040).
 
 **Details:** build step 4.
 
@@ -99,13 +102,18 @@ Also limits and daily budgets in agentgateway's driver. They're built, with [a s
 1. A new version of an agent serves only after its tests pass. The security owner can require tests that the agent's team can't remove.
 2. A customer that asks for it gets an [audit record](docs/ARCHITECTURE.md#the-audit-record): who did what, and when. The agents can't change it.
 3. The security owner stops one agent, or all the agents of a customer, at once.
+4. agentgateway's driver masks or refuses the personal data that its settings name, such as card numbers. Where it can't, it refuses the settings, with the reason.
+5. A recorded demo shows an agent at work. It says what is a stand-in.
 
 **Done when**
 - A version that fails its tests doesn't serve, and the version before it goes on serving.
 - A test finds a call in the audit record, and shows that an agent can't change or delete it.
 - A stop ends what is running, and not only what starts next.
+- A test shows that a card number in a prompt doesn't reach the model service.
+- A call that asks for a streamed answer is refused where the answer is masked.
+- The demo shows an agent that answers, a search of its sandbox that finds no secret, a host that is refused, and a card number that is masked.
 
-**Adds:** the audit service, tests as the gate before a release, going back to the version before, and stopping agents.
+**Adds:** the audit service, tests as the gate before a release, going back to the version before, stopping agents, masking in agentgateway's driver, and the demo.
 
 **Not in it:** tests over whole conversations. They come [later](#later).
 
