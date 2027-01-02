@@ -148,9 +148,11 @@ export async function agentForm(org, { name, from }) {
 export async function yamlForm(r) {
   const text = h("textarea", { cls: "code", rows: Math.min(34, r.yaml.split("\n").length + 3), spellcheck: false, "aria-label": `${r.kind} ${r.name} as YAML`, readonly: !r.inGit, value: r.yaml });
   if (!r.inGit) return [text, h("p", { cls: "quiet" }, "It isn't kept in git, so it can't be changed here.")];
+  const meaning = h("details", {}, h("summary", {}, `What each field means (${r.fields.length})`),
+    h("dl", {}, r.fields.flatMap((f) => [h("dt", {}, h("code", {}, f.path)), h("dd", {}, f.description, " ", h("span", { cls: "quiet small" }, f.type + (f.required ? ", required" : "")))])));
+  if (ctx.me.live) { text.readOnly = true; return [text, h("p", { cls: "quiet" }, "As it is in git. This console only reads, so change it there."), meaning]; }
   const side = review(() => [{ yaml: text.value }], { title: `Change ${r.kind} ${r.name}`, done: (made) => go(made.length > 1 ? to("changes") : toChange(made[0].id)) });
   text.addEventListener("input", side.changed);
   side.changed(true);
-  return [h("div", { cls: "beside" }, h("div", { cls: "stack" }, text, h("details", {}, h("summary", {}, `What each field means (${r.fields.length})`),
-    h("dl", {}, r.fields.flatMap((f) => [h("dt", {}, h("code", {}, f.path)), h("dd", {}, f.description, " ", h("span", { cls: "quiet small" }, f.type + (f.required ? ", required" : "")))])))), side.el)];
+  return [h("div", { cls: "beside" }, h("div", { cls: "stack" }, text, meaning), side.el)];
 }

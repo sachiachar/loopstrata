@@ -6,8 +6,8 @@ Set up the platform, define agents, follow their releases, stop them, and see wh
 Kubernetes. [CONSOLE.md](../../docs/CONSOLE.md)
 says why it works this way and what comes next.
 
-**The platform behind it is simulated.** The controller can't run an agent yet, and the console doesn't use it. So nothing here runs an agent or reaches any
-other system, unless you connect a [Langfuse](#read-traces-from-langfuse). The git repository is real, but temporary.
+**The platform behind it is simulated, unless you [show a real one](#show-a-real-platform).** The simulation runs no agent and reaches no other
+system, unless you connect a [Langfuse](#read-traces-from-langfuse). Its git repository is real, but temporary.
 
 ## Run it
 
@@ -53,6 +53,31 @@ Nothing is installed: the result is the same files in git that you'd write by ha
 *Add an Org* asks for a trace store as its last step. It's optional. Two Orgs can't share one: with the same address and Secret, both say
 `SharedProvider`, and neither is `Ready`. To add a store later, change `traces` in the Org's YAML.
 
+## Show a real platform
+
+`--live` shows the resources of a real cluster, with their history from git. **It only reads.** The server refuses every request that would change something.
+
+You need `kubectl` with access to the cluster, and git with access to the repository that Argo CD reads.
+
+```sh
+uv run src/console/serve.py --live my-cluster --context my-context \
+  --repo https://git.example.net/resources.git --folder clusters/my-cluster
+```
+
+| Option | Says |
+|---|---|
+| `--live` | What the pages call the cluster |
+| `--context` | The `kubectl` context. Without it, the console uses the current one |
+| `--repo`, `--folder`, `--branch` | Where Argo CD reads the resources. The branch is `main` if you don't say |
+| `--folder-before` | An earlier name of that folder. Without it, the history starts at the new name |
+| `--langfuse` | Each Org's key for its traces, [as below](#read-traces-from-langfuse). Without a key, the page says that it can't see them |
+
+- **It reads the cluster every 5 seconds, and git every 30.** If the cluster doesn't answer, a red line says how old the page is.
+- **It uses your own rights,** and runs only `kubectl get` for Loopstrata's kinds. It never asks for a Secret.
+- **There is no sign-in.** Everyone who can open a page sees every Org. Don't make it reachable from other machines, unless a sign-in of your own stands in front of it.
+- **What people asked stays hidden,** also with a key for Langfuse.
+- **Not built:** open pull requests, changes, stopping an agent, and sign-in with roles. The pages for these are left out.
+
 ## Read traces from Langfuse
 
 Needs a Langfuse server, version 4 or newer. Write a file with each Org's project, and keep it out of git:
@@ -70,7 +95,7 @@ The console needs a key that can read, such as one with Langfuse's permissions *
 [can only send](../../docs/CONTROLLER.md#the-key-for-traces). `--send-demo` also needs one that can send.
 
 Use `--send-demo` only with a project made for it. The keys stay in the server: the browser never gets them, and they're sent only
-over https, or to this machine.
+over https, to this machine, or to a Service in the same cluster. In place of the two keys, `keys: <folder>` names a folder that has them as files.
 
 - **The list** goes back 7 days. A trace's page has *Open in Langfuse*, for those who may read what was said. They need an account there.
 - **What people and tools said** isn't even asked for when the person may not read it, and neither is an error's text shown to them.
@@ -80,11 +105,13 @@ over https, or to this machine.
 
 ## What's simulated and what isn't
 
+This is about the simulation. [A real platform](#show-a-real-platform) is only read.
+
 | Part | Now | With a real platform |
 |---|---|---|
 | Checks on a change | Real: the same code as [the schema's checks](../schema/references.py) | The same |
 | Changes | Branches and merges in a temporary git repository | Pull requests at a git host. **Not built** |
-| Conditions and revisions | `simulator.py` moves them through the steps in [API.md](../../docs/API.md), on a timer | The controller reports them. **Not built** |
+| Conditions and revisions | `simulator.py` moves them through the steps in [API.md](../../docs/API.md), on a timer | The controller reports them, and `--live` reads them |
 | Sign-in | You pick a person from `people.yaml`. **No password** | The identity provider, and roles from its groups. **Not built** |
 | Traces | **Made up**, by `traces.py`: no agent runs. Refusals, fallbacks, failures and stops follow the simulated platform; questions, data and times are invented. Or **real**, read [from Langfuse](#read-traces-from-langfuse) | The same reader, with each Org's address from its `traces`, and a key that can read. **Not connected yet** |
 | Use and cost | Shown as "not reported" | Needs a driver that reports it |
@@ -108,6 +135,8 @@ Approvals, Loops' runs, notifications and replacing a model everywhere aren't in
 | `repo.py` | Reads and changes the resources in git, keeping comments and layout |
 | `traces.py` | Stands in for the trace store and the agents that fill it |
 | `langfuse.py` | Reads traces from Langfuse, and sends the demo's there |
+| `cluster.py` | What the console asks of a cluster, simulated or real |
+| `live.py` | Reads a real platform: its resources with `kubectl`, and their history from git |
 | `simulator.py` | Stands in for Argo CD, the controller and the cluster |
 | `seed.py`, `people.yaml` | What the simulation starts with |
 | `static/` | The pages: plain JavaScript modules, with nothing to build. `app.js` is the frame, `pages.js` most pages, `map.js` the picture of an Org, `traces.js` what agents did, `setup.js` the setup |

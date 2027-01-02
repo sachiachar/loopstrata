@@ -48,6 +48,7 @@ def build(console, begin):
     """`begin` gives a simulation to start with: its repository, cluster and people."""
     app = FastAPI(title="loopstrata console", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     started = {"as": None, "commit": None, "id": 0}
+    real = console.first == "live"
 
     def start(how):
         console.use(*begin(how))
@@ -56,10 +57,13 @@ def build(console, begin):
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        # The simulation has no passwords, so only this machine may use it, and no other site may write through it.
+        # There are no passwords, so only this machine may use it, and no other site may write through it.
         host = request.headers.get("host", "")
         if (host if host.startswith("[") and host.endswith("]") else host.rsplit(":", 1)[0]) not in LOCAL:
-            return JSONResponse({"message": "The simulation answers only on this machine."}, 403)
+            return JSONResponse({"message": "The console answers only on this machine."}, 403)
+        # What a page offers is no protection, so this is where a real platform is kept from being changed.
+        if real and request.method not in ("GET", "HEAD") and request.url.path != "/api/sign-in":
+            return JSONResponse({"message": "This console only reads. Change the platform through git."}, 403)
         if request.method not in ("GET", "HEAD") and request.headers.get("x-console") != "1":
             return JSONResponse({"message": "Writes need the header X-Console: 1."}, 403)
         r = await call_next(request)
@@ -104,7 +108,7 @@ def build(console, begin):
     @app.get("/api/people")
     def who():
         with console.lock:
-            return {"simulated": True, "cluster": "local", "start": started["as"], "changed": console.repo.log(1)[0]["commit"] != started["commit"] or bool(console.repo.changes()),
+            return {"simulated": not real, "cluster": console.cluster.name if real else "local", "start": started["as"], "changed": console.repo.log(1)[0]["commit"] != started["commit"] or bool(console.repo.changes()),
                     "people": [{"id": p.id, "name": p.name, "title": p.title, "does": p.does, "orgs": sorted({o for r in p.roles for o in r["orgs"]} - {"*"})} for p in console.people.values()]}
 
     @app.post("/api/simulation/start")
@@ -125,7 +129,7 @@ def build(console, begin):
 
     @route("GET", "/api/me")
     def myself(p, _):
-        return {"id": p.id, "name": p.name, "roles": p.roles, "orgs": console.orgs(p), "started": started["id"]}
+        return {"id": p.id, "name": p.name, "roles": p.roles, "orgs": console.orgs(p), "started": started["id"], "live": {"cluster": console.cluster.name, "problem": console.cluster.problem} if real else None}
 
     @route("GET", "/api/home")
     def home(p, _):
@@ -243,6 +247,10 @@ def build(console, begin):
     @route("POST", "/api/changes/{id}/close")
     def close(p, r):
         return console.close(p, r.path_params["id"]) or {}
+
+    if real:
+        app.mount("/", StaticFiles(directory=os.path.join(HERE, "static"), html=True))
+        return app
 
     @route("GET", "/api/simulation")
     def simulation(p, _):
