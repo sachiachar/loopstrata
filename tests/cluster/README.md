@@ -383,6 +383,33 @@ Not tried on a cluster:
 - a host inside the cluster, or one with plain HTTP;
 - several agents with keys at once, and the limit of 1 MiB.
 
+### Deleting an Agent and an Org
+
+**2 Jan 2027: passed.** This tried [the clean-up after a deletion](../../docs/CONTROLLER.md#deleting-and-cleaning-up) with the real controller, on Kubernetes 1.37.4 at LKE. It ran with Substrate 1.1.0, Keycloak 26.8.4 and agentgateway 1.8.1.
+The cluster had three Orgs with made-up users. Argo CD deleted each resource, one at a time. The script isn't in this repository, because it used the resources of one installation.
+
+| Step | Result |
+|---|---|
+| The new controller starts | Each Org, Agent, Tool and AccessPolicy from before got the finalizer. Nothing else of the three Orgs changed |
+| An Agent is deleted. It has one sandbox and two templates | All was gone after about 2 s: the sandbox, the templates, its client in Keycloak and its Secret at the broker. The Org's other agent stayed `Ready` |
+| Another Agent is deleted, and a person removes its finalizer before the clean-up ends | Two templates were left. [The search](../../docs/CONTROLLER.md#deleting-and-cleaning-up) removed both after 21 minutes |
+| The AccessPolicy of the same Org is deleted. It granted nothing any more | Gone after about 2 s, with `policy-<org>` |
+| The Org is deleted while its namespace has a Service | It stayed, with `NamespaceInUse` and the Service's name. Its realm still answered |
+| The Service is deleted | After 22 s, the atespace, the entry in the credential provider's list, the realm, the namespace, the records and the Org were gone |
+| A search for the Org's name in the cluster | Nothing was found in the kinds that we searched. Its realm gave a 404 |
+| The two other Orgs, compared with a list from before | The same Agents, sandboxes, templates, records and Secrets, except for the deleted Agent. All were `Ready` |
+
+Each time is from one try.
+
+**A person can hardly remove the finalizer in time,** since the clean-up takes less than a second. So we stopped the controller first. Argo CD started it again after about 2 s. It had then removed the sandbox and the client before the finalizer went.
+
+Not tried on a cluster:
+- the search for a left sandbox, client or Secret;
+- a product that is down during a deletion, and so `DeletionBlocked`;
+- a deleted Tool, and an AccessPolicy that still grants something;
+- a request that runs while its Agent is deleted, and a question to another agent during the test;
+- an Org with many users, and one that's made again under the same name.
+
 ## Why it's made this way
 
 | Choice | Why |

@@ -1090,7 +1090,7 @@ test user is asking, and answer differently. What protects users is the grants, 
 
 ## Deleting and cleaning up
 
-**An AccessPolicy, an Agent, a Tool and an Org are built,** and tested on an API server with stand-ins for the products. Not tested on a cluster with the real products. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
+**An AccessPolicy, an Agent, a Tool and an Org are built,** and tested on an API server with stand-ins for the products. On 2 January 2027 they also [ran on a real cluster](../tests/cluster/README.md#deleting-an-agent-and-an-org), except for a Tool and for a product that's down. The rest comes in [step 9](#the-order-to-build-it-in) ([issue 396](https://github.com/sachiachar/loopstrata/issues/396)).
 
 ```mermaid
 flowchart TD
@@ -1156,7 +1156,9 @@ flowchart TD
 - **If a product fails,** the Org stays `Ready`. The log says why, and the next search tries again.
 - **Not found:** a Secret at the broker whose client is gone already. The controller may not list the Secrets there. A person deletes it.
 
-An Agent's own loop removes [the templates that its newer versions don't need](#agent). All of this was tested with stand-ins only.
+An Agent's own loop removes [the templates that its newer versions don't need](#agent).
+
+On a real cluster, the search [removed two templates](../tests/cluster/README.md#deleting-an-agent-and-an-org). All the rest was tested with stand-ins only, such as a sandbox or a client that was left.
 
 ## Gateways
 
