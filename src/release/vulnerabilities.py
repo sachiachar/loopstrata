@@ -106,6 +106,11 @@ def has(flaw, name, version):
             continue
         for span in affected.get("ranges") or [{"events": []}]:
             ends = {kind: numbers(value) for event in span["events"] for kind, value in event.items()}
+            if ends and not {"fixed", "last_affected"} & {*ends}:
+                # GitHub writes the end of some ranges only here. `< 3.0.0` says that 3.0.0 is good. `<= 2.9.0` doesn't say that of the next version.
+                end = re.fullmatch(r"< (\S+)", str(affected.get("database_specific", {}).get("last_known_affected_version_range")))
+                if end and numbers(end[1]):
+                    ends["fixed"] = numbers(end[1])
             ours, several = numbers(version), len(span["events"]) > 2
             if ours is None or None in ends.values() or several or not ends:
                 return True
