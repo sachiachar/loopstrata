@@ -1224,8 +1224,9 @@ func TestAPolicyThatTheGatewayRefuses(t *testing.T) {
 	p := newPolicy(t, w, granting(getOnly))
 	isPublished(t, p)
 	changePolicy(t, p, granting(map[string][]string{"helper": {"orders.get_order"}, "rogue": {"orders.get_order"}}))
-	m := becomes(t, p, "Published", "False", "DeployFailed")
-	if !strings.Contains(m, "provider gw, part tools: the gateway refused this Org's change: Refused") || strings.Contains(m, "refuses the configuration") {
+	// The gateway refuses it for both parts, and each refusal is recorded apart. So wait for the words too.
+	publishedSays(t, p, "False", "DeployFailed", "provider gw, part tools: the gateway refused this Org's change: Refused")
+	if m := conditionOf(p, "Published").Message; strings.Contains(m, "refuses the configuration") {
 		t.Errorf("it says %q", m)
 	}
 	liveIs(t, g, map[string][]string{"ap-fails": {"helper:orders.get_order"}})
