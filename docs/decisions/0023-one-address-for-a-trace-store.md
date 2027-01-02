@@ -54,5 +54,5 @@ What 0019 refused stays refused, for the same reasons.
 ## Links
 
 - **Issues:** [#398](https://github.com/sachiachar/loopstrata/issues/398), and before it [#344](https://github.com/sachiachar/loopstrata/issues/344)
-- **Pull request:** PRLINE
+- **Pull request:** [#420](https://github.com/sachiachar/loopstrata/pull/420)
 - **Details:** [the key for traces](../CONTROLLER.md#the-key-for-traces), [how to set up Langfuse](../../.claude/skills/driver-langfuse/SKILL.md#set-it-up-for-an-org), [the runs with a real Langfuse](../../tests/langfuse/README.md#results)
