@@ -65,6 +65,17 @@ What the console has to withstand, and the answer proposed for each:
 
 ## The experience
 
+### Every page: in one window
+
+- **A page fits the window.** On a screen of at least 1100 by 560 pixels, you don't scroll the page to see what's on it. A list shows as many
+  rows as there is room for, and the rest comes in pages. Only a long text, such as a YAML file, scrolls, in its own box. Forms and the setup still scroll.
+- **The YAML is beside what it describes:** next to an agent's facts and, over a real platform, next to the list in *All resources*. Names, text, numbers and comments have
+  different colours. A second tab says what the fields mean, those that the file uses first.
+- **The menu has two groups:** *Monitor*, for what happens now, and *Configure*, for what is defined.
+- **A list says when it leaves something out.**
+
+A smaller window, such as a phone's, shows the same content as a normal page that scrolls.
+
 ### Overview: what needs you, and a picture of the Org
 
 A dashboard, always in the same order, where everything leads to its page:

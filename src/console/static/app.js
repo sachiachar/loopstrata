@@ -1,5 +1,5 @@
 // The console's frame: signing in, finding your way, and keeping the page up to date. The pages are in pages.js and setup.js.
-import { action, api, ask, CLUSTER, ctx, go, h, orgName, to, toOrg } from "./ui.js";
+import { action, api, ask, CLUSTER, ctx, go, h, icon, orgName, to, toOrg } from "./ui.js";
 import { activity, agent, agents, change, changes, guide, home, orgs, platform, resources, rights } from "./pages.js";
 import { agentForm } from "./form.js";
 import { trace, traces } from "./traces.js";
@@ -59,22 +59,24 @@ function choose(name) { ctx.org = name; frame = null; go(to("home")); }
 
 function buildFrame() {
   const one = ctx.org || ctx.me.orgs[0]?.name;
-  const groups = [["Operate", [["home", "Overview", to("home")], ["agents", "Agents", to("agents")], ["traces", "Traces", to("traces")], !ctx.me.live && ["changes", "Changes", to("changes")], ["activity", "Activity", to("activity")]]],
-    ["Govern", [one && ["rights", "Rights", toOrg(one, "rights")], ["orgs", "Orgs", to("orgs")]]], ["Platform", [["platform", "Platform", to("platform")], !ctx.me.live && ["setup", "Set up", to("setup")], ["resources", "All resources", to("resources")]]], ["Help", [["guide", "Guide", to("guide")]]]];
-  const nav = h("nav", { cls: "side", id: "menu", "aria-label": "Console" }, groups.map(([title, links]) => h("div", {}, h("h2", {}, title), links.filter(Boolean).map(([id, label, href]) => h("a", { href, "data-page": id }, label)))));
+  const groups = [["Monitor", [["home", "Overview", to("home")], ["agents", "Agents", to("agents")], ["traces", "Traces", to("traces")], !ctx.me.live && ["changes", "Changes", to("changes")], ["activity", "Activity", to("activity")]]],
+    ["Configure", [["orgs", "Orgs", to("orgs")], one && ["rights", "Rights", toOrg(one, "rights")], ["platform", "Providers and models", to("platform")], !ctx.me.live && ["setup", "Set up", to("setup")], ["resources", "All resources", to("resources")]]]];
+  const nav = h("nav", { cls: "side", id: "menu", "aria-label": "Console" }, groups.map(([title, links]) => h("div", {}, h("h2", {}, title), links.filter(Boolean).map(([id, label, href]) => h("a", { href, "data-page": id }, icon(id), h("span", {}, label))))));
+  const guideLink = h("a", { cls: "guide", href: to("guide"), "data-page": "guide" }, "Guide");
   const menu = h("button", { cls: "button menu", type: "button", "aria-expanded": "false", "aria-controls": "menu", onclick: () => open(!nav.classList.contains("open")) }, "Menu");
   const open = (on) => { nav.classList.toggle("open", on); menu.setAttribute("aria-expanded", String(on)); menu.firstChild.data = on ? "Close" : "Menu"; };
   const main = h("main", { tabindex: "-1", id: "main" }), many = ctx.me.orgs.length > 1;
   const pick = h("select", { "aria-label": "Org", onchange: (e) => { const on = location.hash.split("/"); ctx.org = e.target.value; frame = null; go(on[2] === "orgs" && on[4] === "rights" && ctx.org ? toOrg(ctx.org, "rights") : on[2] === "orgs" ? to("home") : location.hash); } },
     many && h("option", { value: "", selected: !ctx.org }, "All Orgs"), ctx.me.orgs.map((o) => h("option", { value: o.name, selected: o.name === ctx.org }, o.displayName)));
-  frame = { nav, main, open, org: ctx.org, me: JSON.stringify(ctx.me) };
+  frame = { nav, guideLink, main, open, org: ctx.org, me: JSON.stringify(ctx.me) };
   nav.addEventListener("click", (e) => { if (e.target.closest("a")) open(false); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") frame?.open(false); });
   app.replaceChildren(h("div", { id: "frame" }, h("a", { cls: "skip", href: "#main", onclick: (e) => { e.preventDefault(); main.focus(); } }, "Skip to the page"),
-    ctx.me.live ? h("div", { cls: `simulated live ${ctx.me.live.problem ? "stale" : ""}`, role: ctx.me.live.problem ? "alert" : null }, h("span", {}, ctx.me.live.problem || [`Live: ${ctx.me.live.cluster}`, h("span", { cls: "long" }, ". This console only reads. Changes go through git.")]))
+    ctx.me.live ? ctx.me.live.problem && h("div", { cls: "simulated stale", role: "alert" }, h("span", {}, ctx.me.live.problem))
       : h("div", { cls: "simulated" }, h("span", {}, "Simulated platform", h("span", { cls: "long" }, ": no agent runs, and nothing outside this machine changes")), h("button", { cls: "plain", type: "button", onclick: simulation }, "Make something go wrong")),
     h("header", { cls: "top" }, menu, h("a", { cls: "name", href: to("home"), "aria-label": `${NAME}: overview` }, logo(), h("span", {}, brand())), ctx.me.orgs.length > 0 && h("label", { cls: "row scope" }, h("span", { cls: "quiet" }, "Org"), pick),
-      h("span", { cls: "push row who" }, h("span", {}, ctx.me.name), !ctx.me.live && h("button", { cls: "plain", type: "button", onclick: signIn }, "Switch person"))), nav, main));
+      h("span", { cls: "push row who" }, ctx.me.live ? h("span", { cls: "row", title: "This console only reads. Changes go through git." }, h("span", { cls: `badge ${ctx.me.live.problem ? "stale" : ""}` }, ctx.me.live.problem ? "Not up to date" : "Live"), h("strong", {}, ctx.me.live.cluster), h("span", { cls: "quiet long" }, "Read only"))
+        : [h("span", {}, ctx.me.name), h("button", { cls: "plain", type: "button", onclick: signIn }, "Switch person")], guideLink)), nav, main));
 }
 
 const gone = async () => { throw Object.assign(new Error("There's no such page."), { status: 404 }); };
@@ -83,6 +85,7 @@ function page() {
   if (!a || cluster !== CLUSTER || a === "home") return ["home", () => home(choose)];
   if (ctx.me.live && (["changes", "setup"].includes(a) || ["new", "tool"].includes(c) || location.hash.split("/")[6] === "edit")) return ["", gone];
   if (a === "agents") return ["agents", () => agents(b)];
+  if (a === "activity") return ["activity", () => activity(b)];
   if (a === "traces") return ["traces", () => traces(b)];
   if (a === "changes") return ["changes", b ? () => change(b) : changes];
   if (a === "setup") return ["setup", { platform: () => platformWizard(c), org: () => orgWizard(c), connect: connectForm, model: modelForm }[b] || (b ? gone : setupPage)];
@@ -96,7 +99,7 @@ function page() {
     if (c === "rights") return ["rights", () => rights(b)];
     return ["", gone];
   }
-  const plain = { activity, platform, guide, orgs: () => orgs(choose) };
+  const plain = { platform, guide, orgs: () => orgs(choose) };
   return plain[a] ? [a, plain[a]] : ["", gone];
 }
 
@@ -117,19 +120,22 @@ async function render() {
     const [id, make] = page(), p = await make();
     const needs = p.needs ?? (await api(`/home${ctx.org ? `?org=${encodeURIComponent(ctx.org)}` : ""}`)).needs.length;
     if (mine !== turn) return;
-    frame.nav.querySelectorAll("a").forEach((a) => {
+    [...frame.nav.querySelectorAll("a"), frame.guideLink].forEach((a) => {
       if (a.dataset.page === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-      if (a.dataset.page === "home") a.replaceChildren("Overview", ...(needs ? [h("span", { cls: "count", "aria-label": `${needs} need you` }, String(needs))] : []));
+      if (a.dataset.page === "home") a.replaceChildren(...[...a.children].slice(0, 2), ...(needs ? [h("span", { cls: "count", "aria-label": `${needs} need you` }, String(needs))] : []));
     });
     const data = p.data && JSON.stringify(p.data), fresh = shown.address !== address;
     const busy = frame.main.contains(document.activeElement) && document.activeElement.matches("input, select, textarea");
     if (fresh || !p.live || (data !== shown.data && !busy)) {
       const open = [...frame.main.querySelectorAll("details")].map((x) => x.open), focus = fresh ? -1 : [...frame.main.querySelectorAll("a, button, summary")].indexOf(document.activeElement);
+      frame.main.classList.toggle("fit", !!p.fit);
       frame.main.replaceChildren(...p.view.flat(Infinity).filter(Boolean));
       p.after?.(frame.main);
       if (fresh) {
         scrollTo(0, 0);
-        if (shown.address) frame.main.focus({ preventScroll: true });      // a new page: keyboards and screen readers start at its top
+        const list = to("resources"), row = shown.address?.startsWith(list) && address.startsWith(list) && frame.main.querySelector(".picks [aria-current]");      // the next one of a list: stay in the list
+        if (row) row.focus({ preventScroll: true });
+        else if (shown.address) frame.main.focus({ preventScroll: true });      // a new page: keyboards and screen readers start at its top
         document.title = `${frame.main.querySelector("h1")?.textContent || ""} · ${NAME}`;
       } else {
         frame.main.querySelectorAll("details").forEach((x, i) => { x.open = !!open[i]; });
@@ -142,6 +148,7 @@ async function render() {
     if (mine !== turn) return;
     if (e.status === 401) return signIn();
     if (!e.status && e.status !== 0) console.error(e);
+    frame?.main.classList.remove("fit");
     if (frame) frame.main.replaceChildren(h("h1", {}, e.status === 404 ? "Not here" : "Something went wrong"), h("p", { role: "alert" }, e.message), h("p", {}, h("a", { href: to("home") }, "Go to the overview")));
     else app.replaceChildren(h("main", { cls: "signin" }, h("p", { role: "alert" }, e.message)));
     shown = {};
